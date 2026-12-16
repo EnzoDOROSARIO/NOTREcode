@@ -4,7 +4,7 @@ import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequestsQuery } from './usage-contracts.ts'
-import { defaultRequestsLimit, UsageStore } from './usage-store.ts'
+import { defaultRequestsLimit, type ImportedUsageEntry, UsageStore } from './usage-store.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -74,6 +74,16 @@ const migrations: ReadonlyArray<Migration> = [
       const sql = yield* SqlClient.SqlClient
       // Rows written before this column reported no reasoning apart from their output: 0 is what they meant.
       yield* sql`ALTER TABLE usage_entries ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0`
+    }),
+  },
+  {
+    id: '009_usage_import_key',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Rows recorded live keep null: they came from no import, and a rerun of an import must never match them.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN source TEXT`
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN source_id TEXT`
+      yield* sql`CREATE UNIQUE INDEX usage_entries_by_source ON usage_entries (source, source_id) WHERE source IS NOT NULL`
     }),
   },
 ]
@@ -164,6 +174,13 @@ const hourExpression = 'CAST((at / 3600000) * 3600000 AS TEXT)'
 
 const toStoreError = (error: { readonly message: string }) =>
   new UsageStoreError({ reason: `usage store query failed: ${error.message}. Check the SQL connection, or provide memoryUsageStore instead.` })
+
+/** Splits a batch into statements under SQLite's 999-parameter default: 21 columns × 40 rows. */
+const chunkOf = <A>(items: ReadonlyArray<A>, size: number): ReadonlyArray<ReadonlyArray<A>> => {
+  const chunks: Array<ReadonlyArray<A>> = []
+  for (let index = 0; index < items.length; index += size) chunks.push(items.slice(index, index + size))
+  return chunks
+}
 
 /** Persists usage in any `effect/sql` client (SQLite, Postgres, D1, …). Runs its migrations when the layer builds. */
 export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClient> = Layer.effect(
@@ -268,6 +285,34 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
             ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
             ${entry.ttftMs}, ${entry.reason}, ${entry.at})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
+      importEntries: input =>
+        Effect.gen(function* () {
+          const known = yield* sql<{ readonly source_id: string }>`SELECT source_id FROM usage_entries WHERE source = ${input.source} AND source_id IS NOT NULL`
+          const taken = new Set(known.map(row => row.source_id))
+          const fresh: Array<ImportedUsageEntry> = []
+          for (const each of input.entries) {
+            if (taken.has(each.sourceId)) continue
+            taken.add(each.sourceId)
+            fresh.push(each)
+          }
+          if (input.dryRun === true) return { imported: fresh.length, skipped: input.entries.length - fresh.length }
+          const tupleOf = (row: ImportedUsageEntry) =>
+            sql`(${row.entry.provider}, ${row.entry.model}, ${row.entry.participant}, ${row.entry.thread ?? null}, ${row.entry.account}, ${row.entry.project},
+              ${row.entry.inputTokens}, ${row.entry.outputTokens}, ${row.entry.cachedTokens}, ${row.entry.cacheWriteTokens}, ${row.entry.reasoningTokens},
+              ${row.entry.costMicros}, ${row.entry.measured ? 1 : 0}, ${row.entry.purpose}, ${row.entry.outcome}, ${row.entry.durationMs}, ${row.entry.ttftMs},
+              ${row.entry.reason}, ${row.entry.at}, ${input.source}, ${row.sourceId})`
+          yield* sql.withTransaction(
+            Effect.forEach(
+              chunkOf(fresh, 40),
+              rows =>
+                sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens,
+                  reasoning_tokens, cost_micros, measured, purpose, outcome, duration_ms, ttft_ms, reason, at, source, source_id)
+                VALUES ${sql.csv(rows.map(tupleOf))} ON CONFLICT DO NOTHING`,
+            ),
+          )
+
+          return { imported: fresh.length, skipped: input.entries.length - fresh.length }
+        }).pipe(Effect.mapError(toStoreError)),
       report: query =>
         findGroups(query).pipe(
           Effect.map(groups => ({ groups })),

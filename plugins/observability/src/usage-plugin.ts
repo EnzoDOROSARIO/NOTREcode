@@ -10,11 +10,13 @@ import {
   type ThreadTiming,
   type ThreadUsage,
   usageDashboard,
+  usageImport,
   usageRequests,
   usageThread,
   usageThreadRoutes,
   usageThreadTiming,
 } from './usage-contracts.ts'
+import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
 import { foldDashboard } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsSection } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
@@ -226,7 +228,7 @@ const threadTiming = (
 export const usagePlugin = definePlugin({
   id: 'usage',
   version: '1.0.0',
-  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes],
+  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes, usageImport],
   setup: Effect.gen(function* () {
     const store = yield* UsageStore
 
@@ -379,6 +381,34 @@ export const usagePlugin = definePlugin({
           )
 
           return { routes: routesOf({ calls, changes, turns }) }
+        }),
+      }),
+      contribute(usageImport).impl({
+        name: 'dsh',
+        run: Effect.fn('usage import')(function* (input) {
+          const path = input.path ?? (yield* defaultDshUsagePath)
+          const read = yield* readDshUsage({ path })
+          const dryRun = input.dryRun === true
+          const stored = yield* store.importEntries({ source: input.source, entries: read.entries, dryRun })
+          yield* Effect.annotateCurrentSpan({ 'usage.imported': stored.imported, 'usage.source': input.source })
+
+          return {
+            source: input.source,
+            path,
+            dryRun,
+            total: read.total,
+            imported: stored.imported,
+            skipped: stored.skipped,
+            excluded: read.excluded,
+            from: read.from,
+            to: read.to,
+            inputTokens: read.inputTokens,
+            cachedTokens: read.cachedTokens,
+            cacheWriteTokens: read.cacheWriteTokens,
+            outputTokens: read.outputTokens,
+            reasoningTokens: read.reasoningTokens,
+            costMicros: read.costMicros,
+          }
         }),
       }),
       contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsSection, threadMeter, usageCommand] }),

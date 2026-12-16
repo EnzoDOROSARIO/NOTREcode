@@ -241,5 +241,57 @@ export const usageDashboard = defineOperation({
   error: UsageStoreError,
 })
 
+/** A usage import could not run: the source database is missing, unreadable or not a usage database. */
+export class UsageImportFailure extends Schema.TaggedError<UsageImportFailure>()('UsageImportFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** One import against another harness’s usage database: what it read, what it stored, and the totals of what it read. */
+export const usageImport = defineOperation({
+  id: 'usage.import',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Import model-call history from another harness’s usage database. `dsh` reads the DSH usage database (default <DSH_HOME>/plugins/usage/usage.db, read only) and stores each request with its route, project, purpose, tokens and list-price cost; a rerun only adds requests never imported, and `dryRun` reports what it would add without writing. Runs only when the user asked.',
+  input: Schema.Struct({
+    source: Schema.Literals(['dsh']),
+    path: Schema.optionalKey(Schema.String.annotate({ description: 'The usage database to read; default <DSH_HOME>/plugins/usage/usage.db.' })),
+    dryRun: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Report what would be imported without writing anything.' })),
+  }),
+  output: Schema.Struct({
+    source: Schema.String,
+    path: Schema.String,
+    dryRun: Schema.Boolean,
+    /** Requests the source database holds with tokens recorded. */
+    total: Count,
+    /** Requests stored now (or that would be stored, on a dry run). */
+    imported: Count,
+    /** Requests already stored by an earlier import. */
+    skipped: Count,
+    /** Requests the source database holds without any usage, left out. */
+    excluded: Count,
+    /** The earliest and latest call of the source database, epoch milliseconds; `null` when it holds none. */
+    from: Schema.NullOr(Count),
+    to: Schema.NullOr(Count),
+    inputTokens: Count,
+    cachedTokens: Count,
+    cacheWriteTokens: Count,
+    outputTokens: Count,
+    reasoningTokens: Count,
+    costMicros: Count,
+  }),
+  error: Schema.Union([UsageImportFailure, UsageStoreError]),
+})
+
 /** The usage operations a CLI may call, `usage.record` and `usage.report` included: what `notre ops list` shows for it. */
-export const usageOperations = [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes] as const
+export const usageOperations = [
+  usageRecord,
+  usageReport,
+  usageDashboard,
+  usageRequests,
+  usageThread,
+  usageThreadTiming,
+  usageThreadRoutes,
+  usageImport,
+] as const

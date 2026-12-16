@@ -31,6 +31,30 @@ export interface UsageStoreShape {
   readonly requests: (query: UsageRequestsQuery) => Effect.Effect<UsageRequests, UsageStoreError>
   /** Every call of `[from, to)`, in no particular order: what `usage.dashboard` folds. */
   readonly entries: (query: UsageEntriesQuery) => Effect.Effect<ReadonlyArray<UsageEntry>, UsageStoreError>
+  /**
+   * Stores imported calls under one source, keyed by the source's own id so a rerun only adds what was never there.
+   * `dryRun` reports what would happen and writes nothing.
+   */
+  readonly importEntries: (input: UsageImportInput) => Effect.Effect<UsageImportResult, UsageStoreError>
+}
+
+/** One imported call: the source's own id for it, and the entry as this installation stores it. */
+export interface ImportedUsageEntry {
+  readonly sourceId: string
+  readonly entry: UsageEntry
+}
+
+interface UsageImportInput {
+  readonly source: string
+  readonly entries: ReadonlyArray<ImportedUsageEntry>
+  readonly dryRun?: boolean | undefined
+}
+
+interface UsageImportResult {
+  /** Calls the source named that were not stored yet (would be stored on a `dryRun`). */
+  readonly imported: number
+  /** Calls already stored under this source. */
+  readonly skipped: number
 }
 
 /** A window of calls; `purpose: 'other'` also matches calls recorded before purposes were. */
@@ -177,8 +201,21 @@ const timingOf = (entries: ReadonlyArray<UsageEntry>): UsageTimingSums => {
 /** Process-local store: totals vanish on restart. Fine for tests and single-session use. */
 export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, () => {
   const entries: Array<UsageEntry> = []
+  const imported = new Map<string, Set<string>>()
   return {
     append: entry => Effect.sync(() => void entries.push(entry)),
+    importEntries: input =>
+      Effect.sync(() => {
+        const known = imported.get(input.source) ?? new Set<string>()
+        const fresh = input.entries.filter(each => !known.has(each.sourceId))
+        if (input.dryRun === true) return { imported: fresh.length, skipped: input.entries.length - fresh.length }
+        imported.set(input.source, known)
+        for (const each of fresh) {
+          known.add(each.sourceId)
+          entries.push(each.entry)
+        }
+        return { imported: fresh.length, skipped: input.entries.length - fresh.length }
+      }),
     report: query => Effect.sync(() => aggregate(entries, query)),
     requests: query => Effect.sync(() => requestsOf(entries, query)),
     timing: query => Effect.sync(() => timingOf(entries.filter(entry => entry.thread === query.thread))),

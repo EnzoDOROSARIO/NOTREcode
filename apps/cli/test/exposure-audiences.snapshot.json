@@ -659,6 +659,7 @@
     "tunnel.start",
     "tunnel.status",
     "tunnel.stop",
+    "usage.import",
     "vcs.abandon",
     "vcs.bookmark.set",
     "vcs.describe",

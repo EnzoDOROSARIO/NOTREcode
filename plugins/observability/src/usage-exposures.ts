@@ -117,5 +117,17 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'usage.import',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '[[{dryRun|map:true=dry run · }}]]imported {imported} call(s) from {source}, {skipped} already there · {costMicros|dollars}',
+        'from {from|default:-} to {to|default:-} · {total} call(s) with tokens, {excluded} without · {path}',
+      ],
+    },
+  },
+
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
 ]

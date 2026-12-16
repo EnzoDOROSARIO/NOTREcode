@@ -495,6 +495,7 @@ trust.grant
 trust.revoke
 trust.status
 usage.dashboard
+usage.import
 usage.record
 usage.report
 usage.requests
