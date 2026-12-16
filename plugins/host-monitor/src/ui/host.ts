@@ -9,6 +9,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { visibleTick } from '@notrecode/web-plugin/visibility'
 import { Effect, Schema, Stream } from 'effect'
 import {
   HostMetrics,
@@ -982,7 +983,7 @@ export const HostNoDeps = HostDef.make({
     model.paused || model.target.startsWith('worker:') || (model.target !== '' && model.error !== '')
       ? false
       : Subscription.make('poll', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () =>
-          Stream.tick(pollEvery).pipe(
+          visibleTick(pollEvery).pipe(
             Stream.drop(1),
             Stream.mapEffect(() =>
               KernelClient.use(client => read(client, { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query })),

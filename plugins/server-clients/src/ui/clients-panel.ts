@@ -6,6 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
+import { waitUntilVisible } from '@notrecode/web-plugin/visibility'
 import { Clock, Duration, Effect, Option, Schema } from 'effect'
 import { type ClientSession, clientsDisconnect, clientsRevoke, ClientsView, HistorySession, serverClients, serverHistory } from '../contracts.ts'
 import { age, plural, refusalOf, threadsOf } from './session-words.ts'
@@ -56,6 +57,7 @@ export class LoadLive extends Command.Service<LoadLive>()('server-clients-panel/
 
       return ({ delayMillis }: { readonly delayMillis: number }) =>
         Effect.sleep(Duration.millis(delayMillis)).pipe(
+          Effect.andThen(waitUntilVisible),
           Effect.andThen(client.invoke(serverClients, {})),
           Effect.flatMap(view => Effect.map(Clock.currentTimeMillis, now => ClientsPanelMessage.Seen({ view, now }))),
           Effect.match({ onSuccess: seen => seen, onFailure: error => ClientsPanelMessage.Failed({ message: failureOf(error) }) }),

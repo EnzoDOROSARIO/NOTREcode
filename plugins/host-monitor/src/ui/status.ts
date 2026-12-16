@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { visibleTick } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { type HostMetrics, hostMetrics } from '../contracts.ts'
 import { HostFormat } from './format.ts'
@@ -95,7 +96,7 @@ class ReadHost extends Command.Service<ReadHost>()('host-monitor-status/ReadHost
           const [metrics, meters] = yield* Effect.all([
             client.invoke(hostMetrics, {}),
             // Read by id, so the item needs no dependency on the config plugin; a server without it keeps the default.
-            client.invokeById('config.get', { key: metersKey }).pipe(
+            client.invokeById('config.get', { key: metersKey }, { readOnly: true }).pipe(
               Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
               Effect.map(found => found.settings[0]?.value === true),
               Effect.orElseSucceed(() => metersByDefault),
@@ -176,7 +177,7 @@ const make = (metric: Metric) =>
       Loaded: ($, { reading, meters }) => $.evolve({ reading, meters, inFlight: false }),
       Pressed: $ => $.emit(IslandEvents.OpenPanel({ kind: 'host', params: {} })),
     },
-    subscriptions: () => [Subscription.make('tick', Stream.tick(readEvery).pipe(Stream.map(() => Message.Ticked())))],
+    subscriptions: () => [Subscription.make('tick', visibleTick(readEvery).pipe(Stream.map(() => Message.Ticked())))],
     view: (h, model) => {
       const reading = model.reading
       if (reading === null) return h.span([])

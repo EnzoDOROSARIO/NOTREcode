@@ -70,6 +70,7 @@
     "./composer-answers": "./src/composer-answers.ts",
     "./compact-age": "./src/compact-age.ts",
     "./query-answers": "./src/query-answers.ts",
+    "./visibility": "./src/visibility.ts",
     "./change-signals": "./src/change-signals.ts",
     "./status-item": "./src/status-item.ts",
     "./folder-picker": "./src/folder-picker.ts",

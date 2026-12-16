@@ -4,6 +4,7 @@ import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
+import { waitUntilVisible } from '@notrecode/web-plugin/visibility'
 import { Clock, Duration, Effect, Schema } from 'effect'
 import { type ClientSession, clientsRename, ClientsView, serverClients } from '../contracts.ts'
 import { age, type HeldThread, plural, refusalOf, threadsOf } from './session-words.ts'
@@ -18,6 +19,8 @@ import { age, type HeldThread, plural, refusalOf, threadsOf } from './session-wo
 
 /** How often the chip asks while a session could connect: one in-memory query on the server, no per-call cost. */
 const pollMillis = 3_000
+/** While nothing remote is connected and no turn runs, the chip is hidden and asks less often. */
+const idlePollMillis = 10_000
 /** Any failure but a denial: asking again slowly beats going quiet on a server that was restarting. */
 const retryMillis = 15_000
 
@@ -50,6 +53,7 @@ export class PollClients extends Command.Service<PollClients>()('server-clients-
 
       return ({ delayMillis }: { readonly delayMillis: number }) =>
         Effect.sleep(Duration.millis(delayMillis)).pipe(
+          Effect.andThen(waitUntilVisible),
           Effect.andThen(client.invoke(serverClients, {})),
           Effect.flatMap(view => Effect.map(Clock.currentTimeMillis, now => ClientsChipMessage.Seen({ view, now }))),
           Effect.match({ onSuccess: seen => seen, onFailure: error => ClientsChipMessage.Failed({ denied: isNotExposed(error) }) }),
@@ -270,7 +274,7 @@ export const ClientsChipNoDeps = ClientsChipDef.make({
       if (!view.serving) return $.set({ ...closed($.model), view: null, now, blocked: true })
       // Nothing remote and nothing running is not news in the status bar: the chip hides and keeps asking.
       const visible = view.remote > 0 || view.activeTurns > 0
-      return $.evolve({ view: visible ? view : null, now }).run(PollClients.make({ delayMillis: pollMillis }))
+      return $.evolve({ view: visible ? view : null, now }).run(PollClients.make({ delayMillis: visible ? pollMillis : idlePollMillis }))
     },
     Failed: ($, { denied }) =>
       denied

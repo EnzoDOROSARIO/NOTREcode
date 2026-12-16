@@ -95,13 +95,14 @@ describe('the connected-clients chip', () => {
     s.resolve(PollClients, ClientsChipMessage.Seen({ view: view({ clients: [session({ id: 'page', remote: false, remoteAddress: '127.0.0.1' })] }), now }))
     s.expect(hidden).toExist()
     s.expect(chip).toBeAbsent()
-    s.expectHas(PollClients.make({ delayMillis: 3_000 }))
+    s.expectHas(PollClients.make({ delayMillis: 10_000 }))
   })
 
   it('says "2 remote clients · 1 turn running" and names every session on its tip', () => {
     const s = HtmlScene.start(ClientsChipNoDeps, {})
     s.resolve(PollClients, ClientsChipMessage.Seen({ view: busy, now }))
     s.expect(chip).toHaveText('2 remote clients · 1 turn running')
+    s.expectHas(PollClients.make({ delayMillis: 3_000 }))
     s.expect(Locator.attr('id', 'server-clients-chip')).toHaveAttribute(
       'data-tip',
       'NOTREcode web on mac-studio, notre on worker-a, NOTREcode web on 127.0.0.1',
