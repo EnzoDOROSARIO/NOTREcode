@@ -35,6 +35,7 @@ import { agentRunDomain } from './contributions/agent-run.ts'
 import { agentsDomain } from './contributions/agents.ts'
 import { inventoryDomain } from './contributions/inventory.ts'
 import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
+import { backgroundStepFailed } from './background-step-failed.ts'
 import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
 import { runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
@@ -306,10 +307,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length }
           yield* kernel
             .invoke(runsStart, { kind: backgroundKind, runId: backgroundRunIdOf(work), input: work, threadId: work.threadId })
-            .pipe(Effect.catchCause(cause => Effect.logDebug('the background-work run was not started', { cause })))
+            .pipe(Effect.catchCause(backgroundStepFailed({ step: 'start', kind: backgroundKind, work })))
           const settled = kernel
             .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work) })
-            .pipe(Effect.catchCause(cause => Effect.logDebug('the background-work run was not settled', { cause })))
+            .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
           const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
           const reported = Option.isNone(record)
             ? Option.none()
