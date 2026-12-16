@@ -5,11 +5,11 @@ import { Console, DateTime, Effect, FileSystem, Option, Path, Runtime, Schema, S
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../gate-cache/cache.ts'
-import { WorkspaceGraph } from '../workspace-cycles/cycles.ts'
 import { expandInclude, plan } from './affected.ts'
 import { typecheckInputs } from './inputs.ts'
 import { checkersOverride, defaultCheckerCount } from './limits.ts'
 import { MachineLock } from './machine-lock.ts'
+import { packageScopes, resolvePackageTokens } from './packages.ts'
 
 /**
  * `node --run typecheck`: typecheck what a change can affect, with a bounded amount of memory, and skip the run when
@@ -25,14 +25,16 @@ import { MachineLock } from './machine-lock.ts'
  */
 
 const usage = [
-  'node tooling/typecheck/main.ts [--all] [--include <dir>...] [--no-cache] [-- <tsrs flags>]',
+  'node tooling/typecheck/main.ts [--all] [--include <dir>...] [--no-cache] [<pkg>...] [-- <tsrs flags>]',
   '',
   '`node --run typecheck`: typecheck the packages a change can reach, plus the incremental state tsrs keeps for them.',
+  '`node --run typecheck -- <pkg>`: typecheck one workspace package (full name, short name or directory).',
   '`node --run typecheck:all`: typecheck the whole repository, as CI and `node --run land` do.',
   '',
   '--all        typecheck the whole repository',
   '--include    typecheck these repo-relative directories (comma separated), as the result cache names the units that moved',
   '--no-cache   run tsrs even when no input changed',
+  '<pkg>...     workspace package name (@notrecode/acp), short name (acp) or directory (plugins/a)',
   '-- <flags>   pass everything after -- to tsrs, over the whole repository, uncached',
   '',
   'Environment:',
@@ -103,25 +105,6 @@ const changedFilesOf = Effect.fn('changed files of')(function* (options: { reado
 
   const names = [...Option.getOrElse(tracked, () => '').split('\u0000'), ...Option.getOrElse(untracked, () => '').split('\u0000')]
   return [...new Set(names.filter(name => name !== ''))].toSorted()
-})
-
-/** The workspace packages, their repo-relative directories and their workspace dependencies. */
-const packageScopesOf = Effect.fn('package scopes of')(function* (root: string) {
-  const path = yield* Path.Path
-  const manifests = yield* WorkspaceGraph.load(root)
-
-  const edges = WorkspaceGraph.edges(manifests)
-  return manifests.flatMap(manifest =>
-    manifest.name === undefined
-      ? []
-      : [
-          {
-            name: manifest.name,
-            directory: path.relative(root, manifest.directory).split(path.sep).join('/'),
-            dependencies: edges.filter(edge => edge.from === manifest.name).map(edge => edge.to),
-          },
-        ],
-  )
 })
 
 /** A short stable name for one scope: the generated config and its incremental state are named after it. */
@@ -238,6 +221,8 @@ interface Arguments {
   readonly noCache: boolean
   /** Repo-relative directories to check, when the result cache decided which units moved. */
   readonly include: ReadonlyArray<string> | undefined
+  /** Workspace package tokens named after `--` (`node --run typecheck -- <pkg>`). */
+  readonly packages: ReadonlyArray<string>
   readonly extra: ReadonlyArray<string>
 }
 
@@ -246,27 +231,34 @@ const flags = new Set(['--all', '--no-cache'])
 const parse = (args: ReadonlyArray<string>): Effect.Effect<Arguments, UsageError> => {
   const separator = args.indexOf('--')
   const head = separator === -1 ? args : args.slice(0, separator)
-  const positional: Array<string> = []
+  const include: Array<string> = []
+  const packages: Array<string> = []
   for (let index = 0; index < head.length; index += 1) {
     const arg = head[index] ?? ''
     if (arg === '--include') {
       const value = head[index + 1]
       if (value === undefined) return Effect.fail(new UsageError({ message: '--include needs at least one directory', hint: usage }))
-      positional.push(...value.split(',').filter(entry => entry !== ''))
+      include.push(...value.split(',').filter(entry => entry !== ''))
       index += 1
     } else if (arg.startsWith('--include='))
-      positional.push(
+      include.push(
         ...arg
           .slice('--include='.length)
           .split(',')
           .filter(entry => entry !== ''),
       )
-    else if (!flags.has(arg)) return Effect.fail(new UsageError({ message: `unknown argument ${arg}`, hint: usage }))
+    else if (flags.has(arg)) continue
+    else if (arg.startsWith('-')) return Effect.fail(new UsageError({ message: `unknown argument ${arg}`, hint: usage }))
+    else packages.push(arg)
   }
+  const all = head.includes('--all')
+  if (all && (include.length > 0 || packages.length > 0)) return Effect.fail(new UsageError({ message: '--all takes no package or --include', hint: usage }))
+  if (include.length > 0 && packages.length > 0) return Effect.fail(new UsageError({ message: '--include takes no package name', hint: usage }))
   return Effect.succeed({
-    all: head.includes('--all'),
+    all,
     noCache: head.includes('--no-cache'),
-    include: positional.length === 0 ? undefined : positional,
+    include: include.length === 0 ? undefined : include,
+    packages,
     extra: separator === -1 ? [] : args.slice(separator + 1),
   })
 }
@@ -288,36 +280,46 @@ const program = Effect.gen(function* () {
   const text = yield* fs.readFileString(path.join(root, 'tsconfig.json'))
   const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ include: Schema.Array(Schema.String) })))(text)
 
-  const scoped = options.all
-    ? undefined
-    : options.include === undefined
-      ? yield* Effect.gen(function* () {
-          const base = yield* baseOf({ root, configured: env['NOTRECODE_TYPECHECK_BASE'] })
-          if (Option.isNone(base))
-            return { mode: 'all' as const, reason: 'no revision to compare against (git merge-base origin/main, main)', packages: [], include: [] }
-          const changed = yield* changedFilesOf({ root, base: base.value })
-          const packages = yield* packageScopesOf(root)
-          const include = yield* expandInclude({ root, include: config.include })
+  const scoped = yield* Effect.gen(function* () {
+    if (options.all) return undefined
+    if (options.include !== undefined) {
+      // The result cache names the units that moved; a directory it names that is not there would check nothing.
+      for (const directory of options.include ?? []) {
+        const resolved = path.resolve(root, directory)
+        const inside = resolved === root || resolved.startsWith(`${root}${path.sep}`)
+        const info = yield* fs.stat(resolved).pipe(Effect.orElseSucceed((): { readonly type: string } | undefined => undefined))
+        if (!inside || info?.type !== 'Directory')
+          return yield* new UsageError({ message: `--include ${directory} is not a directory inside this checkout`, hint: usage })
+      }
 
-          return plan({ changed, packages, include })
-        })
-      : yield* Effect.gen(function* () {
-          // The result cache names the units that moved; a directory it names that is not there would check nothing.
-          for (const directory of options.include ?? []) {
-            const resolved = path.resolve(root, directory)
-            const inside = resolved === root || resolved.startsWith(`${root}${path.sep}`)
-            const info = yield* fs.stat(resolved).pipe(Effect.orElseSucceed((): { readonly type: string } | undefined => undefined))
-            if (!inside || info?.type !== 'Directory')
-              return yield* new UsageError({ message: `--include ${directory} is not a directory inside this checkout`, hint: usage })
-          }
+      return {
+        mode: 'affected' as const,
+        reason: `--include names ${options.include?.length ?? 0} unit directories`,
+        packages: [],
+        include: [...(options.include ?? [])],
+      }
+    }
+    if (options.packages.length > 0) {
+      const packages = yield* packageScopes(root)
+      const include = yield* expandInclude({ root, include: config.include })
+      const selected = resolvePackageTokens({ tokens: options.packages, packages, include })
+      if (selected._tag === 'Invalid') return yield* new UsageError({ message: selected.message, hint: `${selected.hint}\n\n${usage}` })
+      return {
+        mode: 'package' as const,
+        reason: selected.selection.packages.map(pkg => pkg.name).join(', '),
+        packages: selected.selection.packages.map(pkg => pkg.name),
+        include: selected.selection.include,
+      }
+    }
+    const base = yield* baseOf({ root, configured: env['NOTRECODE_TYPECHECK_BASE'] })
+    if (Option.isNone(base))
+      return { mode: 'all' as const, reason: 'no revision to compare against (git merge-base origin/main, main)', packages: [], include: [] }
+    const changed = yield* changedFilesOf({ root, base: base.value })
+    const packages = yield* packageScopes(root)
+    const include = yield* expandInclude({ root, include: config.include })
 
-          return {
-            mode: 'affected' as const,
-            reason: `--include names ${options.include?.length ?? 0} unit directories`,
-            packages: [],
-            include: [...(options.include ?? [])],
-          }
-        })
+    return plan({ changed, packages, include })
+  })
 
   const chosen = scoped ?? { mode: 'all' as const, reason: '', packages: [], include: [] }
   if (chosen.mode === 'none') {
@@ -326,12 +328,13 @@ const program = Effect.gen(function* () {
   }
   if (options.all) yield* Console.log('typecheck: whole repository (--all)')
   else if (chosen.mode === 'all') yield* Console.log(`typecheck: whole repository (${chosen.reason})`)
+  else if (chosen.mode === 'package') yield* Console.log(`typecheck: package ${chosen.reason}: ${chosen.include.join(', ')}`)
   else yield* Console.log(`typecheck: affected (${chosen.reason}): ${chosen.packages.join(', ')}`)
 
   const store = yield* storeOf(root)
-  const name = chosen.mode === 'affected' ? yield* scopeNameOf(chosen.include) : 'all'
-  const configPath = chosen.mode === 'affected' ? yield* writeScopedConfig({ root, include: chosen.include, ambient: config.include, name }) : 'tsconfig.json'
-  const buildInfo = path.join(store, `${name}.tsbuildinfo`)
+  const scope = chosen.mode === 'all' ? 'all' : yield* scopeNameOf(chosen.include)
+  const configPath = chosen.mode === 'all' ? 'tsconfig.json' : yield* writeScopedConfig({ root, include: chosen.include, ambient: config.include, name: scope })
+  const buildInfo = path.join(store, `${scope}.tsbuildinfo`)
   if (options.extra.length > 0) {
     yield* typecheck({ root, config: configPath, buildInfo, checkers, extra: options.extra })
     return
@@ -340,7 +343,7 @@ const program = Effect.gen(function* () {
     scope: {
       gate: 'typecheck',
       root,
-      globs: typecheckInputs(chosen.mode === 'affected' ? chosen.include : config.include),
+      globs: typecheckInputs(chosen.mode === 'all' ? config.include : chosen.include),
       noCache: options.noCache,
     },
     run: typecheck({ root, config: configPath, buildInfo, checkers, extra: [] }),

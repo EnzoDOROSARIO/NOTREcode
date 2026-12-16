@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Path } from 'effect'
+import { ownerOf } from './scope.ts'
 
 /**
  * Which packages a typecheck run has to cover.
@@ -45,15 +46,6 @@ const all = (reason: string): TypecheckPlan => ({ mode: 'all', reason, packages:
 
 /** Files no TypeScript program imports or resolves: prose, pictures, plain text, recorded output, shell scripts. */
 const unread = /\.(md|mdx|png|jpe?g|gif|webp|avif|svg|txt|log|sh|bash|zsh)$/iu
-
-const isInside = (file: string, directory: string): boolean => file === directory || file.startsWith(`${directory}/`)
-
-/** The package a file belongs to: the deepest package directory above it, so a test package owns its own files. */
-const ownerOf = (file: string, packages: ReadonlyArray<PackageScope>): PackageScope | undefined =>
-  packages.reduce<PackageScope | undefined>(
-    (best, candidate) => (isInside(file, candidate.directory) && (best === undefined || candidate.directory.length > best.directory.length) ? candidate : best),
-    undefined,
-  )
 
 /** The reverse of the workspace graph: for each package, the packages that depend on it. */
 const dependentsOf = (packages: ReadonlyArray<PackageScope>): Map<string, ReadonlyArray<string>> => {
