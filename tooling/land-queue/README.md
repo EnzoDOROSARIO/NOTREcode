@@ -244,7 +244,7 @@ A refused gate costs a full landing slot (374 of 620 gate-minutes on 2026-12-07)
 gated on an idle lander first, never on the live one:
 
 ```sh
-tooling/land-queue/precheck.sh <branch>...   # the same stage, derived preflight, selected checks and tree guards
+node tooling/preflight/precheck.ts <branch>...   # the same stage, derived preflight, selected checks and tree guards
 ```
 
 It picks the first candidate of `landq.conf` whose `/tmp/land-git.lock` is free, in the queue's own order
