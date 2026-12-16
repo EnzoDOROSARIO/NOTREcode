@@ -57,7 +57,10 @@ Pick the surface by the proposal's `target`:
 | `skill`      | `.agents/skills/<name>/SKILL.md` + `references/` | the skill's own verify block runs green      |
 | `config`     | the plugin's options Schema default              | a test that reads the default                |
 | `test`       | `plugins/<name>/test/*.test.ts`                  | fails before the fix, passes after           |
-| `plugin-fix` | `plugins/<name>/src` (operation, contribution)   | regression test + `pnpm exec vitest run`     |
+| `plugin-fix` | `plugins/<name>/src` (operation, contribution)   | regression test + its test file green        |
+
+On the M4 orchestrator, run a vitest proof through the fleet (`node --run test:remote -- unit <files>`, AGENTS.md
+§Toolchain 12), never a local vitest batch; a single scoped test file is the only local exception.
 
 `notre ops run improve.apply '{"id":"<id>","confirm":true}'` writes a patch proposal (through `fs.applyPatch`, so approvals apply) or
 marks a patch-less one `accepted`. Writes land in the working copy: `jj diff` shows them, `jj restore <paths>` undoes

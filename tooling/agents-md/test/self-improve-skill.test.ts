@@ -23,4 +23,15 @@ describe('the self-improve skill docs', () => {
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('send an orchestrator proof through the fleet, never a local vitest run', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '../../..')
+      const text = yield* fs.readFileString(path.join(root, '.agents/skills/self-improve/SKILL.md'))
+      assert.notInclude(text, 'pnpm exec vitest run', 'the skill names the fleet proof instead of a local vitest batch')
+      assert.include(text, 'node --run test:remote', 'the skill names the fleet command for the M4 orchestrator')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
