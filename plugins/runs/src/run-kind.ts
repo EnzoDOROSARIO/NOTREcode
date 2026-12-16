@@ -12,6 +12,7 @@ interface KindInfoFields {
   timeoutMillis?: number
   startOperation?: string | null
   ownerOnly?: boolean
+  repinOnDrift?: boolean
 }
 
 /** The `runs.kinds` entry of a kind: only the fields it set, so an absent timeout stays absent. */
@@ -22,12 +23,14 @@ const kindInfo = (definition: {
   readonly timeout?: Duration.Input
   readonly startOperation?: string | null
   readonly ownerOnly?: boolean
+  readonly repinOnDrift?: boolean
 }): typeof RunKindInfo.Type => {
   const info: KindInfoFields = { kind: definition.kind, description: definition.description }
   if (definition.compensateOn !== undefined) info.compensateOn = [...definition.compensateOn]
   if (definition.timeout !== undefined) info.timeoutMillis = Duration.toMillis(Duration.fromInputUnsafe(definition.timeout))
   if (definition.startOperation !== undefined) info.startOperation = definition.startOperation
   if (definition.ownerOnly === true) info.ownerOnly = true
+  if (definition.repinOnDrift === true) info.repinOnDrift = true
   return info
 }
 
@@ -62,6 +65,12 @@ export const runKind = <I, O, E>(definition: {
    * granted `runs.start` and the start operation.
    */
   readonly ownerOnly?: boolean
+  /**
+   * Recovery after a restart continues a stranded run of this kind on the current plugins even when a plugin it pinned
+   * is gone, instead of failing it with the `runs retry --re-pin` command. Declare it only for a kind whose body does
+   * not depend on the code it started on, such as a wait for an event the current plugins still deliver.
+   */
+  readonly repinOnDrift?: boolean
   /** Default run timeout; `runs.start { timeoutMillis }` overrides it. A run past it is cancelled. */
   readonly timeout?: Duration.Input
   readonly run: (input: I) => Effect.Effect<O, E, RunScope | Kernel>

@@ -886,6 +886,14 @@ const makeEngine = (options: {
 
   const advanced = (run: RunSummary): Advanced => ({ _tag: 'Advanced', run })
 
+  /** Read on the current plugins: a re-pinned run continues on them, so their declaration of the kind is the one that counts. */
+  const repinsOnDrift = (kind: string) =>
+    Effect.gen(function* () {
+      const kinds = yield* (yield* Kernel).invoke(runsKinds, {})
+
+      return kinds.find(entry => entry.kind === kind)?.repinOnDrift === true
+    })
+
   /**
    * Keeps the claim's lease live while this process drives; stops once a newer claim superseded it. A beat that fails
    * (another process held SQLite's write lock past the busy timeout) is retried at the next one: ending here let the
@@ -968,15 +976,21 @@ const makeEngine = (options: {
           return advanced(summary(yielded))
         }
       }
-      if (Option.isSome(drift) && drift.value.removed.length > 0) {
+      const pluginsGone = Option.isSome(drift) && drift.value.removed.length > 0 ? drift.value.removed : []
+      const repinsItself = pluginsGone.length > 0 && (yield* repinsOnDrift(row.kind))
+      if (pluginsGone.length > 0 && !repinsItself) {
         if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
-        yield* cursor.transition({ type: 'fail', reason: pluginsGoneReason({ runId, removed: drift.value.removed }) })
+        yield* cursor.transition({ type: 'fail', reason: pluginsGoneReason({ runId, removed: pluginsGone }) })
         const stopped = yield* load(runId)
         yield* afterSettled(stopped, epoch, pinOf(row))
         yield* settlePin(stopped)
         return { _tag: 'Capped', run: summary(stopped) } satisfies Advanced
       }
-      if (Option.isSome(drift)) yield* Effect.logInfo(`run ${runId} continues on this server's plugins: the generation it pinned is not loaded here`)
+      if (repinsItself)
+        yield* Effect.logInfo(`run ${runId} re-pinned on this server's plugins: its kind ${row.kind} declares repinOnDrift`).pipe(
+          Effect.annotateLogs({ event: 'runs.recover.repinned', runId, kind: row.kind, removed: pluginsGone.join(', ') }),
+        )
+      else if (Option.isSome(drift)) yield* Effect.logInfo(`run ${runId} continues on this server's plugins: the generation it pinned is not loaded here`)
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
       // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
       if (request.redrive === true && !handedOver) {

@@ -509,6 +509,8 @@ export const RunKindInfo = Schema.Struct({
   startOperation: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** `true`: only the installation owner starts, resumes, retries or spawns this kind; no grant covers it. */
   ownerOnly: Schema.optionalKey(Schema.Boolean),
+  /** `true`: recovery continues a stranded run of this kind on the current plugins even when a plugin it pinned is gone. */
+  repinOnDrift: Schema.optionalKey(Schema.Boolean),
 })
 
 export const runsKinds = defineOperation({
@@ -546,7 +548,7 @@ export const runsRecover = defineOperation({
   id: 'runs.recover',
   kind: 'mutation',
   description:
-    "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Bounded: each restart counts against the run's `maxRedrives` (default 3), and a run past it is failed with `runs.get`'s reason naming `notre runs retry`, instead of being redriven forever. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). A stranded run whose pinned generation this process never loaded (a restart onto a new build) continues on the current plugins, and fails with `runs.retry --re-pin` as its reason when a plugin it pinned is gone. Runs only when the user asked.",
+    "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Bounded: each restart counts against the run's `maxRedrives` (default 3), and a run past it is failed with `runs.get`'s reason naming `notre runs retry`, instead of being redriven forever. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). A stranded run whose pinned generation this process never loaded (a restart onto a new build) continues on the current plugins, and fails with `runs.retry --re-pin` as its reason when a plugin it pinned is gone, unless its kind declares `repinOnDrift`. Runs only when the user asked.",
   input: Schema.Struct({ concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))) }),
   output: RecoveryReport,
   error: RunError,

@@ -38,6 +38,8 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
     // Spends nothing: it only waits for the session this runtime already runs.
     startOperation: null,
     ownerOnly: true,
+    // It only waits for an event the current runtime still delivers, so a restart onto other plugins continues it.
+    repinOnDrift: true,
     run: work =>
       sources
         .awaitEvent(backgroundEventOf(work), {

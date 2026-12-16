@@ -1,12 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { activity, runKind } from '../src/authoring.ts'
 import { runsDriving, runsGet, runsHandover, runsRecover, runsStart } from '../src/index.ts'
-import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
+import { fileLines, fixtureAppend, LinesInput, platform, restart, scratch } from './fixtures.ts'
 
 /** The appended lines without the idempotency key each one carries. */
 const written = (file: string) => Effect.map(fileLines(file), all => all.map(line => line.split('\t').at(-1) ?? ''))
@@ -51,6 +53,34 @@ const nextBuildOf = <R>(plugin: Plugin<R>): Plugin<R> => ({
       output: Schema.Struct({}),
     }),
   ],
+})
+
+/**
+ * A kind that declares `repinOnDrift`: like a background-task watcher, nothing it does depends on the plugins it pinned,
+ * so recovery continues it on the current plugins even when one it pinned is gone.
+ */
+const repinningPlugin = definePlugin({
+  id: 'fixture-repinning',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'fixture.repinning',
+      description: 'Appends lines to a file; safe to continue on the current plugins.',
+      input: LinesInput,
+      output: Schema.Struct({}),
+      startOperation: null,
+      repinOnDrift: true,
+      run: input =>
+        Effect.forEach(
+          input.lines,
+          line =>
+            activity(`line:${line}`, ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line, idempotencyKey }), {
+              output: Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.String }),
+            }),
+          { discard: true },
+        ).pipe(Effect.as({})),
+    }),
+  ),
 })
 
 /**
@@ -264,6 +294,45 @@ describe('runs.handover: a draining server hands its runs over at the next step'
             assert.include(run.reason ?? '', 'gate@1.0.0')
             assert.include(run.reason ?? '', 'notre runs retry run-1 --re-pin')
             assert.deepStrictEqual(yield* written(file), ['A', 'B'], 'nothing ran on plugins the run did not pin')
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  /**
+   * 2026-12-16: a restart onto a build without the sessions plugins failed 13 background-task watcher runs with the
+   * re-pin command, and each completed at once when retried with `--re-pin`. A kind that declares it safe re-pins itself.
+   */
+  it.live('a successor without a plugin the run pinned continues a kind that declares repinOnDrift on its own plugins', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin, repinningPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(
+              session.kernel.invoke(runsStart, { kind: 'fixture.repinning', input: { path: file, lines: ['A', 'B', 'C'] }, runId: 'run-1' }),
+            )
+            yield* held.reached
+            yield* session.kernel.invoke(runsHandover, {})
+            yield* held.release
+            assert.strictEqual((yield* Fiber.join(started)).state, 'running')
+          }),
+      })
+      yield* restart({
+        db,
+        plugins: [repinningPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const report = yield* session.kernel.invoke(runsRecover, {})
+            assert.deepStrictEqual(report.failed, [])
+            assert.deepStrictEqual(
+              report.resumed.map(run => [run.runId, run.state]),
+              [['run-1', 'completed']],
+            )
+            assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'])
           }),
       })
     }).pipe(Effect.scoped, Effect.provide(platform)),
