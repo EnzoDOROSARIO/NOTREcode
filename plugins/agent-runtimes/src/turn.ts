@@ -706,6 +706,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * that launch at work again, found through the agent id its launch answered with.
      */
     const subagentThreads = new Map<string, string>()
+    const startedByLaunch = new Map<string, { readonly name: string | null; readonly model: string | null }>()
     const toolInputs = new Map<string, { readonly tool: string; readonly input: SubagentJson }>()
     const launchByAgent = new Map<string, string>()
     const noteCall = (callId: string, tool: string, value: SubagentJson) => toolInputs.set(callId, { tool, input: value })
@@ -918,20 +919,24 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'ToolResult') noteResult(event.callId, event.output)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
         }
-        // Each subagent's own thread: made the first time it reports (this message names it), then given what it did.
+        // Each subagent's own thread: made the first time it has something to say (this message names it), then given
+        // what it did. An event with no part (a start with no task, a background command, an end) opens no thread.
         const mirrored = new Map<string, Array<MessagePart>>()
         if (live)
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const event of events) {
             if (event._tag !== 'Subagent') continue
             const launch = launchOf(event.parent)
-            const child = yield* subagentThread(launch, event.activity._tag === 'Started' ? event.activity : null).pipe(
+            if (event.activity._tag === 'Started') startedByLaunch.set(launch, { name: event.activity.name, model: event.activity.model })
+            const own = SubagentThreads.partsOf(event.activity, toolInputs.get(launch)?.input)
+            if (own.length === 0) continue
+            const child = yield* subagentThread(launch, startedByLaunch.get(launch) ?? null).pipe(
               Effect.catchCause(cause => Effect.as(Effect.logWarning('a subagent could not get a thread of its own', { cause }), null)),
             )
             if (child === null) continue
+            startedByLaunch.delete(launch)
             if (child.made) parts.push({ _tag: 'Extension', kind: subagentThreadPartKind, data: { parent: launch, threadId: child.threadId } })
-            const own = SubagentThreads.partsOf(event.activity, toolInputs.get(launch)?.input)
-            if (own.length > 0) mirrored.set(child.threadId, [...(mirrored.get(child.threadId) ?? []), ...own])
+            mirrored.set(child.threadId, [...(mirrored.get(child.threadId) ?? []), ...own])
           }
         if (parts.length > 0) {
           yield* Ref.update(produced, count => count + 1)
