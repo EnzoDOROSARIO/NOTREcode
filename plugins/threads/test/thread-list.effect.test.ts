@@ -109,7 +109,16 @@ const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     if (options.facts === 'read')
-      s.subscription(Subscription.keyOf('facts', [threads.map(each => each.id).join(','), 0]), ThreadListMessage.LoadedFacts({ facts: [] }))
+      s.subscription(
+        Subscription.keyOf('facts', [
+          threads
+            .map(each => each.id)
+            .sort()
+            .join(','),
+          0,
+        ]),
+        ThreadListMessage.LoadedFacts({ facts: [] }),
+      )
     return s
   })
 
@@ -330,6 +339,38 @@ describe('the thread list tells the shell what was picked', () => {
     }),
   )
 
+  // 2026-12-16: every message in any thread sent the page back to threads.list; the watch feed carries the change itself.
+  it.effect('a threads.watch event updates, removes or adds its row in place and never re-reads the page', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3), thread('b', 2)])
+      const renamed = { ...thread('b', 9), title: 'Renamed' }
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: renamed } }))
+        .expectNone()
+        .check(current => {
+          assert.deepStrictEqual(
+            current.model.threads.find(row => row.id === 'b'),
+            renamed,
+          )
+        })
+        .subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'a' } }))
+        .expectNone()
+        .check(current => {
+          assert.deepStrictEqual(
+            current.model.threads.map(row => row.id),
+            ['b'],
+          )
+        })
+        .subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 10) } }))
+        .expectNone()
+        .check(current => {
+          assert.deepStrictEqual(
+            current.model.threads.map(row => row.id),
+            ['new', 'b'],
+          )
+        })
+    }),
+  )
+
   it.effect("a project's + starts a thread in that folder; Add project groups by project; Remove forgets the folder only", () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
@@ -465,7 +506,7 @@ describe('the thread list empty drafts', () => {
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.subscription(
-        Subscription.keyOf('facts', ['running,answered,draft', 0]),
+        Subscription.keyOf('facts', ['answered,draft,running', 0]),
         ThreadListMessage.LoadedFacts({
           facts: [{ ...fact('running', false, true), state: 'working', activity: 'Thinking' }, fact('answered', false), fact('draft', false, true)],
         }),
@@ -543,7 +584,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('quiet', 1), thread('works', 2), thread('fresh', 3)])
       s.subscription(
-        Subscription.keyOf('facts', ['quiet,works,fresh', 0]),
+        Subscription.keyOf('facts', ['fresh,quiet,works', 0]),
         ThreadListMessage.LoadedFacts({
           facts: [{ ...fact('quiet', false), settled: true }, { ...fact('works', false), state: 'working', activity: 'Thinking' }, fact('fresh', false)],
         }),
@@ -563,7 +604,13 @@ describe('the thread list empty drafts', () => {
       const threads = [...recent, thread('old-settled', 2), thread('old-sub', 1)]
       const s = yield* loadedScene(threads, { facts: 'pending' })
       s.subscription(
-        Subscription.keyOf('facts', [threads.map(each => each.id).join(','), 0]),
+        Subscription.keyOf('facts', [
+          threads
+            .map(each => each.id)
+            .sort()
+            .join(','),
+          0,
+        ]),
         ThreadListMessage.LoadedFacts({
           facts: [
             ...recent.map(each => fact(each.id, false)),
@@ -585,7 +632,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('broke', 2), thread('quiet', 1), thread('handled', 3)])
       s.subscription(
-        Subscription.keyOf('facts', ['broke,quiet,handled', 0]),
+        Subscription.keyOf('facts', ['broke,handled,quiet', 0]),
         ThreadListMessage.LoadedFacts({
           facts: [{ ...fact('broke', false), state: 'failed' }, fact('quiet', false), { ...fact('handled', false), state: 'failed', done: true }],
         }),
@@ -678,7 +725,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('works', 2), thread('quiet', 1)])
       s.subscription(
-        Subscription.keyOf('facts', ['works,quiet', 0]),
+        Subscription.keyOf('facts', ['quiet,works', 0]),
         ThreadListMessage.LoadedFacts({ facts: [{ ...fact('works', false), state: 'working', activity: 'Thinking' }, fact('quiet', false)] }),
       )
       // 52 threads: 2 loaded rows, 17 done, 3 failed, and 30 subagents and empty drafts drawn in no section.
@@ -1152,7 +1199,7 @@ describe('the thread list remembers what was folded on this device', () => {
         fact('quiet', false),
       ]
       const first = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('quiet', 1)])
-      first.subscription(Subscription.keyOf('facts', ['lead,sub,quiet', 0]), ThreadListMessage.LoadedFacts({ facts }))
+      first.subscription(Subscription.keyOf('facts', ['lead,quiet,sub', 0]), ThreadListMessage.LoadedFacts({ facts }))
       first.click(Locator.attr('id', 'section-idle'))
       const folded = RememberListFolds.make({ folds: { collapsed: ['section:idle'], expandedParents: [] } })
       first.expectExact(folded).resolve(RememberListFolds, Component.noop)
@@ -1163,7 +1210,7 @@ describe('the thread list remembers what was folded on this device', () => {
       yield* opened.effect
 
       const reloaded = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('quiet', 1)])
-      reloaded.subscription(Subscription.keyOf('facts', ['lead,sub,quiet', 0]), ThreadListMessage.LoadedFacts({ facts }))
+      reloaded.subscription(Subscription.keyOf('facts', ['lead,quiet,sub', 0]), ThreadListMessage.LoadedFacts({ facts }))
       reloaded.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('aria-expanded', 'false'))).toExist()
       reloaded.expect(Locator.attr('data-thread', 'quiet')).toBeAbsent()
       reloaded.expect(Locator.attr('data-thread', 'sub')).toExist()

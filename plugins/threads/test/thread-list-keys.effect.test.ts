@@ -3,8 +3,8 @@ import type { Thread } from '../src/contracts.ts'
 import { HtmlCommand } from '@effect/ui/html'
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
@@ -85,6 +85,32 @@ describe('the thread list is one Tab stop', () => {
         .emitted(IslandEvents.PressedSource({ kind: 'thread', params: { threadId: 'c' }, title: 'c', x: 0, y: 0 }))
         .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'c', title: 'c', preview: true } }))
       expectStop(s, 'c')
+    }),
+  )
+
+  // 2026-12-16: every message moved a thread to the top of the list and re-read the facts of all rows with it.
+  it.effect('a refreshed page that only reorders its rows keeps the same facts subscription', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ThreadListNoDeps, {})
+      s.resolve(
+        LoadThreadsPage,
+        ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }),
+      )
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      const factsKey = s.subscriptions.find(key => key.startsWith('facts:'))
+      assert.strictEqual(factsKey, Subscription.keyOf('facts', ['a,b,c', 0]))
+      s.send(ThreadListMessage.Refresh())
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('c', 5), thread('a', 3), thread('b', 2)], next: null, append: false, empty: [], refresh: true }),
+        )
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.strictEqual(
+        s.subscriptions.find(key => key.startsWith('facts:')),
+        factsKey,
+        'the same rows in another order are the same facts',
+      )
     }),
   )
 })

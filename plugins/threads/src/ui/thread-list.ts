@@ -7,6 +7,7 @@ import { Button, Combobox, Menu, MenuTrigger } from '@effect/ui-kit'
 import {
   Thread,
   ThreadSearchHit,
+  ThreadsEvent,
   threadsArchive,
   threadsFork,
   threadsList,
@@ -166,14 +167,19 @@ const readKnownProjects = (_version: number) =>
 /** The most rows one `threads.facts` call takes (its input's max length). */
 const factsBatch = 100
 
+/** How long a restarted facts read waits before it asks the server, so a burst of key changes costs one read. */
+const factsDebounce = '250 millis'
+
 /**
  * The facts of every loaded row, read again when the pages or a turn change (`version`), in calls of `factsBatch`: a row
  * past the first hundred without facts drew under Idle and outside its parent. A subscription rather than a Command: a
- * read the page did not ask a person for, so a scene that resolves pages never has to answer it.
+ * read the page did not ask a person for, so a scene that resolves pages never has to answer it. The short wait first
+ * coalesces the restarts a burst of changes causes: a restart closes the previous wait before it sends anything.
  */
 const readFacts = (input: readonly [string, number]) =>
   Stream.fromEffect(
     Effect.gen(function* () {
+      yield* Effect.sleep(factsDebounce)
       if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
       const found = yield* Effect.forEach(Array.chunksOf(input[0].split(','), factsBatch), threads =>
@@ -260,6 +266,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   CopiedLink: { copied: Schema.Boolean },
   /** `threads.facts` answered for the rows on the page: their state, activity, notices, jobs, subagents and marks. */
   LoadedFacts: { facts: Schema.Array(Facts) },
+  /** The server's thread feed: a row created, changed or gone anywhere is applied in place, never a re-read per message. */
+  Watched: { event: ThreadsEvent },
   ChoseSort: { sort: ThreadSort },
   ChoseFilter: { filter: ThreadFilter },
   FoundHits: { hits: Schema.Array(ThreadSearchHit) },
@@ -1651,7 +1659,18 @@ const makeThreadList = (compact: boolean) =>
         [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
         readCounts,
       ),
-      Subscription.make('facts', [$.model.threads.map(thread => thread.id).join(','), $.model.factsVersion] as const, readFacts),
+      // Sorted ids: a message moves a thread to the top of the list, and the facts of the same rows are the same facts.
+      Subscription.make(
+        'facts',
+        [
+          $.model.threads
+            .map(thread => thread.id)
+            .sort()
+            .join(','),
+          $.model.factsVersion,
+        ] as const,
+        readFacts,
+      ),
       Subscription.make(
         'hosts',
         [[...new Set($.model.threads.map(thread => ThreadRow.hostOf(thread.id)).filter(host => host !== ''))].join(','), $.model.factsVersion] as const,
@@ -1659,12 +1678,13 @@ const makeThreadList = (compact: boolean) =>
       ),
       // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
       // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's
-      // new server), and what changed while the page was away is only in it.
+      // new server), and what changed while the page was away is only in it. Upserts and removals apply to the rows in
+      // place: a message in any thread updates its row without re-reading the page (`threads.list` stays quiet).
       Subscription.make(
         'threads',
         Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {})))).pipe(
           Stream.drop(1),
-          Stream.map(() => ThreadListMessage.Refresh()),
+          Stream.map(event => ThreadListMessage.Watched({ event })),
           Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
         ),
       ),
@@ -1932,6 +1952,26 @@ const makeThreadList = (compact: boolean) =>
         return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id }))
       },
       LoadedFacts: ($, { facts }) => $.evolve({ facts: { ...$.model.facts, ...Object.fromEntries(facts.map(fact => [fact.thread, fact])) }, factsRead: true }),
+      Watched: ($, { event }) => {
+        // A feed restart re-sends the whole list for the server's default filter: read the page again as this view asks it.
+        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project)))
+        if (event._tag === 'Removed')
+          return $.evolve({
+            threads: $.model.threads.filter(thread => thread.id !== event.thread),
+            hits: $.model.hits.filter(hit => hit.thread.id !== event.thread),
+            activity: withRunState($.model.activity, event.thread, null),
+          })
+        const thread = event.thread
+        if ($.model.threads.some(row => row.id === thread.id))
+          return $.evolve({
+            threads: $.model.threads.map(row => (row.id === thread.id ? thread : row)),
+            hits: $.model.hits.map(hit => (hit.thread.id === thread.id ? { ...hit, thread } : hit)),
+          })
+        // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
+        const inProject = $.model.project === '' || (thread.project ?? '') === serverProject($.model.project)
+        if (!inProject || $.model.filter === 'archived') return $.evolve({})
+        return $.evolve({ threads: [thread, ...$.model.threads] })
+      },
       ChoseSort: ($, { sort }) => {
         ListUrl.write({ sort }, 'push')
         return $.evolve({ sort, selected: [] })
