@@ -6,6 +6,7 @@ import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
+  CommandLimitReached,
   JobLimitReached,
   JobNotFound,
   type ShellJob,
@@ -18,6 +19,7 @@ import {
 } from './contracts.ts'
 import type { ToolLimits } from './limits.ts'
 import { publishShellOsc } from './notification.ts'
+import { acquireShellSlot, releaseShellSlot } from './spawn-guard.ts'
 import type { Resolver } from './workspace.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -247,50 +249,57 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     readonly timeoutMs: number | undefined
     readonly spawned?: Deferred.Deferred<void>
   }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
+    Effect.gen(function* () {
+      const ticket = yield* acquireShellSlot(params.command)
+      const release = ticket === undefined ? Effect.void : releaseShellSlot(ticket)
+      return yield* Effect.gen(function* () {
         const env = yield* environment
         // One spawn is one execution, named before the process starts: the escapes it prints belong to this launch,
         // so the same command run again is a second notice rather than a replay of the first.
         const execution = WallClock.randomId()
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
+        const outcome = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* spawner.spawn(
+              ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
+            )
+            if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
+            const notify = notifyTerminal({ command: params.command, execution })
+            const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) => {
+              const filter = escapeFilter(tail, notify)
+              return Effect.ensuring(Stream.runForEach(stream, filter.push), filter.end)
+            }
+            const finished = Effect.all([handle.exitCode, drain(handle.stdout, params.stdout), drain(handle.stderr, params.stderr)], {
+              concurrency: 'unbounded',
+            }).pipe(Effect.map(([exitCode]): Outcome => ({ status: 'exited', exitCode: Number(exitCode) })))
+            // On timeout the scope closes, which kills the process group and waits for it.
+            return params.timeoutMs === undefined
+              ? yield* finished
+              : Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
+                  status: 'timedOut',
+                  exitCode: null,
+                }))
+          }),
         )
-        if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
-        const notify = notifyTerminal({ command: params.command, execution })
-        const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) => {
-          const filter = escapeFilter(tail, notify)
-          return Effect.ensuring(Stream.runForEach(stream, filter.push), filter.end)
-        }
-        const finished = Effect.all([handle.exitCode, drain(handle.stdout, params.stdout), drain(handle.stderr, params.stderr)], {
-          concurrency: 'unbounded',
-        }).pipe(Effect.map(([exitCode]): Outcome => ({ status: 'exited', exitCode: Number(exitCode) })))
-        // On timeout the scope closes, which kills the process group and waits for it.
-        const outcome =
-          params.timeoutMs === undefined
-            ? yield* finished
-            : Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
-                status: 'timedOut',
-                exitCode: null,
-              }))
         // A command that exits nonzero is still a successful effect, so the outcome is recorded on the span as data: the
         // status always, the exit code only when the child exited. Nothing else of the call goes with it.
         yield* Effect.annotateCurrentSpan('shell.status', outcome.status)
         if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
 
         return outcome
-      }),
-    ).pipe(
-      Effect.mapError(
-        error =>
-          new ShellFailure({
-            command: params.command,
-            message: error.message,
-            hint: 'The command could not start or its output could not be read. Check that `cwd` exists and the program is installed.',
-          }),
-      ),
-      Effect.withSpan('shell run'),
-    )
+      }).pipe(
+        Effect.mapError(error =>
+          error instanceof CommandLimitReached
+            ? error
+            : new ShellFailure({
+                command: params.command,
+                message: error.message,
+                hint: 'The command could not start or its output could not be read. Check that `cwd` exists and the program is installed.',
+              }),
+        ),
+        // The slot stays held until the scope closed and the child's group is gone.
+        Effect.ensuring(release),
+      )
+    }).pipe(Effect.withSpan('shell run'))
 
   const output = (tails: { readonly stdout: Tail; readonly stderr: Tail }) => {
     const stdout = tails.stdout.snapshot()
@@ -338,7 +347,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
       yield* recordJob({ id: job.id, startedAt, command: params.command, cwd: params.cwd })
       const ownership = jobOwnershipId({ id: job.id, startedAt })
       const spawned = yield* Deferred.make<void>()
-      let failure: ShellFailure | undefined
+      let failure: ShellFailure | CommandLimitReached | undefined
       job.fiber = yield* run({
         command: params.command,
         cwd: params.cwd,

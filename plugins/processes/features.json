@@ -210,6 +210,11 @@
           "kind": "unit",
           "file": "plugins/processes/test/spawn-limits.test.ts",
           "test": "refuses processes.start before spawning a supervisor when the command is over its limit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/shell-guard.test.ts",
+          "test": "refuses a second matching shell command with a clear notice and lets the next one run once the slot is freed"
         }
       ]
     }

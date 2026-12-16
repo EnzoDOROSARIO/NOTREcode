@@ -125,6 +125,17 @@ export class JobLimitReached extends Schema.TaggedError<JobLimitReached>()('JobL
   hint: Schema.String,
 }) {}
 
+/** The command is over a configured per-command limit: the spawn was refused (or its queue wait ran out). */
+export class CommandLimitReached extends Schema.TaggedError<CommandLimitReached>()('CommandLimitReached', {
+  command: Schema.String,
+  limit: Schema.String,
+  max: Count,
+  running: Count,
+  reason: Schema.Literals(['limit', 'wait-timeout']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const ReadError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, BinaryFile, FileTooLarge, FsFailure])
 const WriteError = Schema.Union([PathOutsideWorkspace, NotAFile, FileNotRead, FsFailure])
 const EditError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, BinaryFile, FileTooLarge, FileNotRead, EditFailed, FsFailure])
@@ -132,7 +143,7 @@ const PatchError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, F
 const GlobError = Schema.Union([PathOutsideWorkspace, FileNotFound, FsFailure])
 const ListError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, FsFailure])
 const GrepError = Schema.Union([PathOutsideWorkspace, FileNotFound, InvalidPattern, FsFailure])
-const ShellError = Schema.Union([PathOutsideWorkspace, ShellFailure, FsFailure, JobLimitReached])
+const ShellError = Schema.Union([PathOutsideWorkspace, ShellFailure, FsFailure, JobLimitReached, CommandLimitReached])
 const JobError = Schema.Union([JobNotFound])
 
 export const workspaceRoot = defineOperation({
