@@ -2002,7 +2002,7 @@ const makeEngine = (options: {
    */
   const settleLapsed = (now: number) =>
     Effect.gen(function* () {
-      if (!options.recoversRuns || options.drivers.handingOver) return
+      if (!options.recoversRuns || options.drivers.handingOver || options.drivers.recoveryPasses > 0) return
       const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, limit: 100 })
       const leftToRecovery = (runId: string) => {
         const awaiting = options.drivers.awaitingRecovery.get(runId)
@@ -2032,6 +2032,9 @@ const makeEngine = (options: {
   const timerLoop = Effect.gen(function* () {
     const subscription = yield* PubSub.subscribe(options.timers)
     const ceiling = Duration.toMillis(Duration.fromInputUnsafe(timerPollInterval))
+    // The first tick does not sweep lapsed runs: everything a previous process left is boot recovery's (`runs.recover`),
+    // and sweeping it here raced that pass for its lock, leaving the boot report saying nothing was stranded.
+    let waited = false
     while (true) {
       const now = yield* Clock.currentTimeMillis
       const next = yield* journal.nextDue
@@ -2049,7 +2052,7 @@ const makeEngine = (options: {
       )
       const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100 }) : []
       yield* Effect.forEach(expired, run => timeOutParked(run), { concurrency: 8, discard: true })
-      yield* settleLapsed(now)
+      if (waited) yield* settleLapsed(now)
       if (stallAfterMillis !== null) {
         const stalled = yield* journal.stalledRuns({ before: now - stallAfterMillis, limit: 100 })
         yield* Effect.forEach(
@@ -2069,6 +2072,7 @@ const makeEngine = (options: {
       const after = overdue ? yield* journal.nextDue : next
       const delay = Option.match(after, { onNone: () => ceiling, onSome: at => Math.max(0, Math.min(ceiling, at - now)) })
       yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(delay)))
+      waited = true
     }
   }).pipe(Effect.scoped, withInvocation({ participant: timerParticipant, scope: {}, correlationId: 'runs:timer' }))
 
