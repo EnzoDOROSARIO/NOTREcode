@@ -1,3 +1,4 @@
+import { openLink } from '@notrecode/web-plugin/open-link'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
@@ -41,7 +42,7 @@ export const attach = (
   // An http(s) address the shell printed opens in a new tab on a click; dragging over one to select it does not.
   terminal.loadAddon(
     new WebLinksAddon((_event, url) => {
-      if (!terminal.hasSelection()) window.open(url, '_blank', 'noopener')
+      if (!terminal.hasSelection()) openLink(url)
     }),
   )
   terminal.open(node)

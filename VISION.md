@@ -513,7 +513,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 165. ◐ Settings holds configuration only: views you work in (Secrets, Usage, Traces) are panels you open from the rail or dock, and Settings keeps a link to each, never a copy. missing: Health, Decisions, Past sessions, History, Members, Devices and Budgets are still drawn inside Settings, and Secrets re-reads its list on every tab switch until the page has a shared read cache.
 
-166. ◐ An http or https address in a thread opens in a new browser tab on a click, written bare or as a Markdown link: in an answer, a person's message, a thought, a tool's output, a comment, a process log and the terminal panel; an address of an image still opens its preview. missing: addresses in other panels' plain text (a check's output, a drop, a space page's source), and the terminal UI, which leaves them to the terminal it runs in.
+166. ◐ An http or https address in a thread opens in a new browser tab on a click, written bare or as a Markdown link: in an answer, a person's message, a thought, a tool's output, a comment, a process log and the terminal panel; an address of an image still opens its preview; in the app installed from Chrome or Edge, on the machine notrecode runs on, links open in the default browser instead of the one it was installed from. missing: a middle click and a portal's own Open in the installed app, which still use that browser, addresses in other panels' plain text (a check's output, a drop, a space page's source), and the terminal UI, which leaves them to the terminal it runs in.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
