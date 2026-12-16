@@ -4,7 +4,7 @@
     {
       "id": "row-times",
       "title": "See when each message and turn happened",
-      "summary": "Every person's message and answer shows its time beside Copy and the turn rail's card beside the turn's kind: quiet and muted, the full date in the tooltip. `timestamps.show` picks absolute (21:40, Yesterday 21:40), relative (5m ago, read again every 30 s) or off. The timeline knows nothing of the plugin: it draws the timeline.message.meta and timeline.rail.meta slots; a tool row shows only its duration, its start in that tooltip with each row's time.",
+      "summary": "Every person's message and answer shows its time beside Copy, each tool row its start time beside its duration, and the turn rail's card beside the turn's kind: quiet and muted, the full date in the tooltip. `timestamps.show` picks absolute (21:40, Yesterday 21:40), relative (5m ago, read again every 30 s) or off. The timeline knows nothing of the plugin: it draws the timeline.message.meta, timeline.tool.meta and timeline.rail.meta slots.",
       "surfaces": ["web"],
       "operations": [],
       "settings": ["timestamps.show"],
@@ -12,7 +12,7 @@
         {
           "kind": "unit",
           "file": "plugins/timestamps/test/timestamps.test.ts",
-          "test": "is on by default, absolute, beside messages and on the rail, never on a tool row"
+          "test": "is on by default, absolute, beside messages, tool rows and the rail"
         },
         {
           "kind": "unit",

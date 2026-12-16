@@ -45,7 +45,7 @@ describe('timestamps', () => {
     assert.match(TextKit.clock({ at: new Date(2025, 0, 2, 9, 5).getTime(), now: at }), /2025/u)
   })
 
-  it.effect('is on by default, absolute, beside messages and on the rail, never on a tool row', () =>
+  it.effect('is on by default, absolute, beside messages, tool rows and the rail', () =>
     Effect.gen(function* () {
       assert.isTrue(timestampsBuiltin.enabledByDefault)
       const entries = yield* contributed({})
@@ -54,6 +54,7 @@ describe('timestamps', () => {
         stamps.map(entry => (entry._tag === 'SlotItem' ? [entry.slot, entry.source._tag === 'Island' ? entry.source.module : ''] : [])),
         [
           ['timeline.message.meta', '@notrecode/timestamps/ui/absolute'],
+          ['timeline.tool.meta', '@notrecode/timestamps/ui/absolute'],
           ['timeline.rail.meta', '@notrecode/timestamps/ui/absolute'],
         ],
       )
@@ -63,8 +64,6 @@ describe('timestamps', () => {
         assert.isFalse(slotWhenHolds({ when, params: { at: '0' } }), entry.id)
         assert.isTrue(slotWhenHolds({ when, params: { at: String(at) } }), entry.id)
       }
-      // Owner round 52: a tool row is one line, its kind, what it did and how long it took; its message has the time.
-      assert.isFalse(stamps.some(entry => entry._tag === 'SlotItem' && entry.slot === 'timeline.tool.meta'))
     }),
   )
 
