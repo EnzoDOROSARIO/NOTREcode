@@ -5,12 +5,14 @@ import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { RunStates, runsWatch } from '@notrecode/runs/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
 
 /**
- * DSH's running tool beside the composer's model (owner round 5, r5-img8): a spinner, the tool or command the turn runs
- * now, and how long it has run. A slot item of `thread.composer.end`; it hears the thread's calls on `agent.events`
+ * DSH's running tool beside the composer's model (owner round 5, r5-img8): its words sweep light (`textShimmer`), the
+ * tool or command the turn runs now, and how long it has run. A slot item of `thread.composer.end`; it hears the thread's
+ * calls on `agent.events`
  * itself, so the thread panel hands it only the thread. A call parked on an approval or a question is not running: the
  * card under it says it waits, so no clock counts here.
  */
@@ -120,18 +122,6 @@ const styles = {
     whiteSpace: 'nowrap',
     phone: { maxWidth: '120px' },
   }),
-  spinner: css.class({
-    flex: 'none',
-    width: '12px',
-    height: '12px',
-    borderWidth: '1.5px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderTopColor: 'fg-muted',
-    borderRadius: 'full',
-    animation: 'spin 0.9s linear infinite',
-    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-  }),
   label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg' }),
   time: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
 }
@@ -162,8 +152,7 @@ export const RunningToolNoDeps = Def.make({
       .attr('data-tip', call.detail === '' ? call.label : call.detail)
       .attr('data-tip-side', 'top')
       .children(
-        h.span.class(styles.spinner).attr('aria-hidden', 'true'),
-        h.span.class(styles.label).children(call.label),
+        h.span.class(styles.label).children(h.span.class(textShimmer).attr('data-shimmer', '').children(call.label)),
         h.span
           .class(styles.time)
           .attr('data-part', 'running-time')

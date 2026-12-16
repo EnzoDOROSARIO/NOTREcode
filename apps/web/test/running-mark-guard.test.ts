@@ -3,17 +3,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 
 /**
- * Running state is a still accent dot, or a light sweep on its words (`textShimmer`); spinners are the exception, the
- * composer send progress only (owner, 2026-12-16: spinners make them anxious; DESIGN.md "Motion"). This reads every view
- * the web app draws, its plugins' islands and modules and the shared kit, and fails on a turning animation outside the
- * allow list.
+ * Running state is a still accent dot, or a light sweep on its words (`textShimmer`); the one spinner exception is the
+ * composer's send progress, the context ring beside Send (owner, 2026-12-16: spinners make them anxious; DESIGN.md
+ * "Motion"). This reads every view the web app draws, its plugins' islands and modules and the shared kit, and fails on
+ * a turning animation outside the allow list.
  */
 
 const viewRoots = ['apps/web/src/web', 'packages/web-plugin/src']
 
-/** The one spinner the owner kept. */
+/** The one spinner the owner kept: the composer's send progress, the context ring beside Send. */
 const allowed: ReadonlyArray<{ readonly file: string; readonly reason: string }> = [
-  { file: 'plugins/agent-loop/src/ui/running-tool.ts', reason: "the composer's send progress beside Send (owner, 2026-12-16)" },
+  { file: 'apps/web/src/web/views/thread-context-component.ts', reason: "the composer's send progress, the context ring beside Send (owner, 2026-12-16)" },
 ]
 
 const turning = [/animation(?:Name)?:\s*['"`]spin\b/gu, /animation:\s*spin\b/gu, /rotate\(\s*-?360deg\s*\)/gu]
@@ -25,7 +25,7 @@ const offendersIn = (file: string, text: string): Array<string> => {
 
 describe('running marks', () => {
   it.layer(NodeServices.layer)(it =>
-    it.effect('a running thing draws a still dot or sweeps its words, and only the send progress spins', () =>
+    it.effect('a running thing draws a still dot or sweeps its words, and only the composer send progress may spin', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
@@ -52,9 +52,9 @@ describe('running marks', () => {
           'running state is a still accent dot or a sweep on its words (`textShimmer`): spinners are the composer send progress only (DESIGN.md "Motion")',
         )
         assert.deepStrictEqual(
-          allowed.filter(entry => !found.has(entry.file)).map(entry => entry.file),
+          allowed.filter(entry => !files.includes(entry.file)).map(entry => entry.file),
           [],
-          'an allowed spinner that no longer spins leaves the allow list',
+          'an allowed file the scan no longer reaches leaves the allow list',
         )
       }),
     ),

@@ -379,7 +379,7 @@ export const notrecodePreset = define.preset(
       fade: { from: { opacity: 0 } },
       /** A decision just recorded (an answered question): a success tint that fades back to the row's own ground. */
       settled: { from: { backgroundColor: 'success-subtle' } },
-      /** The composer's send progress (its running-tool ring), the one spinner DESIGN.md allows: one turn, linear, repeated. */
+      /** The composer's send progress, the context ring beside Send, the one spinner DESIGN.md allows: one turn, linear, repeated. */
       spin: { to: { transform: 'rotate(360deg)' } },
       /** Working words: a quiet sweep of light across the text, repeated. */
       shimmer: { from: { backgroundPosition: '100% 0' }, to: { backgroundPosition: '0% 0' } },
