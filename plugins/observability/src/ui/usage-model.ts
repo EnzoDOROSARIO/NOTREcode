@@ -324,7 +324,7 @@ const requestsQuery = (options: { readonly filters: UsageFilters; readonly reque
 }
 
 export class LoadDashboard extends Command.Service<LoadDashboard>()('usage/LoadDashboard', {
-  args: { key: Schema.String, filters: UsageFilters },
+  args: { key: Schema.String, filters: UsageFilters, withTitles: Schema.optionalKey(Schema.Boolean) },
   success: UsageMessage,
   mode: 'switch',
 }) {
@@ -332,10 +332,13 @@ export class LoadDashboard extends Command.Service<LoadDashboard>()('usage/LoadD
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ key, filters }) =>
+      return ({ key, filters, withTitles }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          const [dashboard, names] = yield* Effect.all([client.invoke(usageDashboard, dashboardQuery(filters, now)), titles(client)], { concurrency: 2 })
+          const [dashboard, names] = yield* Effect.all(
+            [client.invoke(usageDashboard, dashboardQuery(filters, now)), withTitles === false ? Effect.succeed({}) : titles(client)],
+            { concurrency: 2 },
+          )
 
           return UsageMessage.LoadedDashboard({ key, dashboard, titles: names, now })
         }).pipe(Effect.catch(failed('dashboard', key)))
@@ -347,7 +350,7 @@ export class LoadDashboard extends Command.Service<LoadDashboard>()('usage/LoadD
 const requestsPage = 50
 
 export class LoadRequests extends Command.Service<LoadRequests>()('usage/LoadRequests', {
-  args: { key: Schema.String, filters: UsageFilters, requests: RequestFilters, offset: Schema.Number },
+  args: { key: Schema.String, filters: UsageFilters, requests: RequestFilters, offset: Schema.Number, withTitles: Schema.optionalKey(Schema.Boolean) },
   success: UsageMessage,
   mode: 'switch',
 }) {
@@ -355,12 +358,13 @@ export class LoadRequests extends Command.Service<LoadRequests>()('usage/LoadReq
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ key, filters, requests, offset }) =>
+      return ({ key, filters, requests, offset, withTitles }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          const [page, names] = yield* Effect.all([client.invoke(usageRequests, requestsQuery({ filters, requests, offset, now })), titles(client)], {
-            concurrency: 2,
-          })
+          const [page, names] = yield* Effect.all(
+            [client.invoke(usageRequests, requestsQuery({ filters, requests, offset, now })), withTitles === false ? Effect.succeed({}) : titles(client)],
+            { concurrency: 2 },
+          )
 
           return UsageMessage.LoadedRequests({ key, ...page, titles: names, append: offset > 0, now })
         }).pipe(Effect.catch(failed('requests', key)))

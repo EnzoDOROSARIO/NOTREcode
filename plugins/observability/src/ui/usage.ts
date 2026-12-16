@@ -47,12 +47,15 @@ export const UsageEvents = IslandEvents
 
 const UsageDef = Html.component({ name: 'Usage', model: UsageShape, message: UsageMessage, events: UsageEvents })
 
+/** Whether this instance holds the thread titles its rows name: once read, a usage reload does not read them again. */
+const hasTitles = (model: UsageModel) => Object.keys(model.titles).length > 0
+
 /** The reads a tab needs for its filters; Quota reads the dashboard too, for each account's spend in the window. */
-const loadsOf = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters) => {
-  const dashboard = LoadDashboard.make({ key: UsageUrl.dashboardKey(filters), filters })
+const loadsOf = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters, withTitles = true) => {
+  const dashboard = LoadDashboard.make({ key: UsageUrl.dashboardKey(filters), filters, withTitles })
   if (tab === 'overview') return [dashboard]
   if (tab === 'quota') return [LoadQuota.make({}), dashboard]
-  if (tab === 'requests') return [LoadRequests.make({ key: UsageUrl.requestsKey(filters, requests, 0), filters, requests, offset: 0 })]
+  if (tab === 'requests') return [LoadRequests.make({ key: UsageUrl.requestsKey(filters, requests, 0), filters, requests, offset: 0, withTitles })]
   return [LoadTools.make({ key: UsageUrl.toolsKey(filters), filters })]
 }
 
@@ -91,7 +94,7 @@ const refilter = (options: {
   })
   return {
     fields: pending(options.model.tab, options.filters, options.requests),
-    loads: [save, ...loadsOf(options.model.tab, options.filters, options.requests)],
+    loads: [save, ...loadsOf(options.model.tab, options.filters, options.requests, !hasTitles(options.model))],
   }
 }
 
@@ -242,15 +245,18 @@ export const UsageNoDeps = UsageDef.make({
     ),
   update: {
     Placed: ($, { scope }) => $.evolve({ scope }),
-    TurnFinished: $ => $.run(...loadsOf($.model.tab, $.model.filters, $.model.requestFilters)),
-    Retried: $ => $.evolve(pending($.model.tab, $.model.filters, $.model.requestFilters)).run(...loadsOf($.model.tab, $.model.filters, $.model.requestFilters)),
+    TurnFinished: $ => $.run(...loadsOf($.model.tab, $.model.filters, $.model.requestFilters, !hasTitles($.model))),
+    Retried: $ =>
+      $.evolve(pending($.model.tab, $.model.filters, $.model.requestFilters)).run(
+        ...loadsOf($.model.tab, $.model.filters, $.model.requestFilters, !hasTitles($.model)),
+      ),
     Opened: ($, { tab, filters, requests, sorts }) =>
       $.evolve({
         ...pending(tab, filters, requests),
         requestsSort: sorts.requests,
         toolsSort: sorts.tools,
         quotaSort: sorts.quota,
-      }).run(...loadsOf(tab, filters, requests)),
+      }).run(...loadsOf(tab, filters, requests, !hasTitles($.model))),
     UrlState: ($, { tab, filters, requests, sorts }) => {
       // The orders are drawn from the model, never read: a Back or Forward that only turns a table redraws it.
       const orders = { requestsSort: sorts.requests, toolsSort: sorts.tools, quotaSort: sorts.quota }
@@ -258,12 +264,12 @@ export const UsageNoDeps = UsageDef.make({
         UsageUrl.dashboardKey(filters) === UsageUrl.dashboardKey($.model.filters) &&
         UsageUrl.requestsKey(filters, requests, 0) === UsageUrl.requestsKey($.model.filters, $.model.requestFilters, 0)
         ? $.evolve(orders)
-        : $.evolve({ ...pending(tab, filters, requests), ...orders }).run(...loadsOf(tab, filters, requests))
+        : $.evolve({ ...pending(tab, filters, requests), ...orders }).run(...loadsOf(tab, filters, requests, !hasTitles($.model)))
     },
     ChoseTab: ($, { tab }) =>
       $.evolve(pending(tab, $.model.filters, $.model.requestFilters)).run(
         UsageUrl.save({ tab, filters: $.model.filters, requests: $.model.requestFilters, sorts: UsageUrl.sortsOf($.model), mode: 'push' }),
-        ...loadsOf(tab, $.model.filters, $.model.requestFilters),
+        ...loadsOf(tab, $.model.filters, $.model.requestFilters, !hasTitles($.model)),
       ),
     ChoseSort: ($, { table, column }) => {
       const sort = UsageSort.toggled({ sort: $.model[sortFieldOf[table]], columns: sortColumnsOf(table), column })
@@ -322,21 +328,23 @@ export const UsageNoDeps = UsageDef.make({
       const offset = $.model.requests?.length ?? 0
       const key = UsageUrl.requestsKey($.model.filters, $.model.requestFilters, offset)
       return $.evolve({ requestsKey: key, requestsLoading: true }).run(
-        LoadRequests.make({ key, filters: $.model.filters, requests: $.model.requestFilters, offset }),
+        LoadRequests.make({ key, filters: $.model.filters, requests: $.model.requestFilters, offset, withTitles: !hasTitles($.model) }),
       )
     },
     OpenedThread: ($, { threadId, title }) => $.emit(UsageEvents.RunCommand({ command: 'thread.open', input: { threadId, title } })),
     ClickedStartThread: $ => $.emit(UsageEvents.RunCommand({ command: 'thread.new', input: {} })),
     ClickedOpenAccounts: $ => $.emit(UsageEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     LoadedDashboard: ($, { key, dashboard, titles, now }) =>
-      key === $.model.dashboardKey ? $.evolve({ dashboard, titles, now, dashboardLoading: false, dashboardError: '' }) : $,
+      key === $.model.dashboardKey
+        ? $.evolve({ dashboard, titles: Object.keys(titles).length === 0 ? $.model.titles : titles, now, dashboardLoading: false, dashboardError: '' })
+        : $,
     LoadedRequests: ($, { key, requests, total, outcomes, titles, append, now }) =>
       key === $.model.requestsKey
         ? $.evolve({
             requests: append ? [...($.model.requests ?? []), ...requests] : requests,
             requestsTotal: total,
             outcomes,
-            titles,
+            titles: Object.keys(titles).length === 0 ? $.model.titles : titles,
             now,
             requestsLoading: false,
             requestsError: '',
