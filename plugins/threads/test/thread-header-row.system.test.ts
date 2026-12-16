@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { notreCli, openSession, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { notreCli, openSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The thread header keeps its icon buttons on the title row in a wide pane, and wraps them under the lead group in a
  * pane under 768 px. On main at 1280 px the lead group's max-content width pushed the launchers and the ⋯ onto a second
  * row.
  *
- * Screenshots under `apps/web/artifacts/thread-header-row/` with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/threads/artifacts/thread-header-row/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const rootTitle = 'Port the settings page to the new design system and check every phone layout on the way there'
