@@ -8,10 +8,10 @@ import { Commands } from '../command.ts'
  * processes under m1-perso's lander clone did that for days (2026-12-12). The gate ends its own leftovers at its verdict
  * (`land-git.sh` sweep_gate_children); this check reports what is left over anyway, and signals nothing.
  *
- * One rule, one implementation (rule 15): the selection is `tooling/land-queue/orphan-sweep.sh`, the same file the gate
- * sources, so the gate and this check can never disagree about what a leftover is.
+ * One rule, one implementation (rule 15): the selection is `tooling/land-queue/orphan-sweep.ts`, the same file the gate
+ * runs, so the gate and this check can never disagree about what a leftover is.
  */
-const orphanSweepScript = 'tooling/land-queue/orphan-sweep.sh'
+const orphanSweepScript = 'tooling/land-queue/orphan-sweep.ts'
 
 /**
  * The gate budget: a gate's checks are minutes (plans/09), so a process under the clone that lost its parent more than half
@@ -56,7 +56,7 @@ export const landerOrphans: Check = {
   cost: 'none',
   ledger: 'LV2',
   requires: {
-    binaries: ['ps', 'bash'],
+    binaries: ['ps', 'node'],
     platforms: ['darwin', 'linux'],
     note: 'NOTRECODE_LANDER_CLONE or LANDER_CONFIG: the clone (or gate worktree) a leftover has to name, from the lander config',
   },
@@ -81,9 +81,9 @@ export const landerOrphans: Check = {
         psFile === undefined || psFile === ''
           ? [orphanSweepScript, '--root', clone, '--budget-seconds', String(budget)]
           : [orphanSweepScript, '--root', clone, '--budget-seconds', String(budget), '--ps-file', psFile]
-      const command = ['bash', ...args].join(' ')
+      const command = ['node', ...args].join(' ')
       const result = yield* Commands.run({
-        command: 'bash',
+        command: 'node',
         args,
         cwd: context.repoRoot,
         timeoutMs: 120_000,
@@ -103,7 +103,7 @@ export const landerOrphans: Check = {
       return Checks.failed(
         new CheckFailure({
           message: `${String(orphans.length)} process(es) under ${clone} lost their parent and outlived the ${String(budget)} s gate budget`,
-          hint: 'report only, this check never signals one: these predate the gate sweep that ends its own worktree at its verdict, so stop the pids on the lander by hand — and check the lander has tooling/land-queue/orphan-sweep.sh beside land-git.sh',
+          hint: 'report only, this check never signals one: these predate the gate sweep that ends its own worktree at its verdict, so stop the pids on the lander by hand — and check the lander has tooling/land-queue/orphan-sweep.ts beside land-git.sh',
           evidence: lines.join('\n'),
         }),
       )

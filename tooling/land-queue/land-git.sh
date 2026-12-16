@@ -1024,18 +1024,17 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # --port 0` processes under m1-perso's `~/wt/_lander` did that for days (2026-12-12). Only a process this gate orphaned
   # is swept: it names this gate's own tree, and its parent is gone (reparented to init). A detached leader's pid is its
   # group id, so its whole group goes with it (Vite, a supervisor); anything else gets its own pid and nothing else.
-  # The selection is `orphan-sweep.sh`, shared with the periodic check (`lander/orphans`) so both answer the same
+  # The selection is `orphan-sweep.ts`, shared with the periodic check (`lander/orphans`) so both answer the same
   # question; this gate's root is its worktree only, never the clone (a process started by hand in the clone is not ours).
   sweep_gate_children() { # sweep_gate_children: ends this gate's leftovers, writes $G/sweep.log, echoes what it ended
     local h p pgid pids=""
-    h=$(helper orphan-sweep.sh tooling/land-queue)
+    h=$(helper orphan-sweep.ts tooling/land-queue)
     if [ ! -f "$h" ]; then
-      echo "no sweep: orphan-sweep.sh is not beside land-git.sh (deploy tooling/land-queue/orphan-sweep.sh with it)" >"$G/sweep.log"
+      echo "no sweep: orphan-sweep.ts is not beside land-git.sh (deploy tooling/land-queue/orphan-sweep.ts with it)" >"$G/sweep.log"
       echo "no sweep: the shared orphan rule is missing beside land-git.sh" >&2
       return 0
     fi
-    . "$h"
-    for p in $(orphan_ps | orphan_pids 0 "$W"); do
+    for p in $(node "$h" --root "$W" --budget-seconds 0 --pids); do
       pids="$pids $p"
       pgid=$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' ')
       if [ -n "$pgid" ] && [ "$pgid" = "$p" ]; then kill -TERM -- "-$p" 2>/dev/null; else kill -TERM -- "$p" 2>/dev/null; fi

@@ -4,12 +4,12 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * `tooling/land-queue/orphan-sweep.sh` is the ONE rule for "a process a gate left behind": the gate sweeps what it selects
- * (`land-git.sh`) and the periodic check reports it (`verification/src/checks/lander.ts`). This test drives it over recorded
- * `ps` dumps, so the rule is proven without a real leak: pid 1 parent, the lander clone in the command line or the cwd,
- * and an age at or past the gate budget.
+ * `tooling/land-queue/orphan-sweep.ts` is the ONE rule for "a process a gate left behind": the gate sweeps what it
+ * selects (`land-git.sh`) and the periodic check reports it (`verification/src/checks/lander.ts`). This test drives it
+ * over recorded `ps` dumps, so the rule is proven without a real leak: pid 1 parent, the lander clone in the command
+ * line or the cwd, and an age at or past the gate budget.
  */
-const script = 'tooling/land-queue/orphan-sweep.sh'
+const script = 'tooling/land-queue/orphan-sweep.ts'
 
 const root = '/Users/me/wt/_lander'
 
@@ -24,10 +24,10 @@ interface Orphan {
 
 interface ExecuteOptions {
   readonly path?: string
-  readonly shell?: string
+  readonly env?: Readonly<Record<string, string>>
   /**
-   * Executables written into a `bin` directory that `{bin}` names, so a case can break one stage (`awk`, `sort`) ahead of
-   * the host's own: a rule that answers with nothing when a stage dies is what the gate reads as clean.
+   * Executables written into a `bin` directory that `{bin}` names, so a case can break or hide `ps` ahead of the host's
+   * own: a rule that answers with nothing when a stage dies is what the gate reads as clean.
    */
   readonly bins?: Readonly<Record<string, string>>
 }
@@ -57,13 +57,16 @@ const execute = (argv: ReadonlyArray<string>, files: Readonly<Record<string, str
       const named = Object.entries(written).reduce((text, [name, file]) => text.replaceAll(`{${name}}`, file), value)
       return bin === undefined ? named : named.replaceAll('{bin}', bin)
     }
+    const extraEnv: Record<string, string> = {}
+    for (const [name, value] of Object.entries(options.env ?? {})) extraEnv[name] = substitute(value)
     const resolved = argv.map(substitute)
     const handle = yield* spawner.spawn(
-      ChildProcess.make(options.shell ?? 'bash', resolved, {
+      ChildProcess.make(process.execPath, [script, ...resolved], {
         cwd: repoRoot,
-        // The gate runs its steps from a non-login shell whose PATH starts at /usr/bin: a rule that only works with a
-        // package manager's awk ahead of the system one is red there, which is what this option reproduces.
-        env: options.path === undefined ? {} : { PATH: substitute(options.path) },
+        env: {
+          ...(options.path === undefined ? {} : { PATH: substitute(options.path) }),
+          ...extraEnv,
+        },
         extendEnv: true,
         stdin: 'ignore',
       }),
@@ -76,10 +79,7 @@ const execute = (argv: ReadonlyArray<string>, files: Readonly<Record<string, str
     return { code: Number(code), stdout, stderr }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-const run = (args: ReadonlyArray<string>, files: Readonly<Record<string, string>> = {}) => execute([script, ...args], files)
-
-/** The form `land-git.sh` uses: the rule is sourced, no main block runs, and the functions answer. */
-const runSourced = (code: string, files: Readonly<Record<string, string>> = {}) => execute(['-c', `. ${script}\n${code}`], files)
+const run = (args: ReadonlyArray<string>, files: Readonly<Record<string, string>> = {}, options: ExecuteOptions = {}) => execute(args, files, options)
 
 /** The default output: one `pid<TAB>ageSeconds<TAB>command` line per selected process. */
 const readOrphans = (stdout: string): ReadonlyArray<Orphan> =>
@@ -123,6 +123,19 @@ describe('orphan-sweep', () => {
     }),
   )
 
+  it.effect('reads the cwd record through ORPHAN_SWEEP_CWD_FILE as --cwd-file', () =>
+    Effect.gen(function* () {
+      const ps = dump(`  211     1 01:00:00 /usr/bin/node --import vite`, `  212     1 01:00:00 /usr/bin/node --import vite`)
+      const cwd = `211\t${root}/apps/web\n212\t/Users/me/work/other\n`
+      const result = yield* run(['--root', root, '--budget-seconds', '60', '--ps-file', '{ps}'], { ps, cwd }, { env: { ORPHAN_SWEEP_CWD_FILE: '{cwd}' } })
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.deepStrictEqual(
+        readOrphans(result.stdout).map(orphan => orphan.pid),
+        [211],
+      )
+    }),
+  )
+
   it.effect('reads the three etime shapes macOS and Linux print, and the budget boundary is inclusive', () =>
     Effect.gen(function* () {
       const ps = dump(
@@ -158,99 +171,48 @@ describe('orphan-sweep', () => {
     }),
   )
 
-  /**
-   * The lander gate's own shell: `/bin/bash` (3.2 on macOS) from a non-login PATH that starts at `/usr/bin`, so the host's
-   * own awk answers. This case exists because the rule passed here only with a package manager's gawk ahead of it, while
-   * the gate's BSD awk reads a multi-line `-v` as a program string and prints nothing.
-   */
-  it.effect('under the system bash and the gate PATH, several roots still answer bare pids', () =>
+  it.effect('with the gate minimal PATH and no external awk or sort, several roots still answer bare pids', () =>
     Effect.gen(function* () {
-      const hasSystemBash = yield* FileSystem.FileSystem.pipe(
-        Effect.flatMap(fs => fs.exists('/bin/bash')),
-        Effect.provide(NodeServices.layer),
-      )
-      if (!hasSystemBash) return
       const ps = dump(
         `  401     1 00:05:00 /usr/bin/node ${root}/gate-wt/a.ts`,
         `  402     1 00:05:00 /usr/bin/node ${root}-clone/b.ts`,
         `  403     1 00:05:00 /usr/bin/node /Users/me/elsewhere/c.ts`,
       )
-      const result = yield* execute(
-        [script, '--root', `${root}/gate-wt`, '--root', `${root}-clone`, '--budget-seconds', '0', '--pids', '--ps-file', '{ps}'],
+      const result = yield* run(
+        ['--root', `${root}/gate-wt`, '--root', `${root}-clone`, '--budget-seconds', '0', '--pids', '--ps-file', '{ps}'],
         { ps },
-        { path: '/usr/bin:/bin:/usr/sbin:/sbin', shell: '/bin/bash' },
+        { path: '/usr/bin:/bin:/usr/sbin:/sbin' },
       )
       assert.strictEqual(result.code, 0, result.stderr)
       assert.deepStrictEqual(result.stdout.trim().split('\n'), ['401', '402'])
     }),
   )
 
-  it.effect('sourced, the same rule answers the gate through orphan_ps and orphan_pids', () =>
-    Effect.gen(function* () {
-      const ps = dump(`  601     1 00:05:00 /usr/bin/node ${root}/gate-wt/a.ts`, `  602     1 00:00:01 /usr/bin/node ${root}/gate-wt/b.ts`)
-      const result = yield* runSourced(`orphan_pids 60 ${root}/gate-wt < {ps}`, { ps })
-      assert.strictEqual(result.code, 0, result.stderr)
-      assert.deepStrictEqual(result.stdout.trim().split('\n'), ['601'])
-    }),
-  )
-
   /**
    * The gate sweeps what this prints and the periodic check reports it, so "exit 0, nothing printed" is read as "no
-   * orphan was left behind". A stage that dies must therefore never leave that shape behind: the 26 recorded flakes of
-   * this file were exactly `exit 0` with an empty selection, while the failing stage's own message was the only sign of
-   * it. Each case below breaks one stage of the pipeline the rule runs through.
+   * orphan was left behind". A stage that dies must therefore never leave that shape behind.
    */
-  it.effect('a broken awk is a loud failure, never an empty selection the gate reads as clean', () =>
+  it.effect('a failing ps is a loud failure, never an empty selection the gate reads as clean', () =>
     Effect.gen(function* () {
-      const ps = dump(`  401     1 00:05:00 /usr/bin/node ${root}/gate-wt/a.ts`)
-      const result = yield* execute(
-        [script, '--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids', '--ps-file', '{ps}'],
-        { ps },
-        {
-          bins: { awk: '#!/bin/sh\necho "awk: newline in string" >&2\nexit 2\n' },
-          path: '{bin}:/usr/bin:/bin:/usr/sbin:/sbin',
-          shell: '/bin/bash',
-        },
-      )
+      const result = yield* run(['--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids'], undefined, {
+        bins: { ps: '#!/bin/sh\necho "ps: broken process table" >&2\nexit 1\n' },
+        path: '{bin}',
+      })
       assert.strictEqual(result.code, 3, `a failed stage exits 3, never 0 with nothing printed: ${result.stderr}`)
-      assert.match(result.stderr, /stage: awk/u)
-      assert.strictEqual(result.stdout, '')
-    }),
-  )
-
-  it.effect('a broken sort is a loud failure too, and the selection it could not order is not printed as none', () =>
-    Effect.gen(function* () {
-      const ps = dump(`  401     1 00:05:00 /usr/bin/node ${root}/gate-wt/a.ts`)
-      const result = yield* execute(
-        [script, '--root', `${root}/gate-wt`, '--budget-seconds', '0', '--ps-file', '{ps}'],
-        { ps },
-        {
-          bins: { sort: '#!/bin/sh\necho "sort: not today" >&2\nexit 1\n' },
-          path: '{bin}:/usr/bin:/bin:/usr/sbin:/sbin',
-          shell: '/bin/bash',
-        },
-      )
-      assert.strictEqual(result.code, 3, `a failed sort exits 3, never 0 with nothing printed: ${result.stderr}`)
-      assert.match(result.stderr, /stage: sort/u)
+      assert.match(result.stderr, /stage: ps/u)
       assert.strictEqual(result.stdout, '')
     }),
   )
 
   it.effect('a stage missing from PATH is refused by name, before its absence can answer as clean', () =>
     Effect.gen(function* () {
-      const ps = dump(`  401     1 00:05:00 /usr/bin/node ${root}/gate-wt/a.ts`)
-      const result = yield* execute(
-        [script, '--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids', '--ps-file', '{ps}'],
-        { ps },
-        {
-          bins: {},
-          path: '{bin}',
-          shell: '/bin/bash',
-        },
-      )
+      const result = yield* run(['--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids'], undefined, {
+        bins: {},
+        path: '{bin}',
+      })
       assert.strictEqual(result.code, 3, `a missing stage exits 3, never 0: ${result.stderr}`)
-      // `cut` is the first stage the `--pids` form runs through, so it is the one this PATH lacks: the refusal names it.
-      assert.match(result.stderr, /required tool\(s\) not on PATH: cut/u)
+      assert.match(result.stderr, /required tool\(s\) not on PATH: ps/u)
+      assert.strictEqual(result.stdout, '')
     }),
   )
 
@@ -259,6 +221,20 @@ describe('orphan-sweep', () => {
       const result = yield* run(['--ps-file', '{ps}'], { ps: dump(`  501     1 00:05:00 /usr/bin/node ${root}/a.ts`) })
       assert.strictEqual(result.code, 2)
       assert.match(result.stderr, /--root/u)
+    }),
+  )
+
+  it.effect('a missing ps file, a bad budget and an unknown flag are refusals naming the argument', () =>
+    Effect.gen(function* () {
+      const missing = yield* run(['--root', root, '--ps-file', '{absent}'])
+      assert.strictEqual(missing.code, 2)
+      assert.match(missing.stderr, /--ps-file .* does not exist/u)
+      const budget = yield* run(['--root', root, '--budget-seconds', 'soon'])
+      assert.strictEqual(budget.code, 2)
+      assert.match(budget.stderr, /--budget-seconds needs a whole number of seconds/u)
+      const unknown = yield* run(['--root', root, '--wat'])
+      assert.strictEqual(unknown.code, 2)
+      assert.match(unknown.stderr, /unknown argument --wat/u)
     }),
   )
 })
