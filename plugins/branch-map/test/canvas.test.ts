@@ -17,28 +17,48 @@ const width = 980
 const height = 660
 const edges: ReadonlyArray<Edge> = ['left', 'right', 'top', 'bottom']
 
-const branch = (id: string, state: Branch['state'], forkHours: number, tipHours: number): Branch => ({
+const branchAt = (id: string, state: Branch['state'], forkAt: number, tipAt: number): Branch => ({
   id,
   name: id,
   kind: 'bookmark',
   parent: null,
-  forkAt: now - forkHours * hour,
-  tipAt: now - tipHours * hour,
+  forkAt,
+  tipAt,
   state,
   thread: null,
   question: null,
   revisions: [],
 })
 
-const snapshotOf = (branches: ReadonlyArray<Branch>): BranchMapSnapshot => ({
+const branch = (id: string, state: Branch['state'], forkHours: number, tipHours: number): Branch =>
+  branchAt(id, state, now - forkHours * hour, now - tipHours * hour)
+
+const snapshotAt = (branches: ReadonlyArray<Branch>, readAt: number): BranchMapSnapshot => ({
   root,
   trunk: 'main',
   branches: [...branches],
   sources: [],
   truncated: false,
   windowDays: 14,
-  readAt: now,
+  readAt,
 })
+
+const snapshotOf = (branches: ReadonlyArray<Branch>): BranchMapSnapshot => snapshotAt(branches, now)
+
+/** A local wall-clock time, so the day markers read the same in every timezone. */
+const localAt = (day: number, hours: number, minutes = 0) => new Date(2026, 11, day, hours, minutes).getTime()
+
+const daySnapshot = () => {
+  const at = localAt(16, 14, 30)
+  return snapshotAt(
+    [
+      branchAt('today', 'working', localAt(16, 9), localAt(16, 13)),
+      branchAt('yesterday', 'idle', localAt(15, 10), localAt(15, 12)),
+      branchAt('older', 'idle', localAt(14, 11), localAt(14, 13)),
+    ],
+    at,
+  )
+}
 
 const inputFor = (
   snapshot: BranchMapSnapshot,
@@ -51,6 +71,8 @@ const inputFor = (
   filter: '',
   request: { kind: 'none', id: '', nonce: 0 },
   saved: savedCamera === undefined ? '' : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation, repo: repoKey(snapshot.root) }),
+  ruler: true,
+  onMain: true,
 })
 
 const layoutOf = (snapshot: BranchMapSnapshot) =>
@@ -64,9 +86,9 @@ const tipOf = (snapshot: BranchMapSnapshot, id: string): Point => {
   return [segment.x1, segment.y1]
 }
 
-const cameraAt = (orientation: Orientation, point: Point, target: Point) => {
+const cameraAt = (orientation: Orientation, point: Point, target: Point, k = 1) => {
   const [ox, oy] = orient(orientation, point)
-  return { k: 1, x: target[0] - ox, y: target[1] - oy }
+  return { k, x: target[0] - ox * k, y: target[1] - oy * k }
 }
 
 const expectedCorner = {
@@ -215,6 +237,61 @@ describe('the branch map edge chips', () => {
           assert.strictEqual(button?.closest('[data-branch-map-chips]')?.querySelectorAll('[data-branch-map-chip]').length, 1)
         })
       }
+  })
+
+  it('draws the day ruler and the notches on main, and switches each off on its own', () => {
+    const snapshot = daySnapshot()
+    const view = cameraAt('landscape', [0, 0], [width / 2, height / 2], 5)
+    const forDays = (ruler: boolean, onMain: boolean): CanvasInput => ({ ...inputFor(snapshot, 'landscape', view), ruler, onMain })
+    const labels = (host: HTMLElement, kind: 'ruler' | 'onMain') =>
+      [...host.querySelectorAll(`[data-day-label="${kind}"]`)].map(element => element.textContent ?? '')
+
+    withCanvas(forDays(true, true), ({ host }) => {
+      assert.isNotNull(host.querySelector('[data-day-ruler]'))
+      assert.isAbove(host.querySelectorAll('[data-day-midnight]').length, 0)
+      assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
+      assert.isAbove(host.querySelectorAll('[data-day-notch="noon"]').length, 0)
+      assert.isTrue(labels(host, 'ruler').some(text => text.includes('Today · Dec 16')))
+      assert.isTrue(labels(host, 'ruler').some(text => text.includes('Yesterday · Dec 15')))
+      assert.strictEqual(host.querySelectorAll('[data-day-label="onMain"]').length, 0)
+    })
+
+    withCanvas(forDays(false, true), ({ host }) => {
+      assert.isNull(host.querySelector('[data-day-ruler]'))
+      assert.strictEqual(host.querySelectorAll('[data-day-midnight]').length, 0)
+      assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
+      assert.isTrue(labels(host, 'onMain').some(text => text.includes('Today · Dec 16')))
+    })
+
+    withCanvas(forDays(true, false), ({ host }) => {
+      assert.isNotNull(host.querySelector('[data-day-ruler]'))
+      assert.isAbove(host.querySelectorAll('[data-day-midnight]').length, 0)
+      assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
+      assert.strictEqual(host.querySelectorAll('[data-day-notch="noon"]').length, 0)
+      assert.strictEqual(host.querySelectorAll('[data-day-label="onMain"]').length, 0)
+    })
+
+    withCanvas(forDays(false, false), ({ host }) => {
+      assert.isNull(host.querySelector('[data-day-ruler]'))
+      assert.strictEqual(host.querySelectorAll('[data-day-midnight]').length, 0)
+      assert.strictEqual(host.querySelectorAll('[data-day-notch]').length, 0)
+      assert.strictEqual(host.querySelectorAll('[data-day-label]').length, 0)
+    })
+  })
+
+  it('keeps the day ruler at the top edge in landscape and the left edge in portrait', () => {
+    const snapshot = daySnapshot()
+    for (const orientation of ['landscape', 'portrait'] as const)
+      withCanvas(inputFor(snapshot, orientation, cameraAt(orientation, [0, 0], [width / 2, height / 2], 5)), ({ host }) => {
+        const ruler = host.querySelector('[data-day-ruler]')
+        assert.isNotNull(ruler, `${orientation} ruler`)
+        assert.strictEqual(ruler?.getAttribute('width'), orientation === 'portrait' ? '124' : String(width))
+        assert.strictEqual(ruler?.getAttribute('height'), orientation === 'portrait' ? String(height) : '28')
+        assert.isTrue(
+          [...host.querySelectorAll('[data-day-label="ruler"]')].some(element => (element.textContent ?? '').includes('Today · Dec 16')),
+          `${orientation} names today`,
+        )
+      })
   })
 
   it('keeps Fit framing the whole viewport, not a gutter inset', () => {

@@ -39,6 +39,8 @@ interface Unit {
   readonly side: Side
   /** Where the unit leaves main (root) or where its slot sits (side unit), in world x. */
   readonly x: number
+  /** When its stack's first branch left main (epoch ms): the anchors the day markers read time against. */
+  readonly forkAt: number
   readonly parentUnit: number | null
   /** The root unit's first branch: every unit of one stack shares it. */
   readonly top: string
@@ -138,7 +140,7 @@ export const layoutBranches = (branches: ReadonlyArray<LayoutBranch>): Layout =>
     lastAny = x
     lastSide[side] = x
     const index = units.length
-    units.push({ chain: draft.chain.map(branch => branch.id), stackedOn: draft.stackedOn, depth: draft.depth, side, x, parentUnit, top })
+    units.push({ chain: draft.chain.map(branch => branch.id), stackedOn: draft.stackedOn, depth: draft.depth, side, x, forkAt: draft.forkAt, parentUnit, top })
     for (const sub of draft.subs) emit(sub, side, index, top)
   }
   for (const root of roots) emit(root, isLive(root) ? -1 : 1, null, root.chain[0]!.id)

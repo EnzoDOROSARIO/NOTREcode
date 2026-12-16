@@ -1,4 +1,5 @@
 import { type Branch, type BranchMapSnapshot, liveStates, stateRank } from '../contracts.ts'
+import { dayMarks } from '../days.ts'
 import { type Obstacle, placeLabels, type Tip, unitVector } from '../labels.ts'
 import {
   type Camera,
@@ -39,6 +40,10 @@ export interface CanvasInput {
   readonly request: { readonly kind: 'none' | 'focus' | 'fit' | 'zoomIn' | 'zoomOut'; readonly id: string; readonly nonce: number }
   /** The view a person last left this panel on (`encodeView`), `''` for none: reopened when `restoredView` allows. */
   readonly saved: string
+  /** The ruler strip at the edge names the days and draws their midnights. */
+  readonly ruler: boolean
+  /** Notches on main, with the day names beside it when the ruler is off. */
+  readonly onMain: boolean
 }
 
 export type CanvasEvent =
@@ -124,7 +129,14 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     'Branch map. Arrow keys move between branches, Alt with an arrow walks the stack, Enter opens one, O opens its conversation, N jumps to the next branch waiting on you, F zooms to it, 0 fits the map.',
   )
   viewport.dataset['branchMapViewport'] = ''
-  Object.assign(viewport.style, { position: 'absolute', inset: '0', overflow: 'hidden', touchAction: 'none', cursor: 'grab', outline: 'none' })
+  Object.assign(viewport.style, {
+    position: 'absolute',
+    inset: '0',
+    overflow: 'hidden',
+    touchAction: 'none',
+    cursor: 'grab',
+    outline: 'none',
+  })
   const svg = document.createElementNS(svgNs, 'svg')
   svg.setAttribute('aria-hidden', 'true')
   Object.assign(svg.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block' })
@@ -428,6 +440,88 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trunkColor}" stroke-opacity=".18" stroke-width="12" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trunkColor}" stroke-width="4" stroke-linecap="round"/>${arrow}`
   }
 
+  /** The day ruler and main's day notches, in screen space and only where they show, so a pan redraws a few short lines. */
+  const drawDays = (width: number, height: number): Array<string> => {
+    if (layout === null || !(input.ruler || input.onMain)) return []
+    const marks = dayMarks({ layout, now: now(), floor: layout.bounds.left - 400 })
+    const portrait = input.orientation === 'portrait'
+    const out: Array<string> = []
+    const main = screenOf([0, 0])
+    if (input.ruler)
+      out.push(
+        portrait
+          ? `<rect data-day-ruler="" x="0" y="0" width="124" height="${height}" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="124" x2="124" y1="0" y2="${height}" stroke="var(--notre-color-border)"/>`
+          : `<rect data-day-ruler="" x="0" y="0" width="${width}" height="28" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="0" x2="${width}" y1="28" y2="28" stroke="var(--notre-color-border)"/>`,
+      )
+    for (const tick of marks.ticks) {
+      const [sx, sy] = screenOf([tick.x, 0])
+      const along = portrait ? sy : sx
+      const edge = portrait ? height : width
+      const inViewport = along > 0 && along < edge
+      const near = sx > -10 && sx < width + 10 && sy > -10 && sy < height + 10
+      if (input.ruler && tick.midnight && inViewport)
+        out.push(
+          portrait
+            ? `<line data-day-midnight="" x1="124" x2="${width}" y1="${sy}" y2="${sy}" stroke="var(--notre-color-border)" stroke-dasharray="3 4"/>`
+            : `<line data-day-midnight="" x1="${sx}" x2="${sx}" y1="28" y2="${height}" stroke="var(--notre-color-border)" stroke-dasharray="3 4"/>`,
+        )
+      if (input.ruler && inViewport)
+        out.push(
+          portrait
+            ? `<line data-day-tick="${tick.midnight ? 'midnight' : 'noon'}" x1="${tick.midnight ? 112 : 118}" x2="124" y1="${sy}" y2="${sy}" stroke="var(--notre-color-fg-muted)"/>`
+            : `<line data-day-tick="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx}" x2="${sx}" y1="${tick.midnight ? 16 : 22}" y2="28" stroke="var(--notre-color-fg-muted)"/>`,
+        )
+      if (near && (input.onMain || (input.ruler && tick.midnight))) {
+        const reach = tick.midnight ? 9 : 5
+        out.push(
+          portrait
+            ? `<line data-day-notch="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx - reach}" x2="${sx + reach}" y1="${sy}" y2="${sy}" stroke="${trunkColor}" stroke-width="${tick.midnight ? 2.5 : 1.5}" stroke-linecap="round"/>`
+            : `<line data-day-notch="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx}" x2="${sx}" y1="${sy - reach}" y2="${sy + reach}" stroke="${trunkColor}" stroke-width="${tick.midnight ? 2.5 : 1.5}" stroke-linecap="round"/>`,
+        )
+      }
+    }
+    for (const day of marks.days) {
+      const [fromX, fromY] = screenOf([day.startX, 0])
+      const [toX, toY] = screenOf([day.endX, 0])
+      const low = portrait ? toY : fromX
+      const high = portrait ? fromY : toX
+      const reach = portrait ? height : width
+      const wide = high - low
+      if (wide < 70 || high < 0 || low > reach) continue
+      if (input.ruler) {
+        const text = escapeText(day.label)
+        if (portrait) {
+          const y = Math.min(high - 8, height - 8)
+          if (y > 12)
+            out.push(`<text data-day-label="ruler" x="10" y="${y}" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
+        } else {
+          const widthOf = textWidth(day.label, 11.5)
+          const lead = Math.max(2, Math.min(Math.max(low, 0) + 6, high - widthOf - 6))
+          out.push(`<text data-day-label="ruler" x="${lead}" y="18" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
+        }
+        continue
+      }
+      if (!input.onMain) continue
+      const text = escapeText(day.label)
+      if (portrait) {
+        const visibleLow = Math.max(low, 0)
+        const visibleHigh = Math.min(high, height)
+        const y = Math.min(visibleHigh, Math.max(visibleLow, (low + high) / 2)) + 4
+        out.push(
+          `<text data-day-label="onMain" x="${main[0] - 14}" y="${y}" text-anchor="end" fill="${trunkColor}" opacity=".75" font-size="11" font-weight="600" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4">${text}</text>`,
+        )
+      } else {
+        const visibleLow = Math.max(low, 0)
+        const visibleHigh = Math.min(high, width)
+        const center = (visibleLow + visibleHigh) / 2
+        out.push(
+          `<text data-day-label="onMain" x="${center}" y="${main[1] + 24}" text-anchor="middle" fill="${trunkColor}" opacity=".75" font-size="11" font-weight="600" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4">${text}</text>`,
+        )
+      }
+    }
+    return out
+  }
+
   const draw = () => {
     if (layout === null) {
       screen.innerHTML = ''
@@ -456,7 +550,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
 
     trunk.innerHTML = mainLine(width, height)
-    const out: Array<string> = []
+    const out: Array<string> = drawDays(width, height)
     const tips: Array<Tip> = []
     const obstacles: Array<Obstacle> = []
     const meta = new Map<string, { readonly branch: Branch; readonly at: Point; readonly opacity: number; readonly text: string; readonly ageText: string }>()

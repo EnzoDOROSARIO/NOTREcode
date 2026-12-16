@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -33,7 +33,64 @@ describe('the Branch map panel', () => {
     assert.deepStrictEqual(branchMapPanel.source, { _tag: 'Island', module: '@notrecode/branch-map/ui/branch-map' })
     assert.strictEqual(Island.component, BranchMap)
     assert.strictEqual(branchMapUrl.nameOf({ instance: 'p2', name: 'orientation' }), 'p.branch-map.p2.orientation')
+    assert.deepStrictEqual([branchMapUrl.defaults.ruler, branchMapUrl.defaults.onMain], ['on', 'on'])
+    assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { onMain: 'off' } }), { 'p.branch-map.onMain': 'off' })
+    assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { ruler: 'on' } }), { 'p.branch-map.ruler': null })
   })
+
+  it.effect('scene: Display switches each day marker off on its own and keeps the choice in the panel URL state', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .expect(Locator.attr('data-branch-map-display-options'))
+        .toBeAbsent()
+        .click(Locator.attr('data-branch-map-display'))
+        .expect(Locator.attr('data-branch-map-display-options'))
+        .toExist()
+        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
+        .toExist()
+        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: true }))
+        .toExist()
+        .click(HtmlLocator.role('checkbox', { name: 'On main' }))
+        .expectExact(branchMapUrl.writing.make({ texts: { onMain: 'off' }, mode: 'replace' }))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: false }))
+        .toExist()
+        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a link with a day marker off opens with its checkbox off', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh({ ruler: 'off' })
+      s.resolve(LoadBranchMap, loaded)
+        .click(Locator.attr('data-branch-map-display'))
+        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: false }))
+        .toExist()
+        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: true }))
+        .toExist()
+    }),
+  )
+
+  it.effect('two panels keep their own day markers: switching one off leaves the other on', () =>
+    Effect.gen(function* () {
+      const first = yield* fresh()
+      const second = yield* fresh()
+      first.resolve(LoadBranchMap, loaded)
+      second.resolve(LoadBranchMap, loaded)
+      first
+        .click(Locator.attr('data-branch-map-display'))
+        .click(HtmlLocator.role('checkbox', { name: 'Ruler' }))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: false }))
+        .toExist()
+      second
+        .click(Locator.attr('data-branch-map-display'))
+        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
+        .toExist()
+    }),
+  )
 
   it.effect('scene: the counts say what waits on the person, and a count narrows the map to its state', () =>
     Effect.gen(function* () {

@@ -32,12 +32,22 @@ import { stateColors } from './states.ts'
 const Orientation = Schema.Literals(['landscape', 'portrait'])
 const Lane = Schema.Literals(finderLanes)
 const Range = Schema.Literals(['any', '24h', '7d', '30d'])
+const OnOff = Schema.Literals(['on', 'off'])
 
-/** The panel's address: a link, a reload and Back land on the same orientation, branch and search. Two panels keep their own. */
+/** The panel's address: a link, a reload and Back land on the same orientation, branch, search and day markers. Two panels keep their own. */
 export const branchMapUrl = PanelUrl.make({
   plugin: 'branch-map',
-  fields: { orientation: Schema.String, branch: Schema.String, search: Schema.String, lane: Schema.String, range: Schema.String, view: Schema.String },
-  defaults: { orientation: 'landscape', branch: '', search: '', lane: 'all', range: 'any', view: '' },
+  fields: {
+    orientation: Schema.String,
+    branch: Schema.String,
+    search: Schema.String,
+    lane: Schema.String,
+    range: Schema.String,
+    view: Schema.String,
+    ruler: OnOff,
+    onMain: OnOff,
+  },
+  defaults: { orientation: 'landscape', branch: '', search: '', lane: 'all', range: 'any', view: '', ruler: 'on', onMain: 'on' },
 })
 
 const orientationOf = (value: string): typeof Orientation.Type => (value === 'portrait' ? 'portrait' : 'landscape')
@@ -55,7 +65,16 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   Changed: {},
   ClickedRetry: {},
   /** The panel opened, or Back and Forward moved the address: these are the choices it names now. */
-  ReadUrl: { orientation: Schema.String, branch: Schema.String, search: Schema.String, lane: Schema.String, range: Schema.String, view: Schema.String },
+  ReadUrl: {
+    orientation: Schema.String,
+    branch: Schema.String,
+    search: Schema.String,
+    lane: Schema.String,
+    range: Schema.String,
+    view: Schema.String,
+    ruler: Schema.String,
+    onMain: Schema.String,
+  },
   /** The canvas picked a branch (click, Enter, N), or `''` to close the drawer. */
   Selected: { id: Schema.String },
   Zoomed: { percent: Schema.Number },
@@ -68,6 +87,9 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   ClickedZoom: { kind: Schema.Literals(['fit', 'zoomIn', 'zoomOut']) },
   PickedOrientation: { orientation: Schema.String },
   ToggledLegend: {},
+  ToggledDisplay: {},
+  ToggledRuler: {},
+  ToggledOnMain: {},
   /** A branch in the drawer's stack: open it and fly there. */
   ClickedStackRow: { id: Schema.String },
   OpenedFinder: {},
@@ -113,6 +135,8 @@ const CanvasArgs = Schema.Struct({
   filter: Schema.String,
   request: Request,
   saved: Schema.String,
+  ruler: Schema.Boolean,
+  onMain: Schema.Boolean,
 })
 
 /** The canvas, while its host is on the page: it follows the args the view gives it and reports what a person did. */
@@ -169,6 +193,9 @@ const BranchMapModel = Schema.Struct({
   view: Schema.String,
   offScreen: OffScreenCounts,
   legend: Schema.Boolean,
+  display: Schema.Boolean,
+  ruler: Schema.Boolean,
+  onMain: Schema.Boolean,
   finder: Schema.Boolean,
   search: Schema.String,
   lane: Lane,
@@ -360,6 +387,35 @@ const styles = {
     textOverflow: 'ellipsis',
   }),
   empty: css.class({ margin: 0, padding: 1.75, color: 'fg-muted', fontSize: 'sm' }),
+  displayPopover: css.class({
+    position: 'absolute',
+    zIndex: 3,
+    top: '8px',
+    right: '8px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    width: '240px',
+    maxWidth: 'calc(100% - 16px)',
+    padding: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+  }),
+  check: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    minHeight: '28px',
+    color: 'fg',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+  }),
   legend: css.class({
     position: 'absolute',
     zIndex: 3,
@@ -494,6 +550,14 @@ const bar = BranchMapDef.fragment((h, model: BranchMapModel) => {
         onPick: orientation => BranchMapMessage.PickedOrientation({ orientation }),
         marker: 'data-branch-map-orientation',
       }),
+      h.button
+        .attr('type', 'button')
+        .attr('data-branch-map-display', '')
+        .attr('aria-label', 'Display')
+        .attr('aria-expanded', String(model.display))
+        .class(buttonClasses.ghostSm)
+        .on('click', BranchMapMessage.ToggledDisplay())
+        .children('Display'),
       h.button
         .attr('type', 'button')
         .attr('aria-label', 'Legend and keys')
@@ -740,6 +804,27 @@ const legend = BranchMapDef.fragment(h => {
     )
 })
 
+const displayPopover = BranchMapDef.fragment((h, model: BranchMapModel) => {
+  const check = (options: { readonly day: string; readonly label: string; readonly checked: boolean; readonly toggle: BranchMapMessage }) =>
+    h.label.class(styles.check).children(
+      options.label,
+      h.input
+        .attr('data-branch-map-day', options.day)
+        .attr('type', 'checkbox')
+        .checked(options.checked)
+        .on('change', () => options.toggle),
+    )
+  return h.div
+    .attr('data-branch-map-display-options', '')
+    .attr('role', 'dialog')
+    .attr('aria-label', 'Display options')
+    .class(styles.displayPopover)
+    .children(
+      check({ day: 'ruler', label: 'Ruler', checked: model.ruler, toggle: BranchMapMessage.ToggledRuler() }),
+      check({ day: 'onMain', label: 'On main', checked: model.onMain, toggle: BranchMapMessage.ToggledOnMain() }),
+    )
+})
+
 const sourceWords = { runs: 'who is working', questions: 'who waits on you', integrations: 'what is landing', vcs: 'the revisions' } as const
 
 const select = (model: BranchMapModel, id: string) => ({ selected: id, request: id === '' ? model.request : fly(model, 'focus', id) })
@@ -757,6 +842,9 @@ export const BranchMapNoDeps = BranchMapDef.make({
       view: '',
       offScreen: { question: 0, conflict: 0, landing: 0, working: 0 },
       legend: false,
+      display: false,
+      ruler: true,
+      onMain: true,
       finder: false,
       search: '',
       lane: 'all',
@@ -776,6 +864,8 @@ export const BranchMapNoDeps = BranchMapDef.make({
         lane: laneOf(values.lane),
         range: rangeOf(values.range),
         view: values.view,
+        ruler: values.ruler !== 'off',
+        onMain: values.onMain !== 'off',
         finder: values.search !== '' || $.model.finder,
       }).run(load),
     Selected: ($, { id }) => $.evolve({ selected: id }).run(branchMapUrl.save({ branch: id })),
@@ -790,9 +880,18 @@ export const BranchMapNoDeps = BranchMapDef.make({
     ClickedZoom: ($, { kind }) => $.evolve({ request: fly($.model, kind) }),
     PickedOrientation: ($, { orientation }) =>
       $.evolve({ orientation: orientationOf(orientation) }).run(branchMapUrl.save({ orientation: orientationOf(orientation) })),
-    ToggledLegend: $ => $.evolve({ legend: !$.model.legend }),
+    ToggledLegend: $ => $.evolve({ legend: !$.model.legend, display: false }),
+    ToggledDisplay: $ => $.evolve({ display: !$.model.display, legend: false }),
+    ToggledRuler: $ => {
+      const ruler = !$.model.ruler
+      return $.evolve({ ruler }).run(branchMapUrl.save({ ruler: ruler ? 'on' : 'off' }))
+    },
+    ToggledOnMain: $ => {
+      const onMain = !$.model.onMain
+      return $.evolve({ onMain }).run(branchMapUrl.save({ onMain: onMain ? 'on' : 'off' }))
+    },
     ClickedStackRow: ($, { id }) => $.evolve(select($.model, id)).run(branchMapUrl.save({ branch: id })),
-    OpenedFinder: $ => $.evolve({ finder: true, highlight: 0, legend: false }),
+    OpenedFinder: $ => $.evolve({ finder: true, highlight: 0, legend: false, display: false }),
     ClosedFinder: $ => $.evolve({ finder: false, search: '', highlight: 0 }).run(branchMapUrl.save({ search: '' })),
     TypedSearch: ($, { value }) => $.evolve({ search: value, highlight: 0 }).run(branchMapUrl.save({ search: value }, 'replace')),
     PickedLane: ($, { lane }) => $.evolve({ lane: laneOf(lane), highlight: 0 }).run(branchMapUrl.save({ lane: laneOf(lane) }, 'replace')),
@@ -880,11 +979,14 @@ export const BranchMapNoDeps = BranchMapDef.make({
                   filter: model.filter,
                   request: model.request,
                   saved: model.view,
+                  ruler: model.ruler,
+                  onMain: model.onMain,
                 }).pipe(Mount.map(messageOf)),
               ),
             selected === undefined ? [] : drawer(h, model, selected),
             model.finder ? finder(h, model) : [],
             model.legend ? legend(h) : [],
+            model.display ? displayPopover(h, model) : [],
           ),
         model.snapshot === null && model.error === ''
           ? PanelParts.loading(h, { label: 'Reading the branches', rows: 2, marker: 'data-branch-map-loading' })
