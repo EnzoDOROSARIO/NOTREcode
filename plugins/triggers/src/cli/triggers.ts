@@ -69,7 +69,9 @@ export const wakeCommand = defineCliCommand({
     every: Schema.optionalKey(Schema.String.annotate({ description: 'Repeat (timer) or poll interval: 30s, 5m, 1h.' })),
     secret: Schema.optionalKey(Schema.String.annotate({ description: 'Webhook HMAC secret as secret:ALIAS.' })),
     message: Schema.optionalKey(Schema.String.annotate({ description: 'What the agent reads when it wakes.' })),
-    agent: Schema.optionalKey(Schema.String.annotate({ description: 'Agent to run (default: the thread’s last one).' })),
+    agent: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Agent to run (default: the thread’s route; a thread with none takes yours, else the wake is refused).' }),
+    ),
     once: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Disable after the first wake (default: one-shot sources only).' })),
   }),
   run: ({ args, flags }) =>

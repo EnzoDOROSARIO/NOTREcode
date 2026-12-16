@@ -21,7 +21,7 @@ FLAGS
   --every string         Repeat (timer) or poll interval: 30s, 5m, 1h.
   --secret string        Webhook HMAC secret as secret:ALIAS.
   --message string       What the agent reads when it wakes.
-  --agent string         Agent to run (default: the thread’s last one).
+  --agent string         Agent to run (default: the thread’s route; a thread with none takes yours, else the wake is refused).
   --once                 Disable after the first wake (default: one-shot sources only).
   --remote               Call it on this installation's running `notre serve` (server.host:server.port); work it starts keeps running there.
   --remote-url string    Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).
