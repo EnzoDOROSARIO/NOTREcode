@@ -15,10 +15,15 @@ export interface RemoteWorker {
   readonly sshTarget: string
   /** How many test:remote runs this host takes at once, whoever sends them; the next one waits for a free slot. */
   readonly slots: number
+  /** How long this worker may take to join after SSH starts, in seconds; defaults to `defaultJoinTimeoutSeconds`. */
+  readonly joinTimeoutSeconds?: number | undefined
 }
 
 const defaultSlots = 2
 const maxSlots = 16
+/** How long a worker may take to join: enough for a loaded host and a flaky tailnet, never a hung connect forever. */
+export const defaultJoinTimeoutSeconds = 60
+const maxJoinTimeoutSeconds = 3600
 
 export type RemoteWorkers =
   | { readonly _tag: 'Workers'; readonly workers: ReadonlyArray<RemoteWorker> }
@@ -36,7 +41,14 @@ const workersHint =
 /** The untracked file that carries the same list as the environment variable, so a repeated run need not retype it. */
 const workersFileSchema = Schema.fromJsonString(
   Schema.Struct({
-    workers: Schema.Array(Schema.Struct({ name: Schema.String, ssh: Schema.String, slots: Schema.optional(Schema.Number) })),
+    workers: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        ssh: Schema.String,
+        slots: Schema.optional(Schema.Number),
+        joinTimeoutSeconds: Schema.optional(Schema.Number),
+      }),
+    ),
   }),
 )
 
@@ -44,6 +56,7 @@ interface WorkerPair {
   readonly name: string
   readonly ssh: string
   readonly slots?: number | undefined
+  readonly joinTimeoutSeconds?: number | undefined
 }
 
 /** One validated fleet member, or the reason the pair cannot be enrolled. */
@@ -69,7 +82,17 @@ const toWorker = (pair: WorkerPair, source: string) => {
       message: `${source} gives "${workerId}" ${String(slots)} slots`,
       hint: `Give it a whole number of slots from 1 to ${String(maxSlots)} (default ${String(defaultSlots)}).`,
     } satisfies RemoteWorkers
-  return { _tag: 'Workers', workers: [{ workerId, sshTarget, slots }] } satisfies RemoteWorkers
+  const joinTimeoutSeconds = pair.joinTimeoutSeconds
+  if (joinTimeoutSeconds !== undefined && (!Number.isInteger(joinTimeoutSeconds) || joinTimeoutSeconds < 1 || joinTimeoutSeconds > maxJoinTimeoutSeconds))
+    return {
+      _tag: 'Invalid',
+      message: `${source} gives "${workerId}" a ${String(joinTimeoutSeconds)}s join timeout`,
+      hint: `Give it a whole number of seconds from 1 to ${String(maxJoinTimeoutSeconds)} (default ${String(defaultJoinTimeoutSeconds)}).`,
+    } satisfies RemoteWorkers
+  return {
+    _tag: 'Workers',
+    workers: [{ workerId, sshTarget, slots, ...(joinTimeoutSeconds === undefined ? {} : { joinTimeoutSeconds }) }],
+  } satisfies RemoteWorkers
 }
 
 /** The list itself, read the same way whichever of the two sources carried it. */
@@ -112,6 +135,12 @@ export const parseWorkersFile = (text: string, source = '.notrecode/test-workers
   return parseWorkerPairs(decoded.success.workers, source)
 }
 
+/** The environment override over a parsed list: one timeout for every worker this run enrolls. */
+const withJoinTimeout = (parsed: RemoteWorkers, joinTimeoutSeconds: number | undefined): RemoteWorkers => {
+  if (joinTimeoutSeconds === undefined || parsed._tag !== 'Workers') return parsed
+  return { _tag: 'Workers', workers: parsed.workers.map(worker => ({ ...worker, joinTimeoutSeconds })) }
+}
+
 /**
  * The workers this run enrolls, from configuration only. `NOTRECODE_TEST_REMOTE_WORKERS` wins, then the one-worker pair
  * `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, then the contents of the workspace's
@@ -124,9 +153,11 @@ export const parseRemoteWorkers = (input: {
   readonly ssh: string | undefined
   readonly file: string | undefined
   readonly userFile?: string | undefined
+  /** `NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS`, already parsed: overrides every worker's own join timeout. */
+  readonly joinTimeoutSeconds?: number | undefined
 }): RemoteWorkers => {
   const listed = input.workers?.trim() ?? ''
-  if (listed !== '') return parseWorkerList(listed)
+  if (listed !== '') return withJoinTimeout(parseWorkerList(listed), input.joinTimeoutSeconds)
 
   const workerId = input.worker?.trim() ?? ''
   const sshTarget = input.ssh?.trim() ?? ''
@@ -143,17 +174,29 @@ export const parseRemoteWorkers = (input: {
         message: 'NOTRECODE_TEST_REMOTE_WORKER is set but NOTRECODE_TEST_REMOTE_SSH is not',
         hint: 'Name the ssh alias or user@host that worker answers on; there is no default machine.',
       }
-    return toWorker({ name: workerId, ssh: sshTarget }, 'NOTRECODE_TEST_REMOTE_WORKER')
+    return withJoinTimeout(toWorker({ name: workerId, ssh: sshTarget }, 'NOTRECODE_TEST_REMOTE_WORKER'), input.joinTimeoutSeconds)
   }
 
   const file = input.file?.trim() ?? ''
-  if (file !== '') return parseWorkersFile(file)
+  if (file !== '') return withJoinTimeout(parseWorkersFile(file), input.joinTimeoutSeconds)
 
   const userFile = input.userFile?.trim() ?? ''
-  if (userFile !== '') return parseWorkersFile(userFile, '$NOTRECODE_HOME/test-workers.json')
+  if (userFile !== '') return withJoinTimeout(parseWorkersFile(userFile, '$NOTRECODE_HOME/test-workers.json'), input.joinTimeoutSeconds)
 
   return { _tag: 'Unconfigured', message: 'no remote worker is configured', hint: workersHint }
 }
+
+/**
+ * `NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS`: how long each worker this run enrolls may take to join. Empty, zero or
+ * junk keeps the worker's file value or the default rather than failing the run, like the shard timeout.
+ */
+export const parseJoinTimeoutSeconds = (raw: string | undefined): number | undefined => {
+  const seconds = Number(raw ?? '')
+  return Number.isInteger(seconds) && seconds >= 1 && seconds <= maxJoinTimeoutSeconds ? seconds : undefined
+}
+
+/** How long one worker may take to join, in milliseconds. */
+export const joinTimeoutMsOf = (worker: Pick<RemoteWorker, 'joinTimeoutSeconds'>): number => (worker.joinTimeoutSeconds ?? defaultJoinTimeoutSeconds) * 1000
 
 /** Why a shard holds the machine it runs on awake: both tools record this one line. */
 export const keepAwakeWhy = 'notrecode test shard'

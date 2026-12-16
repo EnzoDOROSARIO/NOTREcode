@@ -30,7 +30,7 @@ import {
   type UnconnectedWorker,
 } from './shards.ts'
 import { inventory } from './inventory.ts'
-import { parseRemoteWorkers, type RemoteWorker } from './worker.ts'
+import { joinTimeoutMsOf, parseJoinTimeoutSeconds, parseRemoteWorkers, type RemoteWorker } from './worker.ts'
 
 /** The workspace's file list as the snapshot's own file: NUL-separated paths, untracked (`.gitignore`). */
 const remoteTreeFile = '.notrecode/test-remote-files'
@@ -92,10 +92,17 @@ const connect = Effect.fn('remote tests connect')(function* (input: {
     },
   )
   const joined = yield* Effect.raceFirst(
-    input.kernel.invoke(fleetAwaitWorker, { workerId: input.worker.workerId, timeoutMs: 25_000 }),
+    input.kernel.invoke(fleetAwaitWorker, { workerId: input.worker.workerId, timeoutMs: joinTimeoutMsOf(input.worker) }),
     ssh.exitCode.pipe(Effect.flatMap(code => new RemoteTestFailure({ message: `SSH ended before the worker joined (exit ${code})`, hint: sshHint }))),
+  ).pipe(
+    // A worker that timed out or died before joining drops out of this run: closing SSH ends the bootstrap script and the
+    // worker it started, so a late join cannot hold a machine the run already scheduled around.
+    Effect.onError(() => ssh.kill().pipe(Effect.ignore)),
   )
-  if (!joined.labels.includes('heavy-tests')) return yield* new RemoteTestFailure({ message: 'the worker did not advertise heavy-tests', hint: sshHint })
+  if (!joined.labels.includes('heavy-tests'))
+    return yield* new RemoteTestFailure({ message: 'the worker did not advertise heavy-tests', hint: sshHint }).pipe(
+      Effect.ensuring(ssh.kill().pipe(Effect.ignore)),
+    )
 
   return ssh
 })
@@ -204,6 +211,7 @@ const program = Effect.gen(function* () {
     // A test run needs its snapshot and one node_modules tree, not the room fleet's general 8 GB floor keeps for any job.
     minFreeDiskMb: Config.Number('NOTRECODE_TEST_REMOTE_MIN_FREE_DISK_MB').pipe(Config.withDefault(4096)),
     allowLocal: Config.String('NOTRECODE_TEST_REMOTE_ALLOW_LOCAL').pipe(Config.withDefault('')),
+    joinTimeoutSeconds: Config.String('NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS').pipe(Config.withDefault('')),
   })
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: configured.allowLocal })
   // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
@@ -222,6 +230,7 @@ const program = Effect.gen(function* () {
     ssh: configured.ssh,
     file,
     userFile,
+    joinTimeoutSeconds: parseJoinTimeoutSeconds(configured.joinTimeoutSeconds),
   })
   if (parsed._tag === 'Unconfigured') {
     return yield* runHere({ request, reason: parsed.message, workersTried: [], contextHint: parsed.hint, allowLocal, root })
@@ -253,11 +262,17 @@ const program = Effect.gen(function* () {
   // instead of a shard: the plan covers the workers that answered, and no file is skipped.
   const unconnected: Array<UnconnectedWorker> = []
   const connections: Array<Connection> = []
-  for (const worker of parsed.workers) {
-    const outcome = yield* connect({ worker, kernel, source }).pipe(Effect.result)
+  // Enroll every worker at once: one machine taking longer to answer its SSH (or missing its join window) must not hold
+  // the others' joins back, and the run continues on whoever joins.
+  const outcomes = yield* Effect.forEach(parsed.workers, worker => connect({ worker, kernel, source }).pipe(Effect.result), { concurrency: 'unbounded' })
+  for (const [index, worker] of parsed.workers.entries()) {
+    const outcome = outcomes[index]
+    if (outcome === undefined) continue
     if (outcome._tag === 'Success') connections.push({ worker, ssh: outcome.success })
     else {
       unconnected.push({ workerId: worker.workerId, message: errorReason(outcome.failure) })
+      // A worker that missed its window may still be joining: drain it so it drops out while the others take the work.
+      yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore)
       yield* Console.error(`[remote] ${worker.workerId} did not connect: ${errorReason(outcome.failure)}`)
     }
   }

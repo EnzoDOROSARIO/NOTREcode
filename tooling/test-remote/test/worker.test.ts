@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { parseRemoteWorkers, parseWorkerList, parseWorkersFile } from '../worker.ts'
+import { defaultJoinTimeoutSeconds, joinTimeoutMsOf, parseJoinTimeoutSeconds, parseRemoteWorkers, parseWorkerList, parseWorkersFile } from '../worker.ts'
 
 describe('the workers a run enrolls', () => {
   it('refuses to invent one: nothing configured names no machine and says where to put one', () => {
@@ -72,6 +72,34 @@ describe('the workers a run enrolls', () => {
     const zero = parseWorkersFile('{"workers":[{"name":"build-box","ssh":"you@build-box","slots":0}]}')
     assert.equal(zero._tag, 'Invalid')
     assert.include(zero._tag === 'Invalid' ? zero.message : '', 'slots')
+  })
+
+  it('defaults a worker join to 60 s, and reads a join timeout from the file and the environment', () => {
+    assert.strictEqual(joinTimeoutMsOf({}), defaultJoinTimeoutSeconds * 1000)
+    const fromFile = parseWorkersFile('{"workers":[{"name":"slow-box","ssh":"you@slow-box","joinTimeoutSeconds":120}]}')
+    assert.deepEqual(fromFile, {
+      _tag: 'Workers',
+      workers: [{ workerId: 'slow-box', sshTarget: 'you@slow-box', slots: 2, joinTimeoutSeconds: 120 }],
+    })
+    const bad = parseWorkersFile('{"workers":[{"name":"slow-box","ssh":"you@slow-box","joinTimeoutSeconds":0}]}')
+    assert.equal(bad._tag, 'Invalid')
+    assert.include(bad._tag === 'Invalid' ? bad.message : '', 'join timeout')
+
+    assert.strictEqual(parseJoinTimeoutSeconds('90'), 90)
+    assert.strictEqual(parseJoinTimeoutSeconds(''), undefined)
+    assert.strictEqual(parseJoinTimeoutSeconds('junk'), undefined)
+    const overridden = parseRemoteWorkers({
+      workers: '',
+      worker: '',
+      ssh: '',
+      file: '{"workers":[{"name":"slow-box","ssh":"you@slow-box","joinTimeoutSeconds":120}]}',
+      joinTimeoutSeconds: 90,
+    })
+    assert.deepEqual(overridden, {
+      _tag: 'Workers',
+      workers: [{ workerId: 'slow-box', sshTarget: 'you@slow-box', slots: 2, joinTimeoutSeconds: 90 }],
+    })
+    assert.strictEqual(joinTimeoutMsOf({ joinTimeoutSeconds: 120 }), 120_000)
   })
 
   it('lets the environment win over the file', () => {
