@@ -3,6 +3,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Cause, Config, Console, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
@@ -183,13 +184,28 @@ const program = Effect.gen(function* () {
     workers: Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
     worker: Config.String('NOTRECODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
     ssh: Config.String('NOTRECODE_TEST_REMOTE_SSH').pipe(Config.withDefault('')),
+    notrecodeHome: Config.String('NOTRECODE_HOME').pipe(Config.withDefault('')),
+    userHome: Config.String('HOME').pipe(Config.withDefault('')),
     // A test run needs its snapshot and one node_modules tree, not the room fleet's general 8 GB floor keeps for any job.
     minFreeDiskMb: Config.Number('NOTRECODE_TEST_REMOTE_MIN_FREE_DISK_MB').pipe(Config.withDefault(4096)),
   })
   // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
   const workersFile = path.join(root, '.notrecode/test-workers.json')
   const file = (yield* fs.exists(workersFile)) ? yield* fs.readFileString(workersFile) : undefined
-  const parsed = parseRemoteWorkers({ workers: configured.workers, worker: configured.worker, ssh: configured.ssh, file })
+  // A fresh jj workspace has no `.notrecode/`, so the same list may live once per user under the installation home.
+  const home = installationHomeOf({
+    env: { NOTRECODE_HOME: configured.notrecodeHome, HOME: configured.userHome },
+    path,
+  })
+  const userWorkersFile = home === undefined ? undefined : path.join(home, 'test-workers.json')
+  const userFile = userWorkersFile !== undefined && (yield* fs.exists(userWorkersFile)) ? yield* fs.readFileString(userWorkersFile) : undefined
+  const parsed = parseRemoteWorkers({
+    workers: configured.workers,
+    worker: configured.worker,
+    ssh: configured.ssh,
+    file,
+    userFile,
+  })
   if (parsed._tag === 'Unconfigured') {
     yield* Console.error(`[remote] ${parsed.hint}`)
     return yield* runHere({ request, reason: parsed.message, root })

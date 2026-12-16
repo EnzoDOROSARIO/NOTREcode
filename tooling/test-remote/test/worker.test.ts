@@ -85,4 +85,24 @@ describe('the workers a run enrolls', () => {
       { _tag: 'Workers', workers: [{ workerId: 'worker-c', sshTarget: 'worker-c', slots: 2 }] },
     )
   })
+
+  it('reads the user-level file when the workspace has none, and lets the workspace file win over it', () => {
+    const userFile = '{"workers":[{"name":"worker-user","ssh":"you@worker-user"}]}'
+    assert.deepEqual(parseRemoteWorkers({ workers: '', worker: '', ssh: '', file: undefined, userFile }), {
+      _tag: 'Workers',
+      workers: [{ workerId: 'worker-user', sshTarget: 'you@worker-user', slots: 2 }],
+    })
+    assert.deepEqual(
+      parseRemoteWorkers({
+        workers: '',
+        worker: '',
+        ssh: '',
+        file: '{"workers":[{"name":"worker-ws","ssh":"you@worker-ws"}]}',
+        userFile,
+      }),
+      { _tag: 'Workers', workers: [{ workerId: 'worker-ws', sshTarget: 'you@worker-ws', slots: 2 }] },
+    )
+    const invalidWorkspace = parseRemoteWorkers({ workers: '', worker: '', ssh: '', file: 'not json', userFile })
+    assert.equal(invalidWorkspace._tag, 'Invalid')
+  })
 })

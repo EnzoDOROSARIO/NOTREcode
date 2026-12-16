@@ -61,11 +61,14 @@ NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' node
 
 The workers come from configuration only; the repository names no machine. `NOTRECODE_TEST_REMOTE_WORKERS` carries
 `name=ssh-target` pairs, or write the same list to the untracked `.notrecode/test-workers.json` (gitignored) so a repeated
-run need not retype it:
+run need not retype it. A workspace without that file falls back to the user-level
+`$NOTRECODE_HOME/test-workers.json` (`~/.notrecode/test-workers.json` by default), so every fresh workspace shares one list:
 
 ```json
 { "workers": [{ "name": "worker-a", "ssh": "you@worker-a" }] }
 ```
+
+The environment variables win over the workspace file, which wins over the user-level file.
 
 With neither configured, `system` and `acceptance` refuse and print both forms. Each
 worker runs `vitest run --shard=<i>/n` (with `--passWithNoTests`, so a file filter that leaves a chunk empty is not a

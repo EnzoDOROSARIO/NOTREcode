@@ -4,8 +4,10 @@ import { Schema } from 'effect'
 /**
  * The workers a run fans its shards out to. No machine is named here: which hosts a person has is theirs, so the list
  * comes from `NOTRECODE_TEST_REMOTE_WORKERS` (`name=ssh-target` pairs), from `NOTRECODE_TEST_REMOTE_WORKER` plus
- * `NOTRECODE_TEST_REMOTE_SSH` for one, or from the untracked `.notrecode/test-workers.json`. With none of the three the run
- * refuses and says where to configure one — never a fall back to a host this harness was once built against.
+ * `NOTRECODE_TEST_REMOTE_SSH` for one, from the untracked workspace `.notrecode/test-workers.json`, or from the user-level
+ * `$NOTRECODE_HOME/test-workers.json` (`~/.notrecode/test-workers.json` by default) when the workspace has none. With none
+ * of them the run refuses and says where to configure one — never a fall back to a host this harness was once built
+ * against.
  */
 
 export interface RemoteWorker {
@@ -29,7 +31,7 @@ const sshTargetPattern = /^(?:[\w.-]+@)?[a-z0-9][\w.-]*$/iu
 /** One line to copy: it writes the untracked file every later run reads, or names the variable for this run alone. */
 const workersHint =
   `To send runs to a fleet host: mkdir -p .notrecode && echo '{"workers":[{"name":"<host>","ssh":"<user@host>"}]}' > .notrecode/test-workers.json` +
-  ' (untracked; or NOTRECODE_TEST_REMOTE_WORKERS=<host>=<user@host> for one run)'
+  ' (untracked; or ~/.notrecode/test-workers.json for every workspace, or NOTRECODE_TEST_REMOTE_WORKERS=<host>=<user@host> for one run)'
 
 /** The untracked file that carries the same list as the environment variable, so a repeated run need not retype it. */
 const workersFileSchema = Schema.fromJsonString(
@@ -112,14 +114,16 @@ export const parseWorkersFile = (text: string, source = '.notrecode/test-workers
 
 /**
  * The workers this run enrolls, from configuration only. `NOTRECODE_TEST_REMOTE_WORKERS` wins, then the one-worker pair
- * `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, then the contents of `.notrecode/test-workers.json` when that
- * file exists (the entry point reads it). Nothing configured is `Unconfigured`, with the hint saying where to put one.
+ * `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, then the contents of the workspace's
+ * `.notrecode/test-workers.json` when that file exists, then the user-level `$NOTRECODE_HOME/test-workers.json` (the entry
+ * point reads both). Nothing configured is `Unconfigured`, with the hint saying where to put one.
  */
 export const parseRemoteWorkers = (input: {
   readonly workers: string | undefined
   readonly worker: string | undefined
   readonly ssh: string | undefined
   readonly file: string | undefined
+  readonly userFile?: string | undefined
 }): RemoteWorkers => {
   const listed = input.workers?.trim() ?? ''
   if (listed !== '') return parseWorkerList(listed)
@@ -144,6 +148,9 @@ export const parseRemoteWorkers = (input: {
 
   const file = input.file?.trim() ?? ''
   if (file !== '') return parseWorkersFile(file)
+
+  const userFile = input.userFile?.trim() ?? ''
+  if (userFile !== '') return parseWorkersFile(userFile, '$NOTRECODE_HOME/test-workers.json')
 
   return { _tag: 'Unconfigured', message: 'no remote worker is configured', hint: workersHint }
 }
