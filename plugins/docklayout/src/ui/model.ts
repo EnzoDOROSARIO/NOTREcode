@@ -189,7 +189,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   TypedMenuText: { value: Schema.String },
   /** Organize rail…: the host opens its organizer (the layout itself has none). */
   RequestedRailOrganize: { side: DockSide },
-  ToggledDock: { side: DockSide },
+  /** `collapsed` omitted flips the dock; true hides it, false shows it. */
+  ToggledDock: { side: DockSide, collapsed: Schema.optionalKey(Schema.Boolean) },
   PressedDockSplitter: { side: DockSide, ...point },
   NudgedDock: { side: DockSide, delta: Schema.Number },
   /** The splitter between a dock's two stacked groups: a press starts a drag, a key sets the top group's share. */

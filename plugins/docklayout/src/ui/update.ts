@@ -1059,7 +1059,14 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       },
       TypedMenuText: message => step({ ...model, menuText: message.value }),
       RequestedRailOrganize: () => step({ ...model, menu: null }),
-      ToggledDock: message => commit({ ...model, menu: null }, Layouts.toggleDock(model.layout, { side: message.side })),
+      ToggledDock: message =>
+        commit(
+          { ...model, menu: null },
+          Layouts.toggleDock(model.layout, {
+            side: message.side,
+            ...(message.collapsed === undefined ? {} : { collapsed: message.collapsed }),
+          }),
+        ),
       PressedDockSplitter: message =>
         step({
           ...model,

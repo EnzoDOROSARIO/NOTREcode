@@ -111,7 +111,9 @@ const brandOf = (input: { readonly kind?: string; readonly provider?: string | n
   if (fromProvider !== undefined) return fromProvider
   if (input.kind === 'api') return 'key'
   const model = (input.model ?? '').toLowerCase()
-  // The model's own name after its route (`opencode-go/deepseek-v4.1-flash` is DeepSeek's), then the whole id.
+  // An OpenCode Go model wears the OpenCode Go mark, whatever model the gateway routes it to.
+  if (model.startsWith('opencode-go/')) return 'opencode'
+  // The model's own name after its route (those of other gateways stay their maker's), then the whole id.
   const maker = model.slice(model.lastIndexOf('/') + 1)
   if (maker !== '') {
     const fromMaker = namedBrands.find(([, pattern]) => pattern.test(maker))?.[0]

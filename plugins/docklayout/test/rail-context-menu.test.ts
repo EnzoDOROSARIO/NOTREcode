@@ -96,6 +96,30 @@ describe('rail and sidebar right click', () => {
     }),
   )
 
+  it.effect('the right sidebar’s rail menu hides it and closes its shown view', () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(RailPopoversChunk.fetch)
+      const registry = createRegistry<IslandParams>()
+      registerDemoKinds(registry)
+      yield* Effect.promise(() => registry.load('notes'))
+      const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument })
+      const s = yield* HtmlScene.make(Host, {})
+      const opened = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' } })
+      const layout = Layouts.openPanel(opened, { kind: 'notes', params: {}, to: { _tag: 'Dock', side: 'right', index: 0 } })
+      const model: LayoutModel = { ...part.layoutInit().model, restored: true, layout, loaded: ['notes'] }
+      s.given(model)
+        .fire(Locator.attr('data-wb-rail', 'right'), 'contextmenu')
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .expect(Locator.attr('data-wb-rail-hide', 'right'))
+        .toExist()
+        .expect(Locator.attr('data-wb-rail-close', 'right'))
+        .toExist()
+        .click(Locator.attr('data-wb-rail-hide', 'right'))
+        .expect(Locator.attr('data-wb-dock-pane'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect("a right click on the sidebar's header opens its menu, whose Hide folds the sidebar until its rail icon opens it", () =>
     Effect.gen(function* () {
       const { s, counter } = yield* scene

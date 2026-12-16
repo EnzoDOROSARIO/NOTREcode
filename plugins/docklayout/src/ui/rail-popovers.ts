@@ -513,6 +513,8 @@ const addContents = <M, R>(
         h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
         h.span.class(styles.check).attr('aria-hidden', 'true'),
       )
+  const dockGroup = Layouts.docksOf(model.layout)[options.side].group
+  const shown = dockGroup === null ? undefined : model.layout.groups[dockGroup]?.active
   return [
     h.input
       .attr('type', 'search')
@@ -564,6 +566,19 @@ const addContents = <M, R>(
             ),
       ),
     h.div.class(styles.foot).children(
+      inputs.menuItem({
+        label: 'Hide',
+        message: LayoutMessage.ToggledDock({ side: options.side, collapsed: true }),
+        data: ['data-wb-rail-hide', options.side],
+        icon: 'layout',
+      }),
+      shown !== undefined &&
+        inputs.menuItem({
+          label: 'Close',
+          message: LayoutMessage.ClosedTab({ panel: shown }),
+          data: ['data-wb-rail-close', options.side],
+          icon: 'close',
+        }),
       // A phone draws no rail to drop views into a folder: it offers none to make.
       !model.phone &&
         inputs.menuItem({
