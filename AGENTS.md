@@ -13,6 +13,8 @@ These apply even without the global contract.
 5. Never `sleep` or loop a tool to pass time. Wait on a notification, or end the turn with a named wake.
 6. Never print secrets. Refer to them by env var name or `secret:ALIAS`.
 7. Never push or publish without authorization.
+8. After a land, run `jj new main` in the workspace.
+9. Never `jj abandon` a scratch revision that is an ancestor of `main`; it is landed history. Before a workspace with unlanded work is forgotten, keep the work on a `keep/<name>` bookmark.
 
 ## Finding a command
 
