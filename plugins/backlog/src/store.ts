@@ -216,7 +216,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       ).pipe(Effect.asVoid, Effect.mapError(failure)),
 
     activity: (item: string) =>
-      sql`SELECT id, item, at, actor, kind, text, on_behalf_of, reason FROM backlog_activity WHERE item = ${item} ORDER BY at ASC, id ASC`.pipe(
+      // `rowid` keeps two writes in the same millisecond in insertion order; their random UUID ids would tie-break randomly.
+      sql`SELECT id, item, at, actor, kind, text, on_behalf_of, reason FROM backlog_activity WHERE item = ${item} ORDER BY at ASC, rowid ASC`.pipe(
         Effect.flatMap(rows(ActivityRow)),
         Effect.flatMap(found =>
           Effect.forEach(found, row =>
