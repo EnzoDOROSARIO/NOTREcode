@@ -33,6 +33,23 @@ const PageCommandId = Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9
 const Check = Schema.Struct({ field: FieldPath, equals: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])) })
 type Check = typeof Check.Type
 
+/** One action of a card or a row: a page command whose `{field}` input values fill from the answer or the row. */
+const CardAction = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
+  title: Schema.NonEmptyString,
+  icon: Schema.optionalKey(Schema.String),
+  command: PageCommandId,
+  input: JsonObject,
+  when: Schema.optionalKey(Check),
+  /** The card's main verb (Land on Changes), drawn filled; the rest stay quiet. At most one reads as primary. */
+  primary: Schema.optionalKey(Schema.Boolean),
+  /** `false`: a panel action that is one plain button, with no menu of the dock's places beside it. */
+  places: Schema.optionalKey(Schema.Boolean),
+  /** `true`: a quiet text button with no box, for a way into a fuller view rather than a verb on this card. */
+  quiet: Schema.optionalKey(Schema.Boolean),
+})
+type CardAction = typeof CardAction.Type
+
 /**
  * A card with no code of its own: `query` is read with `{threadId}` (the thread the column shows) and `{since}` (when this
  * viewer last read it, `threads.seen`; left out for a first visit) in its `input`, re-read on every `watch` event. The card
@@ -121,32 +138,31 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
        * each drawn with `label` and pressed through `command` with the entry's fields in its `input`.
        */
       links: Schema.optionalKey(Schema.Struct({ list: FieldPath, label: Templates, command: PageCommandId, input: JsonObject })),
+      /**
+       * Actions on the row itself (Run now and Cancel on an automation): each a page command whose `{field}` input
+       * values fill from the row, drawn beside the row or under it.
+       */
+      actions: Schema.optionalKey(Schema.Array(CardAction).check(Schema.isMaxLength(4))),
     }),
   ),
-  actions: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
-        title: Schema.NonEmptyString,
-        icon: Schema.optionalKey(Schema.String),
-        command: PageCommandId,
-        input: JsonObject,
-        when: Schema.optionalKey(Check),
-        /** The card's main verb (Land on Changes), drawn filled; the rest stay quiet. At most one reads as primary. */
-        primary: Schema.optionalKey(Schema.Boolean),
-        /** `false`: a panel action that is one plain button, with no menu of the dock's places beside it. */
-        places: Schema.optionalKey(Schema.Boolean),
-        /** `true`: a quiet text button with no box, for a way into a fuller view rather than a verb on this card. */
-        quiet: Schema.optionalKey(Schema.Boolean),
-      }),
-    ).check(Schema.isMaxLength(4)),
-  ),
+  actions: Schema.optionalKey(Schema.Array(CardAction).check(Schema.isMaxLength(4))),
   island: Schema.optionalKey(Schema.NonEmptyString),
   strip: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])),
 })
 export type ContextCard = typeof ContextCard.Type
 
 const CardCommand = Schema.Struct({ command: Schema.String, input: JsonObject })
+
+/** One action as a client draws it: its input already filled, its icon and flags decided. */
+const ActionView = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  icon: Schema.NullOr(Schema.String),
+  ...CardCommand.fields,
+  primary: Schema.Boolean,
+  places: Schema.Boolean,
+  quiet: Schema.Boolean,
+})
 
 /** One card as the column draws it: every template filled, every test decided. */
 export const ContextCardView = Schema.Struct({
@@ -190,19 +206,10 @@ export const ContextCardView = Schema.Struct({
       avatar: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
       open: Schema.NullOr(CardCommand),
       links: Schema.Array(Schema.Struct({ label: Schema.String, ...CardCommand.fields })),
+      actions: Schema.optionalKey(Schema.Array(ActionView)),
     }),
   ),
-  actions: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      title: Schema.String,
-      icon: Schema.NullOr(Schema.String),
-      ...CardCommand.fields,
-      primary: Schema.Boolean,
-      places: Schema.Boolean,
-      quiet: Schema.Boolean,
-    }),
-  ),
+  actions: Schema.Array(ActionView),
   island: Schema.NullOr(Schema.String),
   /** Where its line belongs in the one-line strip: always, only on a phone, or never. */
   strip: Schema.Literals(['always', 'phone', 'never']),
@@ -263,6 +270,18 @@ const inputOf = (template: Schema.Json, values: Schema.Json): JsonObject => {
 /** The query input a card reads with: `{threadId}` the column's thread, `{since}` when this viewer last read it. */
 const input = (options: { readonly card: ContextCard; readonly threadId: string; readonly since: number | null }): JsonObject =>
   inputOf(options.card.query.input ?? {}, options.since === null ? { threadId: options.threadId } : { threadId: options.threadId, since: options.since })
+
+/** One declared action as a client draws it, its input filled from `values`. */
+const actionViewOf = (action: CardAction, values: Schema.Json): typeof ActionView.Type => ({
+  id: action.id,
+  title: action.title,
+  icon: action.icon ?? null,
+  command: action.command,
+  input: inputOf(action.input, values),
+  primary: action.primary ?? false,
+  places: action.places ?? true,
+  quiet: action.quiet ?? false,
+})
 
 /**
  * Whether a stamp is new to a reader whose last read was `since`: later than it, never on a first visit (`since` null).
@@ -349,20 +368,7 @@ const view = (options: {
     }),
     rows,
     actions: (card.actions ?? []).flatMap(action =>
-      passes(action.when, answer)
-        ? [
-            {
-              id: action.id,
-              title: action.title,
-              icon: action.icon ?? null,
-              command: action.command,
-              input: inputOf(action.input, Object.assign({}, isJsonObject(answer) ? answer : {}, { threadId: options.threadId })),
-              primary: action.primary ?? false,
-              places: action.places ?? true,
-              quiet: action.quiet ?? false,
-            },
-          ]
-        : [],
+      passes(action.when, answer) ? [actionViewOf(action, Object.assign({}, isJsonObject(answer) ? answer : {}, { threadId: options.threadId }))] : [],
     ),
     island: card.island ?? null,
     strip: card.strip === 'phone' ? 'phone' : card.strip === false ? 'never' : 'always',
@@ -385,10 +391,11 @@ const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string, vi
   const since = rows.since === undefined ? undefined : at(row, rows.since)
   const newerAt = rows.newer === undefined ? undefined : at(row, rows.newer)
   const divided = rows.divider === undefined || !holds(at(row, rows.divider.field)) ? null : filled(rows.divider.label, row, 0)
-  const values: Schema.Json = Object.assign({ threadId }, isJsonObject(row) ? row : {})
+  const values: Schema.Json = Object.assign({}, isJsonObject(row) ? row : {}, { threadId })
   const rowLinks = rows.links
   const entries = linkEntries(rows, row)
   const avatarName = rows.avatar === undefined ? null : filled(rows.avatar.name, row, 0)
+  const rowActions = (rows.actions ?? []).flatMap(action => (passes(action.when, row) ? [actionViewOf(action, values)] : []))
   return [
     {
       label,
@@ -400,6 +407,7 @@ const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string, vi
       since: typeof since === 'number' ? since : null,
       new: isNew({ at: newerAt, since: viewerSince }),
       open: rows.open === undefined ? null : { command: rows.open.command, input: inputOf(rows.open.input, values) },
+      ...(rowActions.length === 0 ? {} : { actions: rowActions }),
       links:
         rowLinks === undefined
           ? []

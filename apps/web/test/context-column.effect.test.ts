@@ -327,6 +327,48 @@ it.effect('draws the work a row names under it, so a commit id reads as a link a
   }),
 )
 
+it.effect("draws a row's own actions beside it, running the page command on that row's trigger", () =>
+  Effect.gen(function* () {
+    const automations = card('triggers.automations', {
+      title: 'Automations',
+      summary: '1 automation',
+      rows: [
+        {
+          label: 'Check the deploy',
+          detail: 'in 30m',
+          value: null,
+          state: null,
+          since: null,
+          new: false,
+          divider: null,
+          avatar: null,
+          open: null,
+          links: [],
+          actions: [
+            { id: 'run', title: 'Run now', icon: null, command: 'page.triggers.run', input: { triggerId: 'w1' }, primary: false, places: true, quiet: false },
+            {
+              id: 'cancel',
+              title: 'Cancel',
+              icon: null,
+              command: 'page.triggers.cancel',
+              input: { triggerId: 'w1' },
+              primary: false,
+              places: true,
+              quiet: false,
+            },
+          ],
+        },
+      ],
+    })
+    const scene = yield* loaded([automations])
+    scene.expect(Locator.attr('data-context-card', 'triggers.automations')).toHaveText(/Check the deploy.*in 30m/su)
+    scene.expect(Locator.attr('data-context-row-action', 'run')).toHaveText('Run now')
+    scene.expect(Locator.attr('data-context-row-action', 'cancel')).toHaveText('Cancel')
+    scene.click(Locator.attr('data-context-row-action', 'run')).emitted(ContextColumnEvents.Ran({ command: 'triggers.run', input: { triggerId: 'w1' } }))
+    scene.click(Locator.attr('data-context-row-action', 'cancel')).emitted(ContextColumnEvents.Ran({ command: 'triggers.cancel', input: { triggerId: 'w1' } }))
+  }),
+)
+
 it.effect('a row with an avatar has one leading marker and says who and when under its words, as the panel does', () =>
   Effect.gen(function* () {
     const row = { detail: null, since: null, new: false, divider: null, open: null, links: [] }

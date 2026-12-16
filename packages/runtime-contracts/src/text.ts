@@ -56,6 +56,25 @@ export class TextKit {
     return TextKit.date({ at, now: options.now })
   }
 
+  /**
+   * How far away a future stamp is: `now` once it passed, `in 30s`, `in 5m`, `in 3h`, `in 6d`, then the date from 7 days
+   * on. The mirror of `age`, for a reminder's next fire time.
+   */
+  static readonly until = (options: { readonly now: number; readonly at: number | null | undefined }): string => {
+    const at = options.at
+    if (missing(at) || !Number.isFinite(options.now)) return 'unknown'
+    const seconds = Math.floor((at - options.now) / 1_000)
+    if (seconds <= 0) return 'now'
+    if (seconds < 60) return `in ${seconds}s`
+    const minutes = Math.floor(seconds / 60)
+    if (minutes < 60) return `in ${minutes}m`
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return `in ${hours}h`
+    const days = Math.floor(hours / 24)
+    if (days < 7) return `in ${days}d`
+    return TextKit.date({ at, now: options.now })
+  }
+
   /** A calendar date as a list cell reads it: `Nov 27`, with the year when it is not this year's. */
   static readonly date = (options: { readonly at: number; readonly now: number }): string => {
     const date = new Date(options.at)

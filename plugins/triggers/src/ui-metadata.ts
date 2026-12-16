@@ -7,7 +7,8 @@ const RemindAfter = Schema.Literals(['30m', '2h', '1d'])
 
 /**
  * "Remind me about this thread" (DSH's thread reminders): a page command the palette lists for the focused thread and a
- * person runs. It arms `wake.me` on a timer for that thread; the thread's automations part above the composer lists it.
+ * person runs. It arms `wake.me` on a timer for that thread; the thread's automations part above the composer and its
+ * context card list it.
  */
 export const remindCommand = {
   _tag: 'PageCommand',
@@ -15,7 +16,7 @@ export const remindCommand = {
   id: 'page.triggers.remind',
   title: 'Remind me about this thread',
   description:
-    "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's automations part above the composer. Run only when the user asked.",
+    "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's automations above the composer and in its context card. Run only when the user asked.",
   input: PageCommands.input(Schema.Struct({ after: RemindAfter })),
   authority: 'human',
   needsThread: true,
@@ -25,6 +26,37 @@ export const remindCommand = {
     { label: 'Remind me in 2 hours', icon: 'clock', keywords: 'wake reminder timer later', input: { after: '2h' }, onQuery: true },
     { label: 'Remind me tomorrow', icon: 'clock', keywords: 'wake reminder timer later day', input: { after: '1d' }, onQuery: true },
   ],
+} satisfies UiContribution
+
+const TriggerIdInput = Schema.Struct({ triggerId: Schema.NonEmptyString })
+
+/**
+ * Run now on a thread's automation, as its dock row and context card do: fires the trigger once through its own checks
+ * and keeps it armed. The web column's action runs the same page command the palette and WebMCP do.
+ */
+export const runTriggerCommand = {
+  _tag: 'PageCommand',
+  plugin: 'triggers',
+  id: 'page.triggers.run',
+  title: 'Run an automation now',
+  description:
+    'Fires the trigger `triggerId` now (`triggers.fire`) with a test event, through the same filter, dedup, rate limit and loop checks, and keeps it armed. Run only when the user asked.',
+  input: PageCommands.input(TriggerIdInput),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'triggers.fire', input: { id: '{input.triggerId}', summary: 'run now from the thread' } },
+} satisfies UiContribution
+
+/** Cancel on a thread's automation: disarms the trigger without deleting it or its history (`triggers.enable` reverses it). */
+export const cancelTriggerCommand = {
+  _tag: 'PageCommand',
+  plugin: 'triggers',
+  id: 'page.triggers.cancel',
+  title: 'Cancel an automation',
+  description:
+    'Disables the trigger `triggerId` (`triggers.disable`) without deleting it or its history; `triggers.enable` turns it back on. Run only when the user asked.',
+  input: PageCommands.input(TriggerIdInput),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'triggers.disable', input: { id: '{input.triggerId}' } },
 } satisfies UiContribution
 
 /**
@@ -39,6 +71,30 @@ export const threadRemindersItem = {
   rank: 300,
   title: 'Automations',
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/thread-reminders' },
+} satisfies UiContribution
+
+/**
+ * The thread's automations in the right context column (t3code's and Claude's right-side cards): what each armed
+ * trigger will do (its prompt or title) and when it next fires, with the same Run now and Cancel actions as the dock
+ * row. A thread with nothing armed shows no card.
+ */
+export const threadAutomationsCard = {
+  _tag: 'ContextCard',
+  plugin: 'triggers',
+  id: 'automations',
+  title: 'Automations',
+  icon: 'clock',
+  rank: 320,
+  query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true } },
+  summary: ['{count|plural:automation|automations}'],
+  rows: {
+    label: ['{title}'],
+    detail: ['{nextText}', '{summary}'],
+    actions: [
+      { id: 'run', title: 'Run now', command: 'page.triggers.run', input: { triggerId: '{id}' } },
+      { id: 'cancel', title: 'Cancel', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },
+    ],
+  },
 } satisfies UiContribution
 
 /** Settings › Triggers: every trigger this installation has, not one thread's, with each one's history. Listed while triggers is on. */

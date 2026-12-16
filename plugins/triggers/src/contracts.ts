@@ -143,6 +143,21 @@ export const Trigger = Schema.Struct({
 })
 export type Trigger = typeof Trigger.Type
 
+/**
+ * A trigger as `triggers.list` reads it, with what a thread's automations row and card show: its own title and when it
+ * next fires. Kept off `Trigger`, so `triggers.get` and the CLI's JSON stay as they were.
+ */
+export const ListedTrigger = Schema.Struct({
+  ...Trigger.fields,
+  /** What the row says will happen: its own prompt, else a human title (a wake without a message reads "Wake this thread"). */
+  title: Schema.NonEmptyString,
+  /** When a time source next fires (epoch ms); null once it has none (disabled, a one-shot that fired, or not a clock source). */
+  nextAt: Schema.NullOr(Schema.Number).annotate({ description: 'When a time source next fires, epoch milliseconds; null when there is no upcoming fire.' }),
+  /** That next fire in the fewest words (`in 30m`, `in 2h`), null when there is none. */
+  nextText: Schema.NullOr(Schema.String),
+})
+export type ListedTrigger = typeof ListedTrigger.Type
+
 /** What a source emits. `key` is the dedup hint, `subject` what the event is about (loop protection). */
 export const SourceEvent = Schema.Struct({
   key: Schema.NullOr(Schema.String),
@@ -214,7 +229,7 @@ export const triggersList = defineOperation({
   exposure: ['default'],
   description: 'Triggers, newest first; filter by enabled state or by the thread a wake action targets.',
   input: Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), threadId: Schema.optionalKey(Schema.String) }),
-  output: Schema.Array(Trigger),
+  output: Schema.Array(ListedTrigger),
   error: TriggerError,
 })
 

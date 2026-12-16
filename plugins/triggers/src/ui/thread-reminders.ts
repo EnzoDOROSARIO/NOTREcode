@@ -13,12 +13,34 @@ import { triggersDisable, triggersFire, triggersList, wakeMe } from '../contract
 /**
  * The thread's automations, the triggers plugin's slot item of `thread.composer.dock` (DSH's thread automations), under
  * the goal (200) and above the queue: every trigger armed for this thread (`triggers.list`, enabled only), reminders and
- * recurring prompts alike, with how often it fired, Run now (`triggers.fire`) and Cancel (`triggers.disable`). + Remind
- * arms another wake-up (`wake.me` on a timer: 30 minutes, 2 hours, tomorrow) and reads the list again; the palette's
- * `page.triggers.remind` and `notre wake` arm the same. Nothing armed draws nothing.
+ * recurring prompts alike. Each row says what will happen (its own prompt, or the trigger's title) and when it next
+ * fires (`nextText`, falling back to the source's own description), with how often it fired, Run now (`triggers.fire`)
+ * and Cancel (`triggers.disable`). + Remind arms another wake-up (`wake.me` on a timer: 30 minutes, 2 hours, tomorrow)
+ * and reads the list again; the palette's `page.triggers.remind` and `notre wake` arm the same. Nothing armed draws
+ * nothing.
  */
 
-const Reminder = Schema.Struct({ id: Schema.String, summary: Schema.String, fires: Schema.Number })
+const Reminder = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  nextText: Schema.NullOr(Schema.String),
+  summary: Schema.String,
+  fires: Schema.Number,
+})
+
+const reminderOf = (trigger: {
+  readonly id: string
+  readonly title: string
+  readonly nextText: string | null
+  readonly summary: string
+  readonly fires: number
+}): typeof Reminder.Type => ({
+  id: trigger.id,
+  title: trigger.title,
+  nextText: trigger.nextText,
+  summary: trigger.summary,
+  fires: trigger.fires,
+})
 
 const After = Schema.Literals(['30m', '2h', '1d'])
 
@@ -38,14 +60,12 @@ const Model = Schema.Struct({ threadId: Schema.String, reminders: Schema.Array(R
 
 const list = (client: KernelClient['Service'], threadId: string) =>
   client.invoke(triggersList, { threadId, enabled: true }).pipe(
-    Effect.map(found =>
-      ThreadRemindersMessage.Loaded({ reminders: found.map(trigger => ({ id: trigger.id, summary: trigger.summary, fires: trigger.fires })) }),
-    ),
+    Effect.map(found => ThreadRemindersMessage.Loaded({ reminders: found.map(reminderOf) })),
     Effect.catch(error =>
       Effect.succeed(
         isNotExposed(error)
           ? ThreadRemindersMessage.Loaded({ reminders: [] })
-          : ThreadRemindersMessage.Failed({ message: `Could not read the reminders: ${describeError(error)}` }),
+          : ThreadRemindersMessage.Failed({ message: `Could not read the automations: ${describeError(error)}` }),
       ),
     ),
   )
@@ -120,7 +140,8 @@ export class SetReminder extends Command.Service<SetReminder>()('thread-reminder
 const styles = {
   part: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   row: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '32px', paddingInline: 1.5, color: 'fg-muted', fontSize: 'sm' }),
-  summary: css.class({ minWidth: 0, flex: 1 }),
+  summary: css.class({ minWidth: 0, flex: 1, color: 'fg' }),
+  when: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   fires: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
   head: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '28px', paddingInline: 1.5, color: 'fg-subtle', fontSize: 'xs' }),
   picks: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, paddingInline: 1.5 }),
@@ -191,17 +212,21 @@ export const ThreadRemindersNoDeps = Def.make({
             .attr('data-reminder', reminder.id)
             .children(
               h.span.class(iconMasks.clock).attr('aria-hidden', 'true'),
-              h.span.class(classes(styles.summary, stackText)).attrs(stackReadable(reminder.summary)).children(reminder.summary),
+              h.span.class(classes(styles.summary, stackText)).attrs(stackReadable(reminder.title)).children(reminder.title),
+              h.span
+                .class(styles.when)
+                .attr('data-reminder-when', reminder.id)
+                .children(reminder.nextText ?? reminder.summary),
               reminder.fires !== 0 && h.span.class(styles.fires).children(`fired ${reminder.fires}×`),
               button({
                 label: 'Run now',
                 message: ThreadRemindersMessage.RanNow({ id: reminder.id }),
-                attrs: { 'data-reminder-action': 'run', 'aria-label': `Run now: ${reminder.summary}` },
+                attrs: { 'data-reminder-action': 'run', 'aria-label': `Run now: ${reminder.title}` },
               }),
               button({
                 label: 'Cancel',
                 message: ThreadRemindersMessage.Cancelled({ id: reminder.id }),
-                attrs: { 'data-reminder-action': 'cancel', 'aria-label': `Cancel: ${reminder.summary}` },
+                attrs: { 'data-reminder-action': 'cancel', 'aria-label': `Cancel: ${reminder.title}` },
               }),
             ),
         ),

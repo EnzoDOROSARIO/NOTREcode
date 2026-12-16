@@ -110,6 +110,79 @@ describe('ContextCard', () => {
     assert.deepStrictEqual(one?.rows[1]?.links, [], 'a row with no link draws none')
   })
 
+  it("fills a row's actions from the row itself, with the column's thread winning", () => {
+    const card = {
+      _tag: 'ContextCard',
+      plugin: 'triggers',
+      id: 'automations',
+      title: 'Automations',
+      query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true } },
+      summary: ['{count|plural:automation|automations}'],
+      rows: {
+        label: ['{title}'],
+        actions: [
+          { id: 'run', title: 'Run now', command: 'page.triggers.run', input: { triggerId: '{id}', threadId: '{threadId}' } },
+          { id: 'cancel', title: 'Cancel', command: 'page.triggers.cancel', input: { triggerId: '{id}' }, when: { field: 'cancellable' } },
+        ],
+      },
+    } as const
+    assert.strictEqual(decode(card)._tag, 'Success')
+    const view = ContextCards.view({
+      card,
+      answer: [
+        { id: 'w1', title: 'Check the deploy', threadId: 'not-this-one', cancellable: true },
+        { id: 'w2', title: 'Weekday triage', cancellable: false },
+      ],
+      threadId: 't1',
+      now: 0,
+    })
+    assert.strictEqual(view?.summary, '2 automations')
+    assert.deepStrictEqual(
+      view?.rows.map(row => row.actions),
+      [
+        [
+          {
+            id: 'run',
+            title: 'Run now',
+            icon: null,
+            command: 'page.triggers.run',
+            input: { triggerId: 'w1', threadId: 't1' },
+            primary: false,
+            places: true,
+            quiet: false,
+          },
+          {
+            id: 'cancel',
+            title: 'Cancel',
+            icon: null,
+            command: 'page.triggers.cancel',
+            input: { triggerId: 'w1' },
+            primary: false,
+            places: true,
+            quiet: false,
+          },
+        ],
+        [
+          {
+            id: 'run',
+            title: 'Run now',
+            icon: null,
+            command: 'page.triggers.run',
+            input: { triggerId: 'w2', threadId: 't1' },
+            primary: false,
+            places: true,
+            quiet: false,
+          },
+        ],
+      ],
+    )
+    assert.isUndefined(
+      ContextCards.view({ card: { ...card, rows: { ...card.rows, actions: [] } }, answer: [{ id: 'w1', title: 'x' }], threadId: 't1', now: 0 })?.rows[0]
+        ?.actions,
+      'a row with no actions keeps the old shape',
+    )
+  })
+
   it('is a UI contribution any client decodes', () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(checks), checks)
   })

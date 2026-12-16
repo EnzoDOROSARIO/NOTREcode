@@ -27,6 +27,22 @@ describe('TextKit', () => {
     }
   })
 
+  it('counts down a future stamp: seconds, minutes, hours, days, then the date, and now once it passed', () => {
+    const cases: ReadonlyArray<readonly [number | null | undefined, string]> = [
+      [null, 'unknown'],
+      [undefined, 'unknown'],
+      [Number.NaN, 'unknown'],
+      [now - 5 * minute, 'now'],
+      [now, 'now'],
+      [now + 30_000, 'in 30s'],
+      [now + 5 * minute, 'in 5m'],
+      [now + 3 * 60 * minute, 'in 3h'],
+      [now + 6 * day, 'in 6d'],
+      [now + 7 * day, 'Dec 11'],
+    ]
+    for (const [at, text] of cases) assert.strictEqual(TextKit.until({ now, at }), text, String(at))
+  })
+
   it('writes the absolute moment a tooltip shows', () => {
     assert.strictEqual(TextKit.timestamp({ at: Date.UTC(2026, 10, 22, 14, 5, 9) }), '2026-11-22 14:05 UTC')
     assert.strictEqual(TextKit.timestamp({ at: null }), 'unknown')

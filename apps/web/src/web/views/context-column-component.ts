@@ -484,6 +484,26 @@ const styles = {
   }),
   // A narrow right column (`40m`, `2d`): the words keep the width and show whole in their tip when cut.
   rowValue: css.class({ flex: 'none', minWidth: '24px', textAlign: 'right', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  // A row's own actions (Run now, Cancel), quiet buttons beside its words; under the row when it itself opens a view.
+  rowActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none' }),
+  rowActionsUnder: css.class({ alignItems: 'center', gap: 0.5, marginTop: 0.25 }),
+  rowAction: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '24px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
   rowValueInline: css.class({ fontVariantNumeric: 'tabular-nums' }),
   /** Who and when under a row's words ("coder · 40m"), as the panel's meta line: the name in ink, the rest quiet. */
   rowMeta: css.class({ display: 'flex', alignItems: 'baseline', minWidth: 0, color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
@@ -814,6 +834,20 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
   const answer = row.detail ?? ''
   // The transcript's order: who answered, then the rest of the value (its age).
   const [who = '', ...after] = value === '' || linked ? [] : value.split(' · ')
+  const open = row.open
+  const rowActions = row.actions ?? []
+  const actionsInline = open === null && !decision && rowActions.length !== 0
+  const actionButtons = () =>
+    rowActions.map(action => {
+      const icon = iconOf(action.icon)
+      return h.button
+        .attr('type', 'button')
+        .class(classes(styles.rowAction, phoneTargets))
+        .attr('data-context-row-action', action.id)
+        .attr('data-quiet', action.quiet ? '' : undefined)
+        .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
+        .children(...(icon === undefined ? [] : [h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true')]), action.title)
+    })
   const decisionChildren = () => [
     h.span
       .class(classes(styles.markCell, styles.decisionMarkCell))
@@ -873,8 +907,8 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
               .class(styles.rowValue)
               .attr('data-part', 'context-row-value')
               .children(timerOf(row.since, now) ?? row.value ?? ''),
+        actionsInline && h.span.class(styles.rowActions).children(...actionButtons()),
       ]
-  const open = row.open
   return h.li.attr('data-state', tone).children(
     row.divider !== null &&
       h.div
@@ -889,6 +923,7 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
           .attr('data-part', 'context-row')
           .on('click', ContextColumnMessage.PressedRow({ command: open.command, input: open.input }))
           .children(...children),
+    !actionsInline && rowActions.length !== 0 && h.div.class(classes(styles.rowLinks, styles.rowActionsUnder)).children(...actionButtons()),
     // The work a row names, under its words and outside its press: a commit id reads as a link and is one.
     row.links.length !== 0 &&
       h.ul

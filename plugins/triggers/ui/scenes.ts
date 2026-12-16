@@ -27,12 +27,19 @@ const trigger = (input: {
   readonly fires: number
   readonly lastFiredAt: number | null
   readonly file: string | null
+  readonly message?: string
+  readonly title?: string
+  readonly nextAt?: number | null
+  readonly nextText?: string | null
 }) => ({
   id: input.id,
   name: input.name,
   source: { type: input.type, config: {} },
   where: [],
-  action: { _tag: 'Wake' as const, threadId: 'thr-nightly' },
+  action:
+    input.message === undefined
+      ? { _tag: 'Wake' as const, threadId: 'thr-nightly' }
+      : { _tag: 'Wake' as const, threadId: 'thr-nightly', message: input.message },
   dedupKey: null,
   rateLimit,
   once: false,
@@ -45,6 +52,9 @@ const trigger = (input: {
   summary: input.summary,
   fires: input.fires,
   lastFiredAt: input.lastFiredAt,
+  title: input.title ?? input.message ?? input.name,
+  nextAt: input.nextAt ?? null,
+  nextText: input.nextText ?? null,
 })
 
 const listed = [
@@ -72,9 +82,34 @@ const listed = [
 
 /** What `triggers.list { threadId, enabled: true }` answers for one thread's automations above its composer. */
 const armed = [
-  trigger({ id: 'trg-remind', name: 'remind me', type: 'timer', summary: 'in 30 minutes', enabled: true, fires: 0, lastFiredAt: null, file: null }),
-  trigger({ id: 'trg-hourly', name: 'hourly check', type: 'timer', summary: 'every 60 minutes', enabled: true, fires: 3, lastFiredAt: justNow, file: null }),
-].map(armedTrigger => ({ ...armedTrigger, action: { _tag: 'Wake' as const, threadId: 't1' } }))
+  trigger({
+    id: 'trg-remind',
+    name: 'wake thr on timer 30m',
+    message: 'Check the deploy',
+    title: 'Check the deploy',
+    type: 'timer',
+    summary: 'after 30 minutes',
+    enabled: true,
+    fires: 0,
+    lastFiredAt: null,
+    file: null,
+    nextAt: created + 30 * 60_000,
+    nextText: 'in 30m',
+  }),
+  trigger({
+    id: 'trg-hourly',
+    name: 'Hourly check',
+    title: 'Hourly check',
+    type: 'timer',
+    summary: 'every 60 minutes',
+    enabled: true,
+    fires: 3,
+    lastFiredAt: justNow,
+    file: null,
+    nextAt: justNow + 60 * 60_000,
+    nextText: 'in 1h',
+  }),
+].map(armedTrigger => ({ ...armedTrigger, action: { ...armedTrigger.action, threadId: 't1' } }))
 
 /** The terminal pairs itself on connect, so every scene answers that lease too, with a fixed id. */
 const lease = {

@@ -2,19 +2,9 @@ import { Clock, Cron, Duration, Effect, Option, Result, Schema, Stream } from 'e
 import type { MissedPolicy, SourceEvent } from '../contracts.ts'
 import { Durations } from '../duration.ts'
 import { triggerSource } from '../source.ts'
-import { type Json, Template } from '../template.ts'
+import { TimeSchedule } from '../time-schedule.ts'
 
-const TimerConfig = Schema.Struct({
-  after: Schema.optionalKey(Schema.String).annotate({ description: 'Fire once, this long after the trigger was created (`30m`, `2 hours`).' }),
-  at: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])).annotate({ description: 'Fire once at this instant (epoch millis or ISO date).' }),
-  every: Schema.optionalKey(Schema.String).annotate({ description: 'Fire repeatedly at this interval, counted from the trigger’s creation.' }),
-})
-type TimerConfig = typeof TimerConfig.Type
-
-const lastOf = (cursor: Json | null): number | undefined => {
-  const last = Template.fieldOf(cursor, 'last')
-  return typeof last === 'number' ? last : undefined
-}
+const { lastOf, parseCron } = TimeSchedule
 
 const fired = (due: number, summary: string) =>
   Effect.map(Clock.currentTimeMillis, (now): SourceEvent => ({
@@ -75,9 +65,9 @@ export const timerSource = triggerSource({
   type: 'timer',
   description:
     'A durable timer: once after a delay, once at an instant, or every interval. Survives restarts (the next due instant is computed from the trigger).',
-  config: TimerConfig,
+  config: TimeSchedule.TimerConfig,
   eventData: TimeEventData,
-  validate: (config: TimerConfig) => {
+  validate: (config: typeof TimeSchedule.TimerConfig.Type) => {
     const set = [config.after, config.at, config.every].filter(value => value !== undefined).length
     if (set !== 1) return 'set exactly one of after, at or every'
     if (config.after !== undefined && Durations.parse(config.after) === undefined)
@@ -114,17 +104,10 @@ export const timerSource = triggerSource({
   },
 })
 
-const CronConfig = Schema.Struct({
-  expression: Schema.NonEmptyString.annotate({ description: 'A cron expression (`0 9 * * 1-5`, optional seconds field).' }),
-  tz: Schema.optionalKey(Schema.String).annotate({ description: 'IANA time zone; default UTC.' }),
-})
-
-const parseCron = (config: typeof CronConfig.Type) => Cron.parse(config.expression, config.tz)
-
 export const cronSource = triggerSource({
   type: 'cron',
   description: 'A cron schedule. After downtime only the latest missed occurrence fires.',
-  config: CronConfig,
+  config: TimeSchedule.CronConfig,
   eventData: TimeEventData,
   validate: config => Result.match(parseCron(config), { onFailure: error => `cannot parse "${config.expression}": ${error.message}`, onSuccess: () => null }),
   describe: config => ({ summary: `cron ${config.expression}${config.tz === undefined ? '' : ` (${config.tz})`}` }),

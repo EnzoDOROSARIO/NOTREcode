@@ -5,6 +5,7 @@ import { raiseNotice } from '@notrecode/kernel/notices'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
@@ -14,6 +15,7 @@ import {
   type Fire,
   type FireOutcome,
   InvalidTrigger,
+  type ListedTrigger,
   operations,
   type SourceEvent,
   type Trigger,
@@ -49,7 +51,8 @@ import { armLanding, landingSource } from './sources/landing.ts'
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
 import { type Json, Template } from './template.ts'
-import { remindCommand, threadRemindersItem, triggersSettingsSection } from './ui-metadata.ts'
+import { cancelTriggerCommand, remindCommand, runTriggerCommand, threadAutomationsCard, threadRemindersItem, triggersSettingsSection } from './ui-metadata.ts'
+import { TimeSchedule } from './time-schedule.ts'
 import { expandWake } from './wake.ts'
 import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -102,6 +105,35 @@ const testsTally = (output: Json) => {
 }
 
 const notFound = (id: string) => new TriggerNotFound({ id, hint: 'List triggers with triggers.list (notre triggers list).' })
+
+/** What a thread's automations row says will happen: its own prompt, a human title for a wake with none, else its name. */
+const reminderTitle = (trigger: Trigger): string => {
+  const message = trigger.action._tag === 'Wake' ? (trigger.action.message?.trim() ?? '') : ''
+  if (message !== '') return message
+  if (trigger.action._tag === 'Wake' && trigger.name.startsWith(`wake ${trigger.action.threadId} on `)) return 'Wake this thread'
+  return trigger.name
+}
+
+/** One trigger as `triggers.list` lists it, with its own title and next fire time read at `now`. */
+const listedTrigger = (stored: StoredTrigger, now: number): ListedTrigger => {
+  const trigger = stored.trigger
+  const nextAt = TimeSchedule.nextFireAt({
+    source: trigger.source,
+    enabled: trigger.enabled,
+    once: trigger.once,
+    createdAt: trigger.createdAt,
+    cursor: stored.cursor,
+    fires: trigger.fires,
+    now,
+  })
+
+  return {
+    ...trigger,
+    title: reminderTitle(trigger),
+    nextAt,
+    nextText: nextAt === null ? null : TextKit.until({ now, at: nextAt }),
+  }
+}
 
 /** The HTTP status a webhook answers a settled fire with: accepted, deduped, rate limited, failed, and accepted for the rest. */
 const webhookStatus = {
@@ -644,7 +676,13 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         contribute(triggersCreate).impl({ name: 'store', run: input => save(input, { origin: 'api', file: null }) }),
         contribute(triggersList).impl({
           name: 'store',
-          run: input => Effect.map(store.list({ enabled: input.enabled, threadId: input.threadId }), rows => rows.map(row => row.trigger)),
+          run: input =>
+            Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis
+              const rows = yield* store.list({ enabled: input.enabled, threadId: input.threadId })
+
+              return rows.map(stored => listedTrigger(stored, now))
+            }),
         }),
         contribute(triggersGet).impl({ name: 'store', run: input => Effect.map(load(input.id), stored => stored.trigger) }),
         contribute(triggersUpdate).impl({
@@ -751,7 +789,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         // The activity kind: contributed only when the activity plugin is in the generation too.
         ...triggerActivity,
         // The page's "Remind me" rows and command: the shell lists them only while this plugin is on.
-        contributeUi({ plugin: 'triggers', entries: [remindCommand, threadRemindersItem, triggersSettingsSection] }),
+        contributeUi({
+          plugin: 'triggers',
+          entries: [remindCommand, runTriggerCommand, cancelTriggerCommand, threadRemindersItem, threadAutomationsCard, triggersSettingsSection],
+        }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[
           exposeTools({
