@@ -7,6 +7,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
+import { Link } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity } from '@notrecode/web-plugin/identity'
@@ -26,7 +27,7 @@ export const InboxMessage = UiSchema.TaggedEnum({
   /** One choice of a question one choice answers (`choices`), answered in place. */
   ChoseAnswer: { item: Schema.String, index: Schema.Int },
   /** The row's title: opens the thread it waits in (`page.thread.open`, the command Open runs). */
-  OpenedThread: { item: Schema.String },
+  OpenedThread: { item: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   Decided: { notice: Schema.String },
   Refused: { message: Schema.String },
 })
@@ -320,9 +321,11 @@ export const NotificationInboxNoDeps = Definition.make({
         RunAnswer.make({ operation: answer.command, input: answer.input, notice: `${answer.label}: done.` }),
       )
     },
-    OpenedThread: ($, { item }) => {
+    OpenedThread: ($, { item, intent }) => {
       const thread = $.model.items.find(candidate => candidate.id === item)?.thread
-      return thread === null || thread === undefined ? $.evolve({}) : $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread } }))
+      return thread === null || thread === undefined
+        ? $.evolve({})
+        : $.emit(IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: thread } }, intent ?? 'current')))
     },
     ChoseAnswer: ($, { item, index }) => {
       if ($.model.busy) return $.evolve({})
@@ -440,7 +443,10 @@ export const NotificationInboxNoDeps = Definition.make({
                     h.span.class(styles.titleLine).children(
                       item.thread === null
                         ? h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title)
-                        : Button(h, { props: { type: 'button' }, onPress: InboxMessage.OpenedThread({ item: item.id }) })
+                        : Link.on(Button(h, { props: { type: 'button' }, onPress: InboxMessage.OpenedThread({ item: item.id, intent: 'current' }) }), {
+                            as: 'button',
+                            activate: intent => InboxMessage.OpenedThread({ item: item.id, intent }),
+                          })
                             .attr('id', partId(item, 'title'))
                             .attr('data-part', 'title')
                             .attr('data-inbox-row-focus', '')

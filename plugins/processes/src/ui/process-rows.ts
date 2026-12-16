@@ -6,6 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { Link } from '@notrecode/web-plugin/link'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Effect, Record, Schema, Stream } from 'effect'
@@ -42,7 +43,7 @@ export const ProcessRowsMessage = UiSchema.TaggedEnum({
   Toggled: { name: Schema.String },
   /** Output of an open row: its first answer replaces what the row had, every next one is appended. */
   Output: { name: Schema.String, text: Schema.String, replace: Schema.Boolean },
-  PressedOpen: { name: Schema.String },
+  PressedOpen: { name: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   PressedStop: { name: Schema.String },
   Stopped: { name: Schema.String },
 })
@@ -170,13 +171,10 @@ const Def = Html.component({ name: 'ProcessRows', model: Model, message: Process
 const rowView = Def.fragment((h, model: Model, row: Row) => {
   const open = model.open.includes(row.name)
   const openIn = (part: string) =>
-    h.button
-      .attr('type', 'button')
-      .class(stackRow.open)
-      .attr('data-process-row-action', part)
-      .attr('aria-label', `Open ${row.name} in Processes`)
-      .on('click', ProcessRowsMessage.PressedOpen({ name: row.name }))
-      .children(h.span.class(stackRow.openWords).children('Open in Processes'), h.span.class(stackIcons.external).attr('aria-hidden', 'true'))
+    Link.on(h.button.attr('type', 'button').class(stackRow.open).attr('data-process-row-action', part).attr('aria-label', `Open ${row.name} in Processes`), {
+      as: 'button',
+      activate: intent => ProcessRowsMessage.PressedOpen({ name: row.name, intent }),
+    }).children(h.span.class(stackRow.openWords).children('Open in Processes'), h.span.class(stackIcons.external).attr('aria-hidden', 'true'))
   return h.div
     .key(row.name)
     .class(classes(stackCard, stackRow.card))
@@ -207,13 +205,14 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
             .children(lastLines(model.output[row.name] ?? '')),
           h.div.class(stackRow.foot).children(
             h.span.class(stackRow.footStart).children('Started by this thread'),
-            h.button
-              .attr('type', 'button')
-              .class(stackRow.action)
-              .attr('data-process-row-action', 'open-foot')
-              .attr('aria-label', `Open ${row.name} in Processes`)
-              .on('click', ProcessRowsMessage.PressedOpen({ name: row.name }))
-              .children('Open in Processes'),
+            Link.on(
+              h.button
+                .attr('type', 'button')
+                .class(stackRow.action)
+                .attr('data-process-row-action', 'open-foot')
+                .attr('aria-label', `Open ${row.name} in Processes`),
+              { as: 'button', activate: intent => ProcessRowsMessage.PressedOpen({ name: row.name, intent }) },
+            ).children('Open in Processes'),
             h.button
               .attr('type', 'button')
               .class(stackRow.action)
@@ -252,7 +251,16 @@ export const ProcessRowsNoDeps = Def.make({
     Toggled: ($, { name }) => $.evolve({ open: $.model.open.includes(name) ? $.model.open.filter(each => each !== name) : [...$.model.open, name] }),
     Output: ($, { name, text, replace }) =>
       $.model.open.includes(name) ? $.evolve({ output: { ...$.model.output, [name]: lastLines(replace ? text : `${$.model.output[name] ?? ''}${text}`) } }) : $,
-    PressedOpen: ($, { name }) => $.emit(IslandEvents.OpenPanel({ kind: 'processes', params: { process: name } })),
+    PressedOpen: ($, { name, intent }) =>
+      $.emit(
+        IslandEvents.OpenPanel(
+          intent === 'newTab'
+            ? { kind: 'processes', params: { process: name }, background: true }
+            : intent === 'split'
+              ? { kind: 'processes', params: { process: name }, beside: true }
+              : { kind: 'processes', params: { process: name } },
+        ),
+      ),
     PressedStop: ($, { name }) =>
       $.model.stopping.includes(name) ? $ : $.evolve({ stopping: [...$.model.stopping, name], error: '' }).run(StopProcessRow.make({ name })),
     Stopped: $ => $.run(LoadProcessRows.make()),

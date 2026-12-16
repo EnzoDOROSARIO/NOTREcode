@@ -23,6 +23,7 @@ import { classes, phoneTargets, settingsNote } from '@notrecode/web-plugin/desig
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { Link } from '@notrecode/web-plugin/link'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
@@ -131,7 +132,7 @@ export const TeamMessage = UiSchema.TaggedEnum({
   /** Join was pressed: the link is parsed, and either one hint or one `team.join` follows. */
   Joining: {},
   Joined: { team: Schema.String, name: Schema.String },
-  ClickedOpen: { thread: Schema.String },
+  ClickedOpen: { thread: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   ClickedComments: { thread: Schema.String },
   CommentsLoaded: { thread: Schema.String, comments: Schema.Array(TeamComment) },
   Drafted: { text: Schema.String },
@@ -676,20 +677,22 @@ const feedRowView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
     .class(classes(panelClasses.row, panelClasses.rowStack))
     .attr('data-feed-row', row.thread)
     .children(
-      h.div.class(styles.feedHead).children(
-        h.div.class(panelClasses.rowMain).children(
-          h.button
-            .attr('type', 'button')
-            .attr('data-action', 'open')
-            .class(styles.open)
-            .on('click', TeamMessage.ClickedOpen({ thread: row.thread }))
-            .children(row.title),
-          h.p
-            .class(styles.facts)
-            .children(h.span.children(`${row.owner} · ${levelOf(row.level)}`), h.span.children(`${row.project} · ${runOf(row)}`), ...watchingView(h, row)),
+      h.div
+        .class(styles.feedHead)
+        .children(
+          h.div
+            .class(panelClasses.rowMain)
+            .children(
+              Link.on(h.button.attr('type', 'button').attr('data-action', 'open').class(styles.open), {
+                as: 'button',
+                activate: intent => TeamMessage.ClickedOpen({ thread: row.thread, intent }),
+              }).children(row.title),
+              h.p
+                .class(styles.facts)
+                .children(h.span.children(`${row.owner} · ${levelOf(row.level)}`), h.span.children(`${row.project} · ${runOf(row)}`), ...watchingView(h, row)),
+            ),
+          levelControl(h, { team: row.team, thread: row.thread, project: null, current: row.level, busy: model.busy, label: 'Who sees this thread' }),
         ),
-        levelControl(h, { team: row.team, thread: row.thread, project: null, current: row.level, busy: model.busy, label: 'Who sees this thread' }),
-      ),
       h.div.children(
         Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedComments({ thread: row.thread }) })
           .attr('data-action', 'comments')
@@ -844,7 +847,16 @@ export const TeamNoDeps = TeamDef.make({
         LoadTeam.make(),
       ),
     // The one upward event an island has: the shell opens the row's thread in its own panel.
-    ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: thread } })),
+    ClickedOpen: ($, { thread, intent }) =>
+      $.emit(
+        IslandEvents.OpenPanel(
+          intent === 'newTab'
+            ? { kind: threadKind, params: { threadId: thread }, background: true }
+            : intent === 'split'
+              ? { kind: threadKind, params: { threadId: thread }, beside: true }
+              : { kind: threadKind, params: { threadId: thread } },
+        ),
+      ),
     ClickedComments: ($, { thread }) => {
       if ($.model.commentsOf === thread) return $.evolve({ commentsOf: '', comments: [], draft: '' })
       return $.evolve({ commentsOf: thread, comments: [], draft: '' }).run(LoadComments.make({ thread }))

@@ -8,6 +8,7 @@ import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plu
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Link } from '@notrecode/web-plugin/link'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { DshSession, sessionsDshWatch } from '../contracts.ts'
@@ -23,7 +24,7 @@ export const DshSessionsMessage = UiSchema.TaggedEnum({
   Listed: { sessions: Schema.Array(DshSession), now: Schema.Number },
   Failed: { message: Schema.String },
   Toggled: {},
-  Pressed: { thread: Schema.String, title: Schema.String },
+  Pressed: { thread: Schema.String, title: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   ReceivedActive: { thread: Schema.String },
 })
 
@@ -136,32 +137,33 @@ const DshSessionsDef = Html.component({ name: 'DshSessions', model: Model, messa
 
 const row = DshSessionsDef.fragment((h, model: typeof Model.Type, session: DshSession) =>
   h.li.key(session.thread).children(
-    h.button
-      .attr('type', 'button')
-      .attr('data-dsh-session', session.thread)
-      .attr('aria-current', session.thread === model.active ? 'true' : undefined)
-      .class(styles.row)
-      .on('click', () => DshSessionsMessage.Pressed({ thread: session.thread, title: session.title }))
-      .children(
+    Link.on(
+      h.button
+        .attr('type', 'button')
+        .attr('data-dsh-session', session.thread)
+        .attr('aria-current', session.thread === model.active ? 'true' : undefined)
+        .class(styles.row),
+      { as: 'button', activate: intent => DshSessionsMessage.Pressed({ thread: session.thread, title: session.title, intent }) },
+    ).children(
+      h.span
+        .class(styles.glyph)
+        .attr('data-state', session.working ? 'working' : 'idle')
+        .attr('data-mark', session.working ? '●' : '○')
+        .attr('data-tip', session.working ? 'DSH is working on it' : 'Idle')
+        .children(session.working ? 'DSH is working on it' : 'Idle'),
+      h.span.class(styles.lines).children(
         h.span
-          .class(styles.glyph)
-          .attr('data-state', session.working ? 'working' : 'idle')
-          .attr('data-mark', session.working ? '●' : '○')
-          .attr('data-tip', session.working ? 'DSH is working on it' : 'Idle')
-          .children(session.working ? 'DSH is working on it' : 'Idle'),
-        h.span.class(styles.lines).children(
-          h.span
-            .class(styles.line)
-            .children(
-              h.span.class(classes(styles.title, truncate)).children(session.title),
-              h.span.class(styles.age).children(TextKit.age({ now: model.now, at: session.updatedAt, style: 'row' })),
-            ),
-          h.span
-            .class(styles.meta)
-            .attr('data-tip', session.cwd ?? undefined)
-            .children(h.span.class(truncate).children(folderName(session.cwd))),
-        ),
+          .class(styles.line)
+          .children(
+            h.span.class(classes(styles.title, truncate)).children(session.title),
+            h.span.class(styles.age).children(TextKit.age({ now: model.now, at: session.updatedAt, style: 'row' })),
+          ),
+        h.span
+          .class(styles.meta)
+          .attr('data-tip', session.cwd ?? undefined)
+          .children(h.span.class(truncate).children(folderName(session.cwd))),
       ),
+    ),
   ),
 )
 
@@ -171,7 +173,8 @@ export const dshSessionsComponent = DshSessionsDef.make({
     Listed: ($, { sessions, now }) => $.evolve({ sessions, now, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Toggled: $ => $.evolve({ collapsed: !$.model.collapsed }).run(RememberDshSessionsFolded.make({ folded: !$.model.collapsed })),
-    Pressed: ($, { thread, title }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread, title } })),
+    Pressed: ($, { thread, title, intent }) =>
+      $.emit(IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: thread, title } }, intent ?? 'current'))),
     ReceivedActive: ($, { thread }) => $.evolve({ active: thread }),
   },
   subscriptions: () => [

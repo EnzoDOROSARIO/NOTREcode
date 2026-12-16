@@ -9,6 +9,7 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Link } from '@notrecode/web-plugin/link'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
 import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
@@ -72,7 +73,11 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.Number },
   PressedToggle: { open: Schema.Boolean },
   PressedFold: { card: Schema.String, folded: Schema.Boolean },
-  PressedRow: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
+  PressedRow: {
+    command: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])),
+  },
   OpenedSheet: { open: Schema.Boolean },
   /** The sheet's second stop: a phone's context sheet is a 50% fold until the person asks for more. */
   ToggledSheet: {},
@@ -918,13 +923,15 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
         .children(h.span.class(styles.dividerLabel).children(row.divider), h.span.class(styles.dividerLine).attr('aria-hidden', 'true')),
     open === null
       ? h.div.class(classes(styles.row, decision && styles.decisionRow)).children(...children)
-      : h.button
-          .attr('type', 'button')
-          .class(classes(styles.row, phoneTargets, decision && styles.decisionRow))
-          .attr('data-part', 'context-row')
-          .on('click', ContextColumnMessage.PressedRow({ command: open.command, input: open.input }))
-          .children(...children),
-    !actionsInline && rowActions.length !== 0 && h.div.class(classes(styles.rowLinks, styles.rowActionsUnder)).children(...actionButtons()),
+      : Link.on(
+          h.button
+            .attr('type', 'button')
+            .class(classes(styles.row, phoneTargets, decision && styles.decisionRow))
+            .attr('data-part', 'context-row')
+            .attr('data-context-row-open', '')
+            .attr('data-list-row', ''),
+          { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: open.command, input: open.input, intent }) },
+        ).children(...children),
     // The work a row names, under its words and outside its press: a commit id reads as a link and is one.
     row.links.length !== 0 &&
       h.ul
@@ -941,12 +948,10 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
                     .children(...valuePieces()),
               ...row.links.map((link, index) =>
                 h.li.key(`${link.command}:${link.label}:${String(index)}`).children(
-                  h.button
-                    .attr('type', 'button')
-                    .class(styles.rowLink)
-                    .attr('data-part', 'context-row-link')
-                    .on('click', ContextColumnMessage.PressedRow({ command: link.command, input: link.input }))
-                    .children(link.label),
+                  Link.on(h.button.attr('type', 'button').class(styles.rowLink).attr('data-part', 'context-row-link'), {
+                    as: 'button',
+                    activate: intent => ContextColumnMessage.PressedRow({ command: link.command, input: link.input, intent }),
+                  }).children(link.label),
                 ),
               ),
             ],
@@ -1053,26 +1058,28 @@ const factView = (h: H, fact: Cards[number]['facts'][number], copied: string) =>
   const icon = iconOf(fact.icon)
   const value = [icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), h.span.class(truncate).children(fact.value)]
   const tip = fact.tip ?? fact.value
+  const openFact = fact.open
   return h.div
     .class(classes('group', styles.fact))
     .attr('data-context-fact', fact.label)
     .children(
       h.span.class(styles.factLabel).children(fact.label),
-      fact.open === null
+      openFact === null
         ? h.span
             .class(styles.factValue)
             .attr('data-context-fact-value', fact.label)
             .attr('data-tip', tip)
             .attr('data-tip-when', fact.tip === null ? 'cut' : undefined)
             .children(...value)
-        : h.button
-            .attr('type', 'button')
-            .class(styles.factOpen)
-            .attr('data-context-fact-value', fact.label)
-            .attr('data-tip', tip)
-            .attr('data-tip-when', fact.tip === null ? 'cut' : undefined)
-            .on('click', ContextColumnMessage.PressedRow({ command: fact.open.command, input: fact.open.input }))
-            .children(...value),
+        : Link.on(
+            h.button
+              .attr('type', 'button')
+              .class(styles.factOpen)
+              .attr('data-context-fact-value', fact.label)
+              .attr('data-tip', tip)
+              .attr('data-tip-when', fact.tip === null ? 'cut' : undefined),
+            { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: openFact.command, input: openFact.input, intent }) },
+          ).children(...value),
       fact.copy === null
         ? h.span
         : h.button
@@ -1099,14 +1106,15 @@ const actionView = (
   const { placing, phone } = options
   const icon = iconOf(action.icon)
   const key = `${card.id}:${action.id}`
-  const button = h.button
-    .attr('type', 'button')
-    .class(classes(styles.action, phoneTargets))
-    .attr('data-context-action', action.id)
-    .attr('data-primary', action.primary ? '' : undefined)
-    .attr('data-quiet', action.quiet ? '' : undefined)
-    .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
-    .children(icon !== undefined && h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), action.title)
+  const button = Link.on(
+    h.button
+      .attr('type', 'button')
+      .class(classes(styles.action, phoneTargets))
+      .attr('data-context-action', action.id)
+      .attr('data-primary', action.primary ? '' : undefined)
+      .attr('data-quiet', action.quiet ? '' : undefined),
+    { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: action.command, input: action.input, intent }) },
+  ).children(icon !== undefined && h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), action.title)
   if (!opensPanel(action.command) || !action.places) return button
   const kind = typeof action.input['kind'] === 'string' ? action.input['kind'] : ''
   const open = placing === key
@@ -1229,7 +1237,11 @@ const bodyView = (
         : [
             ...card.facts.map(fact => factView(h, fact, options.copied)),
             card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
-            shown.length !== 0 && h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, options.now))),
+            shown.length !== 0 &&
+              h.ul
+                .class(styles.rows)
+                .attr('data-list', '')
+                .children(...shown.map(row => rowView(h, row, options.now))),
             card.rows.length > rowsShown && h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`),
           ]),
       // A card whose actions the phone sheet pins in its footer does not draw them a second time.
@@ -1685,7 +1697,10 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     PressedToggle: ($, { open }) => $.emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open } })),
     PressedFold: ($, { card, folded }) => $.emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded } })),
     // A row's or an action's command: the sheet makes way for what it opens.
-    PressedRow: ($, { command, input }) => $.evolve({ sheet: false, placing: '' }).emit(ContextColumnEvents.Ran({ command: commandName(command), input })),
+    PressedRow: ($, { command, input, intent }) => {
+      const mapped = Link.command({ command: commandName(command), input }, intent ?? 'current')
+      return $.evolve({ sheet: false, placing: '' }).emit(ContextColumnEvents.Ran(mapped))
+    },
     PickedPlace: ($, { command, input }) => $.evolve({ sheet: false, placing: '' }).emit(ContextColumnEvents.Ran({ command: commandName(command), input })),
     PressedPlace: ($, { action }) => $.evolve({ placing: action }),
     PressedCopy: ($, { label, text }) => $.run(CopyFact.make({ label, text })),

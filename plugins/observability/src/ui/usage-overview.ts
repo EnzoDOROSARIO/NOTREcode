@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { panelClasses } from '@notrecode/web-plugin/panel'
+import { Link } from '@notrecode/web-plugin/link'
 import type { UsageDashboard, UsageTotals } from '../usage-contracts.ts'
 import { UsageCharts } from './usage-charts.ts'
 import { UsageFormat } from './usage-format.ts'
@@ -425,28 +426,37 @@ const topThreadsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usage
     { id: 'usage-top-threads', title: 'Top threads by cost' },
     dashboard.topThreads.length === 0
       ? h.p.class(panelClasses.note).children('No call ran in a thread in this window.')
-      : h.ol.class(styles.threads).children(
-          dashboard.topThreads.map(thread => {
-            const title = UsageParts.threadName(model, thread.thread)
-            return h.li
-              .key(thread.thread)
-              .attr('data-part', 'usage-top-thread')
-              .class(styles.thread)
-              .children(
-                h.button
-                  .attr('type', 'button')
-                  .class(UsageParts.partStyles.link, styles.threadName)
-                  .on('click', UsageMessage.OpenedThread({ threadId: thread.thread, title }))
-                  .children(
+      : h.ol
+          .class(styles.threads)
+          .attr('data-list', '')
+          .children(
+            dashboard.topThreads.map(thread => {
+              const title = UsageParts.threadName(model, thread.thread)
+              return h.li
+                .key(thread.thread)
+                .attr('data-part', 'usage-top-thread')
+                .class(styles.thread)
+                .children(
+                  Link.on(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-usage-thread', '')
+                      .attr('data-list-row', '')
+                      .class(UsageParts.partStyles.link, styles.threadName),
+                    {
+                      as: 'button',
+                      activate: intent => UsageMessage.OpenedThread({ threadId: thread.thread, title, intent }),
+                    },
+                  ).children(
                     h.span.class(styles.threadTitle).children(title),
                     thread.project !== null && h.span.class(styles.threadMeta).children(UsageParts.nameOf('project', thread.project)),
                   ),
-                h.span
-                  .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
-                  .children(h.strong.children(UsageFormat.money(thread.costMicros)), ` · ${UsageFormat.count(thread.requests)} req`),
-              )
-          }),
-        ),
+                  h.span
+                    .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
+                    .children(h.strong.children(UsageFormat.money(thread.costMicros)), ` · ${UsageFormat.count(thread.requests)} req`),
+                )
+            }),
+          ),
   )
 
 export const overview = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {

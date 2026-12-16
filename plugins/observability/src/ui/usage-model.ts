@@ -258,7 +258,7 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseOutcome: { outcome: RequestFilters.fields.outcome },
   TypedSearch: { search: Schema.String },
   ShowMoreRequests: {},
-  OpenedThread: { threadId: Schema.String, title: Schema.String },
+  OpenedThread: { threadId: Schema.String, title: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   Retried: {},
   ClickedStartThread: {},
   /** Quota's empty state: the AI accounts panel adds the account whose limits this tab shows. */

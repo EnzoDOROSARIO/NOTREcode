@@ -7,6 +7,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
+import { Link } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
@@ -123,7 +124,7 @@ export const WorkMessage = UiSchema.TaggedEnum({
   ClickedCopyLink: {},
   Focused: {},
   ClosedDetail: {},
-  OpenedThread: { threadId: Schema.String },
+  OpenedThread: { threadId: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   ClickedCopy: { text: Schema.String, what: Schema.String },
   Copied: { what: Schema.String, ok: Schema.Boolean },
   /** The person starts closing or declining the selected ask: a field for their words opens. */
@@ -2591,13 +2592,10 @@ const lineDetails = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, sourc
               ...(threads.length === 0
                 ? [h.span.class(styles.none).children(rows.length === 0 ? 'None recorded' : 'None on its work items')]
                 : threads.map(thread =>
-                    h.button
-                      .key(thread.id)
-                      .attr('type', 'button')
-                      .class(styles.linkButton)
-                      .attr('data-work-open-thread', thread.id)
-                      .on('click', WorkMessage.OpenedThread({ threadId: thread.id }))
-                      .children(thread.title === '' ? thread.id.slice(0, 8) : thread.title),
+                    Link.on(h.button.key(thread.id).attr('type', 'button').class(styles.linkButton).attr('data-work-open-thread', thread.id), {
+                      as: 'button',
+                      activate: intent => WorkMessage.OpenedThread({ threadId: thread.id, intent }),
+                    }).children(thread.title === '' ? thread.id.slice(0, 8) : thread.title),
                   )),
             ),
           )
@@ -2958,12 +2956,10 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
       .key(input.key)
       .class(styles.eventItem)
       .children(
-        h.button
-          .attr('type', 'button')
-          .attr('data-work-thread', input.threadId)
-          .class(`${styles.eventRow} ${styles.eventButton}`)
-          .on('click', WorkMessage.OpenedThread({ threadId: input.threadId }))
-          .children(glyphOf(iconMasks.chat), h.span.class(styles.eventText).children(...input.words), ageView(input.at)),
+        Link.on(h.button.attr('type', 'button').attr('data-work-thread', input.threadId).class(`${styles.eventRow} ${styles.eventButton}`), {
+          as: 'button',
+          activate: intent => WorkMessage.OpenedThread({ threadId: input.threadId, intent }),
+        }).children(glyphOf(iconMasks.chat), h.span.class(styles.eventText).children(...input.words), ageView(input.at)),
       )
   return h.section
     .attr('data-work-activity-section', '')
@@ -3323,14 +3319,15 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                               ),
                             each.threads.length === 0
                               ? []
-                              : h.button
-                                  .attr('type', 'button')
-                                  .attr('data-work-related-thread', each.id)
-                                  .attr('aria-label', `Open ${each.title} in its thread`)
-                                  .attr('data-tip', 'Open in thread')
-                                  .class(buttonClasses.iconSm)
-                                  .on('click', WorkMessage.OpenedThread({ threadId: each.threads[0]?.id ?? '' }))
-                                  .children(h.span.attr('aria-hidden', 'true').class(iconMasks.chat)),
+                              : Link.on(
+                                  h.button
+                                    .attr('type', 'button')
+                                    .attr('data-work-related-thread', each.id)
+                                    .attr('aria-label', `Open ${each.title} in its thread`)
+                                    .attr('data-tip', 'Open in thread')
+                                    .class(buttonClasses.iconSm),
+                                  { as: 'button', activate: intent => WorkMessage.OpenedThread({ threadId: each.threads[0]?.id ?? '', intent }) },
+                                ).children(h.span.attr('aria-hidden', 'true').class(iconMasks.chat)),
                           ),
                       ),
                     ),
@@ -3947,7 +3944,16 @@ export const WorkNoDeps = WorkDef.make({
     ToggledLine: ($, { key }) => $.evolve({ openLine: $.model.openLine === key ? '' : key }),
     OpenedItem: ($, { key }) =>
       $.evolve({ view: 'list', item: key, caret: key, openLine: '' }).run(workUrl.save({ ...workUrlValues($.model), view: 'list', item: key })),
-    OpenedThread: ($, { threadId }) => $.evolve({ rowMenu: '' }).emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId, newTab: true } })),
+    OpenedThread: ($, { threadId, intent }) => {
+      const base = { threadId, newTab: true }
+      return $.evolve({ rowMenu: '' }).emit(
+        intent === 'newTab'
+          ? IslandEvents.RunCommand({ command: 'thread.open', input: { ...base, background: true } })
+          : intent === 'split'
+            ? IslandEvents.OpenPanel({ kind: 'thread', params: { threadId }, beside: true })
+            : IslandEvents.RunCommand({ command: 'thread.open', input: base }),
+      )
+    },
     ClickedCopy: ($, { text, what }) => $.evolve({ rowMenu: '' }).run(CopyValue.make({ text, what })),
     Copied: ($, { what, ok }) => {
       // A transient receipt takes no layout space (owner round D8 item 2): the page's one toast says it, and the list

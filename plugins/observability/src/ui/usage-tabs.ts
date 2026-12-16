@@ -2,6 +2,7 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
+import { Link } from '@notrecode/web-plugin/link'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
 import type { UsageDashboard } from '../usage-contracts.ts'
@@ -344,11 +345,10 @@ const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyA
                         h.td.class(styles.td).children(
                           thread === undefined
                             ? h.span.class(UsageParts.partStyles.muted).children('–')
-                            : h.button
-                                .attr('type', 'button')
-                                .class(UsageParts.partStyles.link, styles.cellText)
-                                .on('click', UsageMessage.OpenedThread({ threadId: thread, title: UsageParts.threadName(model, thread) }))
-                                .children(UsageParts.threadName(model, thread)),
+                            : Link.on(h.button.attr('type', 'button').class(UsageParts.partStyles.link, styles.cellText), {
+                                as: 'button',
+                                activate: intent => UsageMessage.OpenedThread({ threadId: thread, title: UsageParts.threadName(model, thread), intent }),
+                              }).children(UsageParts.threadName(model, thread)),
                           entry.project !== null && h.span.class(styles.sub).children(UsageParts.nameOf('project', entry.project)),
                         ),
                         num(h, UsageFormat.tokens(Math.max(0, entry.inputTokens - entry.cachedTokens))),

@@ -7,6 +7,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { Link } from '@notrecode/web-plugin/link'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import {
   defaultFilters,
@@ -331,7 +332,8 @@ export const UsageNoDeps = UsageDef.make({
         LoadRequests.make({ key, filters: $.model.filters, requests: $.model.requestFilters, offset, withTitles: !hasTitles($.model) }),
       )
     },
-    OpenedThread: ($, { threadId, title }) => $.emit(UsageEvents.RunCommand({ command: 'thread.open', input: { threadId, title } })),
+    OpenedThread: ($, { threadId, title, intent }) =>
+      $.emit(UsageEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId, title } }, intent ?? 'current'))),
     ClickedStartThread: $ => $.emit(UsageEvents.RunCommand({ command: 'thread.new', input: {} })),
     ClickedOpenAccounts: $ => $.emit(UsageEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     LoadedDashboard: ($, { key, dashboard, titles, now }) =>

@@ -1,5 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
+import { Link } from '@notrecode/web-plugin/link'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
@@ -252,6 +253,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     threadId: Schema.String,
     title: Schema.String,
     newTab: Schema.Boolean,
+    background: Schema.optionalKey(Schema.Boolean),
+    beside: Schema.optionalKey(Schema.Boolean),
     focus: Schema.optionalKey(Schema.Boolean),
     preview: Schema.optionalKey(Schema.Boolean),
   },
@@ -381,26 +384,36 @@ export type ThreadListMessage = typeof ThreadListMessage.Type
 
 /**
  * A row picked: `page.thread.open` shows it in the focused thread tab, or in a new tab beside it with `newTab` (middle
- * click, Ctrl/⌘+Enter), as the palette's thread rows do.
+ * click, Ctrl/⌘+Enter), as the palette's thread rows do; `background` keeps the current tab active and `beside` splits
+ * the group instead of adding a tab to it.
  */
 const opened = (input: {
   readonly threadId: string
   readonly title: string
   readonly newTab: boolean
+  readonly background?: boolean | undefined
+  readonly beside?: boolean | undefined
   readonly focus?: boolean | undefined
   readonly preview?: boolean | undefined
 }) =>
-  IslandEvents.RunCommand({
-    command: 'thread.open',
-    input: input.newTab
-      ? { threadId: input.threadId, title: input.title, newTab: true }
-      : {
-          threadId: input.threadId,
-          title: input.title,
-          ...(input.focus === true ? { focus: true } : {}),
-          ...(input.preview === true ? { preview: true } : {}),
-        },
-  })
+  input.beside === true
+    ? IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: input.threadId }, beside: true })
+    : IslandEvents.RunCommand({
+        command: 'thread.open',
+        input: input.newTab
+          ? {
+              threadId: input.threadId,
+              title: input.title,
+              newTab: true,
+              ...(input.background === true ? { background: true } : {}),
+            }
+          : {
+              threadId: input.threadId,
+              title: input.title,
+              ...(input.focus === true ? { focus: true } : {}),
+              ...(input.preview === true ? { preview: true } : {}),
+            },
+      })
 
 /** The activity list with one thread's state set, or dropped when the turn ended. */
 const withRunState = (activity: ReadonlyArray<ThreadActivity>, threadId: string, state: ThreadRunState | null): ReadonlyArray<ThreadActivity> => {
@@ -1838,11 +1851,11 @@ const makeThreadList = (compact: boolean) =>
     ],
     update: {
       ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
-      Selected: ($, { threadId, title, newTab, focus, preview }) => {
+      Selected: ($, { threadId, title, newTab, background, beside, focus, preview }) => {
         searchWriter.cancel()
         ListUrl.write({ q: '' })
         return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null, cursor: threadId }).emit(
-          opened({ threadId, title, newTab, focus, preview }),
+          opened({ threadId, title, newTab, background, beside, focus, preview }),
         )
       },
       MovedCursor: ($, { threadId }) => $.evolve({ cursor: threadId }).run(...KeyboardList.focusRow(rowSelectRef(threadId))),
@@ -2828,19 +2841,29 @@ const makeThreadList = (compact: boolean) =>
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
             .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: thread.id }) : undefined))
             .on('blur', () => ThreadListMessage.LeftRow({ thread: thread.id }))
-            .on('click', ({ pointerType }) =>
-              // A click with no pointer is Enter or Space on the row: an explicit open, so the composer takes the caret.
-              // A pointer click previews the thread (VS Code): the next single click replaces that tab's thread.
-              ThreadListMessage.Selected(
-                pointerType === ''
+            .on('click', payload => {
+              const intent = Link.intent(payload)
+              // Cmd/Ctrl-click opens a background tab, Shift-click a split beside; a plain click is Enter/Space on the row
+              // (an explicit open, so the composer takes the caret) or a pointer preview (VS Code's italic tab).
+              if (intent === 'newTab' || intent === 'split')
+                return ThreadListMessage.Selected({
+                  threadId: thread.id,
+                  title: thread.title,
+                  newTab: intent === 'newTab',
+                  ...(intent === 'newTab' ? { background: true } : { beside: true }),
+                })
+              return ThreadListMessage.Selected(
+                payload.pointerType === ''
                   ? { threadId: thread.id, title: thread.title, newTab: false, focus: true }
                   : { threadId: thread.id, title: thread.title, newTab: false, preview: true },
-              ),
-            )
+              )
+            })
             // A double-click keeps the thread open (the second click's preview open clears its preview flag).
             .on('dblclick', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
             .on('pointerdown', pointer =>
-              pointer.button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : pressedRow(thread, pointer),
+              pointer.button === 1
+                ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true, background: true })
+                : pressedRow(thread, pointer),
             )
             .on(
               'keydown',
@@ -2851,6 +2874,14 @@ const makeThreadList = (compact: boolean) =>
                   : key === 'Enter'
                     ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false, focus: true })
                     : undefined) ??
+                (key === 'F2' ? ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }) : undefined) ??
+                (key === 'Enter' && (meta || ctrl)
+                  ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true, background: true, focus: true })
+                  : key === 'Enter' && shift
+                    ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false, beside: true })
+                    : key === 'Enter'
+                      ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false, focus: true })
+                      : undefined) ??
                 (key === 'F2' ? ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }) : undefined) ??
                 (meta || ctrl || alt || shift
                   ? undefined
@@ -3022,15 +3053,34 @@ const makeThreadList = (compact: boolean) =>
               .ref(rowSelectRef(hit.thread.id))
               .attr('tabindex', hit.thread.id === rover ? '0' : '-1')
               .class(styles.hitSelect)
-              .on('click', ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false }))
+              .on('click', payload => {
+                const intent = Link.intent(payload)
+                return intent === 'newTab' || intent === 'split'
+                  ? ThreadListMessage.Selected({
+                      threadId: hit.thread.id,
+                      title: hit.thread.title,
+                      newTab: intent === 'newTab',
+                      ...(intent === 'newTab' ? { background: true } : { beside: true }),
+                    })
+                  : ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false })
+              })
+              .on('pointerdown', pointer =>
+                pointer.button === 1
+                  ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: true, background: true })
+                  : undefined,
+              )
               .on(
                 'keydown',
                 ({ key, meta, ctrl, alt, shift }) =>
-                  key === 'Enter'
-                    ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: meta || ctrl, focus: true })
-                    : meta || ctrl || alt || shift
-                      ? undefined
-                      : cursorMove(hit.thread.id, key),
+                  key === 'Enter' && (meta || ctrl)
+                    ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: true, background: true, focus: true })
+                    : key === 'Enter' && shift
+                      ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false, beside: true })
+                      : key === 'Enter'
+                        ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false, focus: true })
+                        : meta || ctrl || alt || shift
+                          ? undefined
+                          : cursorMove(hit.thread.id, key),
                 { preventDefault: true },
               )
               .children(

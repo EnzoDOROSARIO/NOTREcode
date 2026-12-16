@@ -8,6 +8,7 @@ import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { Link } from '@notrecode/web-plugin/link'
 import { pageTurns } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
@@ -82,7 +83,7 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   Moved: { view: Schema.String },
   /** How many live branches of each state the canvas leaves off screen. */
   OffScreen: { counts: OffScreenCounts },
-  OpenedConversation: { id: Schema.String },
+  OpenedConversation: { id: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   ClickedCount: { state: Schema.String },
   ClickedZoom: { kind: Schema.Literals(['fit', 'zoomIn', 'zoomOut']) },
   PickedOrientation: { orientation: Schema.String },
@@ -619,22 +620,22 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
             branch.kind === 'bookmark' ? 'bookmark' : 'workspace',
           ),
       ),
-      h.div.class(styles.drawerSection).children(
-        branch.thread === null
-          ? h.p.class(styles.sub).children('No conversation holds this branch.')
-          : h.button
-              .attr('type', 'button')
-              .attr('data-branch-map-open', branch.thread.id)
-              .class(buttonClasses.primarySm)
-              .on('click', BranchMapMessage.OpenedConversation({ id: branch.id }))
-              .children(`Open conversation · ${branch.thread.title}`, ' ', h.kbd.class(styles.kbd).children('O')),
-        branch.question === null
-          ? []
-          : h.div.children(
-              h.p.class(styles.heading).children('Waiting on you'),
-              h.p.attr('data-branch-map-question', '').class(styles.question).children(branch.question),
-            ),
-      ),
+      h.div
+        .class(styles.drawerSection)
+        .children(
+          branch.thread === null
+            ? h.p.class(styles.sub).children('No conversation holds this branch.')
+            : Link.on(h.button.attr('type', 'button').attr('data-branch-map-open', branch.thread.id).class(buttonClasses.primarySm), {
+                as: 'button',
+                activate: intent => BranchMapMessage.OpenedConversation({ id: branch.id, intent }),
+              }).children(`Open conversation · ${branch.thread.title}`, ' ', h.kbd.class(styles.kbd).children('O')),
+          branch.question === null
+            ? []
+            : h.div.children(
+                h.p.class(styles.heading).children('Waiting on you'),
+                h.p.attr('data-branch-map-question', '').class(styles.question).children(branch.question),
+              ),
+        ),
       h.div.class(styles.drawerSection).children(
         h.p.class(styles.heading).children('Stack'),
         h.div.attr('role', 'list').children(
@@ -872,9 +873,11 @@ export const BranchMapNoDeps = BranchMapDef.make({
     Zoomed: ($, { percent }) => $.evolve({ zoom: percent }),
     Moved: ($, { view }) => $.evolve({ view }).run(branchMapUrl.save({ view }, 'replace')),
     OffScreen: ($, { counts }) => $.evolve({ offScreen: counts }),
-    OpenedConversation: ($, { id }) => {
+    OpenedConversation: ($, { id, intent }) => {
       const thread = branchesOf($.model).find(branch => branch.id === id)?.thread
-      return thread == null ? $ : $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread.id, title: thread.title } }))
+      return thread == null
+        ? $
+        : $.emit(IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: thread.id, title: thread.title } }, intent ?? 'current')))
     },
     ClickedCount: ($, { state }) => $.evolve({ filter: $.model.filter === state ? '' : state }),
     ClickedZoom: ($, { kind }) => $.evolve({ request: fly($.model, kind) }),

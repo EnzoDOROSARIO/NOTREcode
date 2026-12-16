@@ -6,6 +6,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { Link } from '@notrecode/web-plugin/link'
 import { Effect, Schema } from 'effect'
 import { type ReviewSummary, reviewsList } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -37,7 +38,7 @@ const reviewPanelKind = 'review'
 export const PendingReviewsMessage = UiSchema.TaggedEnum({
   // The operation's own output: a row is exactly what `reviews.list` answers, never a copy that can drift.
   Loaded: { rows: reviewsList.output, now: Schema.Number },
-  ClickedOpen: { threadId: Schema.String },
+  ClickedOpen: { threadId: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   Failed: { message: Schema.String },
 })
 
@@ -121,16 +122,13 @@ const rowView = PendingReviewsDef.fragment((h, model: PendingReviewsModel, row: 
     .class(styles.row)
     .attr('data-review', row.id)
     .children(
-      h.button
-        .attr('type', 'button')
-        .attr('data-review-open', row.id)
-        .class(classes(phoneTargets, styles.open))
-        .on('click', () => PendingReviewsMessage.ClickedOpen({ threadId: row.threadId }))
-        .on('keydown', ({ key }) => (key === 'Enter' ? PendingReviewsMessage.ClickedOpen({ threadId: row.threadId }) : undefined), { preventDefault: true })
-        .children(
-          h.span.class(styles.thread).children(row.threadId),
-          h.span.attr('data-review-facts', row.id).class(styles.facts).children(facts(row, model.now)),
-        ),
+      Link.on(h.button.attr('type', 'button').attr('data-review-open', row.id).class(classes(phoneTargets, styles.open)), {
+        as: 'button',
+        activate: intent => PendingReviewsMessage.ClickedOpen({ threadId: row.threadId, intent }),
+      }).children(
+        h.span.class(styles.thread).children(row.threadId),
+        h.span.attr('data-review-facts', row.id).class(styles.facts).children(facts(row, model.now)),
+      ),
     ),
 )
 
@@ -138,7 +136,16 @@ export const PendingReviewsNoDeps = PendingReviewsDef.make({
   init: $ => $.set({ rows: [], now: 0, loaded: false, error: '' }).run(LoadPendingReviews.make()),
   update: {
     Loaded: ($, { rows, now }) => $.evolve({ rows, now, loaded: true, error: '' }),
-    ClickedOpen: ($, { threadId }) => $.emit(PendingReviewsEvents.OpenPanel({ kind: reviewPanelKind, params: { threadId } })),
+    ClickedOpen: ($, { threadId, intent }) =>
+      $.emit(
+        PendingReviewsEvents.OpenPanel(
+          intent === 'newTab'
+            ? { kind: reviewPanelKind, params: { threadId }, background: true }
+            : intent === 'split'
+              ? { kind: reviewPanelKind, params: { threadId }, beside: true }
+              : { kind: reviewPanelKind, params: { threadId } },
+        ),
+      ),
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
   view: (h, model) =>

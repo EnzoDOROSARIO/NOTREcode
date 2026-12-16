@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { Link } from '@notrecode/web-plugin/link'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { waitUntilVisible } from '@notrecode/web-plugin/visibility'
 import { Clock, Duration, Effect, Schema } from 'effect'
@@ -30,8 +31,8 @@ export const ClientsChipMessage = UiSchema.TaggedEnum({
   /** The kit's popover asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
   ListOpened: {},
   Closed: {},
-  ThreadOpened: { threadId: Schema.String },
-  PanelOpened: {},
+  ThreadOpened: { threadId: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
+  PanelOpened: { intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   /** The row of this page: Rename opens its name as a field, Enter saves it (`clients.rename`), Escape leaves it. */
   RenameStarted: {},
   RenameTyped: { value: Schema.String },
@@ -282,8 +283,26 @@ export const ClientsChipNoDeps = ClientsChipDef.make({
         : $.set({ ...closed($.model), view: null }).run(PollClients.make({ delayMillis: retryMillis })),
     ListOpened: $ => $.evolve({ open: true }),
     Closed: $ => $.set(closed($.model)),
-    ThreadOpened: ($, { threadId }) => $.set(closed($.model)).emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId } })),
-    PanelOpened: $ => $.set(closed($.model)).emit(IslandEvents.OpenPanel({ kind: 'server-clients.clients', params: {} })),
+    ThreadOpened: ($, { threadId, intent }) =>
+      $.set(closed($.model)).emit(
+        IslandEvents.OpenPanel(
+          intent === 'newTab'
+            ? { kind: 'thread', params: { threadId }, background: true }
+            : intent === 'split'
+              ? { kind: 'thread', params: { threadId }, beside: true }
+              : { kind: 'thread', params: { threadId } },
+        ),
+      ),
+    PanelOpened: ($, { intent }) =>
+      $.set(closed($.model)).emit(
+        IslandEvents.OpenPanel(
+          intent === 'newTab'
+            ? { kind: 'server-clients.clients', params: {}, background: true }
+            : intent === 'split'
+              ? { kind: 'server-clients.clients', params: {}, beside: true }
+              : { kind: 'server-clients.clients', params: {} },
+        ),
+      ),
     RenameStarted: $ => {
       const self = $.model.view?.clients.find(session => session.self)
       return self === undefined ? $ : $.evolve({ renaming: whoOf(self), renameError: '' })
@@ -315,19 +334,20 @@ export const ClientsChipNoDeps = ClientsChipDef.make({
         .key(thread.id)
         .attr('data-call-thread', thread.id)
         .children(
-          h.button
-            .attr('type', 'button')
-            .attr('data-open-thread', thread.id)
-            .attr('aria-label', `Open ${thread.title}`)
-            .attr('data-tip', thread.title)
-            .attr('data-tip-when', 'cut')
-            .on('click', ClientsChipMessage.ThreadOpened({ threadId: thread.id }))
-            .class(styles.thread)
-            .children(
-              h.span.attr('aria-hidden', 'true').class(thread.running ? styles.running : styles.watching),
-              h.span.class(styles.title).children(thread.title),
-              h.span.class(styles.state).children(thread.running ? 'Running a turn' : 'Watching'),
-            ),
+          Link.on(
+            h.button
+              .attr('type', 'button')
+              .attr('data-open-thread', thread.id)
+              .attr('aria-label', `Open ${thread.title}`)
+              .attr('data-tip', thread.title)
+              .attr('data-tip-when', 'cut')
+              .class(styles.thread),
+            { as: 'button', activate: intent => ClientsChipMessage.ThreadOpened({ threadId: thread.id, intent }) },
+          ).children(
+            h.span.attr('aria-hidden', 'true').class(thread.running ? styles.running : styles.watching),
+            h.span.class(styles.title).children(thread.title),
+            h.span.class(styles.state).children(thread.running ? 'Running a turn' : 'Watching'),
+          ),
         )
 
     const nameOf = (session: ClientSession) => {
@@ -400,12 +420,10 @@ export const ClientsChipNoDeps = ClientsChipDef.make({
       .children(
         h.p.class(styles.head).children(`Connected · ${count}`),
         h.ul.attr('aria-label', 'Connected clients').class(styles.rows).children(view.clients.map(sessionRow)),
-        h.button
-          .attr('type', 'button')
-          .attr('data-open-clients-panel', '')
-          .on('click', ClientsChipMessage.PanelOpened())
-          .class(styles.foot)
-          .children('Clients panel and history'),
+        Link.on(h.button.attr('type', 'button').attr('data-open-clients-panel', '').class(styles.foot), {
+          as: 'button',
+          activate: intent => ClientsChipMessage.PanelOpened({ intent }),
+        }).children('Clients panel and history'),
       )
 
     // The kit's Popover, the page's one popover contract (golden rule 15): it hangs above the chip, a press on the chip,

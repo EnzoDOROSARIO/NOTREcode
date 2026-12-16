@@ -18,6 +18,7 @@ import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plu
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { Link } from '@notrecode/web-plugin/link'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Clock, Effect, Layer, Schema, Stream, type Types } from 'effect'
 import {
@@ -441,7 +442,7 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   UsageLoaded: { handle: Schema.String, usage: Usage },
   EventsLoaded: { handle: Schema.String, events: Schema.Array(AgentEvent) },
   ClickedStart: { handle: Schema.String },
-  ClickedThread: { threadId: Schema.String },
+  ClickedThread: { threadId: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   ToggledMenu: { menu: Schema.String, open: Schema.Boolean },
   PickedMenu: { handle: Schema.String, action: Schema.String },
   RemoveConfirmed: { handle: Schema.String },
@@ -2182,20 +2183,16 @@ const threadsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo)
     .class(styles.list)
     .children(
       ...model.usage.threads.map(thread =>
-        h.button
-          .key(thread.threadId)
-          .attr('type', 'button')
-          .attr('role', 'listitem')
-          .attr('data-agent-thread', thread.threadId)
-          .class(styles.itemRow)
-          .on('click', AgentsMessage.ClickedThread({ threadId: thread.threadId }))
-          .children(
-            h.span.class(truncate).children(thread.title === '' ? 'Untitled thread' : thread.title),
-            h.span
-              .class(styles.facts)
-              .attr('data-tip', TextKit.timestamp({ at: thread.lastRunAt }))
-              .children(TextKit.age({ now: model.now, at: thread.lastRunAt, style: 'row' })),
-          ),
+        Link.on(
+          h.button.key(thread.threadId).attr('type', 'button').attr('role', 'listitem').attr('data-agent-thread', thread.threadId).class(styles.itemRow),
+          { as: 'button', activate: intent => AgentsMessage.ClickedThread({ threadId: thread.threadId, intent }) },
+        ).children(
+          h.span.class(truncate).children(thread.title === '' ? 'Untitled thread' : thread.title),
+          h.span
+            .class(styles.facts)
+            .attr('data-tip', TextKit.timestamp({ at: thread.lastRunAt }))
+            .children(TextKit.age({ now: model.now, at: thread.lastRunAt, style: 'row' })),
+        ),
       ),
     )
 })
@@ -2753,7 +2750,16 @@ export const AgentsNoDeps = AgentsDef.make({
     UsageLoaded: ($, { handle, usage }) => (handle === $.model.selected ? $.evolve({ usage }) : $),
     EventsLoaded: ($, { handle, events }) => (handle === $.model.selected ? $.evolve({ events: [...events] }) : $),
     ClickedStart: ($, { handle }) => $.evolve({ menu: '' }).emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', agent: handle } })),
-    ClickedThread: ($, { threadId }) => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId } })),
+    ClickedThread: ($, { threadId, intent }) =>
+      $.emit(
+        IslandEvents.OpenPanel(
+          intent === 'newTab'
+            ? { kind: 'thread', params: { threadId }, background: true }
+            : intent === 'split'
+              ? { kind: 'thread', params: { threadId }, beside: true }
+              : { kind: 'thread', params: { threadId } },
+        ),
+      ),
     ToggledMenu: ($, { menu, open }) => $.evolve({ menu: open ? menu : '', routeQuery: '' }),
     PickedMenu: ($, { handle, action }) => {
       const agent = agentOf($.model, handle)

@@ -882,6 +882,25 @@ describe('the thread list rows', () => {
     }),
   )
 
+  it.effect('scene: Cmd/Ctrl-click and middle-click open a row in a background tab, Shift-click splits beside it', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      const pointer = { button: 0, shift: false, ctrl: false, alt: false, meta: false, pointerType: 'mouse' }
+      s.fire(Locator.attr('id', 'select-a'), 'click', { ...pointer, meta: true }).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'a', newTab: true, background: true } }),
+      )
+      s.fire(Locator.attr('id', 'select-a'), 'click', { ...pointer, ctrl: true }).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'a', newTab: true, background: true } }),
+      )
+      s.fire(Locator.attr('id', 'select-a'), 'pointerdown', { ...pointer, button: 1 }).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'a', newTab: true, background: true } }),
+      )
+      s.fire(Locator.attr('id', 'select-a'), 'click', { ...pointer, shift: true }).emitted(
+        IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'a' }, beside: true }),
+      )
+    }),
+  )
+
   it.effect('scene: a double-click on a row keeps the thread open in its tab, and does not start a rename', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
