@@ -67,6 +67,8 @@
         // `node tooling/land-shard/shard-unit.ts` is the fleet sharder main-check and land-git run by path; its modules
         // (`runner.ts`, `lander-config.ts`, `shard-plan.ts`, `shard-record.ts`) are reached through this entry.
         "tooling/land-shard/shard-unit.ts",
+        // `node tooling/land-shard/rerun-alone.ts` is the lander triage's alone rerun, launched by path from land-git.sh.
+        "tooling/land-shard/rerun-alone.ts",
         "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",

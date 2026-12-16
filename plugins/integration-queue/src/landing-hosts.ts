@@ -25,7 +25,7 @@ const envKeys = [
 const helpers = [
   'tooling/land-queue/gates-main.ts',
   'tooling/land-shard/shard-unit.ts',
-  'tooling/land-shard/rerun-alone.sh',
+  'tooling/land-shard/rerun-alone.ts',
   'tooling/land-line/set-budgets.ts',
 ]
 

@@ -178,7 +178,7 @@ const program = Effect.gen(function* () {
     }
     yield* fs.makeDirectory(directory, { recursive: true })
     const content = [
-      `# lander.conf — written by setup-lander.ts ${stamp()}; read by land-git.sh, shard-unit.ts, rerun-alone.sh.`,
+      `# lander.conf — written by setup-lander.ts ${stamp()}; read by land-git.sh, shard-unit.ts, rerun-alone.ts.`,
       ...lines({ keys: landerKeys, values: options.values }),
     ].join('\n')
     yield* fs.writeFileString(options.config, `${content}\n`)

@@ -13,7 +13,7 @@ git init -q --bare "$T/origin.git"
 git init -q -b main "$W" && cd "$W" || exit 1
 echo base >a.txt && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 mkdir -p tooling/land-queue tooling/land-shard tooling/land-line
-for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
+for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 git add -A && git commit -qm gates && git push -q origin main
 node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
@@ -83,11 +83,11 @@ check "no commit lands on a red a generator does not own" '[ "$(git rev-parse HE
 # (2026-12-08, l-r70-ui refused because the stale operations tables failed `regen --check` and both readers).
 cp "$T/bin/node.good" "$T/bin/node"
 cat >"$T/bin/rerun-stand" <<'EOF2'
-#!/usr/bin/env bash
-echo " FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current"
-exit 1
+#!/usr/bin/env node
+console.log(" FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current")
+process.exit(1)
 EOF2
-chmod +x "$T/bin/rerun-stand" && cp "$T/bin/rerun-stand" tooling/land-shard/rerun-alone.sh
+chmod +x "$T/bin/rerun-stand" && cp "$T/bin/rerun-stand" tooling/land-shard/rerun-alone.ts
 printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale tables and the reader that checks them"
 run_gate_with_derived_reader() {
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
@@ -102,11 +102,11 @@ check "a stale generated file next to its reader test is repaired" '[ "$GATERV" 
 check "the reader test ran again on the repaired tree" '[ -f "$G/tests-derived.log" ]'
 # A test red no generator explains still refuses, and the repair leaves no commit behind.
 cat >"$T/bin/rerun-stand" <<'EOF3'
-#!/usr/bin/env bash
-echo " FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file"
-exit 1
+#!/usr/bin/env node
+console.log(" FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file")
+process.exit(1)
 EOF3
-chmod +x "$T/bin/rerun-stand" && cp "$T/bin/rerun-stand" tooling/land-shard/rerun-alone.sh
+chmod +x "$T/bin/rerun-stand" && cp "$T/bin/rerun-stand" tooling/land-shard/rerun-alone.ts
 printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale tables and an unrelated test red"
 before=$(git rev-parse HEAD)
 run_gate_test_red() {

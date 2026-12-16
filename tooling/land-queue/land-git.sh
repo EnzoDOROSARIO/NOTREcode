@@ -683,10 +683,10 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
     echo "RERUN_ALONE $n $files"
     # 2026-12-07 (previous version: land-git.sh.bak-rerunhost): the unit rerun runs on the least-loaded shard host, up to
-    # two tries, and a test is new red only when it failed on every try (rerun-alone.sh, versioned in
+    # two tries, and a test is new red only when it failed on every try (rerun-alone.ts, versioned in
     # tooling/land-shard): rerun here, beside every gate at once, files that pass alone bounced lines.
     if [ "$n" = tests ] && [ -f "$RERUN_ALONE" ]; then
-      bash "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1; rr=$?
+      node "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1; rr=$?
     else
       timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1; rr=$?
       echo "RERAN lander" >"$G/$n.rerunwhere"
@@ -980,13 +980,13 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # of their own: the queue's budget kill is their bound.
   DEADLINE=${LAND_GATE_DEADLINE:-300}
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
-  # but no shard-unit.ts/rerun-alone.sh/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
+  # but no shard-unit.ts/rerun-alone.ts/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
   local tool missing=""
-  for tool in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do
+  for tool in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do
     [ -f "$W/$tool" ] || missing="$missing $tool"
   done
   if [ -n "$missing" ]; then FAILGATE=host; FAILLINE="missing gate scripts in the gated tree:$missing"; return 1; fi
-  RERUN_ALONE=${LAND_RERUN_ALONE:-$(helper rerun-alone.sh tooling/land-shard)}
+  RERUN_ALONE=${LAND_RERUN_ALONE:-$(helper rerun-alone.ts tooling/land-shard)}
   timeout 900 pnpm install --frozen-lockfile --prefer-offline >"$G/install.log" 2>&1; IRC=$?; echo $(($(date +%s) - GATESTART)) >"$G/install.secs"
   [ "$IRC" = 0 ] || { FAILGATE=install; FAILLINE=$(grep -m1 -E 'ERR|rror' "$G/install.log" | cut -c1-200); return 1; }
   if [ "${REGEN:-0}" = 1 ]; then

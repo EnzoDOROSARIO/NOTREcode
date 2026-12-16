@@ -110,7 +110,7 @@ lander's gate folder is `~/fleet/land-git-gates` (was `/tmp`, which a reboot wip
 
 A unit failure that is not red on main used to rerun alone on the lander, which had just run every gate at once: on
 2026-12-07 lines bounced on files that pass alone (flows, media, file-changed, composer-popover-slot). `land-git.sh`'s
-`triage` now hands the tests gate's new reds to `rerun-alone.sh <tree> <out-log> <file>…` (the lander keeps a copy in
+`triage` now hands the tests gate's new reds to `rerun-alone.ts <tree> <out-log> <file>…` (the lander keeps a copy in
 `~/fleet/bin`; previous `land-git.sh` beside it as `land-git.sh.bak-rerunhost`). It ranks the hosts of
 `shard-hosts.tsv` by load1 / cores, skips unreachable ones and those under 2 GB free, and runs the files with one worker
 on the least-loaded host (rsync into `<SHARD_REMOTE_ROOT>/rerun-alone`, install from the lockfile), up to two completed runs: the

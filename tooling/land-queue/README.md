@@ -134,7 +134,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 1. **`lander.conf`, one per lander host** (`node tooling/land-queue/setup-lander.ts --config <path> --clone … --wt … --main-wt … --gates …
    --gate-logs … --test-map … --known-reds … --flakes … --gates-file … --shard-hosts …`, optional `--vitest-cache`,
    `--cache-env`, `--path`, `--shard-remote-root`, `--shard-remote-path`, `--shard-remote-tmp`). `land-git.sh`,
-   `shard-unit.ts` and `rerun-alone.sh` read it through `LANDER_CONFIG`, which the queue passes on every run. Values
+   `shard-unit.ts` and `rerun-alone.ts` read it through `LANDER_CONFIG`, which the queue passes on every run. Values
    are written shell-quoted, so a remote PATH like `$HOME/.nix-profile/bin` expands on the shard host. Without it,
    `land-git.sh` answers `HOST_FAILED missing-config: …` per line and the queue requeues the batch elsewhere.
 2. **`landq.conf`, on the queue host** (`node tooling/land-queue/setup-lander.ts --queue --config <path> --fleet … --state … --repo …`, optional
@@ -233,7 +233,7 @@ landq.sh landers                                                                
 scp tooling/land-queue/land-git.sh <host>:<bin>/land-git.sh.new && ssh <host> 'cp <bin>/land-git.sh <bin>/land-git.sh.bak-<tag>; mv <bin>/land-git.sh.new <bin>/land-git.sh'
 ```
 
-`land-git.sh` runs `shard-unit.ts`, `rerun-alone.sh` and `set-budgets.ts` from beside itself when they are there, else
+`land-git.sh` runs `shard-unit.ts`, `rerun-alone.ts` and `set-budgets.ts` from beside itself when they are there, else
 from the gated tree.
 Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/notrecode/cache.env`:
 a host without it gates uncached. A Linux lander cannot refresh the macOS-only TUI frames; its verdict says so.

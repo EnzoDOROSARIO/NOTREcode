@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# rerun-alone-stub.sh [<land-git.sh>]: drives tooling/land-shard/rerun-alone.sh and the lander's own `triage` (sourced
+# rerun-alone-stub.sh [<land-git.sh>]: drives tooling/land-shard/rerun-alone.ts and the lander's own `triage` (sourced
 # with LAND_SOURCE_ONLY=1) against a scratch fleet: `ssh`, `rsync` and `pnpm` are stubs on PATH, each host a directory
 # with its load, and vitest's answer per host and file comes from a rules file. The loaded lander must not rerun a
 # failure; a test that passes on the least-loaded host is a flake, one that fails on two hosts is new red, and the
 # verdict line says where it reran.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-RA=$HERE/rerun-alone.sh
+RA=$HERE/rerun-alone.ts
 LG=${1:-$HERE/../land-queue/land-git.sh}
 LG=$(cd "$(dirname "$LG")" && pwd)/$(basename "$LG")
 S=$(mktemp -d "${TMPDIR:-/tmp}/rerun-alone.XXXXXX"); trap 'rm -rf "$S"' EXIT
@@ -50,19 +50,19 @@ chmod +x "$S/bin/"*
 export PATH=$S/bin:$PATH
 host() { mkdir -p "$S/hosts/$2"; echo "$1" >"$S/hosts/$2/name"; [ -n "${3:-}" ] && echo "$3" >"$S/hosts/$2/load"; }
 host wsl-box wsl-box@wsl-box 2; host build-box me@build-box 1
-printf '# name target port cores max-workers speed\nm1 local 22 10 4 4.8\nemi wsl-box@wsl-box 2222 16 8 1.2\nbuild-box me@build-box 22 12 10 1.0\n' >"$S/hosts.tsv"
+printf '# name target port cores max-workers speed\nm1 local 22 10 4 4.8\nwsl-box wsl-box@wsl-box 2222 16 8 1.2\nbuild-box me@build-box 22 12 10 1.0\n' >"$S/hosts.tsv"
 
 # 1. A file red only on the loaded lander passes on the least-loaded host (build-box, 1/12) and is not rerun anywhere else.
 echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
-out=$(bash "$RA" "$S/tree" "$S/r1.log" a.test.ts); rc=$?
+out=$(node "$RA" "$S/tree" "$S/r1.log" a.test.ts); rc=$?
 check "a lander-only failure passes alone: exit 0" '[ "$rc" = 0 ]'
 check "it reran on the least-loaded host, build-box" '[ "$out" = "RERAN build-box" ]'
 check "the lander ran nothing" '! grep -q "^local" "$S/calls"'
 check "the answer log names no failing test" '! grep -q FAIL "$S/r1.log"'
 
 # 2. A file red everywhere fails on two hosts; the second try runs only what the first left red.
-printf 'build-box b.test.ts\nemi b.test.ts\nlocal b.test.ts\n' >"$S/rules"; : >"$S/calls"
-out=$(bash "$RA" "$S/tree" "$S/r2.log" a.test.ts b.test.ts); rc=$?
+printf 'build-box b.test.ts\nwsl-box b.test.ts\nlocal b.test.ts\n' >"$S/rules"; : >"$S/calls"
+out=$(node "$RA" "$S/tree" "$S/r2.log" a.test.ts b.test.ts); rc=$?
 check "red on every try: exit 1" '[ "$rc" = 1 ]'
 check "two tries, least loaded first" '[ "$out" = "RERAN build-box,wsl-box" ]'
 check "the second try ran only the file still red" 'grep -qx "wsl-box b.test.ts" "$S/calls"'
@@ -70,13 +70,13 @@ check "the answer names the test red on both" 'grep -q "FAIL  |unit| b.test.ts >
 
 # 3. An unreachable host is skipped, not counted as a try.
 rm "$S/hosts/me@build-box/load"; echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
-out=$(bash "$RA" "$S/tree" "$S/r3.log" a.test.ts); rc=$?
+out=$(node "$RA" "$S/tree" "$S/r3.log" a.test.ts); rc=$?
 check "build-box unreachable: wsl-box reruns it" '[ "$rc" = 0 ] && echo "$out" | grep -q "^RERAN wsl-box"'
 
 # 4. No host completes a run: exit 75 and a log naming no test, so the caller keeps every failure.
 rm "$S/hosts/wsl-box@wsl-box/load"; printf 'm1 local 22 10 4 4.8\n' >"$S/hosts-local.tsv"
 touch "$S/dies-local"
-out=$(SHARD_HOSTS_FILE=$S/hosts-local.tsv bash "$RA" "$S/tree" "$S/r4.log" a.test.ts); rc=$?
+out=$(SHARD_HOSTS_FILE=$S/hosts-local.tsv node "$RA" "$S/tree" "$S/r4.log" a.test.ts); rc=$?
 rm "$S/dies-local"
 check "no completed run: exit 75" '[ "$rc" = 75 ]'
 check "and the log names no test" '! grep -q FAIL "$S/r4.log"'
@@ -94,20 +94,20 @@ mkdir -p "$S/home/fleet"; printf 'main %s now\nchecked *\n' "$(git rev-parse ori
 triage_run() { # triage_run <rules> → TESTNOTE / rc / new / flakes
   printf '%s' "$1" >"$S/rules"; rm -rf "$S/g"; mkdir -p "$S/g"
   printf ' FAIL  |unit| a.test.ts > it works\n FAIL  |unit| b.test.ts > it works\n Test Files  2 failed (2)\n' >"$S/g/tests.log"; echo 1 >"$S/g/tests.rc"
-  HOME=$S/home LAND_SOURCE_ONLY=1 LAND_G=$S/g LAND_RERUN_ALONE=$RA bash -c ". '$LG'; MEMBERS=(line-x); TESTNOTE=''; triage tests >/dev/null; echo \"NOTE=\$TESTNOTE\"; echo \"RC=\$(cat \$G/tests.rc)\"; echo \"WHERE=\$(rerun_where tests)\"" 2>&1
+  HOME=$S/home LAND_SOURCE_ONLY=1 LAND_G=$S/g LAND_RERUN_ALONE=$RA LAND_KNOWN_FLAKES=off bash -c ". '$LG'; MEMBERS=(line-x); TESTNOTE=''; triage tests >/dev/null; echo \"NOTE=\$TESTNOTE\"; echo \"RC=\$(cat \$G/tests.rc)\"; echo \"WHERE=\$(rerun_where tests)\"" 2>&1
 }
 out=$(triage_run $'local a.test.ts\nlocal b.test.ts\n')
 check "lander-only failures pass the gate" 'echo "$out" | grep -qx "RC=0"'
 check "the verdict note says where they passed alone" 'echo "$out" | grep -q "tests: FLAKY 2 passed alone on build-box"'
 check "the flakes are written down" '[ "$(grep -c "line=line-x" "$S/home/fleet/flakes.txt")" = 2 ]'
-out=$(triage_run $'local a.test.ts\nlocal b.test.ts\nbuild-box b.test.ts\nemi b.test.ts\n')
+out=$(triage_run $'local a.test.ts\nlocal b.test.ts\nbuild-box b.test.ts\nwsl-box b.test.ts\n')
 check "a test red on both rerun hosts keeps the gate red" 'echo "$out" | grep -qx "RC=1"'
 check "only that test is new red" '[ "$(cat "$S/g/tests.new")" = "b.test.ts > it works" ]'
 check "the refusal can name both rerun hosts" 'echo "$out" | grep -qx "WHERE=build-box,wsl-box"'
 # Without a config, both helpers stop as a host failure that names setup-lander.ts, never a guessed home folder.
-out=$(env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$RA" "$S/tree" "$S/r9.log" a.test.ts); rc=$?
+out=$(env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG node "$RA" "$S/tree" "$S/r9.log" a.test.ts); rc=$?
 check "rerun-alone without a hosts file: rc 75, names setup-lander.ts" '[ $rc = 75 ] && echo "$out" | grep -q "RERAN none (missing config: .*setup-lander.ts"'
-out=$(env -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$RA" "$S/tree" "$S/r10.log" a.test.ts); rc=$?
+out=$(env -u SHARD_REMOTE_ROOT -u LANDER_CONFIG node "$RA" "$S/tree" "$S/r10.log" a.test.ts); rc=$?
 check "rerun-alone with a remote host and no remote root: rc 75" '[ $rc = 75 ] && echo "$out" | grep -q "no SHARD_REMOTE_ROOT"'
 env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG node "$HERE/shard-unit.ts" "$S/tree" "$S/su" >/dev/null 2>&1; rc=$?
 check "shard-unit without a config: rc 75 and the note names setup-lander.ts" '[ $rc = 75 ] && grep -q "missing config: no SHARD_HOSTS_FILE.*setup-lander.ts" "$S/su/shards.note"'

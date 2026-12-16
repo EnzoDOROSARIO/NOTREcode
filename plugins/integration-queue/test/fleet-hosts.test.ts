@@ -120,7 +120,7 @@ describe('fleet hosts', () => {
         for (const file of [
           'tooling/land-queue/gates-main.ts',
           'tooling/land-shard/shard-unit.ts',
-          'tooling/land-shard/rerun-alone.sh',
+          'tooling/land-shard/rerun-alone.ts',
           'tooling/land-line/set-budgets.ts',
         ]) {
           yield* fs.makeDirectory(path.dirname(path.join(work, file)), { recursive: true })
