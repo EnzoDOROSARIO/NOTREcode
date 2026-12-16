@@ -708,7 +708,7 @@ const styles = {
     width: '196px',
     position: 'sticky',
     top: 0,
-    maxHeight: 'calc(100dvh - 160px)',
+    maxHeight: 'calc(100dvh - 220px)',
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     paneNarrow: { display: 'none' },
@@ -836,6 +836,19 @@ const styles = {
     alignItems: 'center',
     gap: 1.5,
     minWidth: 0,
+    width: '320px',
+    maxHeight: 'calc(100dvh - 120px)',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    boxSizing: 'border-box',
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    fontSize: 'sm',
     '@container (inline-size < 60rem)': {
       position: 'absolute',
       top: 'calc(100% + 4px)',
@@ -1327,7 +1340,7 @@ const registryKeyOf = (entry: MarketEntry): string => entry.listedBy ?? noRegist
 const registryTitle = (key: string) => (key === noRegistry ? 'No registry' : key)
 
 /** The facets the filter column narrows by, in the order it lists them (Steam's Narrow by … groups). */
-const filterFacets = ['categories', 'states', 'sources', 'registries', 'badges'] as const
+const filterFacets = ['states', 'categories', 'sources', 'registries', 'badges'] as const
 type FilterFacet = (typeof filterFacets)[number]
 
 const isFilterFacet = (value: string): value is FilterFacet => filterFacets.some(facet => facet === value)

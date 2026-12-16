@@ -959,8 +959,14 @@ describe('Discover marketplace', () => {
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadShot, thumb)
-        // One box per state, source and badge the catalog holds; two plugins are on and one is off.
+        // One box per state, source and badge the catalog holds; two plugins are on and one is off. State comes first.
         .expect(Locator.inside(Locator.attr('data-filter-group', 'states'), Locator.text('Enabled')))
+        .toExist()
+      assert.deepStrictEqual(
+        Locator.all(s.root, Locator.attr('data-filter-group')).map(node => node.attrs?.['data-filter-group']),
+        ['states', 'categories', 'sources', 'registries', 'badges', 'catalogs'],
+      )
+      s.expect(Locator.inside(Locator.attr('data-filter-group', 'states'), Locator.text('Enabled')))
         .toExist()
         .expect(Locator.attr('data-filter-option', 'on'))
         .toExist()
