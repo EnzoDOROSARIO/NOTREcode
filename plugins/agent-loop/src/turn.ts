@@ -331,6 +331,11 @@ const CallDirectory = Schema.Struct({ cwd: Schema.String })
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
 const isJsonObject = Schema.is(JsonRecord)
 const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+
+/** The instruction a step-cap summary step appends: tools are off, and the model writes done, left and next as text only. */
+const limitSummaryInstruction = (stepCap: number) =>
+  `The run reached its configured step limit of ${stepCap} model calls (maxSteps). Tools are disabled for this final step. Respond with text only: say that the step limit was reached, summarize what is done so far, what is left, and what should be done next.`
+
 /** Stable JSON for comparing two tool inputs: object keys sorted, arrays in order. */
 const canonicalJson = (value: typeof Schema.Json.Type): string => {
   if (isJsonArray(value)) return `[${value.map(canonicalJson).join(',')}]`
@@ -456,8 +461,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       approvalMode: agent.approvalMode,
     }
 
-    const modelStep = (stepInput: { readonly step: number; readonly key: string; readonly signals: CeilingSignals }) =>
+    const modelStep = (stepInput: { readonly step: number; readonly key: string; readonly signals: CeilingSignals; readonly limitSummary?: boolean }) =>
       Effect.gen(function* () {
+        const limitSummary = stepInput.limitSummary === true
         const step = stepInput.step
         const key = stepInput.key
         yield* deps.publish({ _tag: 'StepStarted', ...base, step })
@@ -530,7 +536,15 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             : undefined,
         })
         if (injected) assembled = yield* assemblePrompt(options)
-        const { prompt, toolset } = assembled
+        const toolset = assembled.toolset
+        // The final step a configured maxSteps allows has tools off and asks the model for a text summary instead of more work.
+        const prompt: typeof assembled.prompt = limitSummary
+          ? {
+              ...assembled.prompt,
+              tools: [],
+              messages: [...assembled.prompt.messages, { role: 'user', content: limitSummaryInstruction(stepCap ?? 0) }],
+            }
+          : assembled.prompt
         yield* deps.steering.delivered({ ...base, step, through: prompt.through })
         const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through })
         const stepRequest = {
@@ -645,7 +659,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           yield* deps.warmer.arm({ threadId: input.threadId, request: call.request, as, lifetime: warmLifetime, duration: cache.warmDuration })
         // A cut step keeps its partial text; its tool calls were never complete, so none of them runs.
         const toolCalls: Array<ToolCallRecord> =
-          answer.interrupted || answer.steered
+          limitSummary || answer.interrupted || answer.steered
             ? []
             : answer.toolCalls.map(call => ({
                 callId: call.id,
@@ -882,12 +896,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
      * failed and the waits that passed, and never repeats a call or a side effect. Retry now (`runs.signal` on
      * `agent.retry-now:<runId>`) ends a wait at once; Stop cancels the parked run.
      */
-    const answeredStep = (step: number) =>
+    const answeredStep = (step: number, limitSummary = false) =>
       Effect.gen(function* () {
         const retryNow = ModelRetry.retryNowEvent(runId)
         for (let attempt = 1; ; attempt++) {
           if (attempt > 1) yield* deps.publish({ _tag: 'PartialDropped', ...base, step })
-          const name = attempt === 1 ? `step:${step}:model` : `step:${step}:model:${attempt}`
+          const baseName = limitSummary ? `step:${step}:limit-summary` : `step:${step}:model`
+          const name = attempt === 1 ? baseName : `${baseName}:${attempt}`
           const journaled = scope.mode === 'forward' && (yield* scope.lookup(name))._tag === 'Some'
           const tried = yield* activity(
             name,
@@ -898,7 +913,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                 while (true) {
                   const attempted = yield* Effect.result(
                     ModelRetry.withinCeiling({ model: input.model, settings: deps.settings.modelRetry })(signals =>
-                      modelStep({ step, key: idempotencyKey, signals }),
+                      modelStep({ step, key: idempotencyKey, signals, ...(limitSummary ? { limitSummary: true } : {}) }),
                     ),
                   )
                   if (attempted._tag === 'Success') return attempted.success
@@ -945,21 +960,20 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
       })
 
+    // One window of `stepCap` working steps, then a summary step and a park; continuing grants another window.
+    let stepLimit = stepCap
     for (let step = 1; ; step++) {
-      if (stepCap !== undefined && step > stepCap) {
-        yield* activity(
-          `step:${step}:limit`,
-          ({ idempotencyKey }) =>
-            postOnce({
-              threadId: input.threadId,
-              parts: [{ _tag: 'Text', text: `Stopped after ${stepCap} model calls (maxSteps). Send a message or call agent.run to continue.` }],
-              key: idempotencyKey,
-              as,
-            }).pipe(Effect.map(message => message.seq)),
-          { output: Seq },
-        )
-        yield* StepRecords.outsideReplay(Effect.andThen(deps.markEnded(runId), deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'max-steps' })))
-        return { steps: stepCap, stopReason: 'max-steps', seenThrough } satisfies TurnOutput
+      if (stepCap !== undefined && stepLimit !== undefined && step > stepLimit) {
+        const summary = yield* answeredStep(step, true)
+        seenThrough = Math.max(seenThrough, summary.promptThrough)
+        yield* parkForContinue({
+          key: `step:${step}:limit`,
+          label: 'Step limit reached',
+          detail: `Reached the configured ${stepCap} model calls (maxSteps); the summary above says what is done, what is left and what comes next.`,
+          hint: 'Continue resumes on its results; Stop cancels this turn.',
+        })
+        stepLimit += stepCap
+        continue
       }
       const answer = yield* answeredStep(step)
       seenThrough = Math.max(seenThrough, answer.promptThrough)

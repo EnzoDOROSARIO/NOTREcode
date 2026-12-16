@@ -9,11 +9,11 @@ import { agent, human } from '@notrecode/kernel-test/invocation'
 import { fsRead } from '@notrecode/tools-core/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { runsApprove, runsCancel, runsGet, runsReject } from '@notrecode/runs'
+import { runsApprove, runsCancel, runsGet, runsReject, runsSignal, runsWatch } from '@notrecode/runs'
 import { Runtime } from '@notrecode/runtime'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { memoryNote } from '@notrecode/memory/contracts'
-import { Deferred, Effect, Fiber, Option, Ref, type Scope, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, Ref, Result, type Scope, Stream } from 'effect'
 import { agentContext, agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer, isAgentProgress } from '../src/index.ts'
 import { countEdits, fixtureApproval, fixtureTools, modelHold, type RecordedCall, scratch, session, settled } from './harness.ts'
 
@@ -30,6 +30,17 @@ const startThread = (text: string) =>
 
 const messagesOf = (threadId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => page.messages))
+
+const waitForState = (runId: string, states: ReadonlyArray<string>) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.stream(runsWatch, { runId }).pipe(
+      Stream.filterMap(entry =>
+        entry.event._tag === 'Lifecycle' && states.includes(entry.event.state) ? Result.succeed(entry.event) : Result.fail(undefined),
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    ),
+  )
 
 const denyReads = definePlugin({
   id: 'fixture-deny',
@@ -692,7 +703,7 @@ describe('agent loop', () => {
       assert.strictEqual(yield* dirs.read('notes.txt'), 'one two\n')
     }),
   )
-  live('a denied tool call comes back to the model as an error result; maxSteps ends the turn with a notice', () =>
+  live('a denied tool call comes back as an error result; a configured maxSteps runs one final tools-off summary step, then parks as resumable', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const seen: Array<ModelRequest> = []
@@ -708,13 +719,18 @@ describe('agent loop', () => {
               seen.push(request)
               return { toolCalls: [{ name: 'fs_glob', params: { pattern: '*' } }] }
             },
+            request => {
+              seen.push(request)
+              return { text: ['Step limit hit. Done: nothing changed. Left: nothing. Next: reply.'] }
+            },
+            () => ({ text: ['carried on after continue'] }),
           ],
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* startThread('read secret.txt')
           const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
-          assert.strictEqual(run.state, 'completed')
+          assert.strictEqual(run.state, 'waiting', JSON.stringify(run))
           const denied = seen[0]?.messages.at(-1)
           assert.deepInclude(denied?.role === 'tool' ? denied.content[0] : undefined, {
             isError: true,
@@ -726,10 +742,25 @@ describe('agent loop', () => {
               hint: errorHints.denied('fs.read', 'fixture-deny/no-secrets'),
             },
           })
+          assert.deepStrictEqual(seen[1]?.tools ?? [], [], 'the final summary step runs with tools off')
+          assert.include(JSON.stringify(seen[1]?.messages.at(-1)), 'maxSteps')
+          assert.include(JSON.stringify(seen[1]?.messages.at(-1)), 'what is done')
+
           const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
-          assert.deepStrictEqual(detail.output, { steps: 2, stopReason: 'max-steps', seenThrough: 3 })
-          const notice = (yield* messagesOf(threadId)).at(-1)?.parts[0]
-          assert.include(notice?._tag === 'Text' ? notice.text : '', 'Stopped after 2 model calls')
+          assert.strictEqual(detail.state, 'waiting')
+          assert.strictEqual(detail.pendingWait?.reason?.label, 'Step limit reached')
+          assert.strictEqual(detail.pendingWait?.until, null, 'parked as resumable: nothing wakes it but a person')
+          const retryNow = detail.pendingWait?.reason?.retryNow ?? null
+          assert.isNotNull(retryNow)
+          const messages = yield* messagesOf(threadId)
+          assert.isTrue(messages.some(message => JSON.stringify(message).includes('Step limit hit. Done: nothing changed.')))
+          assert.notInclude(JSON.stringify(messages), 'Stopped after 2 model calls', 'the flat stop notice is gone')
+
+          yield* kernel.invoke(runsSignal, { runId: run.runId, event: retryNow ?? '' })
+          const done = yield* waitForState(run.runId, ['completed', 'failed', 'cancelled'])
+          assert.strictEqual(done.state, 'completed')
+          const after = yield* messagesOf(threadId)
+          assert.isTrue(after.some(message => JSON.stringify(message).includes('carried on after continue')))
         }),
       )
     }),
@@ -747,7 +778,8 @@ describe('agent loop', () => {
             workspace: dirs.workspace,
             agentLoop: { defaultModel: model },
             turns: [
-              ...Array.from({ length: 51 }, () => ({ toolCalls: [{ name: 'fs_glob', params: { pattern: '*.md' } }] })),
+              // Different inputs, so the identical-call loop guard stays out of this test of the absent step cap.
+              ...Array.from({ length: 51 }, (_, index) => ({ toolCalls: [{ name: 'fs_glob', params: { pattern: `*.md-${index}` } }] })),
               { text: ['finished after 51 tool calls'] },
             ],
           },
