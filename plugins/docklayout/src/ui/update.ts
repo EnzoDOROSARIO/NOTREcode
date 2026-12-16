@@ -754,7 +754,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     if (existing !== undefined) {
       // An open naming params goes there, as a Linear link navigates the open view: the palette's Backlog row opens the
       // one board on its item; one with none only shows the panel. A kind that `retargets` merges them over its own and
-      // counts the reopen, so even an open naming nothing new mounts it again (a preview's Reload).
+      // counts the reopen, so even an open naming nothing new mounts it again (a preview's Reload). A background open
+      // keeps the current tab and focus where they are (Cmd/Ctrl-click on a link to what is already open).
+      if (message.background === true) return commit(model, model.layout)
       const kept = message.preview !== true && existing.preview === true ? Layouts.keepPanel(moved, { panel: existing.id }) : moved
       const merges = registry.kind(existing.kind)?.retargets === true
       const reopened = Number(existing.params['reopened'] ?? 0) + 1
@@ -764,6 +766,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id, model.phone) })])
     }
     const into = openTarget(model)
+    const aside = message.beside === true && !model.phone && into !== undefined ? into : undefined
+    const destination = message.to ?? (aside === undefined ? undefined : { _tag: 'Edge' as const, group: aside, edge: 'right' as const })
     const group = into === undefined ? undefined : model.layout.groups[into]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
     const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : model.layout.panels[message.panel]
@@ -796,7 +800,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           ),
         )
       const previewId = Layouts.nextPanelId(model.layout)
-      const previewPlaced = { kind: message.kind, params: message.params, to: message.to ?? fallbackTarget(into), preview: true }
+      const previewPlaced = { kind: message.kind, params: message.params, to: destination ?? fallbackTarget(into), preview: true }
       const previewLayout = Layouts.openPanel(model.layout, message.title === undefined ? previewPlaced : { ...previewPlaced, title: message.title })
       return commit(model, evict(model, previewLayout, previewId), [FocusSelector.make({ selector: tabSelector(previewId, model.phone) })])
     }
@@ -813,9 +817,16 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         ),
       )
     const id = Layouts.nextPanelId(model.layout)
-    const placed = { kind: message.kind, params: message.params, to: message.to ?? fallbackTarget(into) }
-    const layout = Layouts.openPanel(model.layout, message.title === undefined ? placed : { ...placed, title: message.title })
-    return commit(model, evict(model, layout, id), [FocusSelector.make({ selector: tabSelector(id, model.phone) })])
+    const placed = { kind: message.kind, params: message.params, to: destination ?? fallbackTarget(into) }
+    const layout = Layouts.openPanel(
+      model.layout,
+      message.background === true
+        ? { ...placed, ...(message.title === undefined ? {} : { title: message.title }), background: true }
+        : message.title === undefined
+          ? placed
+          : { ...placed, title: message.title },
+    )
+    return commit(model, evict(model, layout, id), message.background === true ? [] : [FocusSelector.make({ selector: tabSelector(id, model.phone) })])
   }
 
   /**
@@ -1260,6 +1271,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         if (request === undefined) return step(model)
         // "In place": the pick opens in the body's own group and the body's panel closes (the new tab's launcher).
         const group = request.replace === true ? Object.values(model.layout.groups).find(each => each.panels.includes(message.instance)) : undefined
+        if (request.background === true) return open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, background: true }))
         if (group !== undefined) {
           const opened = open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, to: { _tag: 'Center', group: group.id } }))
           return commit(opened.model, Layouts.closePanel(opened.model.layout, { panel: message.instance }), opened.commands)

@@ -275,8 +275,8 @@ const FollowUrlPanel = Command.make('FollowUrlPanel', { args: { panel: Schema.St
 /** Opens the panel an island asked for: the shell is the only place that knows the layout. */
 const OpenedIslandPanel = Command.make(
   'OpenedIslandPanel',
-  { args: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) } },
-  ({ kind, params }) => Effect.succeed(toPanels(LayoutMessage.OpenedPanel({ kind, params }))),
+  { args: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json), background: Schema.Boolean } },
+  ({ kind, params, background }) => Effect.succeed(toPanels(LayoutMessage.OpenedPanel(background ? { kind, params, background: true } : { kind, params }))),
 )
 
 /** Settings as a panel (one at most): opened from the dialog's "Open as tab", focused when it is already a tab. */
@@ -1129,7 +1129,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const asked = next.model.outbox === null ? { ...model, threads } : threadPanelAsked({ ...model, threads }, next.model.outbox, message.key)
         // A dock row asked for another panel (the thread's processes, its subagents): only the shell knows the layout.
         const opening =
-          next.model.outbox?._tag === 'OpenPanel' ? [OpenedIslandPanel.make({ kind: next.model.outbox.kind, params: next.model.outbox.params })] : []
+          next.model.outbox?._tag === 'OpenPanel'
+            ? [OpenedIslandPanel.make({ kind: next.model.outbox.kind, params: next.model.outbox.params, background: false })]
+            : []
         // A title edited in the bar renames the thread through the command a tab's field runs (`page.thread.rename`).
         const out = next.model.outbox
         const renamed =
@@ -1327,7 +1329,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   }
 
   const islandAsked = (model: ShellModel, message: IslandHostMessage): ShellStep =>
-    message._tag === 'OpenPanel' ? step(model, [OpenedIslandPanel.make({ kind: message.kind, params: message.params })]) : step(model)
+    message._tag === 'OpenPanel'
+      ? step(model, [OpenedIslandPanel.make({ kind: message.kind, params: message.params, background: message.background === true })])
+      : step(model)
 
   const paletteRan = (model: ShellModel, action: Extract<ShellMessage, { readonly _tag: 'PaletteRan' }>['action']): ShellStep => {
     // A command opening a tool's form (`page.palette.tool`): the body mounts on it and runs it itself.

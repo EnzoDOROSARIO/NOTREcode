@@ -35,6 +35,8 @@ export const IslandEvents = UiSchema.TaggedEnum({
     beside: Schema.optionalKey(Schema.Boolean),
     /** Open it in place of the panel the island is drawn in, which closes (a launcher's pick). */
     replace: Schema.optionalKey(Schema.Boolean),
+    /** Open it in a new background tab without moving the focus off the panel that asked (Cmd/Ctrl-click). */
+    background: Schema.optionalKey(Schema.Boolean),
   },
   TitleChanged: { title: Schema.String },
   /**

@@ -31,6 +31,8 @@ export interface PanelRequest {
   readonly beside?: boolean
   /** In place of the panel the body is drawn in, which closes. */
   readonly replace?: boolean
+  /** In a new background tab, keeping the panel that asked active (Cmd/Ctrl-click). */
+  readonly background?: boolean
 }
 
 /**
@@ -48,6 +50,7 @@ const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelRequest | un
   const decoded = Option.getOrUndefined(decodeIslandEvent(event))
   if (decoded?._tag !== 'OpenPanel') return undefined
   if (decoded.replace === true) return { kind: decoded.kind, params: decoded.params, replace: true }
+  if (decoded.background === true) return { kind: decoded.kind, params: decoded.params, background: true }
   return decoded.beside === true ? { kind: decoded.kind, params: decoded.params, beside: true } : { kind: decoded.kind, params: decoded.params }
 }
 

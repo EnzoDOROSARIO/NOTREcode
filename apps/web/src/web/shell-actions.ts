@@ -453,12 +453,22 @@ interface ThreadTab {
   title?: string
   to?: DropTarget
   move?: boolean
+  background?: boolean
+  beside?: boolean
 }
 
 /** The tab `page.thread.open` opens beside the focused one, or at `to` (a drop), where an open tab of the thread moves. */
-const threadTab = (input: { readonly threadId: string; readonly title?: string | undefined; readonly to?: DropTarget | undefined }) => {
+const threadTab = (input: {
+  readonly threadId: string
+  readonly title?: string | undefined
+  readonly to?: DropTarget | undefined
+  readonly background?: boolean | undefined
+  readonly beside?: boolean | undefined
+}) => {
   const opened: ThreadTab = { kind: shellKinds.thread, params: { threadId: input.threadId } }
   if (input.title !== undefined) opened.title = input.title
+  if (input.background === true) opened.background = true
+  if (input.beside === true) opened.beside = true
   if (input.to !== undefined) {
     opened.to = input.to
     opened.move = true
@@ -623,7 +633,13 @@ const reopened = (panel: Panel, params: JsonObject): LayoutMessage => {
  * places chevron's Reset to default place clearing it). The one path for the built-in islands, a plugin's `PanelKind` and
  * a `PageCommand` that opens one.
  */
-const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject, chosen?: PanelPlacement): ReadonlyArray<ShellMessage> | string => {
+const openPanel = (
+  call: ActionCall,
+  kind: PanelOpening,
+  given: JsonObject,
+  chosen?: PanelPlacement,
+  extra: { readonly background?: boolean | undefined; readonly beside?: boolean | undefined } = {},
+): ReadonlyArray<ShellMessage> | string => {
   const missing = (kind.needs ?? []).find(param => typeof given[param] !== 'string' || given[param] === '')
   if (missing !== undefined) return `${kind.title} opens on one ${missing}: pass params.${missing}, or open it from a row that names one.`
   const fill = showsThread(kind) && !Object.hasOwn(given, 'threadId')
@@ -633,13 +649,26 @@ const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject, chos
   // The instance already open keeps its own params (the file it shows) and takes the opener's over them, so the layout
   // focuses that tab and its body mounts on what the opener added.
   const reused = instanceToReuse(call.model, kind, params)
-  if (reused !== undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params: { ...reused.params, ...params } }) })]
+  if (reused !== undefined)
+    return [
+      call.m.GotPanelsMessage({
+        message: LayoutMessage.OpenedPanel({
+          kind: kind.id,
+          params: { ...reused.params, ...params },
+          ...(extra.background === true ? { background: true } : {}),
+        }),
+      }),
+    ]
   // A follower keeps following: it takes what else the opener names (a revision) but not the thread.
   const showing = panelShowingFocusedThread(call.model, kind, params, chosen)
   if (showing !== undefined) {
     const { threadId: _focused, ...named } = params
     if (chosen !== undefined) PanelPlacesStore.remember({ kind: kind.id, place: chosen })
-    return [call.m.GotPanelsMessage({ message: reopened(showing, { ...showing.params, ...(FollowsFocus.panel(showing) ? named : params) }) })]
+    return [
+      call.m.GotPanelsMessage({
+        message: reopened(showing, { ...showing.params, ...(FollowsFocus.panel(showing) ? named : params) }),
+      }),
+    ]
   }
   // Where this device last put the kind, and where a move left it: the place the person picked wins, then the remembered
   // place, then where the kind sits now, then what the view declares. A wide view that declares the main area leaves a
@@ -653,12 +682,20 @@ const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject, chos
   // fresh where its view declares is not recorded, so a view's new declared place still shows.
   const landed = chosen ?? enforced ?? sitting
   if (landed !== undefined && landed !== remembered) PanelPlacesStore.remember({ kind: kind.id, place: landed })
+  const flags = {
+    ...(extra.background === true ? { background: true } : {}),
+    ...(extra.beside === true ? { beside: true } : {}),
+  }
   const to = placement(place, call.model)
-  if (to === undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params }) })]
+  if (to === undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params, ...flags }) })]
   // A place the person picked moves an open instance there (VS Code's Open to the Side); a wide view (Usage) whose one tab
   // sits in a sidebar's rail moves to the main area: shown 240 px wide it is unreadable.
   const move = chosen !== undefined || (kind.opensIn === 'main' && docked(call.model, kind.id))
-  return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(move ? { kind: kind.id, params, to, move } : { kind: kind.id, params, to }) })]
+  return [
+    call.m.GotPanelsMessage({
+      message: LayoutMessage.OpenedPanel({ kind: kind.id, params, to, ...(move ? { move } : {}), ...flags }),
+    }),
+  ]
 }
 
 const islandOpening = (entry: IslandEntry): PanelOpening => ({ id: entry.id, title: entry.label })
@@ -753,11 +790,17 @@ export const panelOpenAction = action({
         description: 'Where it opens: main, beside, left, right or bottom. Default: where the view declares.',
       }),
     ),
+    background: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Open in a new background tab without moving the focus off the current tab (Cmd/Ctrl-click on a link).',
+    }),
+    beside: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Open in a split right of the focused group (Shift-click on a link).',
+    }),
   }),
   run: call => {
     const kind = registry.kind(call.input.kind)
     if (kind === undefined) return 'This panel is no longer available. Reopen the palette to choose an installed view.'
-    return openPanel(call, kind, call.input.params ?? {}, call.input.to)
+    return openPanel(call, kind, call.input.params ?? {}, call.input.to, { background: call.input.background, beside: call.input.beside })
   },
   palette: query => {
     const claimed = claimedRows()
@@ -2383,11 +2426,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Open a thread',
     description:
-      'Shows a thread (`threads.list` / `threads.search` give ids) in the focused thread tab, in a new tab beside it with `newTab: true`, or at a place in the layout with `to`, as dropping its thread list row there does: `{ _tag: "Edge", group, edge: "right" }` splits that group, `{ _tag: "Center", group }` adds a tab to it, `{ _tag: "Root", edge }` docks at the layout edge (group ids are in page.state). A thread already open in a tab moves there. The thread is not changed.',
+      'Shows a thread (`threads.list` / `threads.search` give ids) in the focused thread tab, in a new tab beside it with `newTab: true`, in a background one with `newTab: true` and `background: true`, or at a place in the layout with `to`, as dropping its thread list row there does: `{ _tag: "Edge", group, edge: "right" }` splits that group, `{ _tag: "Center", group }` adds a tab to it, `{ _tag: "Root", edge }` docks at the layout edge (group ids are in page.state). A thread already open in a tab moves there. The thread is not changed.',
     input: Schema.Struct({
       threadId: Schema.String,
       title: Schema.optionalKey(Schema.String),
       newTab: Schema.optionalKey(Schema.Boolean),
+      background: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'With `newTab`: open the tab without moving the focus off the current tab (Cmd/Ctrl-click and middle-click on a link).',
+      }),
+      beside: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'Open in a split right of the focused group (Shift-click on a link).',
+      }),
       to: Schema.optionalKey(DropTarget),
       focus: Schema.optionalKey(Schema.Boolean).annotate({
         description: "Put the caret in the opened thread's composer, as Enter on a thread row does; a phone otherwise keeps its keyboard closed.",
@@ -2402,7 +2451,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       }),
     }),
     run: call =>
-      call.input.newTab === true || call.input.to !== undefined
+      call.input.newTab === true || call.input.to !== undefined || call.input.beside === true
         ? [call.m.GotPanelsMessage({ message: threadTab(call.input) })]
         : [
             call.m.PaletteRan({

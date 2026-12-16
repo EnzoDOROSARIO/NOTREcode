@@ -141,6 +141,10 @@ export const LayoutMessage = UiSchema.TaggedEnum({
     move: Schema.optionalKey(Schema.Boolean),
     /** Open in the focused group's preview tab (VS Code: a single click replaces that tab's thread). */
     preview: Schema.optionalKey(Schema.Boolean),
+    /** Open in a new background tab: the current tab stays active and the focus does not move. */
+    background: Schema.optionalKey(Schema.Boolean),
+    /** Open in a split right of the focused group (Shift-click on a link), a wide layout only. */
+    beside: Schema.optionalKey(Schema.Boolean),
   },
   /**
    * A panel pressed outside the layout (a thread list row): past the drag threshold it is dragged over the same drop

@@ -270,16 +270,20 @@ const placeInFolder = (layout: Layout, panel: PanelId, to: Extract<DropTarget, {
   )
 }
 
-const insertTab = (layout: Layout, options: { readonly group: GroupId; readonly panel: PanelId; readonly index: number }): Layout => {
+const insertTab = (
+  layout: Layout,
+  options: { readonly group: GroupId; readonly panel: PanelId; readonly index: number; readonly background?: boolean },
+): Layout => {
   const group = layout.groups[options.group]
   if (group === undefined) return layout
   const index = Math.min(options.index, group.panels.length)
   const [first, ...rest] = [...group.panels.slice(0, index), options.panel, ...group.panels.slice(index)]
   if (first === undefined) return layout
+  const background = options.background === true && group.panels.length > 0
   return {
     ...revealGroup(layout, group.id),
-    groups: { ...layout.groups, [group.id]: { id: group.id, panels: [first, ...rest], active: options.panel } },
-    active: group.id,
+    groups: { ...layout.groups, [group.id]: { id: group.id, panels: [first, ...rest], active: background ? group.active : options.panel } },
+    active: background && layout.active !== null ? layout.active : group.id,
     maximized: layout.maximized === null || layout.maximized === group.id ? layout.maximized : null,
   }
 }
@@ -291,10 +295,10 @@ const placeInNewGroup = (layout: Layout, panel: PanelId, place: (layout: Layout,
   return { ...place(withGroup, id), active: id }
 }
 
-const placeAt = (layout: Layout, panel: PanelId, to: DropTarget): Layout => {
+const placeAt = (layout: Layout, panel: PanelId, to: DropTarget, background = false): Layout => {
   return Match.valueTags(to, {
-    Tab: to => insertTab(layout, { group: to.group, panel, index: to.index }),
-    Center: to => insertTab(layout, { group: to.group, panel, index: layout.groups[to.group]?.panels.length ?? 0 }),
+    Tab: to => insertTab(layout, { group: to.group, panel, index: to.index, background }),
+    Center: to => insertTab(layout, { group: to.group, panel, index: layout.groups[to.group]?.panels.length ?? 0, background }),
     Edge: to => {
       if (layout.root === null || !leaves(layout.root).includes(to.group))
         return insertTab(layout, { group: to.group, panel, index: layout.groups[to.group]?.panels.length ?? 0 })
@@ -408,6 +412,7 @@ const openPanel = (
     readonly to?: DropTarget
     readonly copy?: boolean
     readonly preview?: boolean
+    readonly background?: boolean
   },
 ): Layout => {
   const id = nextPanelId(layout)
@@ -420,7 +425,7 @@ const openPanel = (
   const withPanel: Layout = { ...layout, seq: layout.seq + 1, panels: { ...layout.panels, [id]: panel } }
   const fallback: DropTarget = layout.active === null ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: layout.active }
   const to = options.to !== undefined && targetExists(layout, options.to) ? options.to : fallback
-  return placeAt(withPanel, id, resolveDock(layout, to))
+  return placeAt(withPanel, id, resolveDock(layout, to), options.background === true)
 }
 
 const closePanel = (layout: Layout, options: { readonly panel: PanelId }): Layout => {

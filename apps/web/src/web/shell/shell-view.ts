@@ -483,7 +483,13 @@ export const makeShellView = (options: ShellViewOptions) => {
           key: options.key,
           onEmit: event =>
             event._tag === 'OpenPanel'
-              ? ShellMessage.GotIslandHostMessage({ message: IslandHostMessage.OpenPanel({ kind: event.kind, params: event.params }) })
+              ? ShellMessage.GotIslandHostMessage({
+                  message: IslandHostMessage.OpenPanel({
+                    kind: event.kind,
+                    params: event.params,
+                    ...(event.background === true ? { background: true } : {}),
+                  }),
+                })
               : undefined,
         }),
       )
