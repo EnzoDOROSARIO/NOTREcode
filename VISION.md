@@ -486,6 +486,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 154. ◐ A file an agent's answer names opens as the answer saw it: the answer carries the jj revision its thread's workspace was at, the link opens Files read-only at that commit with "At <rev> · Open current", and a path that was no file then stays code. A git or multi-repository workspace, or an absolute path, opens the current file. missing: browser evidence, the visual council, and an anchor for git and multi-repository workspaces.
 
+155. ◐ An http or https address in a thread opens in a new browser tab on a click, written bare or as a Markdown link: in an answer, a person's message, a thought, a tool's output, a comment, a process log and the terminal panel; an address of an image still opens its preview. missing: addresses in other panels' plain text (a check's output, a drop, a space page's source), and the terminal UI, which leaves them to the terminal it runs in.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

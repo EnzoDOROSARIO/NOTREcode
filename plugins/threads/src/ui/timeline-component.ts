@@ -16,6 +16,7 @@ import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { Format } from '@notrecode/web-plugin/format'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
+import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
@@ -1595,10 +1596,10 @@ export const Timeline = TimelineDef.make({
      */
     const userTextNodes = (text: string, files: ReadonlyArray<FileRef>, refs: MarkdownRefs<typeof TimelineMessage.Type>) => {
       const byRef = new Map(files.flatMap(file => (file.imageRef !== undefined && Attachments.isImage(file.mediaType) ? [[file.imageRef, file] as const] : [])))
-      if (byRef.size === 0) return refNodes(text, refs)
+      if (byRef.size === 0) return refNodes(h, text, refs)
       return text.split(imageRefPiece).flatMap((piece, index) => {
         const file = index % 2 === 1 ? byRef.get(piece) : undefined
-        return file === undefined ? refNodes(piece, refs) : [imageThumb(file, true)]
+        return file === undefined ? refNodes(h, piece, refs) : [imageThumb(file, true)]
       })
     }
 
@@ -1735,7 +1736,7 @@ export const Timeline = TimelineDef.make({
                   ...(body.length > 0
                     ? body
                     : [
-                        h.pre.class(styles.toolPre).children(Format.prettyJson(row.input)),
+                        h.pre.class(styles.toolPre).children(...linkNodes(h, Format.prettyJson(row.input))),
                         ...(row.result === undefined
                           ? []
                           : [
@@ -1749,7 +1750,9 @@ export const Timeline = TimelineDef.make({
                                     : { ...noNamedMedia, sizes: { [image.uri]: { width: image.width, height: image.height } } },
                                 ).key(`${row.callId}:${image.uri}`),
                               ),
-                              h.pre.class(classes(styles.toolPre, row.result.isError && styles.toolError)).children(Format.prettyJson(row.result.output)),
+                              h.pre
+                                .class(classes(styles.toolPre, row.result.isError && styles.toolError))
+                                .children(...linkNodes(h, Format.prettyJson(row.result.output))),
                             ]),
                       ]),
                 )
@@ -1830,7 +1833,7 @@ export const Timeline = TimelineDef.make({
               h.span.class(styles.processSep).attr('aria-hidden', 'true'),
               h.span.class(classes(styles.thoughtLine, truncate)).attr('data-part', 'call-thought-text').children(firstLine(thought.text)),
             ),
-          ...(thought.open ? [h.p.class(styles.thoughtBody).children(thought.text)] : []),
+          ...(thought.open ? [h.p.class(styles.thoughtBody).children(...linkNodes(h, thought.text))] : []),
         )
       // While a call in the burst runs, the head names it in place; the counts of the settled ones follow it.
       const running = group.calls.findLast(call => call.status === 'running')
@@ -2187,8 +2190,19 @@ export const Timeline = TimelineDef.make({
         },
         Notice: item =>
           item.receipt === true
-            ? [h.p.key(item.key).class(styles.receipt).attr('data-part', 'answer-receipt').children(item.text)]
-            : [h.p.key(item.key).class(styles.notice).children(item.text)],
+            ? [
+                h.p
+                  .key(item.key)
+                  .class(styles.receipt)
+                  .attr('data-part', 'answer-receipt')
+                  .children(...linkNodes(h, item.text)),
+              ]
+            : [
+                h.p
+                  .key(item.key)
+                  .class(styles.notice)
+                  .children(...linkNodes(h, item.text)),
+              ],
         Divider: item => {
           const at = item.after === undefined ? item.at : model.now
           if (item.after !== undefined && !TimelineRead.divides(item.after, at)) return []
@@ -2274,7 +2288,7 @@ export const Timeline = TimelineDef.make({
                   h.span.class(styles.processSep).attr('aria-hidden', 'true'),
                   h.span.class(classes(styles.thoughtLine, truncate)).children(firstLine(item.text)),
                 ),
-              ...(item.open ? [h.p.class(styles.thoughtBody).children(item.text)] : []),
+              ...(item.open ? [h.p.class(styles.thoughtBody).children(...linkNodes(h, item.text))] : []),
             ),
         ],
         // dshfiles' "Message from another agent 13:04 ⌄": closed, it names what started the turn; open, it says what it said.
@@ -2302,7 +2316,10 @@ export const Timeline = TimelineDef.make({
                     h.div
                       .class(styles.thoughtBody)
                       .attr('data-part', 'trigger-body')
-                      .children(h.p.class(styles.triggerLead).children('This started the turn below.'), h.p.class(styles.triggerText).children(item.text)),
+                      .children(
+                        h.p.class(styles.triggerLead).children('This started the turn below.'),
+                        h.p.class(styles.triggerText).children(...linkNodes(h, item.text)),
+                      ),
                   ]
                 : []),
             ),

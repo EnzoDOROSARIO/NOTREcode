@@ -6,6 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Effect, Record, Schema, Stream } from 'effect'
@@ -204,7 +205,7 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
           h.pre
             .class(stackRow.tail)
             .attr('data-process-row-part', 'output')
-            .children(lastLines(model.output[row.name] ?? '')),
+            .children(...linkNodes(h, lastLines(model.output[row.name] ?? ''))),
           h.div.class(stackRow.foot).children(
             h.span.class(stackRow.footStart).children('Started by this thread'),
             h.button
