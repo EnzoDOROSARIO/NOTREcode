@@ -3,6 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
+import { RuntimeDefaults, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { local, requiredPlugins, type RuntimeServices, distributionBuiltins } from '@notrecode/runtime'
 import { Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 // The CLI's composition root is the one list of every built-in (runtime entries plus CLI capabilities).
@@ -60,6 +62,7 @@ describe('built-in plugin conformance', () => {
         const here = import.meta.dirname
         const repo = path.join(here, '..', '..', '..')
         const builtins = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })(builtinPlugins)
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'conformance-home-' })
 
         const reports = yield* Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -84,12 +87,16 @@ describe('built-in plugin conformance', () => {
               }),
           )
         }).pipe(
+          // The services a runtime provides to every built-in's setup (`withRuntimeServices`): a bare conformance kernel
+          // gets them from the caller, so plugins that keep files under the installation home or name its address set up.
+          Effect.provideService(RuntimeLocations, { home, dataDir: path.join(home, 'data'), project: null }),
+          Effect.provideService(RuntimeProfile, null),
+          Effect.provideService(RuntimeServerAddress, { host: '127.0.0.1', port: 4321 }),
+          Effect.provideService(RuntimeDefaults, { participant: { id: 'conformance', kind: 'human' }, approvalMode: 'ask' }),
           Effect.provide(
             local({ project: null, builtins: () => builtins, pluginLoad: 'off', eventsBackend: 'in-process' }).pipe(
               Layer.provideMerge(NodeServices.layer),
-              Layer.provide(
-                ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: yield* fs.makeTempDirectoryScoped({ prefix: 'conformance-home-' }) } })),
-              ),
+              Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))),
             ),
           ),
         )

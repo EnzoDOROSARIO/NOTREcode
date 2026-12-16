@@ -15,6 +15,7 @@ export const federationBuiltin = {
     tags: ['remote', 'security'] as const,
     area: 'advanced' as const,
     name: 'Federation',
+    requires: { plugins: ['threads'] },
     capabilities: {
       operations: [
         'identities.*',

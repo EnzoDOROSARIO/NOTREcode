@@ -13,6 +13,7 @@ export const workstreamGithubBuiltin = {
     tags: ['collaboration'] as const,
     area: 'general' as const,
     name: 'GitHub Issues tracker',
+    requires: { plugins: ['workstream'] },
     capabilities: { operations: ['workstream.*'] },
   },
   load: async (config: WorkstreamGithubOptions) => {
