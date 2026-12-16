@@ -11,7 +11,7 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
-import { landingDrop, landingEnqueue, landingHistory, landingQueue, landingReorder } from '../src/contracts.ts'
+import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { scratchJjRepo } from './scratch-jj-repo.ts'
 
@@ -186,6 +186,124 @@ describe('landing.history', () => {
           assert.strictEqual(history.rows[2]?.detail, 'CONFLICTS VISION.md plugins/agent-loop/src/turn.ts')
           assert.strictEqual(history.rows[3]?.sha, '8f3a2c1')
         }),
+      ),
+    20_000,
+  )
+})
+
+describe('landing.log and plain-word refusals', () => {
+  it.live(
+    'a lint refusal whose first={...} JSON the ledger cut short reads as one plain line, never the payload',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          const detail =
+            'NOT_PUSHED agent-imp-l-fleet-setup-2fc1 gate=lint reds=lint,map,tests first={"task":"lint","key":"3064d76f5046","ok":false,"millis":69264,"detail":"    `----\\n\\n  x effect-antislop(separate-yields-from-the-return): Put a blank line between the last `yield*` and the `return` (; static-diff lint: unknown — no ba'
+          yield* fs.writeFileString(fleet.ledger, `${ledger}900\t2026-12-16 21:39:40\tl-r124-alpha\trefused\t${detail}\n`)
+          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          const refused = entries.find(entry => entry.bookmark === 'l-r124-alpha')
+          assert.strictEqual(refused?.gate, 'lint')
+          assert.strictEqual(refused?.firstRed, 'effect-antislop(separate-yields-from-the-return): Put a blank line between the last `yield*` and the `return`')
+          const history = yield* kernel.invoke(landingHistory, { bookmark: 'l-r124-alpha' }).pipe(withInvocation(alice))
+          assert.strictEqual(history.rows[0]?.firstRed, refused?.firstRed)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a complete first={...} record answers its rule line and its format line, never a code frame',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          const rule =
+            'NOT_PUSHED agent-imp-x gate=lint reds=lint first={"task":"lint","key":"k","ok":false,"millis":1,"detail":"   ,-[a.ts:1:1]\\n 1 | code\\n\\n  x my-rule: the message (rule).\\n"}'
+          const format =
+            'NOT_PUSHED agent-imp-y gate=fmt reds=fmt first={"task":"fmt-check","key":"k2","ok":false,"detail":"Checking formatting...\\n\\nplugins/a.ts (0ms)\\n\\nFormat issues found in above 1 files. Run fmt.\\n"}'
+          yield* fs.writeFileString(
+            fleet.ledger,
+            `${ledger}901\t2026-12-16 21:40:00\tl-r124-alpha\trefused\t${rule}\n902\t2026-12-16 21:40:01\tl-r124-beta\trefused\t${format}\n`,
+          )
+          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          assert.strictEqual(entries.find(entry => entry.bookmark === 'l-r124-alpha')?.firstRed, 'my-rule: the message (rule).')
+          assert.strictEqual(entries.find(entry => entry.bookmark === 'l-r124-beta')?.firstRed, 'Format issues found in above 1 files. Run fmt.')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'answers the refusal note and its gate logs, the failed gate first and each tail bounded',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const directory = path.dirname(fleet.ledger)
+          const gateDir = path.join(directory, 'state', 'gate-logs', '20261216-213938-l-r124-alpha')
+          yield* fs.makeDirectory(path.join(directory, 'refused'), { recursive: true })
+          yield* fs.makeDirectory(gateDir, { recursive: true })
+          yield* fs.writeFileString(
+            path.join(directory, 'refused', 'l-r124-alpha.txt'),
+            `l-r124-alpha refused 2026-12-16 21:39:40\nverdict: NOT_PUSHED gate=lint\ngate log: ${gateDir}\nrepro: abc run\n`,
+          )
+          yield* fs.writeFileString(path.join(gateDir, 'tests.log'), 'tests output')
+          yield* fs.writeFileString(path.join(gateDir, 'lint.log'), `${'x'.repeat(5_000)}tail`)
+          yield* fs.writeFileString(path.join(gateDir, 'notes.txt'), 'ignored')
+          const result = yield* kernel.invoke(landingLog, { bookmark: 'l-r124-alpha', gate: 'lint' }).pipe(withInvocation(alice))
+          assert.strictEqual(result.gateDir, gateDir)
+          assert.include(result.note, 'refused 2026-12-16 21:39:40')
+          assert.deepStrictEqual(
+            result.files.map(file => file.name),
+            ['lint.log', 'tests.log'],
+          )
+          assert.strictEqual(result.files[0]?.text.length, 4_000)
+          assert.isTrue(result.files[0]?.text.endsWith('tail'))
+          assert.isTrue(result.truncated)
+          const missing = yield* kernel.invoke(landingLog, { bookmark: 'l-r124-nothing' }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(missing, { note: '', gateDir: null, files: [], truncated: false })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a note naming a folder outside gate-logs or another branch is ignored',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const directory = path.dirname(fleet.ledger)
+          const elsewhere = path.join(directory, 'elsewhere', '20261216-213938-l-r124-alpha')
+          yield* fs.makeDirectory(path.join(directory, 'refused'), { recursive: true })
+          yield* fs.makeDirectory(elsewhere, { recursive: true })
+          yield* fs.writeFileString(path.join(elsewhere, 'lint.log'), 'secret')
+          yield* fs.writeFileString(path.join(directory, 'refused', 'l-r124-alpha.txt'), `gate log: ${elsewhere}\n`)
+          const result = yield* kernel.invoke(landingLog, { bookmark: 'l-r124-alpha' }).pipe(withInvocation(alice))
+          assert.isNull(result.gateDir)
+          assert.deepStrictEqual(result.files, [])
+          assert.include(result.note, 'gate log:')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'off by default: an unconfigured fleet refuses landing.log with the setup hint',
+    () =>
+      withQueue(
+        ({ kernel }) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(kernel.invoke(landingLog, { bookmark: 'l-r124-alpha' }).pipe(withInvocation(alice)))
+            assert.strictEqual(error._tag, 'LandingQueueUnavailable')
+            assert.include(error.hint, 'Fleet landing queue panel')
+          }),
+        { fleet: false },
       ),
     20_000,
   )

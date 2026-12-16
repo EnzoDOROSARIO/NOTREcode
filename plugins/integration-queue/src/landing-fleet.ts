@@ -1,3 +1,4 @@
+import { Option, Schema } from 'effect'
 import type { LandingHistoryRow, LandingQueueEntry, LandingStatus, LandingVerdict } from './contracts.ts'
 
 /**
@@ -89,10 +90,81 @@ const gateSecondsOf = (detail: string): number | null => {
 /** The `gate=tests` a refusal names, up to the fields that follow it. */
 const gateOf = (detail: string): string | null => /(?:^|\s)gate=([A-Za-z][A-Za-z0-9_-]*)/u.exec(detail)?.[1] ?? null
 
-/** The `first new:` test a refusal names, up to the status fields that follow it. */
+/** The `first={...}` a gate refusal names: one task record, or a fragment the ledger cut short. */
+const FirstRecord = Schema.Struct({
+  task: Schema.optionalKey(Schema.String),
+  key: Schema.optionalKey(Schema.String),
+  ok: Schema.optionalKey(Schema.Boolean),
+  millis: Schema.optionalKey(Schema.Number),
+  detail: Schema.optionalKey(Schema.String),
+})
+const decodeFirstRecord = Schema.decodeUnknownOption(Schema.fromJsonString(FirstRecord))
+
+const escapeCode = String.fromCharCode(27)
+const plainText = (text: string): string =>
+  text
+    .split(escapeCode)
+    .map((part, index) => (index === 0 ? part : part.replace(/^\[[0-9;]*m/u, '')))
+    .join('')
+
+const decodeJsonString = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String))
+
+/** A JSON string body as text, whether or not the ledger kept its closing quote. */
+const unescapeFragment = (raw: string): string => {
+  const decoded = decodeJsonString(`"${raw}"`)
+  if (Option.isSome(decoded)) return decoded.value
+
+  return raw.replace(/\\n/gu, '\n').replace(/\\t/gu, '\t').replace(/\\r/gu, '\r').replace(/\\"/gu, '"').replace(/\\\\/gu, '\\')
+}
+
+/** The one line of a check's output a person reads: the rule or error, never the code frame above it. */
+const firstFailureLine = (text: string): string | null => {
+  const lines = plainText(text)
+    .split('\n')
+    .map(line => line.trim())
+    .filter(
+      line =>
+        line !== '' &&
+        !/^[`|,;:\-\s]+$/u.test(line) &&
+        !/^\d+\s*\|/u.test(line) &&
+        !/^Found \d+ warnings?/u.test(line) &&
+        !line.startsWith('Finished in ') &&
+        !line.startsWith('Checking formatting'),
+    )
+  const rule = lines.find(line => /^(?:x|✗|error)\b/u.test(line))
+  const format = lines.find(line => /format issues found|code style issues|not formatted/iu.test(line))
+  const chosen = rule ?? format ?? lines[0]
+  if (chosen === undefined) return null
+  const cleaned = chosen
+    .replace(/^[x✗]\s+/u, '')
+    .replace(/\s*\(;.*$/u, '')
+    .replace(/[\s(;,]+$/u, '')
+    .trim()
+  if (cleaned === '') return null
+
+  return cleaned.length > 200 ? `${cleaned.slice(0, 199)}…` : cleaned
+}
+
+/** The first failure named by a refusal's `first={...}` record or its cut-short fragment. */
+const firstRedFromRecord = (detail: string): string | null => {
+  const match = /(?:^|\s)first=(\{.*)$/u.exec(detail)
+  if (match === null) return null
+  const raw = match[1] ?? ''
+  const decoded = decodeFirstRecord(raw)
+  if (Option.isSome(decoded)) {
+    const inner = decoded.value.detail
+    return inner === undefined ? null : firstFailureLine(inner)
+  }
+  const fragment = /"detail":"((?:\\.|[^"\\])*)/u.exec(raw)?.[1]
+  return fragment === undefined ? null : firstFailureLine(unescapeFragment(fragment))
+}
+
+/** The `first new:` test a refusal names, up to the status fields that follow it; else the `first={...}` record. */
 const firstRedOf = (detail: string): string | null => {
   const match = /first new: ([^;]+)/u.exec(detail)
-  return match?.[1]?.trim() ?? null
+  if (match?.[1] !== undefined) return match[1].trim()
+
+  return firstRedFromRecord(detail)
 }
 
 /** The commit a pushed event names, `(git batch of 2) 8f3a2c1`, up to the gate time that follows it. */

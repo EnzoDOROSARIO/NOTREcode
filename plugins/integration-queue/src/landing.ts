@@ -9,6 +9,7 @@ import {
   landingEnqueue,
   landingFleetSetup,
   landingHistory,
+  landingLog,
   landingQueue,
   landingReorder,
   LandingQueueBusy,
@@ -16,6 +17,7 @@ import {
   LandingWriteFailed,
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup } from './landing-setup.ts'
 import { requireMergeable } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
@@ -253,5 +255,14 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
   contribute(landingFleetSetup).impl({
     name: 'detect',
     run: () => setupEnv.pipe(Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env[name] }))),
+  }),
+  contribute(landingLog).impl({
+    name: 'fleet-log',
+    run: input =>
+      Effect.gen(function* () {
+        const fleet = yield* fleetOf(deps)
+
+        return yield* readFleetLog({ fs: deps.fs, path: deps.path, fleet, bookmark: input.bookmark, gate: input.gate })
+      }),
   }),
 ]

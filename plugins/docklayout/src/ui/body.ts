@@ -283,8 +283,10 @@ export const createRegistry = <R = never>(): Registry<R> => {
     },
     kinds: () => [...kinds.values()].map(named),
     kind: id => {
-      const kind = kinds.get(id)
-      return kind === undefined ? undefined : named(kind)
+      const direct = kinds.get(id)
+      if (direct !== undefined) return named(direct)
+      const aliased = [...kinds.values()].find(kind => kind.aliases?.includes(id) === true)
+      return aliased === undefined ? undefined : named(aliased)
     },
     rename: next => {
       const entries = Object.entries(next)
@@ -293,7 +295,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
       for (const [id, name] of entries) names.set(id, name)
       changed()
     },
-    declaredTitle: id => kinds.get(id)?.title,
+    declaredTitle: id => (kinds.get(id) ?? [...kinds.values()].find(kind => kind.aliases?.includes(id) === true))?.title,
     slotItems: slot => [...items.values()].filter(item => item.slot === slot && !hidden.has(slotItemKey(item))),
     // A view has no body to load: registering it again replaces the data, and the rows draw it on their next pass.
     registerToolView: view => register(toolViews, view.tool, view),

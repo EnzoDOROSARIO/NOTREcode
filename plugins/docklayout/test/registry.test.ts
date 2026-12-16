@@ -44,6 +44,15 @@ describe('registry', () => {
     expect(registry.version(), 'the same names twice change nothing').toBe(version)
   })
 
+  it('resolves an old panel kind id to the kind that took it over, without listing the alias as a kind', () => {
+    const registry = createRegistry<IslandParams>()
+    registry.registerKind({ id: 'integration-queue', title: 'Landing queue', aliases: ['integration-queue-fleet'] })
+    expect(registry.kind('integration-queue')?.id).toBe('integration-queue')
+    expect(registry.kind('integration-queue-fleet')?.id).toBe('integration-queue')
+    expect(registry.declaredTitle('integration-queue-fleet')).toBe('Landing queue')
+    expect(registry.kinds().map(kind => kind.id)).toEqual(['integration-queue'])
+  })
+
   it('leaves a hidden slot item out of its slot until it is registered again', () => {
     const registry = createRegistry<IslandParams>()
     const body = () => Promise.resolve(labelBody('plan'))

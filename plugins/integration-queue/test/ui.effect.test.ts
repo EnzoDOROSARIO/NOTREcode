@@ -127,7 +127,7 @@ const opened = (entries: ReadonlyArray<IntegrationEntry> = [], titles: Record<st
 const three = [landed, waiting('int_2b3c4d5e6f7g8h9a', 'aa11bb22-cc33-4d44-8e55-ff66aa77bb88', queuedAt), blamed]
 
 describe('Landing queue panel', () => {
-  it.effect('the queue plugin contributes its two panel kinds, each drawn by its own Effect UI island', () =>
+  it.effect('the queue plugin contributes its one Landing panel kind, drawn by its island, with the old Fleet id as an alias', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -146,13 +146,10 @@ describe('Landing queue panel', () => {
           panel.source._tag,
           panel.source._tag === 'Island' ? panel.source.module : panel.source._tag,
         ]),
-        // `multiple`: two panels of a kind are two independent views, which the last scene below proves for the
-        // thread queue and `fleet-queue.ui.effect.test.ts` for the fleet one.
-        [
-          ['integration-queue', 'Landing queue', true, 'Island', '@notrecode/integration-queue/ui/queue'],
-          ['integration-queue-fleet', 'Fleet landing queue', true, 'Island', '@notrecode/integration-queue/ui/landing-fleet'],
-        ],
+        // `multiple`: two panels of a kind are two independent views, which the last scene below proves.
+        [['integration-queue', 'Landing queue', true, 'Island', '@notrecode/integration-queue/ui/landing']],
       )
+      assert.deepStrictEqual(panels[0]?._tag === 'PanelKind' ? panels[0].aliases : undefined, ['integration-queue-fleet'])
       // The contributed module is this package's own `./ui/queue` export: a mountable component and the island's events.
       assert.isDefined(Island.component)
       assert.isDefined(Island.events)

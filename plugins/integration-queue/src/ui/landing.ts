@@ -1,0 +1,101 @@
+import { Component, Subscription, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { PanelParts } from '@notrecode/web-plugin/panel'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { Schema, Stream } from 'effect'
+import { Queue } from './queue.ts'
+import { LandingFleet } from './landing-fleet.ts'
+
+/**
+ * The Landing queue panel: one panel over the two landing sources — the thread workspaces this installation queues
+ * (`integrations.*` / `ui/queue`) and the fleet queue the lead's consumer drains from its files (`landing.*` /
+ * `ui/landing-fleet`). The source is a filter the panel keeps in its own URL state (`section=threads|fleet`), so a link
+ * lands on the same view and two panels of the kind keep independent filters. The old Fleet panel id
+ * (`integration-queue-fleet`) is an alias of this kind in `ui-metadata.ts`, so saved layouts and links still open.
+ */
+
+/** The source filter in this panel's URL state (`p.integration-queue.<panel>.section`). */
+const landingPanelUrl = PanelUrl.make({
+  plugin: 'integration-queue',
+  fields: { section: Schema.String },
+  defaults: { section: 'threads' },
+})
+
+const LandingPanelMessage = UiSchema.TaggedEnum({
+  /** The source the address bar names: `threads` or `fleet`. */
+  ReadUrl: { section: Schema.String },
+  Picked: { section: Schema.String },
+  /** A child panel's upward event: this filter bar owns none. */
+  Noop: {},
+})
+
+const Model = Schema.Struct({ section: Schema.String })
+type Model = typeof Model.Type
+
+const styles = {
+  root: css.class({ display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0, boxSizing: 'border-box' }),
+  bar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    width: '100%',
+    maxWidth: '880px',
+    minWidth: 0,
+    marginInline: 'auto',
+    paddingTop: 1.5,
+    paddingBottom: 0.5,
+    paddingInline: 3,
+    boxSizing: 'border-box',
+    paneNarrow: { paddingInline: 1.5 },
+    phone: { paddingInline: 1.5 },
+  }),
+  view: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+}
+
+const Def = Html.component({ name: 'LandingPanel', model: Model, message: LandingPanelMessage, events: IslandEvents })
+
+const LandingPanelNoDeps = Def.make({
+  init: $ => $.set({ section: 'threads' }).run(landingPanelUrl.load(values => LandingPanelMessage.ReadUrl({ section: values.section }))),
+  update: {
+    ReadUrl: ($, { section }) => $.evolve({ section: section === 'fleet' ? 'fleet' : 'threads' }),
+    Picked: ($, { section }) => $.evolve({ section }).run(landingPanelUrl.save({ section })),
+    Noop: $ => $,
+  },
+  subscriptions: () => [
+    Subscription.make('landingUrl', landingPanelUrl.changes.pipe(Stream.map(values => LandingPanelMessage.ReadUrl({ section: values.section })))),
+  ],
+  view: (h, model) => {
+    const section = model.section === 'fleet' ? 'fleet' : 'threads'
+    return h.div
+      .attr('data-landing-panel', '')
+      .class(styles.root)
+      .children(
+        h.div.class(styles.bar).children(
+          PanelParts.segmented(h, {
+            label: 'Landing queue source',
+            options: [
+              { value: 'threads', label: 'Threads' },
+              { value: 'fleet', label: 'Fleet' },
+            ],
+            value: section,
+            marker: 'data-landing-section',
+            onPick: value => LandingPanelMessage.Picked({ section: value }),
+          }),
+        ),
+        h.div
+          .class(styles.view)
+          .attr('data-landing-view', section)
+          .children(
+            section === 'fleet'
+              ? LandingFleet(h, { key: 'fleet', props: {}, onEmit: () => LandingPanelMessage.Noop() })
+              : Queue(h, { key: 'threads', props: {}, onEmit: () => LandingPanelMessage.Noop() }),
+          ),
+      )
+  },
+})
+
+/** The one Landing panel island; its two child components provide their own commands and read the page connection. */
+const LandingPanel = LandingPanelNoDeps.pipe(Component.provide([], { local: true }))
+
+export default { component: LandingPanel, events: IslandEvents } satisfies IslandModule

@@ -574,6 +574,42 @@ export const landingFleetSetup = defineOperation({
   output: Schema.Struct({ queue: Schema.String, ledger: Schema.String }),
 })
 
+const LandingLogFile = Schema.Struct({
+  /** The log file's name inside the gate's log directory (`lint.log`, `tests.log`…). */
+  name: Schema.String,
+  /** The end of the file, at most 4 000 characters. */
+  text: Schema.String,
+})
+
+/** The refusal note and gate log a refused fleet line left on this host. */
+export const LandingLogResult = Schema.Struct({
+  note: Schema.String,
+  gateDir: Schema.NullOr(Schema.String),
+  files: Schema.Array(LandingLogFile),
+  truncated: Schema.Boolean,
+})
+export type LandingLogResult = typeof LandingLogResult.Type
+
+export const landingLog = defineOperation({
+  id: 'landing.log',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'The refusal note and gate log a refused fleet line left on this host: the `refused/<bookmark>.txt` note beside the configured ledger, the `gate-logs/<ts>-<bookmark>` directory the note names, and the last 4 000 characters of the `.log` files it holds, the failed gate’s own log first. Read-only.',
+  input: Schema.Struct({
+    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u)).annotate({
+      description: 'The fleet bookmark the refusal note and gate log are named for.',
+    }),
+    gate: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64), Schema.isPattern(/^[A-Za-z][A-Za-z0-9_-]*$/u)).annotate({
+        description: 'The gate that failed (`lint`, `tests`, `fmt`…): its `<gate>.log` comes first when the directory holds it.',
+      }),
+    ),
+  }),
+  output: LandingLogResult,
+  error: LandingError,
+})
+
 export const operations = [
   integrationsEnqueue,
   integrationsList,
@@ -587,4 +623,5 @@ export const operations = [
   landingReorder,
   landingDrop,
   landingFleetSetup,
+  landingLog,
 ] as const

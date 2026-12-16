@@ -216,7 +216,10 @@ stats [args]                       landq.conf's stats_cmd with the arguments app
 A refusal leaves `landq/refused/<branch>.txt` (F7, 2026-12-14): the verdict line, the gate's own log directory under
 `<state>/gate-logs/<ts>-<branch>/`, and the repro from `gates.jsonl`. Enqueuing the branch again or pushing it removes
 the file, so the directory only ever names lines that are stuck right now. About 15 lines sat refused for hours before
-it existed, because `landed.log`'s `rc=0` read as "landed" and no verdict file was there to contradict it.
+it existed, because `landed.log`'s `rc=0` read as "landed" and no verdict file was there to contradict it. The Fleet
+panel reads the same note and logs through `landing.log`: the note text, the gate log directory and the `.log` files it
+holds (the failed gate's own file first, each cut to its last 4 000 characters), so a refusal row opens its log in
+place.
 
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 

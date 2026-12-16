@@ -360,6 +360,7 @@
     "invites.reset",
     "invites.revoke",
     "landing.fleetSetup",
+    "landing.log",
     "mcp.servers.list",
     "models.fallbacks.get",
     "models.list",

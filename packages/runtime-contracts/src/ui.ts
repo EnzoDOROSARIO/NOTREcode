@@ -807,6 +807,11 @@ export const UiContribution = Schema.Union([
     /** One line saying what the view shows, where a list of views offers it (the new tab's launcher). */
     description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
     icon: Schema.optionalKey(Schema.String),
+    /**
+     * Old panel ids this kind took over: a saved layout tab, a link or a palette call naming one opens this kind. The
+     * alias is not listed as a panel of its own (it is never in the new-tab launcher or the palette).
+     */
+    aliases: Schema.optionalKey(Schema.Array(Schema.NonEmptyString.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]*$/u)))),
     /** `false`: one instance at most; opening it again focuses the open one. Default true. */
     multiple: Schema.optionalKey(Schema.Boolean),
     /**

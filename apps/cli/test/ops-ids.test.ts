@@ -222,6 +222,7 @@ landing.drop
 landing.enqueue
 landing.fleetSetup
 landing.history
+landing.log
 landing.queue
 landing.reorder
 mcp.approvals.grant
