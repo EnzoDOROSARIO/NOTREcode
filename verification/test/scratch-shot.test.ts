@@ -23,6 +23,16 @@ it.effect('preserves repeated interaction flags in the order they were given', (
   }),
 )
 
+it.effect('--press joins the same ordered list, so a capture can move the keyboard after a search', () =>
+  Effect.gen(function* () {
+    const parsed = yield* parse(['shot', '--type', '#picker-search=personal', '--press', 'ArrowDown'])
+    expect(parsed.steps).toEqual([
+      { kind: 'type', selector: '#picker-search', text: 'personal' },
+      { kind: 'press', key: 'ArrowDown' },
+    ])
+  }),
+)
+
 it.effect('--type fills the one element its selector names, in the order it was given, and keeps the text after the first =', () =>
   Effect.gen(function* () {
     const parsed = yield* parse(['shot', '--type', '#thread-search=typescript', '--click', 'Menu', '--type', "#thread-search='a=b'"])

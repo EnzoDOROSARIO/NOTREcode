@@ -165,8 +165,8 @@ export const waitConnected = (options: {
 
 /**
  * One interaction before a capture, in the order the flags gave it: visible text (`--click`), a CSS selector
- * (`--select`), a selector and the text typed into it (`--type`), or an ARIA role and exact accessible name
- * (`--role tab:Usage`). Selector, type and role steps refuse anything but exactly one visible match, searched in the
+ * (`--select`), a selector and the text typed into it (`--type`), an ARIA role and exact accessible name
+ * (`--role tab:Usage`), or one key pressed on whatever has the focus (`--press ArrowDown`). Selector, type and role steps refuse anything but exactly one visible match, searched in the
  * topmost open dialog first.
  */
 export type ShotStep =
@@ -174,6 +174,7 @@ export type ShotStep =
   | { readonly kind: 'select'; readonly selector: string }
   | { readonly kind: 'type'; readonly selector: string; readonly text: string }
   | { readonly kind: 'role'; readonly role: string; readonly name: string }
+  | { readonly kind: 'press'; readonly key: string }
 
 /** The last open dialog in DOM order, the one drawn on top; nothing when none is open. */
 const topmostDialog = async (page: Page): Promise<Locator | undefined> => {
@@ -344,7 +345,9 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
           ? `--select '${step.selector}'${where}`
           : step.kind === 'type'
             ? `--type '${step.selector}=${step.text}'${where}`
-            : `--role '${step.role}:${step.name}'${where}`
+            : step.kind === 'press'
+              ? `--press '${step.key}'`
+              : `--role '${step.role}:${step.name}'${where}`
     try {
       switch (step.kind) {
         case 'text':
@@ -357,6 +360,9 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
         // person's next step (or the shot itself) reads the filtered list, not the whole one.
         case 'type':
           await (await onlyVisible(dialog === undefined ? page.locator(step.selector) : dialog.locator(step.selector))).fill(step.text)
+          break
+        case 'press':
+          await page.keyboard.press(step.key)
           break
         case 'role': {
           const role = roleOf(step.role)

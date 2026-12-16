@@ -9,7 +9,7 @@ export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', {
 export interface Parsed {
   readonly command: string | undefined
   readonly flags: ReadonlyMap<string, string>
-  /** `--click`, `--select`, `--type` and `--role` in the order they were given: one ordered list per viewport. */
+  /** `--click`, `--select`, `--type`, `--role` and `--press` in the order they were given: one ordered list per viewport. */
   readonly steps: ReadonlyArray<ShotStep>
   /** `--config key=value`, every one in order: `up` writes each through `notre config set` before the server boots. */
   readonly configs: ReadonlyArray<string>
@@ -38,7 +38,8 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
                                            run the real CLI on the scratch home; appended to <evidence>/cli.txt;
                                            --pass-env hands this call those variables too, as up does
   shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
-                                           [--select <css>] [--type <css>=<text>] [--role <role>:<name>] [--phone-tap <button>]
+                                           [--select <css>] [--type <css>=<text>] [--role <role>:<name>] [--press <key>]
+                                           [--phone-tap <button>]
                                            [--viewport desktop|phone|both]
                                            full-page screenshots <evidence>/<n>-<viewport>.webp;
                                            --click/--select/--type/--role run in the order given, on every viewport, before
@@ -50,7 +51,8 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
                                            visible element with that ARIA role and exact accessible name (like
                                            --role tab:Usage); all of them search the topmost open dialog first when one
                                            is open, and fail naming the selector/role unless exactly one visible
-                                           element matches;
+                                           element matches; --press presses one key (ArrowDown) on whatever has the
+                                           focus, in the same ordered list;
                                            --phone-tap Threads opens the phone's thread list first
   shot --dir <dir> --feature <plugin>/<id> [--update]
                                            walk the feature's \`reach\` (at/expect/phoneTap) at both viewports, name the
@@ -87,6 +89,7 @@ const valued = new Set([
   '--click',
   '--select',
   '--type',
+  '--press',
   '--role',
   '--phone-tap',
   '--viewport',
@@ -156,6 +159,7 @@ export const parse = Effect.fn('src parse')(function* (args: ReadonlyArray<strin
       const value = head[++index]
       if (value === undefined) return yield* new UsageError({ message: `${arg} needs a value`, hint: usage })
       if (arg === '--click') steps.push({ kind: 'text', text: value })
+      else if (arg === '--press') steps.push({ kind: 'press', key: value })
       else if (arg === '--config') configs.push(value)
       else if (arg === '--select') {
         if (value.trim() === '')
