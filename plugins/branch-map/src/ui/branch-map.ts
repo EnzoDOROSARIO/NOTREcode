@@ -289,7 +289,7 @@ const styles = {
   tree: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'pre' }),
   revision: css.class({ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'baseline', gap: 1, fontSize: 'sm' }),
   changeId: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
-  prefix: css.class({ color: 'warning-ink', fontWeight: 'bold' }),
+  prefix: css.class({ color: 'warning-ink', fontWeight: 'semibold' }),
   finder: css.class({
     position: 'absolute',
     zIndex: 3,
