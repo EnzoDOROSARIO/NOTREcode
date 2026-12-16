@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { JjFailureCause } from './jj-stderr.ts'
 
 /** A jj command failed; `stderr` is jj's message and `hint` says what to check. */
 export class JjCommandFailed extends Schema.TaggedError<JjCommandFailed>()('JjCommandFailed', {
@@ -7,6 +8,10 @@ export class JjCommandFailed extends Schema.TaggedError<JjCommandFailed>()('JjCo
   exitCode: Schema.Int,
   stderr: Schema.String,
   hint: Schema.String,
+  /** What `stderr` says went wrong (`explainJjStderr`), when jj ran and said so. */
+  kind: Schema.optionalKey(JjFailureCause),
+  /** jj's own first error line, which a page shows before `hint`. */
+  message: Schema.optionalKey(Schema.String),
 }) {}
 
 /** A git command failed; `stderr` is git's message and `hint` says what to check. */

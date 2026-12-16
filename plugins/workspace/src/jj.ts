@@ -2,6 +2,7 @@ import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JjCommandFailed, type Revision } from './contracts.ts'
+import { explainJjStderr } from './jj-stderr.ts'
 
 /** Keeps a command's output bounded: JJ can print a lot for a large repository. */
 const maxOutputBytes = 64 * 1024
@@ -94,8 +95,16 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
   const argv = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
     runOptions.ignoreWorkingCopy === true ? [...globalArgs, '--ignore-working-copy', ...args] : [...globalArgs, ...args]
 
-  const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
-    new JjCommandFailed({ command: commandLine(args), exitCode, stderr, hint })
+  const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, fallback: string) => {
+    const explained = explainJjStderr({ stderr, fallback })
+    return new JjCommandFailed({
+      command: commandLine(args),
+      exitCode,
+      stderr,
+      hint: explained.hint,
+      ...(explained.message === '' ? {} : { kind: explained.cause, message: explained.message }),
+    })
+  }
 
   const run = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> =>
     Effect.scoped(

@@ -369,6 +369,33 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    "a failed integrate says jj's own first error line and the one step that fixes it",
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The owner's repository: another workspace's working copy is immutable, so a revision one is parked on cannot move.
+        yield* jj.text(['config', 'set', '--repo', 'revset-aliases."immutable_heads()"', 'builtin_immutable_heads() | (working_copies() ~ @)'], { cwd: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'work\n')
+        const snapshot = yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: work' })
+        const parked = `${root}-parked`
+        yield* Effect.addFinalizer(() => fs.remove(parked, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* jj.text(['workspace', 'add', '--name', 'parked', '-r', snapshot.changeId, parked], { cwd: root })
+
+        const failed = yield* Effect.flip(kernel.invoke(workspacesIntegrate, { thread: 't1' }))
+        assert.strictEqual(failed._tag, 'JjCommandFailed')
+        if (failed._tag !== 'JjCommandFailed') return
+        assert.strictEqual(failed.kind, 'immutable')
+        assert.match(failed.message ?? '', /^Commit [0-9a-f]+ is immutable/u)
+        assert.include(failed.hint, 'jj workspace list')
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
     'a conflicting change is reported and leaves main alone; remove needs confirm and refuses unintegrated work',
     () =>
       Effect.gen(function* () {
