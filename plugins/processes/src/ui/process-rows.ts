@@ -7,13 +7,14 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Effect, Record, Schema, Stream } from 'effect'
 import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * DSH's process rows in the stack above the composer (owner round 6, r6-img4/5): one card per background process the
- * thread started that still runs. Folded, one line: the fold, a spinner, Working, the command line (mono, cut to one line,
+ * thread started that still runs. Folded, one line: the fold, a sweeping Working, the command line (mono, cut to one line,
  * whole on hover), how long it has run, and Open in Processes. Unfolded, the last lines of its output, "Started by this
  * thread", Open in Processes and Stop. A slot item of `thread.composer.dock`, under the turn's Working row.
  *
@@ -190,8 +191,7 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
           .attr('aria-label', open ? `Fold ${row.name}` : `Show the output of ${row.name}`)
           .on('click', ProcessRowsMessage.Toggled({ name: row.name }))
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-        h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
-        h.span.class(stackRow.word).attr('role', 'status').children('Working'),
+        h.span.class(stackRow.word).attr('role', 'status').children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
         h.span.class(classes(stackRow.detail, stackText)).attr('data-process-row-part', 'command').attrs(stackReadable(row.command)).children(row.command),
         h.span
           .class(stackRow.duration)

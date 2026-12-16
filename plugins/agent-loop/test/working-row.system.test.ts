@@ -64,6 +64,42 @@ describe('web: the Working card names the tool call it holds', () => {
           )
           const card = page.locator('[data-part="working-items"] [data-part="working"]')
           const detail = yield* Effect.promise(() => card.locator('[data-part="working-detail"]').innerText())
+
+          // Owner 2026-12-16: no spinner anywhere but the composer's send progress. The Working card and the timeline's
+          // Working line sweep light across their words; under reduced motion the words hold a still tint.
+          const working = ['[data-part="working-items"] [data-part="working"]', '#messages [data-part="working"]']
+          const marks = (motion: 'reduce' | 'no-preference') =>
+            Effect.promise(async () => {
+              await page.emulateMedia({ reducedMotion: motion })
+              return page.evaluate(
+                selectors =>
+                  selectors.map(selector => {
+                    const region = document.querySelector(selector)
+                    const elements = region === null ? [] : [region, ...region.querySelectorAll('*')]
+                    const animations = elements.flatMap(element =>
+                      [null, '::before', '::after'].map(pseudo => getComputedStyle(element, pseudo).animationName),
+                    )
+                    const word = region?.querySelector('[data-shimmer]')
+                    return {
+                      selector,
+                      loops: animations.filter(name => name !== 'none' && name !== 'shimmer'),
+                      word: word === null || word === undefined ? null : { animation: getComputedStyle(word).animationName, color: getComputedStyle(word).color },
+                    }
+                  }),
+                working,
+              )
+            })
+          const reduced = yield* marks('reduce')
+          const moving = yield* marks('no-preference')
+          yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
+          for (const region of moving) {
+            assert.deepStrictEqual(region.loops, [], `${region.selector} moves nothing but its words`)
+            assert.strictEqual(region.word?.animation, 'shimmer', `${region.selector} sweeps its words`)
+          }
+          for (const region of reduced) {
+            assert.strictEqual(region.word?.animation, 'none', `${region.selector} holds still under reduced motion`)
+            assert.notStrictEqual(region.word?.color, 'rgba(0, 0, 0, 0)', `${region.selector} keeps its words visible under reduced motion`)
+          }
           yield* paths.shoot(page, 'working-row/desktop-01-running-tool.png')
 
           yield* fs.writeFileString(gate, '')

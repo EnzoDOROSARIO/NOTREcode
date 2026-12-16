@@ -8,6 +8,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
 
@@ -16,7 +17,7 @@ import { agentEvents, isAgentProgress } from '../contracts.ts'
  * or command, from `agent.events`), how long it has run, and Open in Runs; it unfolds into the steps so far. The first
  * item of the Working line (`thread.composer.working`), which the thread panel draws only while the turn works (not
  * parked on a person), with the turn as its `runId` param; the line's other items (subagents) follow it. Drawn only
- * once the turn has made a tool call: before the first one the card holds no row, and the composer's own spinner and
+ * once the turn has made a tool call: before the first one the card holds no row, and the composer's running tool and
  * Stop already say the turn runs.
  */
 
@@ -234,13 +235,13 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
   },
   view: (h, model) => {
     const turn = model.turn.runId === model.runId ? model.turn : undefined
-    // A card with no tool call yet holds only a spinner and its word: the composer's own seat says the turn runs.
+    // A card with no tool call yet holds only its word: the composer's own seat says the turn runs.
     return h.div.attr('data-part', 'live-work').children(model.runId !== '' && (turn?.steps.length ?? 0) > 0 && workingView(h, model))
   },
 })
 
 /**
- * DSH's Working row: the fold, a spinner, what the turn does now (mono, cut to one line, whole on hover), how long the
+ * DSH's Working row: the fold, its sweeping word, what the turn does now (mono, cut to one line, whole on hover), how long the
  * turn has worked, and Open in Runs. Unfolded, the calls so far, each with its mark and time.
  */
 const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) => {
@@ -267,8 +268,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .attr('data-tip', model.working ? 'Fold the steps' : 'Show the steps so far')
           .on('click', LiveWorkMessage.ToggledWorking())
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-        h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
-        h.span.class(stackRow.word).attr('role', 'status').children('Working'),
+        h.span.class(stackRow.word).attr('role', 'status').children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
         h.span
           .class(classes(stackRow.detail, stackText))
           .attr('data-part', 'working-detail')

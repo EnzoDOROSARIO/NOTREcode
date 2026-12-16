@@ -2,8 +2,8 @@ import { css } from '@notrecode/design/css'
 
 /**
  * DSH's stack above the composer (owner rounds 5 and 6, r6-img4/5), as YumCSS class strings: the thin bordered card each
- * row of the stack is, and the parts of a live row — the fold, a spinner, the word that says what it is, a mono line cut
- * to one line, its duration, an open link — with what it unfolds into (an output tail, a foot of actions). The Working
+ * row of the stack is, and the parts of a live row — the fold, the word that says what it is, a mono line cut to one
+ * line, its duration, an open link — with what it unfolds into (an output tail, a foot of actions). The Working
  * row of the turn (`apps/web`), the goal and the queue draw the card; the processes and delegation plugins draw their
  * rows of the stack with the same parts, so the stack reads as one.
  *
