@@ -161,7 +161,7 @@ export const QueueThreadPicker = PickerDef.make({
           .class(dialogClasses.layer)
           .attr('data-part', 'queue-transfer')
           .children(
-            h.div.class(dialogClasses.backdrop).on('click', PickerMessage.Cancelled()),
+            h.div.class(dialogClasses.backdrop).attr('aria-hidden', 'true').on('click', PickerMessage.Cancelled()),
             h.div
               .class(dialogClasses.sheet)
               .attr('role', 'dialog')

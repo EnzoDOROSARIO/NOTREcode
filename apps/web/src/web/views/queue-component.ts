@@ -7,6 +7,7 @@ import { classes, inlineError, phoneTargets, srOnly } from '@notrecode/web-plugi
 import { css } from '@notrecode/design/css'
 import { unlessNotExposed } from '../errors.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Link } from '@notrecode/web-plugin/link'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -482,11 +483,9 @@ export const Queue = QueueDef.make({
       segmentsOf(queued).map(segment =>
         segment._tag === 'Words'
           ? segment.text
-          : h.span
-              .class(styles.imageRef)
-              .attr('data-image-reference', segment.imageRef)
-              .on('click', QueueMessage.OpenedImages({ id: queued.id, imageRef: segment.imageRef }))
-              .children(segment.imageRef),
+          : Link.on(h.span.class(styles.imageRef).attr('data-image-reference', segment.imageRef), {
+              activate: () => QueueMessage.OpenedImages({ id: queued.id, imageRef: segment.imageRef }),
+            }).children(segment.imageRef),
       )
     const glyphs = (queued: QueuedMessage) =>
       carriedGlyphs(queued.attachments).map(glyph =>

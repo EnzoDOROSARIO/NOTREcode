@@ -2,6 +2,7 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { type Brand, BrandMarks } from '@notrecode/web-plugin/provider-icon'
+import { Link } from '@notrecode/web-plugin/link'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { AccountNames } from '../account-names.ts'
 import { type AccountKind, type AccountView, noLocalProfile } from '../contracts.ts'
@@ -244,12 +245,7 @@ const accountCard = <M>(
       // A press on the quota lines selects the card like the rest of it; the select button stays the keyboard's target.
       ...(input.quota === undefined || input.quota.length === 0
         ? []
-        : [
-            h.div
-              .class(cardStyles.below)
-              .on('click', input.onSelect)
-              .children(...input.quota),
-          ]),
+        : [Link.on(h.div.class(cardStyles.below), { tabIndex: -1, activate: () => input.onSelect }).children(...input.quota)]),
     )
 }
 
