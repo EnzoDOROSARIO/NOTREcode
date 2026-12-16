@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# main-check-stub.sh [<main-check.sh>]: main-check takes every location from landq.conf and says, in the log, why it
+# main-check-stub.sh <main-check entry>: main-check takes every location from landq.conf and says, in the log, why it
 # cannot refresh the test map (2026-12-13: its git dir was a deleted thread folder, every run exited with git's own
 # error and the map froze for five days). A fake ssh/scp stand in for the lander; nothing leaves this folder.
+# main-check.system.test.ts drives it against the TypeScript tool through a small `node main-check.ts` entry.
 set -u
-MC=${1:-$(cd "$(dirname "$0")/.." && pwd)/main-check.sh}
+MC=${1:?pass the main-check entry}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
@@ -11,11 +12,24 @@ check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare "$T/origin.git"
 git init -q -b main "$T/src"
-# The tree the lander worktree checks out: its own shard script stands in for the real one, so a run reaches vitest's
-# summary and the record paths without running a test. The real static-steps.sh rides along and a fake `node` in the
-# lander's PATH answers the six static commands, so the writer path is the real one.
+# The tree the lander worktree checks out: its own shard script and static-steps stand in for the real ones, so a run
+# reaches the six static steps, vitest's summary and the record paths without running a check.
 mkdir -p "$T/src/tooling/land-shard" "$T/src/tooling/land-queue"
-cp "$SETUPDIR/static-steps.sh" "$T/src/tooling/land-queue/"
+cat >"$T/src/tooling/land-queue/static-steps.sh" <<'SH'
+#!/usr/bin/env bash
+out=""; diag=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) out=${2:-}; shift 2 ;;
+    --diagnostics) diag=${2:-}; shift 2 ;;
+    --root) shift 2 ;;
+    *) shift ;;
+  esac
+done
+mkdir -p "$out"
+printf 'lint\t<ws>/tooling/static-check.ts\tno-unused-vars\tVariable x is declared but never used.\n' >"${diag:-$out/static-diagnostics}"
+echo "static: typecheck 0 0s lint 1 0s fmt 0 0s regen 0 0s map 0 0s features 0 0s 1 finding(s)"
+SH
 cat >"$T/src/tooling/land-shard/shard-unit.sh" <<'SH'
 #!/usr/bin/env bash
 set -eu

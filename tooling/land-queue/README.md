@@ -70,7 +70,7 @@ verdict or sat in its own wait.
    whose token no longer names the lock is not pushed (an aged lease is not a reason): the batch re-gates, and twice in a row refuses
    it. Main moving under the gate also re-gates instead of forcing.
 5. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the
-   lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh` and the
+   lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.ts` and the
    `retake_main` command (see Captures), copies the
    lander's `known-reds.txt` and `flakes.txt`, and appends the batch's gate record to `~/fleet/gates.jsonl` on that
    lander.
@@ -143,7 +143,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `landq.sh` reads `LANDQ_CONFIG`, else `landq.conf` beside itself. The probe reports `missing-config` (no `config=`,
    no file there, or a key missing) and `missing-scripts` (the `cmd=` script, or a gate helper on main) and skips that
    host.
-   `--main-check tooling/land-queue/main-check.sh` also needs `--main-check-wt` and `--main-check-out` (a worktree
+   `--main-check tooling/land-queue/main-check.ts` also needs `--main-check-wt` and `--main-check-out` (a worktree
    and a run folder on the first host, which main-check owns), optional `--main-check-reserve <shard-hosts regex>`,
    `--main-check-leads "<session> …"` and `--main-check-notify <log>`. After every push `landq.sh` starts it with
    `LANDQ_CONFIG`; it records the whole `unit` project on main and installs the first host's test map (`sha`,
@@ -151,7 +151,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `<fleet>/main-check.log` with the flag that fixes it, and every gate's verdict says `test map N commits behind main`
    once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
    A worktree that exists but is not a usable git checkout (the clone pruned its registration and left the directory: `fatal: gitfile does not point to a valid repository`) is removed and added again, never trusted, and the shard's previous `tests.log` is deleted first so a run that died before the shard can never install another run's record; the failure names the step that ended it (`rc=128 reason=…`) and the record stays as it was.
-   `test/main-check-stub.sh` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
+   `test/main-check.system.test.ts` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
    `main-system.sh` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
    runs `node --run test:remote -- system --shards auto --state <fleet>/main-system/partial.txt` on main's tip from its
    own worktree of `repo=` (optional `--main-system-workers <test-workers.json>`), sizes each shard to about 15 minutes
@@ -168,7 +168,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
    commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`, and a baseline that is still
    due after an INCOMPLETE attempt is retried after `LANDQ_MAIN_SYSTEM_RETRY` (1 h), not after the whole window. Unset,
    nothing starts it.
-   `test/main-system-stub.sh` proves it, and `test/main-check-stub.sh` the loud warning a missing baseline prints.
+   `test/main-system-stub.sh` proves it, and `test/main-check.system.test.ts` the loud warning a missing baseline prints.
    `post_merge=` (default `shadow`, `off`/`shadow`/`revert`) is X1's scoped post-merge backstop
    (`plugins/integration-queue/src/post-merge.ts` and the single moved-check plan `src/post-merge-plan.ts`). The consumer
    tick starts `landq.sh post-merge` every `LANDQ_POST_MERGE_EVERY` (300 s). The job reuses main-check's complete unit

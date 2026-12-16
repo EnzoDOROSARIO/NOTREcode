@@ -30,7 +30,7 @@ describe('landq.conf environment', () => {
 
   it.effect('a landq.conf naming main_system_workers reads its launcher from the environment', () =>
     Effect.sync(() => {
-      const text = ['fleet=/f', 'repo=/f/git', 'main_system_workers=/f/workers.json', 'main_check=/f/main-check.sh', 'host m1,config=/f/lander.conf'].join('\n')
+      const text = ['fleet=/f', 'repo=/f/git', 'main_system_workers=/f/workers.json', 'main_check=/f/main-check.ts', 'host m1,config=/f/lander.conf'].join('\n')
       const env = new Map([
         ['LANDQ_LAUNCHER', '/f/landq.sh'],
         ['LANDQ_MAIN_SYSTEM_EVERY', '60'],

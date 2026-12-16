@@ -1,7 +1,7 @@
 # land-shard
 
 `shard-unit.sh` runs the whole `unit` Vitest project of one checkout split across the fleet hosts in parallel, and
-merges the answer. The lander's FULL lane (a line the test selector refuses) and `main-check.sh` (the full run after
+merges the answer. The lander's FULL lane (a line the test selector refuses) and `main-check.ts` (the full run after
 every push, which refreshes main's known reds and the selector's map) both use it.
 
 ```sh
@@ -86,7 +86,7 @@ the previous version beside it as `<script>.bak-shard`.
 |                 | A batch whose stacked lines both moved a size budget (a budget-file conflict, or two members touching one) takes the   |
 |                 | incoming side, then runs `set-budgets.ts` once on the integrated tree and commits `build: size budgets for the landing |
 |                 | batch …`with the`Budget-Raise:` trailers.                                                                              |
-| `main-check.sh` | Runs on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.sh --record` instead of on cachyos      |
+| `main-check.ts` | Runs on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.sh --record` instead of on cachyos      |
 |                 | alone; keeps the merged map and copies the merged durations to `~/fleet/test-map/results.json` for the next plan.      |
 
 The same change made a conflict in the research index, the scene index, a `*.gen.json`, a `generated/` file or a capture

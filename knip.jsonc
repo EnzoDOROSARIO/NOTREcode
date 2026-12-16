@@ -85,6 +85,8 @@
         // (tooling/cache/BUILD-ARTIFACTS.md): a command someone runs, and only its endpoint wiring is imported (by
         // tooling/cache/test/build-bundle-stores.test.ts).
         "tooling/cache/build-bundle.ts",
+        // `node tooling/land-queue/main-check.ts` is the post-push full unit run landq.conf starts by path.
+        "tooling/land-queue/main-check.ts",
       ],
       "project": ["verification/bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
