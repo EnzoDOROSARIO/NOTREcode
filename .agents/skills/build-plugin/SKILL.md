@@ -63,6 +63,12 @@ Read first, do not repeat here:
 9. No native `title` attribute inside the shell (`apps/web/test/native-title-guard.test.ts`): use `data-tip`.
 10. A `Component.provide` whose layers read the panel's params (`IslandParams`, `FocusedThread`) takes `{ local: true }`,
     or every panel of the kind shares the first one's params (`apps/web/test/island-local-provide.test.ts`).
+11. Canvas perf: keep long strokes out of the transformed world group. A long (dashed or `vector-effect:
+    non-scaling-stroke`) line there is re-rasterised whole on every pan frame: the branch-map mockup's 200k-unit dashed
+    line made pan frames 250 ms, 17 ms once it moved to a screen-space layer clipped to the viewport. Draw such lines in
+    screen space, and only touch world attributes when their look changes, not on every pan frame.
+12. Control radius: chips and controls use the `sm`/`md` radius token (`var(--notre-radius-md)`), never a full round
+    (`999px`, `50%`) unless the shape is a true circle or dot (`apps/web/test/control-radius.test.ts`).
 
 ## 4. Register
 
