@@ -254,7 +254,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       countsKey = nextCounts
       emit({ _tag: 'OffScreen', counts })
     }
-    const nextKey = chips.map(chip => `${chip.edge}${chip.state}${chip.count}${shortAge(chip.newest, now())}`).join('|')
+    const nextKey = chips.map(chip => `${chip.edge}${chip.state}${chip.count}${shortAge(chip.oldest, now())}`).join('|')
     if (nextKey === chipKey) return
     chipKey = nextKey
     for (const [edge, layer] of chipLayers)
@@ -265,7 +265,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
             const button = document.createElement('button')
             button.type = 'button'
             button.dataset['branchMapChip'] = `${edge}:${chip.state ?? 'more'}`
-            const words = chip.state === null ? `+${chip.count}` : `${chip.count} ${chipWords[chip.state]} · ${shortAge(chip.newest, now())}`
+            const words = chip.state === null ? `+${chip.count}` : `${chip.count} ${chipWords[chip.state]} · ${shortAge(chip.oldest, now())}`
             button.textContent = `${edgeArrows[edge]} ${words}`
             button.setAttribute('aria-label', `${words}, off screen; fly there`)
             Object.assign(button.style, {

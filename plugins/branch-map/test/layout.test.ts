@@ -353,11 +353,28 @@ describe('the opening view', () => {
       chips.map(chip => [chip.edge, chip.state, chip.count, chip.ids]),
       [
         ['left', 'question', 1, ['old-question']],
-        ['left', 'conflict', 2, ['old-conflict', 'older-conflict']],
+        ['left', 'conflict', 2, ['older-conflict', 'old-conflict']],
         ['left', 'working', 1, ['old-work']],
       ],
     )
-    assert.strictEqual(chips[1]?.newest, 2 * hour)
+    assert.strictEqual(chips[1]?.oldest, 1.5 * hour)
+  })
+
+  it('shows the oldest member’s age and flies to it first when the oldest and freshest are different branches', () => {
+    const { layout, view } = map([
+      ...working,
+      ...parked,
+      ['fresh-conflict', 'conflict', 4],
+      ['between-conflict', 'conflict', 2],
+      ['stale-conflict', 'conflict', 1],
+    ])
+    const camera = openingView({ layout, orientation: 'landscape', viewport: desk, branches: view }).camera
+    const chip = edgeChips({ layout, orientation: 'landscape', camera, viewport: desk, branches: view }).find(each => each.state === 'conflict')
+    assert.isDefined(chip)
+    assert.strictEqual(chip?.count, 3)
+    assert.strictEqual(chip?.oldest, 2 * hour)
+    assert.strictEqual(chip?.ids[0], 'stale-conflict')
+    assert.strictEqual(chip?.ids.at(-1), 'fresh-conflict')
   })
 
   it('reopens on the view a person left for a day, unless something came to need them since', () => {

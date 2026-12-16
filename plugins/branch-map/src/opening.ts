@@ -93,8 +93,9 @@ export interface EdgeChip {
   /** `null` for the "+N" chip that stands for the groups past the edge's limit. */
   readonly state: BranchState | null
   readonly count: number
-  /** The newest activity among them (epoch ms). */
-  readonly newest: number
+  /** The oldest activity among them (epoch ms). */
+  readonly oldest: number
+  /** Its members, oldest first: a click flies to the oldest. */
   readonly ids: ReadonlyArray<string>
 }
 
@@ -131,7 +132,13 @@ export const edgeChips = (input: {
       .filter(([key]) => key.startsWith(`${edge}:`))
       .map(([, members]): EdgeChip => {
         const sorted = members.toSorted(byActivity)
-        return { edge, state: sorted[0]!.state, count: sorted.length, newest: sorted[0]!.activity, ids: sorted.map(branch => branch.id) }
+        return {
+          edge,
+          state: sorted[0]!.state,
+          count: sorted.length,
+          oldest: sorted.at(-1)!.activity,
+          ids: sorted.toReversed().map(branch => branch.id),
+        }
       })
       .toSorted((a, b) => stateRank(a.state ?? 'idle') - stateRank(b.state ?? 'idle'))
     if (chips.length <= chipsPerEdge) return chips
@@ -142,7 +149,7 @@ export const edgeChips = (input: {
         edge,
         state: null,
         count: rest.reduce((sum, chip) => sum + chip.count, 0),
-        newest: Math.max(...rest.map(chip => chip.newest)),
+        oldest: Math.min(...rest.map(chip => chip.oldest)),
         ids: rest.flatMap(chip => chip.ids),
       },
     ]
