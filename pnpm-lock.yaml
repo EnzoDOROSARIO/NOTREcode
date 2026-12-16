@@ -2384,6 +2384,9 @@ importers:
       '@notrecode/budgets':
         specifier: workspace:*
         version: link:../../budgets
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox

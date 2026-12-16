@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@notrecode/agent-loop'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -115,7 +116,10 @@ const session = <A, E>(
         id: 'agent-loop',
         description: 'Native agent loop.',
         enabledByDefault: true,
-        config: NoConfig,
+        // A turn started on a named agent keeps it as its thread's (`agent-loop.agent`), the one the answer's wake runs.
+        config: AgentLoopSettings,
+        threadSettings: ThreadSettings.fields,
+        threadOnlySettings: ThreadSettings.threadOnlyFields,
         plugins: () => [
           agentLoopPlugin({
             defaultModel: 'scripted/default',
@@ -130,7 +134,7 @@ const session = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: distribution => [...distribution.filter(entry => entry.id !== 'agent-mail'), ...extra],
+      builtins: distribution => withConfigBuiltin([...distribution.filter(entry => entry.id !== 'agent-mail' && entry.id !== 'config'), ...extra]),
       plugins: [
         agentMailPlugin(options.mail),
         ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)]),
