@@ -47,7 +47,7 @@ const styles = {
  * `FocusedThread`, or switched to `withoutThread` (and to nothing when the item declares none) while no thread is
  * focused. A focus change restarts the query so the literal placeholder is never sent.
  */
-export const statusItemAnswers = (item: StatusItem) =>
+const answersOf = (item: StatusItem) =>
   Stream.unwrap(
     FocusedThread.use(focused =>
       Effect.succeed(
@@ -64,12 +64,17 @@ export const statusItemAnswers = (item: StatusItem) =>
     ),
   )
 
+/** The query answers one declared item draws, following the page's focused thread. */
+export class StatusItemAnswers {
+  static readonly of = answersOf
+}
+
 /** One item's chip, without the page around it: what a scene test drives with its answers. */
 export const statusItemComponent = (item: StatusItem) =>
   Html.component({ name: 'StatusItem', model: Schema.NullOr(Schema.String), message: StatusItemMessage, events: IslandEvents })
     .make({
       init: $ => $.set(null),
-      subscriptions: () => [Subscription.make('answers', statusItemAnswers(item))],
+      subscriptions: () => [Subscription.make('answers', answersOf(item))],
       update: {
         Answered: ($, { text }) => $.set(text),
         Pressed: $ =>

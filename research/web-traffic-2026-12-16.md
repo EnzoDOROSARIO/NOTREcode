@@ -184,7 +184,7 @@ Landed and queued on this line (one logical change per revision, each with a reg
    (`packages/transport/test/websocket-compression.test.ts`).
 3. `pukxowsv` **fix(web): fill status item {threadId} inputs from the focused thread** — shared
    `StatusItems.input`, web status item follows `FocusedThread`; `goals.get`/`budgets.status`/`agent.context` send
-   real ids or `withoutThread` and never the literal (`packages/web-plugin/test/status-item-query.test.ts`).
+   real ids or `withoutThread` and never the literal (`apps/web/test/status-item-query.test.ts`).
 4. `lrywosyw` **perf(web-plugin): mark declared query reads read-only so identical polls coalesce** — `queryAnswers`
    uses `invokeById(..., { readOnly: true })` (`packages/web-plugin/test/query-answers.test.ts`).
 5. `vqlxzxlz` **perf(web): pause polling in hidden tabs and slow the idle clients poll** — `@notrecode/web-plugin/visibility`

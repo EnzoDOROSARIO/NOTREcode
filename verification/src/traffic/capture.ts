@@ -15,7 +15,7 @@ import {
 } from './analyze.ts'
 
 /** A traffic recording could not run: the page never connected, Chromium did not start, or the artifact could not be written. */
-export class TrafficFailure extends Schema.TaggedError<TrafficFailure>()('TrafficFailure', {
+class TrafficFailure extends Schema.TaggedError<TrafficFailure>()('TrafficFailure', {
   message: Schema.String,
   hint: Schema.String,
 }) {
@@ -75,7 +75,7 @@ const instrument = async (options: {
   readonly page: Page
   readonly pageIndex: number
   readonly context: { readonly frames: TrafficFrame[]; readonly http: TrafficHttp[]; readonly handshakes: Map<string, TrafficHandshake> }
-  readonly clock: { origin: number | undefined; readonly at: (timestamp: number) => number }
+  readonly clock: { readonly at: (timestamp: number) => number }
 }) => {
   const cdp: CDPSession = await options.page.context().newCDPSession(options.page)
   await cdp.send('Network.enable')
@@ -156,16 +156,16 @@ const waitConnected = async (page: Page, timeout: number) => {
 
 const captureSession = async (options: RecordTrafficOptions & { readonly rawHar: string }): Promise<CapturedSession> => {
   const startedAt = new Date().toISOString()
-  const contextState = {
-    frames: [] as TrafficFrame[],
-    http: [] as TrafficHttp[],
-    handshakes: new Map<string, TrafficHandshake>(),
-  }
+  const frames: TrafficFrame[] = []
+  const http: TrafficHttp[] = []
+  const handshakes = new Map<string, TrafficHandshake>()
+  const contextState = { frames, http, handshakes }
+  let origin: number | undefined
   const clock = {
-    origin: undefined as number | undefined,
     at(timestamp: number) {
-      if (this.origin === undefined) this.origin = timestamp
-      return Math.max(0, Math.round((timestamp - this.origin) * 1000))
+      if (origin === undefined) origin = timestamp
+
+      return Math.max(0, Math.round((timestamp - origin) * 1000))
     },
   }
   let browser: Browser | undefined
@@ -224,7 +224,7 @@ const captureSession = async (options: RecordTrafficOptions & { readonly rawHar:
         .catch(() => undefined)
     }
 
-    const started = Date.now()
+    const started = performance.now()
     const waitMs = Math.max(0, Math.round(options.seconds * 1000))
     const switchEvery = options.switchEveryMs ?? 0
     if (switchEvery > 0 && threadIds.length > 0) {
@@ -247,7 +247,7 @@ const captureSession = async (options: RecordTrafficOptions & { readonly rawHar:
     } else {
       await mainPage.waitForTimeout(waitMs)
     }
-    const observedMs = Math.max(waitMs, Date.now() - started)
+    const observedMs = Math.max(waitMs, performance.now() - started)
     await browserContext.close()
     context = undefined
     return {
@@ -324,14 +324,14 @@ export const recordTraffic = Effect.fn('traffic record')(function* (options: Rec
     yield* fs.writeFileString(files.har, `${JSON.stringify(redacted, null, 2)}\n`)
     yield* fs.writeFileString(files.summary, renderTrafficSummary(analysis, capture))
     yield* fs.writeFileString(files.summaryJson, trafficSummaryJson(analysis))
+
     return { out: options.out, files: Object.values(files), analysis, capture } satisfies RecordedTraffic
   }).pipe(Effect.ensuring(cleanup))
 })
 
 /** The artifact summary and its path, printed by the CLI command. */
-export const printRecordedTraffic = (recorded: RecordedTraffic) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(recorded.files.find(file => file.endsWith('summary.md')) ?? recorded.out).pipe(Effect.orElseSucceed(() => ''))
-    yield* Console.log(`${text}\nartifact: ${recorded.out}`)
-  })
+export const printRecordedTraffic = Effect.fn('traffic print')(function* (recorded: RecordedTraffic) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(recorded.files.find(file => file.endsWith('summary.md')) ?? recorded.out).pipe(Effect.orElseSucceed(() => ''))
+  yield* Console.log(`${text}\nartifact: ${recorded.out}`)
+})

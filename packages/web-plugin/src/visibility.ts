@@ -4,7 +4,7 @@ import { Duration, Effect, Stream } from 'effect'
  * Whether this page is in a tab the person is looking at (true outside a browser): a hidden tab keeps its streams open
  * but starts no new polls, so several open tabs do not multiply the server reads of the same status items and panels.
  */
-export const pageVisible = (): boolean => globalThis.document?.visibilityState !== 'hidden'
+const pageVisible = (): boolean => globalThis.document?.visibilityState !== 'hidden'
 
 /** Waits while the page is hidden, checking once a second, and resolves at once when visible. */
 export const waitUntilVisible: Effect.Effect<void> = Effect.suspend(() =>

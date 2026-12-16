@@ -1,4 +1,5 @@
-import { Schema } from 'effect'
+import { ContentHash } from '@notrecode/kernel/hash'
+import { Option, Schema } from 'effect'
 
 /**
  * What a recorded browser session says about its own traffic, and the pure rules that turn the recording into a
@@ -75,6 +76,30 @@ export interface TrafficCapture {
   readonly pageErrors: number
 }
 
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+const JsonArray = Schema.Array(Schema.Json)
+
+const ProtocolOfHello = Schema.Struct({ min: Schema.Number, max: Schema.Number })
+const TaggedOutput = Schema.Struct({ _tag: Schema.String })
+const ClientKind = Schema.Struct({ kind: Schema.String })
+const FrameFields = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  id: Schema.optionalKey(Schema.String),
+  operation: Schema.optionalKey(Schema.String),
+  input: Schema.optionalKey(Schema.Json),
+  output: Schema.optionalKey(Schema.Json),
+  error: Schema.optionalKey(Schema.Json),
+  protocol: Schema.optionalKey(Schema.Union([Schema.Number, ProtocolOfHello])),
+  client: Schema.optionalKey(ClientKind),
+  credit: Schema.optionalKey(Schema.Number),
+  n: Schema.optionalKey(Schema.Number),
+  cursor: Schema.optionalKey(Schema.String),
+})
+type FrameFields = typeof FrameFields.Type
+
+const decodeFrameFields = Schema.decodeUnknownOption(FrameFields)
+const decodeTagged = Schema.decodeUnknownOption(TaggedOutput)
+
 /** The HAR fields a redacted artifact keeps; the bodies, cookies and headers are left out. */
 export const HarDocument = Schema.Struct({
   log: Schema.Struct({
@@ -125,7 +150,7 @@ export const HarDocument = Schema.Struct({
 export type HarDocument = typeof HarDocument.Type
 
 /** The HAR this tool writes: the same log shape with every value that can carry content or credentials removed. */
-export interface RedactedHar {
+interface RedactedHar {
   readonly log: {
     readonly version: string
     readonly entries: ReadonlyArray<{
@@ -163,52 +188,46 @@ const encoder = new TextEncoder()
 
 const textBytes = (text: string) => encoder.encode(text).byteLength
 
-const hash = (text: string): string => {
-  let first = 0x811c9dc5
-  let second = 0x9e3779b9
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index)
-    first = Math.imul(first ^ code, 0x01000193)
-    second = Math.imul(second ^ code, 0x85ebca6b)
-    second ^= second >>> 13
-  }
-  return `${(first >>> 0).toString(16).padStart(8, '0')}${(second >>> 0).toString(16).padStart(8, '0')}`
-}
+const isJsonObject = Schema.is(JsonObject)
+const isJsonArray = Schema.is(JsonArray)
+const isString = Schema.is(Schema.String)
+const isNumber = Schema.is(Schema.Number)
+const isBoolean = Schema.is(Schema.Boolean)
 
 /** A stable digest of a JSON value, with object keys sorted so two equal inputs always hash the same. */
-export const digestInput = (input: unknown): string => hash(canonicalJson(input))
+const digestInput = (input: Schema.Json): string => ContentHash.long(canonicalJson(input))
 
-const canonicalJson = (value: unknown): string => {
-  if (value === undefined) return 'null'
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
-  const record = value as Record<string, unknown>
-  return `{${Object.keys(record)
-    .sort()
-    .map(key => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-    .join(',')}}`
+const canonicalJson = (value: Schema.Json): string => {
+  if (value === null) return 'null'
+  if (isString(value) || isNumber(value) || isBoolean(value)) return JSON.stringify(value)
+  if (isJsonArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (isJsonObject(value))
+    return `{${Object.keys(value)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${canonicalJson(value[key] ?? null)}`)
+      .join(',')}}`
+
+  return 'null'
 }
 
 const placeholderToken = /^\{[A-Za-z][A-Za-z0-9_.-]*\}$/u
 
-const collectPlaceholders = (value: unknown, found: Set<string> = new Set()): ReadonlyArray<string> => {
-  if (typeof value === 'string') {
+const collectPlaceholders = (value: Schema.Json, found: Set<string> = new Set()): ReadonlyArray<string> => {
+  if (isString(value)) {
     if (placeholderToken.test(value)) found.add(value)
-  } else if (Array.isArray(value)) {
+  } else if (isJsonArray(value)) {
     for (const item of value) collectPlaceholders(item, found)
-  } else if (value !== null && typeof value === 'object') {
-    for (const item of Object.values(value as Record<string, unknown>)) collectPlaceholders(item, found)
+  } else if (isJsonObject(value)) {
+    for (const item of Object.values(value)) collectPlaceholders(item, found)
   }
+
   return [...found].sort()
 }
 
-const topLevelKeys = (value: unknown): ReadonlyArray<string> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value as Record<string, unknown>).sort() : []
+const topLevelKeys = (value: Schema.Json): ReadonlyArray<string> => (isJsonObject(value) ? Object.keys(value).sort() : [])
 
-const outputTagOf = (output: unknown): string | undefined =>
-  output !== null && typeof output === 'object' && !Array.isArray(output) && typeof (output as Record<string, unknown>)['_tag'] === 'string'
-    ? ((output as Record<string, unknown>)['_tag'] as string)
-    : undefined
+const tagOfValue = (value: Schema.Json | undefined): string | undefined =>
+  value === undefined ? undefined : Option.getOrUndefined(Option.map(decodeTagged(value), decoded => decoded._tag))
 
 const base64Bytes = (payload: string): number => {
   const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0
@@ -224,9 +243,10 @@ export const redactHar = (har: HarDocument): RedactedHar => ({
     version: har.log.version ?? '1.2',
     entries: har.log.entries.map(entry => {
       const url = new URL(entry.request.url)
-      const search = url.search === '' ? '' : `?q=${hash(url.search).slice(0, 12)}`
+      const search = url.search === '' ? '' : `?q=${ContentHash.long(url.search).slice(0, 12)}`
       const requestText = entry.request.postData?.text
       const encoding = entry.response.headers?.find(header => header.name.toLowerCase() === 'content-encoding')?.value
+
       return {
         startedDateTime: entry.startedDateTime,
         time: entry.time,
@@ -246,7 +266,7 @@ export const redactHar = (har: HarDocument): RedactedHar => ({
           bodySize: entry.request.bodySize ?? 0,
           ...(requestText === undefined
             ? {}
-            : { postData: { mimeType: entry.request.postData?.mimeType ?? '', text: hash(requestText), _bodyBytes: textBytes(requestText) } }),
+            : { postData: { mimeType: entry.request.postData?.mimeType ?? '', text: ContentHash.long(requestText), _bodyBytes: textBytes(requestText) } }),
         },
         response: {
           status: entry.response.status,
@@ -265,10 +285,78 @@ export const redactHar = (har: HarDocument): RedactedHar => ({
   },
 })
 
+const tagOf = (fields: FrameFields): string | undefined => fields._tag
+const idOf = (fields: FrameFields): string | undefined => fields.id
+const protocolOf = (fields: FrameFields): number | undefined => {
+  const protocol = fields.protocol
+
+  return protocol === undefined || Schema.is(Schema.Number)(protocol) ? protocol : protocol.max
+}
+const outputBytesOf = (output: Schema.Json | undefined): number | undefined => (output === undefined ? undefined : textBytes(canonicalJson(output)))
+
+const sentFrame = (
+  raw: { readonly atMs: number; readonly page: number; readonly bytes: number; readonly direction: Direction },
+  fields: FrameFields,
+): TrafficFrame => {
+  const base = { atMs: raw.atMs, page: raw.page, direction: raw.direction, opcode: 'text' as const, bytes: raw.bytes }
+  const tag = tagOf(fields)
+  const id = idOf(fields)
+  if ((tag === 'Invoke' || tag === 'Stream') && fields.operation !== undefined && fields.input !== undefined) {
+    const placeholders = collectPlaceholders(fields.input)
+
+    return {
+      ...base,
+      tag,
+      id,
+      operation: fields.operation,
+      inputDigest: digestInput(fields.input),
+      inputBytes: textBytes(canonicalJson(fields.input)),
+      inputKeys: topLevelKeys(fields.input),
+      ...(placeholders.length === 0 ? {} : { placeholders }),
+      ...(fields.cursor === undefined ? {} : { cursor: true }),
+      ...(fields.credit === undefined ? {} : { credit: fields.credit }),
+    }
+  }
+  if (tag === 'Hello') {
+    const protocol = protocolOf(fields)
+
+    return { ...base, tag, clientKind: fields.client?.kind, ...(protocol === undefined ? {} : { protocol }) }
+  }
+
+  return {
+    ...base,
+    tag,
+    id,
+    ...(tag === 'Credit' && fields.n !== undefined ? { n: fields.n } : {}),
+  }
+}
+
+const receivedFrame = (
+  raw: { readonly atMs: number; readonly page: number; readonly bytes: number; readonly direction: Direction },
+  fields: FrameFields,
+): TrafficFrame => {
+  const base = { atMs: raw.atMs, page: raw.page, direction: raw.direction, opcode: 'text' as const, bytes: raw.bytes }
+  const tag = tagOf(fields)
+  const id = idOf(fields)
+  if (tag === 'Result' || tag === 'Element') {
+    const output = fields.output ?? null
+
+    return { ...base, tag, id, outputBytes: outputBytesOf(output), outputTag: tagOfValue(output) }
+  }
+  if (tag === 'Failure') return { ...base, tag, id, errorTag: tagOfValue(fields.error) }
+  if (tag === 'Welcome') {
+    const protocol = protocolOf(fields)
+
+    return { ...base, tag, ...(protocol === undefined ? {} : { protocol }) }
+  }
+
+  return { ...base, tag, id }
+}
+
 /**
  * Classifies one WebSocket frame from DevTools' payload text into the metadata the summary reads. The payload is
- * parsed here, once, and never leaves this function: a Hello loses its token, an Invoke keeps its operation, sizes,
- * digest and template placeholders only, and a response keeps its size and inner tag only.
+ * decoded through the JSON Schema here, once, and never leaves this function: a Hello loses its token, an Invoke
+ * keeps its operation, sizes, digest and template placeholders only, and a response keeps its size and inner tag only.
  */
 export const classifyFrame = (raw: {
   readonly atMs: number
@@ -281,75 +369,17 @@ export const classifyFrame = (raw: {
   if (raw.opcode === 2) return { ...base, opcode: 'binary', bytes: base64Bytes(raw.payload) }
   if (raw.opcode !== 1) return { ...base, opcode: 'other', bytes: raw.payload.length }
   const bytes = textBytes(raw.payload)
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw.payload)
-  } catch {
-    return { ...base, opcode: 'text', bytes, parseError: true }
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...base, opcode: 'text', bytes, parseError: true }
-  const frame = parsed as Record<string, unknown>
-  const tag = typeof frame['_tag'] === 'string' ? frame['_tag'] : undefined
-  const id = typeof frame['id'] === 'string' ? frame['id'] : undefined
-  if (raw.direction === 'sent') {
-    if (tag === 'Invoke' || tag === 'Stream') {
-      const input = frame['input']
-      const inputBytes = textBytes(canonicalJson(input))
-      const placeholders = collectPlaceholders(input)
-      const operation = typeof frame['operation'] === 'string' ? frame['operation'] : undefined
-      return {
-        ...base,
-        opcode: 'text',
-        bytes,
-        tag,
-        id,
-        operation,
-        inputDigest: digestInput(input),
-        inputBytes,
-        inputKeys: topLevelKeys(input),
-        ...(placeholders.length === 0 ? {} : { placeholders }),
-        ...(typeof frame['cursor'] === 'string' ? { cursor: true } : {}),
-        ...(typeof frame['credit'] === 'number' ? { credit: frame['credit'] } : {}),
-      }
-    }
-    if (tag === 'Cancel') return { ...base, opcode: 'text', bytes, tag, id }
-    if (tag === 'Credit') return { ...base, opcode: 'text', bytes, tag, id, n: typeof frame['n'] === 'number' ? frame['n'] : undefined }
-    if (tag === 'Hello') {
-      const client = frame['client']
-      const kind =
-        client !== null && typeof client === 'object' && typeof (client as Record<string, unknown>)['kind'] === 'string'
-          ? ((client as Record<string, unknown>)['kind'] as string)
-          : undefined
-      return {
-        ...base,
-        opcode: 'text',
-        bytes,
-        tag,
-        ...(typeof frame['protocol'] === 'object' && frame['protocol'] !== null
-          ? { protocol: (frame['protocol'] as Record<string, unknown>)['max'] as number | undefined }
-          : {}),
-        ...(kind === undefined ? {} : { clientKind: kind }),
-      }
-    }
-    return { ...base, opcode: 'text', bytes, tag, id }
-  }
-  if (tag === 'Result')
-    return { ...base, opcode: 'text', bytes, tag, id, outputBytes: textBytes(canonicalJson(frame['output'])), outputTag: outputTagOf(frame['output']) }
-  if (tag === 'Element')
-    return { ...base, opcode: 'text', bytes, tag, id, outputBytes: textBytes(canonicalJson(frame['output'])), outputTag: outputTagOf(frame['output']) }
-  if (tag === 'Failure') {
-    const error = frame['error']
-    const errorTag =
-      error !== null && typeof error === 'object' && typeof (error as Record<string, unknown>)['_tag'] === 'string'
-        ? ((error as Record<string, unknown>)['_tag'] as string)
-        : undefined
-    return { ...base, opcode: 'text', bytes, tag, id, errorTag }
-  }
-  if (tag === 'Welcome') return { ...base, opcode: 'text', bytes, tag, ...(typeof frame['protocol'] === 'number' ? { protocol: frame['protocol'] } : {}) }
-  return { ...base, opcode: 'text', bytes, tag, id }
+  const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(raw.payload)
+  if (Option.isNone(parsed)) return { ...base, opcode: 'text', bytes, parseError: true }
+  const tagged = decodeFrameFields(parsed.value)
+  if (Option.isNone(tagged)) return { ...base, opcode: 'text', bytes, parseError: true }
+
+  const meta = { atMs: raw.atMs, page: raw.page, bytes, direction: raw.direction }
+
+  return raw.direction === 'sent' ? sentFrame(meta, tagged.value) : receivedFrame(meta, tagged.value)
 }
 
-export interface OperationTraffic {
+interface OperationTraffic {
   readonly operation: string
   readonly calls: number
   readonly perMinute: number
@@ -370,7 +400,7 @@ export interface OperationTraffic {
   readonly streamElementBytes: number
 }
 
-export interface StreamTraffic {
+interface StreamTraffic {
   readonly operation: string
   readonly inputDigest: string
   readonly startedAtMs: number
@@ -417,6 +447,7 @@ export interface TrafficAnalysis {
 const percentile = (values: ReadonlyArray<number>, fraction: number): number => {
   if (values.length === 0) return 0
   const sorted = [...values].sort((left, right) => left - right)
+
   return sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))] ?? 0
 }
 
@@ -424,12 +455,14 @@ const medianOf = (values: ReadonlyArray<number>): number | null => {
   if (values.length === 0) return null
   const sorted = [...values].sort((left, right) => left - right)
   const middle = Math.floor(sorted.length / 2)
+
   return sorted.length % 2 === 0 ? Math.round(((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2) : (sorted[middle] ?? 0)
 }
 
 const modeOf = (values: ReadonlyArray<string>): string => {
   const counts = new Map<string, number>()
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
+
   return [...counts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0] ?? ''
 }
 
@@ -493,6 +526,7 @@ export const analyzeTraffic = (capture: TrafficCapture): TrafficAnalysis => {
       streamElementBytes: 0,
     }
     working.set(operation, created)
+
     return created
   }
 
@@ -578,38 +612,30 @@ export const analyzeTraffic = (capture: TrafficCapture): TrafficAnalysis => {
   }
 
   for (const open of pending.values()) {
-    const stats = of(open.operation)
-    if (!open.stream) continue
-    if (open.endedAtMs === null) stats.streamsOpenAtEnd += 1
+    if (!open.stream || open.endedAtMs !== null) continue
+    of(open.operation).streamsOpenAtEnd += 1
   }
 
-  // One stream row per opened Stream frame, filled with the matching pending entry's outcome.
   const streamRows: Array<StreamTraffic> = []
-  const pendingByOperation = new Map<string, Array<Pending>>()
   for (const open of pending.values()) {
     if (!open.stream) continue
-    const list = pendingByOperation.get(open.operation) ?? []
-    list.push(open)
-    pendingByOperation.set(open.operation, list)
-  }
-  for (const [operation, list] of pendingByOperation) {
-    for (const open of list)
-      streamRows.push({
-        operation,
-        inputDigest: open.inputDigest,
-        startedAtMs: open.startedAtMs,
-        endedAtMs: open.endedAtMs,
-        elements: open.elements,
-        elementBytes: open.elementBytes,
-        cancelled: open.cancelled,
-        completed: open.completed,
-      })
+    streamRows.push({
+      operation: open.operation,
+      inputDigest: open.inputDigest,
+      startedAtMs: open.startedAtMs,
+      endedAtMs: open.endedAtMs,
+      elements: open.elements,
+      elementBytes: open.elementBytes,
+      cancelled: open.cancelled,
+      completed: open.completed,
+    })
   }
 
   const operations: Array<OperationTraffic> = [...working.entries()]
     .map(([operation, stats]) => {
       const intervals = stats.frameTimes.slice(1).map((at, index) => at - (stats.frameTimes[index] ?? at))
       const calls = stats.calls
+
       return {
         operation,
         calls,
@@ -753,6 +779,7 @@ export const renderTrafficSummary = (
     'WebSocket payload bytes are the logical frame sizes DevTools reports (after any permessage-deflate inflation); compression is read from the handshake response header. No headers, cookies, query values, request inputs or response bodies are stored.',
   )
   lines.push('')
+
   return lines.join('\n')
 }
 

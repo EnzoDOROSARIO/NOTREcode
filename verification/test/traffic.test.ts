@@ -162,7 +162,7 @@ describe('traffic redaction', () => {
     assert.notInclude(text, 'secret-cookie')
     assert.notInclude(text, 'secret-query')
     assert.notInclude(text, 'secret-body')
-    assert.include(text, 'content-encoding')
+    assert.include(text, '_contentEncoding')
     assert.strictEqual(redacted.log.entries[0]?.response._contentEncoding, 'gzip')
     assert.strictEqual(redacted.log.entries[0]?.response.content.size, 4000)
     assert.include(redacted.log.entries[0]?.request.url ?? '', '?q=')

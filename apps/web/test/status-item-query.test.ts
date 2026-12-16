@@ -2,11 +2,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { StatusItem } from '@notrecode/runtime-contracts/status-items'
 import type { TransportClient } from '@notrecode/transport/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { StatusItemAnswers } from '@notrecode/web-plugin/status-item'
 import { Effect, Schema, Stream } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { KernelClient } from '../src/client.ts'
-import { FocusedThread } from '../src/focused-thread.ts'
-import { statusItemAnswers } from '../src/status-item.ts'
 
 /**
  * A status item's declared query input is a template (`{threadId}`): the web bar must fill it from the focused thread
@@ -54,7 +54,7 @@ describe('a status item query follows the focused thread', () => {
       document.documentElement.setAttribute('data-focused-thread', 'thread-42')
       const kernel = yield* makeKernel()
       const calls: Array<{ readonly operation: string; readonly input: Schema.Json }> = []
-      yield* statusItemAnswers(goals).pipe(
+      yield* StatusItemAnswers.of(goals).pipe(
         Stream.take(1),
         Stream.runCollect,
         Effect.provideService(KernelClient, KernelClient.of(recordingClient(kernel, calls))),
@@ -70,7 +70,7 @@ describe('a status item query follows the focused thread', () => {
       document.documentElement.removeAttribute('data-focused-thread')
       const kernel = yield* makeKernel()
       const calls: Array<{ readonly operation: string; readonly input: Schema.Json }> = []
-      const run = statusItemAnswers(budgets).pipe(
+      const run = StatusItemAnswers.of(budgets).pipe(
         Stream.take(1),
         Stream.runCollect,
         Effect.provideService(KernelClient, KernelClient.of(recordingClient(kernel, calls))),
@@ -82,7 +82,7 @@ describe('a status item query follows the focused thread', () => {
       calls.length = 0
       document.documentElement.setAttribute('data-focused-thread', 'thread-42')
       const focusedKernel = yield* makeKernel()
-      yield* statusItemAnswers(budgets).pipe(
+      yield* StatusItemAnswers.of(budgets).pipe(
         Stream.take(1),
         Stream.runCollect,
         Effect.provideService(KernelClient, KernelClient.of(recordingClient(focusedKernel, calls))),
