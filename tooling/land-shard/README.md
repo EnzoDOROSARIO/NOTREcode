@@ -84,7 +84,7 @@ the previous version beside it as `<script>.bak-shard`.
 | `land-git.sh`   | The FULL lane runs `shard-unit.sh "$W" "$G/shards" --tag lander` instead of rsync + one `vitest run` on cachyos; the   |
 |                 | shard note joins `SELECTNOTE`, so the VERDICT prints per-shard times; rc 75 writes `tests.host` (HOST_FAILED).         |
 |                 | A batch whose stacked lines both moved a size budget (a budget-file conflict, or two members touching one) takes the   |
-|                 | incoming side, then runs `set-budgets.sh` once on the integrated tree and commits `build: size budgets for the landing |
+|                 | incoming side, then runs `set-budgets.ts` once on the integrated tree and commits `build: size budgets for the landing |
 |                 | batch …`with the`Budget-Raise:` trailers.                                                                              |
 | `main-check.sh` | Runs on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.sh --record` instead of on cachyos      |
 |                 | alone; keeps the merged map and copies the merged durations to `~/fleet/test-map/results.json` for the next plan.      |
@@ -95,7 +95,7 @@ stamp count as generated in a batch (take the incoming side, regenerate once): e
 stages two such lines through the lander's own `stage` in a scratch repository (5/5 on the new script, 0/5 on
 `land-git.sh.bak-shard`, which refuses the second line as CONFLICTS).
 
-`tooling/land-line/set-budgets.sh` is the budget step both `land-line.sh` (per line, against main) and `land-git.sh`
+`tooling/land-line/set-budgets.ts` is the budget step both `land-line.sh` (per line, against main) and `land-git.sh`
 (once per batch) run; the lander keeps a copy in `~/fleet/bin`.
 
 `SHARD_ONLY=<regex>` limits a run to the unit files matching it, for a probe of the script itself, never for a gate;

@@ -233,7 +233,7 @@ landq.sh landers                                                                
 scp tooling/land-queue/land-git.sh <host>:<bin>/land-git.sh.new && ssh <host> 'cp <bin>/land-git.sh <bin>/land-git.sh.bak-<tag>; mv <bin>/land-git.sh.new <bin>/land-git.sh'
 ```
 
-`land-git.sh` runs `shard-unit.sh`, `rerun-alone.sh` and `set-budgets.sh` from beside itself when they are there, else
+`land-git.sh` runs `shard-unit.sh`, `rerun-alone.sh` and `set-budgets.ts` from beside itself when they are there, else
 from the gated tree.
 Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/notrecode/cache.env`:
 a host without it gates uncached. A Linux lander cannot refresh the macOS-only TUI frames; its verdict says so.

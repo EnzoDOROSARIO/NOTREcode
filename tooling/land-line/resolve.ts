@@ -39,6 +39,7 @@ const jjStdout = (input: { readonly args: ReadonlyArray<string>; readonly cwd: s
         stdin: 'ignore',
         stderr: 'ignore',
       })
+
       return yield* spawner.string(command).pipe(Effect.orElseSucceed(() => ''))
     }),
   )

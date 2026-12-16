@@ -228,7 +228,7 @@ TEST_BUDGET=${LAND_TEST_BUDGET:-900}; FILE_MAX=${LAND_FILE_MAX:-90}
 FILE_OVERHEAD=${LAND_FILE_OVERHEAD:-1}
 MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 # Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
-# conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.sh measures
+# conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.ts measures
 # the integrated tree once and moves what it must, in one `build:` commit with the Budget-Raise trailers.
 BUDGET_FILES='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts plugins/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 CACHE="node tooling/cache/main.ts"
@@ -982,7 +982,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
   # but no shard-unit/rerun-alone/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
   local tool missing=""
-  for tool in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh tooling/land-queue/gates.ts; do
+  for tool in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do
     [ -f "$W/$tool" ] || missing="$missing $tool"
   done
   if [ -n "$missing" ]; then FAILGATE=host; FAILLINE="missing gate scripts in the gated tree:$missing"; return 1; fi
@@ -996,7 +996,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   BUDGETNOTE=""
   if [ "${BUDGETS:-0}" = 1 ]; then
     local t raises; t=$(date +%s)
-    raises=$(bash "$(helper set-budgets.sh tooling/land-line)" 2>"$G/budgets.log")
+    raises=$(node "$(helper set-budgets.ts tooling/land-line)" 2>"$G/budgets.log")
     if [ -n "$raises" ] && [ -n "$(git status --porcelain -- $BUDGET_FILES)" ]; then
       git add -- $BUDGET_FILES && git commit -q -m "build: size budgets for the landing batch ${MEMBERS[*]}" -m "Each line set its budgets against main alone; the stacked tree was measured once." -m "$raises"
     fi

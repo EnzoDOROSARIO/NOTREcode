@@ -22,7 +22,7 @@ mkdir -p tooling/land-queue tooling/land-shard tooling/land-line packages test t
 # The tree names the plan feature the deployed lander asks for, so `planned` runs its cache call rather than returning
 # its arguments; the cache itself is the stub below and answers nothing (no --plan, no cache-plan.json).
 printf 'export const missFiles = true\n' >tooling/cache/cache.ts
-for f in tooling/land-queue/gates-main.ts tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh tooling/land-queue/gates.ts; do echo '#' >"$f"; done
+for f in tooling/land-queue/gates-main.ts tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 git add -A && git commit -qm gates && git push -q origin main
 bash "$SETUPDIR/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \

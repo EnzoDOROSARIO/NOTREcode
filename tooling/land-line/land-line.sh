@@ -92,9 +92,9 @@ deps=$(jjr diff --from main@origin --to "$T" --name-only pnpm-lock.yaml pnpm-wor
 if [ -n "$deps" ] || [ ! -d node_modules ]; then
   pnpm install --offline --frozen-lockfile || exit 1
 fi
-# Size budgets: helpers never edit them; the measured build on the integrated tree decides (set-budgets.sh, which the
+# Size budgets: helpers never edit them; the measured build on the integrated tree decides (set-budgets.ts, which the
 # lander also runs once per batch when stacked lines both moved a budget).
-RAISES=$(bash "$HERE/set-budgets.sh" 2>/dev/null)
+RAISES=$(node "$HERE/set-budgets.ts" 2>/dev/null)
 if [ -n "$RAISES" ]; then
   jj describe -m "build: size budgets for $B on today's main
 

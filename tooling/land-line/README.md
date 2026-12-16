@@ -40,7 +40,7 @@ process probes to match `tooling/land-line/land-line.sh` before switching wrappe
    the docklayout eager chunk (`plugins/docklayout/test/print-bundle-size.ts`), the thin TUI import graph and the SDK
    client (their tests print the measurement when they fail). A budget within 60 B of its measurement moves to the next
    hundred above it, in one `build:` commit with a `Budget-Raise:` trailer per number. The step is
-   [`set-budgets.sh`](set-budgets.sh); the lander runs the same script once per batch when two stacked lines both moved a
+   [`set-budgets.ts`](set-budgets.ts); the lander runs the same script once per batch when two stacked lines both moved a
    budget against main alone ([tooling/land-shard](../land-shard/README.md#the-fleet-scripts-that-call-it)).
 7. **Leaves stale captures to main.** A line never retakes or refuses for a capture: after each push the queue runs
    [`retake-main.sh`](../land-queue/retake-main.sh), which retakes every group `node --run captures:check` calls stale

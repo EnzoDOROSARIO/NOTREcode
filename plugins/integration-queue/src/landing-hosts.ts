@@ -26,7 +26,7 @@ const helpers = [
   'tooling/land-queue/gates-main.ts',
   'tooling/land-shard/shard-unit.sh',
   'tooling/land-shard/rerun-alone.sh',
-  'tooling/land-line/set-budgets.sh',
+  'tooling/land-line/set-budgets.ts',
 ]
 
 export interface LanderHost {
