@@ -61,6 +61,10 @@ const DiagnosticsSettings = Schema.Struct({
   limit: Schema.optionalKey(Positive),
   /** Files per mutation that get checked, so a large patch stays bounded. Defaults to 5. */
   maxFiles: Schema.optionalKey(Positive),
+  /** Language servers alive at once; starting one more stops the least recently used. Defaults to 2. */
+  maxServers: Schema.optionalKey(Positive),
+  /** A server nobody asked for this long is stopped; the next edit starts it again. Defaults to 600000 ms. */
+  idleTimeoutMs: Schema.optionalKey(Positive),
 })
 
 export const CodeIntelSettings = Schema.Struct({
@@ -318,6 +322,8 @@ export const defaults = {
   formatTimeoutMs: 10_000,
   diagnosticsTimeoutMs: 3_000,
   startTimeoutMs: 5_000,
+  maxServers: 2,
+  idleTimeoutMs: 600_000,
   diagnosticsLimit: 20,
   diagnosticsMaxFiles: 5,
   symbolsLimit: 20,

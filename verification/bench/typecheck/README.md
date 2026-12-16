@@ -69,8 +69,9 @@ What does bound the memory is the lock: `node --run typecheck` and `typecheck:al
 (`$XDG_CACHE_HOME/notrecode/typecheck.lock`, else `~/.cache/notrecode/typecheck.lock`, `tooling/typecheck/machine-lock.ts`)
 around tsrs, so a second run on the same machine prints the holder's pid and workspace and waits instead of starting
 another 3 GiB checker. A holder whose pid is gone is reclaimed; a gate-cache skip never takes the lock;
-`NOTRECODE_TYPECHECK_LOCK=off` opts out (CI, a machine with memory to spare). Editor `tsrs --lsp` processes (0.9–1.1 GiB
-each loading the project) are outside it.
+`NOTRECODE_TYPECHECK_LOCK=off` opts out (CI, a machine with memory to spare). Editor `tsrs --lsp` processes (0.9–1.7 GiB
+each loading the project) are outside it; code-intel bounds its own to two, and stops one idle for ten minutes
+(`plugins/code-intel/src/lsp/servers.ts`).
 
 ## What the two modes do
 

@@ -1,5 +1,5 @@
 import { ChildProcessSpawner } from 'effect/process'
-import { Deferred, Effect, FileSystem, Option, Path, Schema, Scope } from 'effect'
+import { Clock, Deferred, Effect, Exit, FileSystem, Option, Path, Schedule, Schema, Scope } from 'effect'
 import { CodeIntelFailure, type CodeIntelSettings, type LanguageServerSpec, defaults } from '../contracts.ts'
 import { WorkspacePaths } from '../workspace.ts'
 import { type LspClient, makeLspClient } from './client.ts'
@@ -163,20 +163,54 @@ export interface ServerPool {
   readonly serversFor: (root: string) => Effect.Effect<ServerSet>
 }
 
+interface PooledServer {
+  readonly deferred: Deferred.Deferred<LspClient, CodeIntelFailure>
+  readonly scope: Scope.Closeable
+  lastUsed: number
+}
+
 /**
- * Lazy servers, one per workspace root and language, alive for the plugin scope. A failed start is forgotten so the
- * next edit retries instead of caching a broken server forever.
+ * Lazy servers, one per workspace root and language. A tsrs server holds the whole program (1.4–1.7 GiB each) and every
+ * thread works in its own worktree root, so a pool that kept each one for the plugin scope grew a server per thread and
+ * swapped the host (2026-12-16: eight tsrs beside the serve process on a 24 GiB Mac). At most `maxServers` stay alive:
+ * starting another stops the least recently used, and one idle for `idleTimeoutMs` stops on its own. A failed start is
+ * forgotten so the next edit retries instead of caching a broken server forever.
  */
-export const makeServerPool = (input: {
+export const makeServerPool = Effect.fn('language server pool')(function* (input: {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly settings: CodeIntelSettings
   readonly scope: Scope.Scope
-}): ServerPool => {
+}) {
   const sets = new Map<string, Effect.Effect<ServerSet>>()
-  const clients = new Map<string, Deferred.Deferred<LspClient, CodeIntelFailure>>()
+  const servers = new Map<string, PooledServer>()
   const startTimeoutMs = input.settings.diagnostics?.startTimeoutMs ?? defaults.startTimeoutMs
+  const maxServers = input.settings.diagnostics?.maxServers ?? defaults.maxServers
+  const idleTimeoutMs = input.settings.diagnostics?.idleTimeoutMs ?? defaults.idleTimeoutMs
+
+  const stop = (key: string) =>
+    Effect.suspend(() => {
+      const pooled = servers.get(key)
+      if (pooled === undefined) return Effect.void
+      servers.delete(key)
+      return Scope.close(pooled.scope, Exit.void)
+    })
+
+  const leastRecentlyUsed = (keep: string) =>
+    [...servers.entries()]
+      .filter(([key]) => key !== keep)
+      .reduce<[string, PooledServer] | undefined>(
+        (oldest, entry) => (oldest === undefined || entry[1].lastUsed < oldest[1].lastUsed ? entry : oldest),
+        undefined,
+      )?.[0]
+
+  const stopIdle = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const idle = [...servers.entries()].filter(([, pooled]) => now - pooled.lastUsed >= idleTimeoutMs).map(([key]) => key)
+    yield* Effect.forEach(idle, stop, { discard: true })
+  })
+  yield* stopIdle.pipe(Effect.repeat(Schedule.spaced(Math.min(idleTimeoutMs, 60_000))), Effect.forkIn(input.scope))
 
   const serversFor = (root: string): Effect.Effect<ServerSet> => {
     const cached = sets.get(root)
@@ -189,31 +223,41 @@ export const makeServerPool = (input: {
   const clientFor: ServerPool['clientFor'] = ({ root, server }) =>
     Effect.gen(function* () {
       const key = `${root}\u0000${server.language}`
-      const deferred = clients.get(key) ?? (yield* Deferred.make<LspClient, CodeIntelFailure>())
-      if (!clients.has(key)) {
-        clients.set(key, deferred)
-        const rootUri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: root })
-        const start = makeLspClient({
-          language: server.language,
-          root,
-          rootUri,
-          command: server.command,
-          environment: server.environment,
-          initializationOptions: server.initializationOptions,
-          startTimeoutMs,
-        }).pipe(Effect.provideService(Scope.Scope, input.scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner))
-        yield* start.pipe(
-          Effect.flatMap(client => Deferred.succeed(deferred, client)),
-          Effect.catchCause(cause =>
-            Effect.gen(function* () {
-              clients.delete(key)
-              yield* Deferred.failCause(deferred, cause)
-            }),
-          ),
-          Effect.forkIn(input.scope),
-        )
+      const now = yield* Clock.currentTimeMillis
+      const existing = servers.get(key)
+      if (existing !== undefined) {
+        existing.lastUsed = now
+        return yield* Deferred.await(existing.deferred)
       }
-      return yield* Deferred.await(deferred)
+      const pooled: PooledServer = { deferred: Deferred.makeUnsafe<LspClient, CodeIntelFailure>(), scope: Scope.forkUnsafe(input.scope), lastUsed: now }
+      // Registered before anything can suspend, so a concurrent edit of the same root awaits this server, not a second one.
+      servers.set(key, pooled)
+      while (servers.size > maxServers) {
+        const oldest = leastRecentlyUsed(key)
+        if (oldest === undefined) break
+        yield* stop(oldest)
+      }
+      const rootUri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: root })
+      const start = makeLspClient({
+        language: server.language,
+        root,
+        rootUri,
+        command: server.command,
+        environment: server.environment,
+        initializationOptions: server.initializationOptions,
+        startTimeoutMs,
+      }).pipe(Effect.provideService(Scope.Scope, pooled.scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner))
+      yield* start.pipe(
+        Effect.flatMap(client => Deferred.succeed(pooled.deferred, client)),
+        Effect.catchCause(cause =>
+          Effect.gen(function* () {
+            if (servers.get(key) === pooled) yield* stop(key)
+            yield* Deferred.failCause(pooled.deferred, cause)
+          }),
+        ),
+        Effect.forkIn(input.scope),
+      )
+      return yield* Deferred.await(pooled.deferred)
     })
 
   const outcome = (servers: ServerSet, server: ResolvedServer | undefined, root: string) =>
@@ -250,5 +294,5 @@ export const makeServerPool = (input: {
       }
     })
 
-  return { clientFor, clientForFile, clientForLanguage, serversFor }
-}
+  return { clientFor, clientForFile, clientForLanguage, serversFor } satisfies ServerPool
+})

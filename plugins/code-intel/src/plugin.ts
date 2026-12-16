@@ -56,7 +56,7 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
         Effect.mapError(error => new CodeIntelOptionsInvalid({ message: `code-intel options do not decode: ${error.message}` })),
       )
       const scope = yield* Effect.scope
-      const pool = makeServerPool({ fs, path, spawner, settings, scope })
+      const pool = yield* makeServerPool({ fs, path, spawner, settings, scope })
       const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
 
       const deps = {
