@@ -144,8 +144,16 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '010-thread-folder',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE threads ADD COLUMN folder TEXT`)),
   },
+  {
+    // When each purged thread went: the one fact a purge keeps, so what the thread left behind can be dated from it.
+    id: '012-thread-purges',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE thread_purges (id TEXT PRIMARY KEY, purged_at INTEGER NOT NULL) WITHOUT ROWID`),
+    ),
+  },
 ]
 
+const decodePurges = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ purged_at: Schema.Number })))
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
 const ChainJson = Schema.fromJsonString(Schema.Array(ParticipantRefSchema))
 const PartsJson = Schema.fromJsonString(Schema.Array(MessagePart))
@@ -778,9 +786,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     /**
      * Deletes an archived thread and everything only it held, in one transaction: its messages, its queue rows, its search
      * entries (FTS included) and its lineage links (as a child and as a parent). `purged: false` means it was unknown or
-     * no longer archived: a purge never resurrects or deletes a live thread.
+     * no longer archived: a purge never resurrects or deletes a live thread. Only the purge time stays (`purgedAt`).
      */
-    purge: (thread: string) =>
+    purge: (thread: string, at: number) =>
       Effect.gen(function* () {
         const known = yield* sql`SELECT id FROM threads WHERE id = ${thread}`
         const archived = known.length > 0 && (yield* sql`SELECT id FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL`).length > 0
@@ -793,9 +801,18 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         yield* sql`UPDATE threads SET forked_from = NULL WHERE json_extract(forked_from, '$.threadId') = ${thread}`
         yield* sql`UPDATE threads SET imported_from = NULL WHERE json_extract(imported_from, '$.threadId') = ${thread}`
         yield* sql`DELETE FROM threads WHERE id = ${thread}`
+        yield* sql`INSERT OR REPLACE INTO thread_purges (id, purged_at) VALUES (${thread}, ${at})`
 
         return { purged: true, known: true }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** When a thread was purged, or null when it never was (or was purged before purges were recorded). */
+    purgedAt: (thread: string) =>
+      sql`SELECT purged_at FROM thread_purges WHERE id = ${thread}`.pipe(
+        Effect.flatMap(decodePurges),
+        Effect.map(rows => rows[0]?.purged_at ?? null),
+        Effect.mapError(storageFailure),
+      ),
 
     /**
      * The newest `limit` messages after `after`, newest first: what a bounded `messages.watch` open reads. `listMessages`'

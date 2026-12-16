@@ -57,8 +57,8 @@ export interface LeftoversOptions {
    */
   readonly autoReap?: boolean
   /**
-   * With `autoReap` on, a scratch home or an artifact whose thread was archived at least this many days ago is removed
-   * too: never a pinned or held artifact, nor anything of an open, purged or unreadable thread. Default 7.
+   * With `autoReap` on, a scratch home or an artifact whose thread was archived or purged at least this many days ago is
+   * removed too: never a pinned or held artifact, nor anything of an open or unreadable thread. Default 7.
    */
   readonly autoReapAfterDays?: number
   /**
@@ -548,8 +548,9 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
 
       /**
        * The unattended sweep: the same receipt a person's removal takes, minus the person. Workspaces go as soon as their
-       * owner would remove them; a scratch home or an artifact goes only once the thread it names was archived
-       * `autoReapAfterDays` ago, as `leftovers.ownerGone` dates it, so an open, purged or unreadable thread keeps it.
+       * owner would remove them; a scratch home or an artifact goes only once the thread it names was archived or purged
+       * `autoReapAfterDays` ago, as `leftovers.ownerGone` dates it, so an open or unreadable thread, or one gone at an
+       * unknown time, keeps it.
        * Through the kernel as an automation, so guards and observers see each removal like any call; one log line per
        * sweep carries the counts and ids.
        */

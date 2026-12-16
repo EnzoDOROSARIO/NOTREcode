@@ -168,6 +168,11 @@
           "kind": "unit",
           "file": "plugins/artifacts/test/auto-reap.test.ts",
           "test": "removes nothing with autoReap off, though the same rows are listed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/auto-reap.test.ts",
+          "test": "dates a purged thread from its purge: removes what it left once the grace period passed, keeps it before"
         }
       ]
     },

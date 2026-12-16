@@ -2,9 +2,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
+import { leftoverFailure, leftoversOwnerGone, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
-import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option } from 'effect'
 import type { Artifact, ArtifactStorageFailure } from './contracts.ts'
 import { artifactsList, artifactsRemove } from './contracts.ts'
@@ -38,17 +37,22 @@ interface ArtifactLeftoversDeps {
 }
 
 /**
- * When each thread was archived, for the threads that are: an open thread, a purged one, or one nobody can read (the
- * threads plugin off) is left out, so its artifacts are never listed on its account.
+ * When each thread went away and why, for the threads that did: archived or purged, as `leftovers.ownerGone` dates it. An
+ * open thread, one gone at an unknown time, or one nobody can read (the threads plugin off) is left out, so its
+ * artifacts are never listed on its account.
  */
-const archivedAtOf = Effect.fn('archive dates read')(function* (threads: ReadonlyArray<string>) {
+const goneSinceOf = Effect.fn('thread departures read')(function* (threads: ReadonlyArray<string>) {
   const kernel = yield* Kernel
   const read = yield* Effect.forEach(
     threads,
     thread =>
-      kernel.invoke(threadsGet, { thread }).pipe(
-        Effect.map(found => (found.archivedAt === null ? Option.none<readonly [string, number]>() : Option.some([thread, found.archivedAt] as const))),
-        Effect.orElseSucceed(() => Option.none<readonly [string, number]>()),
+      kernel.invoke(leftoversOwnerGone, { thread, by: null, test: false, pid: null, since: 0 }).pipe(
+        Effect.map(state =>
+          state.state === 'gone' && state.since !== null
+            ? Option.some([thread, { since: state.since, reason: state.reason }] as const)
+            : Option.none<readonly [string, { readonly since: number; readonly reason: string }]>(),
+        ),
+        Effect.orElseSucceed(() => Option.none<readonly [string, { readonly since: number; readonly reason: string }]>()),
       ),
     { concurrency: 4 },
   )
@@ -59,7 +63,7 @@ const archivedAtOf = Effect.fn('archive dates read')(function* (threads: Readonl
 /**
  * The artifacts side of the leftovers seam. An artifact that is not pinned and not kept by a holder is a delete
  * candidate once it is past the `expiresAt` its retention set (`artifacts.prune` would take it too; its own expiry is the
- * grace period), or once its thread was archived `olderThanDays` ago.
+ * grace period), or once its thread was archived or purged `olderThanDays` ago.
  */
 const scanWith = (deps: ArtifactLeftoversDeps) => (criteria: Criteria) =>
   Effect.gen(function* () {
@@ -67,28 +71,28 @@ const scanWith = (deps: ArtifactLeftoversDeps) => (criteria: Criteria) =>
     const cutoff = now - criteria.olderThanDays * dayMillis
     const unpinned = (yield* readAll(null, 0)).filter(artifact => !artifact.pinned)
     const isExpired = (artifact: Artifact) => artifact.expiresAt !== null && artifact.expiresAt <= now
-    const archived = yield* archivedAtOf([...new Set(unpinned.flatMap(artifact => (artifact.thread === null || isExpired(artifact) ? [] : [artifact.thread])))])
-    const archivedAt = (artifact: Artifact) => (artifact.thread === null ? undefined : archived.get(artifact.thread))
+    const departed = yield* goneSinceOf([...new Set(unpinned.flatMap(artifact => (artifact.thread === null || isExpired(artifact) ? [] : [artifact.thread])))])
+    const departureOf = (artifact: Artifact) => (artifact.thread === null ? undefined : departed.get(artifact.thread))
     const candidates = unpinned.filter(artifact => {
       if (isExpired(artifact)) return true
-      const at = archivedAt(artifact)
-      return at !== undefined && at <= cutoff
+      const departure = departureOf(artifact)
+      return departure !== undefined && departure.since <= cutoff
     })
     const held = yield* deps.heldAmong(candidates.map(artifact => artifact.id))
 
     return candidates
       .filter(artifact => !held.has(artifact.id))
       .map((artifact): Leftover => {
-        const at = isExpired(artifact) ? undefined : archivedAt(artifact)
+        const departure = isExpired(artifact) ? undefined : departureOf(artifact)
         return {
           id: `artifact:${artifact.id}`,
           kind: 'artifact',
           title: artifact.name ?? artifact.id,
           detail:
-            at === undefined
+            departure === undefined
               ? `expired at ${new Date(artifact.expiresAt ?? now).toISOString()}; removing deletes its bytes`
-              : `its thread ${artifact.thread ?? ''} was archived on ${new Date(at).toISOString()}; removing deletes its bytes`,
-          since: at ?? artifact.expiresAt,
+              : `${departure.reason}; removing deletes its bytes`,
+          since: departure?.since ?? artifact.expiresAt,
           removable: true,
           blocker: null,
           owner: { thread: artifact.thread, by: artifact.createdBy, test: false, pid: null, since: artifact.createdAt },

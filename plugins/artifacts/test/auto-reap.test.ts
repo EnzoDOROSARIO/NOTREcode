@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin, type LeftoversOptions } from '@notrecode/leftovers'
 import { leftoversList, leftoversOwn } from '@notrecode/leftovers/contracts'
-import { threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Logger, Path, Queue } from 'effect'
 import { TestClock } from 'effect/testing'
 import { artifactsGet, artifactsPut } from '../src/contracts.ts'
@@ -103,6 +103,37 @@ describe('leftovers auto-reap of scratch homes and artifacts', () => {
         })
       }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
     // It boots SQLite for threads and artifacts and migrates both.
+    15_000,
+  )
+
+  it.effect(
+    'dates a purged thread from its purge: removes what it left once the grace period passed, keeps it before',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const early = yield* kernel.invoke(threadsCreate, { title: 'Purged long ago' })
+        const late = yield* kernel.invoke(threadsCreate, { title: 'Purged recently' })
+        const earlyArtifact = yield* kernel.invoke(artifactsPut, { text: 'early output', thread: early.id })
+        const lateArtifact = yield* kernel.invoke(artifactsPut, { text: 'late output', thread: late.id })
+        const earlyScratch = yield* scratchHome(kernel, dir, 'early', early.id)
+        const lateScratch = yield* scratchHome(kernel, dir, 'late', late.id)
+        yield* kernel.invoke(threadsArchive, { thread: early.id })
+        yield* kernel.invoke(threadsArchive, { thread: late.id })
+
+        yield* kernel.invoke(threadsPurge, { threads: [early.id], confirm: true })
+        yield* TestClock.adjust('3 days')
+        yield* kernel.invoke(threadsPurge, { threads: [late.id], confirm: true })
+        yield* TestClock.adjust('5 days')
+        const event = yield* Queue.take(sweeps)
+
+        assert.isFalse(yield* exists(kernel, earlyArtifact.id), 'an artifact of a thread purged 8 days ago goes')
+        assert.isFalse(yield* fs.exists(earlyScratch.root), 'so does its scratch home')
+        assert.isTrue(yield* exists(kernel, lateArtifact.id), 'a thread purged 5 days ago is inside the grace period, though archived 8 days ago')
+        assert.isTrue(yield* fs.exists(lateScratch.root), 'so is its scratch home')
+        assert.deepInclude(event[1], { removed: [`artifact:${earlyArtifact.id}`, earlyScratch.id].toSorted(), refused: [] })
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
   )
 

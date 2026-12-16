@@ -561,8 +561,15 @@ export const makePortableThreadsPlugin = (
                   Effect.catchTag('ThreadNotFound', () => Effect.succeed(Option.none())),
                 )
 
-                if (Option.isNone(thread)) return { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists`, since: null }
+                if (Option.isNone(thread)) {
+                  const purgedAt = yield* store.purgedAt(owner.thread)
+
+                  return purgedAt === null
+                    ? { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists`, since: null }
+                    : { state: 'gone' as const, reason: `thread ${owner.thread} was purged on ${new Date(purgedAt).toISOString()}`, since: purgedAt }
+                }
                 const archivedAt = thread.value.archivedAt
+
                 return archivedAt === null
                   ? { state: 'live' as const, reason: `thread ${owner.thread} is open`, since: null }
                   : { state: 'gone' as const, reason: `thread ${owner.thread} was archived on ${new Date(archivedAt).toISOString()}`, since: archivedAt }
@@ -877,9 +884,13 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               // Sequential on purpose: each purge is one transaction, and a failure names the thread it stopped at.
-              const outcomes = yield* Effect.forEach(input.threads, thread => store.purge(thread).pipe(Effect.map(result => ({ thread, result }))), {
-                concurrency: 1,
-              })
+              const outcomes = yield* Effect.forEach(
+                input.threads,
+                thread => Effect.flatMap(Clock.currentTimeMillis, at => store.purge(thread, at)).pipe(Effect.map(result => ({ thread, result }))),
+                {
+                  concurrency: 1,
+                },
+              )
               const purged = outcomes.filter(outcome => outcome.result.purged).map(outcome => outcome.thread)
               const skipped = outcomes
                 .filter(outcome => !outcome.result.purged)
