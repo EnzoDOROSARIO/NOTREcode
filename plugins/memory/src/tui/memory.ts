@@ -93,7 +93,7 @@ const searchRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   return hits.map(hit => rowOf(hit.note))
 }
 
-/** The archived note by its first line, never its id: Settings › Memory › Archived or `notre memory list --status archived` finds it. */
+/** The archived note by its first line, never its id: the Memory panel’s Archived tab or `notre memory list --status archived` finds it. */
 const archivedText = (output: Schema.Json): string =>
   ScreenSpecs.decode(Archived, output)
     .map(note => `archived: ${firstLine(note.text)}`)
@@ -103,7 +103,7 @@ const archivedText = (output: Schema.Json): string =>
  * The notes this installation keeps: `/memory` lists them, `/` narrows that same list through `memory.search`, `n` writes
  * one and `x` archives one, on a filtered row as on any other. Every key runs an operation the kernel exposes, so the same
  * screen works on a remote connection that offers them; `x` asks before it runs. An archived note leaves search and the
- * digest but is never deleted: `notre memory unarchive <id>` or Settings › Memory › Archived brings it back.
+ * digest but is never deleted: `notre memory unarchive <id>` or the Memory panel’s Archived tab brings it back.
  */
 const memoryScreen: ScreenSpec = {
   id: 'memory',

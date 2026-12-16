@@ -19,7 +19,8 @@ import {
   Unarchive,
 } from '../src/ui/memory.ts'
 import Island, { Memory } from '../src/ui/memory.ts'
-import { memorySettingsSection } from '../src/ui-metadata.ts'
+import { memoryBuiltin } from '../src/builtin.ts'
+import * as memoryUi from '../src/ui-metadata.ts'
 
 /**
  * Memory (`plans/work/ui-parity.md` §4.6): the stored notes (`memory.list`), ranked search (`memory.search`), the note form
@@ -280,12 +281,29 @@ describe('Memory on Effect UI', () => {
   )
 })
 
-describe('Settings › Memory is the memory plugin’s own Settings section', () => {
-  it('is listed by the plugin and drawn by its island', () => {
-    assert.deepInclude(memorySettingsSection, { plugin: 'memory', id: 'memory', group: 'harness' })
-    assert.deepStrictEqual(memorySettingsSection.source, { _tag: 'Island', module: '@notrecode/memory/ui/memory' })
+describe('the Memory panel is the memory plugin’s own panel, and Settings keeps only its configuration', () => {
+  it('is listed by the plugin as a rail panel drawn by its island, and contributes no Settings section of its own', () => {
+    assert.deepInclude(memoryUi.memoryPanel, { _tag: 'PanelKind', plugin: 'memory', id: 'memory', rail: true, opensIn: 'main' })
+    assert.deepStrictEqual(memoryUi.memoryPanel.source, { _tag: 'Island', module: '@notrecode/memory/ui/memory' })
+    assert.deepStrictEqual(Object.keys(memoryUi), ['memoryPanel'], 'the notes browser is no Settings section any more')
     assert.strictEqual(Island.component, Memory)
   })
+
+  it('exposes the memory options as the built-in config, so Settings › Memory lists that form', () => {
+    assert.deepStrictEqual(Object.keys(memoryBuiltin.config.fields), ['search', 'rerank', 'supersedeAdvice', 'redactLiterals'])
+  })
+
+  it.effect('draws the shared panel page: the Memory header above its tabs', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([])
+      s.expect(Locator.attr('data-panel-header', ''))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Memory')))
+        .toExist()
+        .expect(Locator.attr('data-memory-empty', ''))
+        .toExist()
+    }),
+  )
 
   // Writing-plugins rule 7: the Settings dialog and a Settings tab are two instances; each keeps its own read.
   it.effect('two instances keep their own state: a failed read in one leaves the other’s answer alone', () =>

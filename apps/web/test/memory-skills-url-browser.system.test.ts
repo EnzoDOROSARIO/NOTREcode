@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { fill, openPanel, openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Memory and Skills islands keep nothing shareable to themselves: the search over the notes, the search over the
@@ -56,6 +56,13 @@ const reopened = (page: Page, section: string, panel: string) =>
     yield* Effect.promise(() => page.locator(panel).waitFor({ state: 'attached', timeout: 30_000 }))
   })
 
+/** The page after a reload on a panel that stays open: the layout store reopened it, so its island draws it again. */
+const reopenedPanel = (page: Page, selector: string) =>
+  Effect.gen(function* () {
+    yield* connected(page)
+    yield* Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout: 30_000 }))
+  })
+
 const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).click())
 const value = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).inputValue())
 const drawn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
@@ -94,11 +101,10 @@ describe('the Memory and Skills islands put their search and their open item in 
           yield* writeSkill({ home, name: 'beta-reader', description: 'How to read the beta notes.', body: 'Read the beta notes last.' })
           const page = yield* open(desktop)
 
-          yield* openSettings(page, desktop)
-          yield* settingsTab(page, 'Memory')
+          yield* openPanel({ page, kind: 'memory' })
           yield* seeAttached(page, '#memory-panel')
 
-          // One real note through the section's own form, so the search below ranks something the reload must find again.
+          // One real note through the panel's own form, so the search below ranks something the reload must find again.
           yield* fill(page, '#memory-text', 'The release notes live in docs/release-notes.md.')
           yield* click(page, '[data-memory-form] [data-action="add"]')
           yield* seeAttached(page, '[data-note-list]')
@@ -112,7 +118,7 @@ describe('the Memory and Skills islands put their search and their open item in 
           // A note being typed is a draft: it stays out of the URL, and a reload starts the form empty.
           yield* fill(page, '#memory-text', 'a draft that must not come back from a link')
           yield* reload(page)
-          yield* reopened(page, 'Memory', '#memory-panel')
+          yield* reopenedPanel(page, '#memory-panel')
           assert.strictEqual(yield* value(page, '#memory-search'), 'release', 'the reload restored the Memory search')
           // The hits are that search's answer, so they arrive after it: wait on them, then count what came back.
           yield* seeAttached(page, '[data-search-hit]')
@@ -126,12 +132,13 @@ describe('the Memory and Skills islands put their search and their open item in 
           assert.strictEqual(yield* param(page, 'p.memory.q'), 'release', 'Forward returned to the URL that names the search')
           // The section a popstate reopens is the shell's business; the boot that reads the URL is what lands here.
           yield* reload(page)
-          yield* reopened(page, 'Memory', '#memory-panel')
+          yield* reopenedPanel(page, '#memory-panel')
           assert.strictEqual(yield* value(page, '#memory-search'), 'release', 'the Forward reload restored the Memory search')
           yield* seeAttached(page, '[data-search-hit]')
           assert.strictEqual(yield* drawn(page, '[data-search-hit]'), 1, 'and ran that search again')
 
           // Skills: both real folders are listed, and a search narrows the list by name and description.
+          yield* openSettings(page, desktop)
           yield* settingsTab(page, 'Skills')
           yield* seeAttached(page, '#skills-panel')
           yield* seeAttached(page, '[data-skill-list]')

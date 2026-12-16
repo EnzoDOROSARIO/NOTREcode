@@ -5,6 +5,7 @@ import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import {
   fill,
+  openPanel,
   openSession,
   openSettings,
   openThreads,
@@ -620,8 +621,11 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
               yield* detach(page, '[data-skill="imported"]')
             }
 
-            // Memory: `memory.list` first, then the form's `memory.note`, the ranked `memory.search` and Archive.
-            yield* sectionTab(page, 'Memory')
+            // Memory is its own panel: close Settings and open it through the layout's own command.
+            // `memory.list` first, then the form's `memory.note`, the ranked `memory.search` and Archive.
+            yield* pressKey(page, 'Escape')
+            yield* openPanel({ page, kind: 'memory' })
+            yield* attach(page, '#memory-panel')
             yield* attach(page, '[data-memory-empty]')
             if (phone(viewport)) yield* Effect.forEach(memoryActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* shoot('memory-01-empty')
@@ -657,8 +661,9 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             yield* clickSelector(page, '[data-view-tab="notes"]')
             yield* attach(page, '[data-memory-empty]')
 
-            // Instructions: `runtime.info`'s project, then `instructions.resolve` in it, outermost first.
-            yield* sectionTab(page, 'Instructions')
+            // Instructions: `runtime.info`'s project, then `instructions.resolve` in it, outermost first. The dialog
+            // closed for the Memory panel, so this section opens the dialog again.
+            yield* openSection(page, viewport, 'Instructions')
             yield* attach(page, '[data-instruction-list]')
             yield* read(page, '[data-instruction="1"]', 'global')
             yield* read(page, '[data-instruction="2"]', 'project')

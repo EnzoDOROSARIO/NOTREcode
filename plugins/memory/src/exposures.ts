@@ -46,7 +46,7 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [
         'proposal {id}: {title} ({source}), {items|count} change(s) waiting for review',
         { each: 'items', lines: ['  {id}\t{action}\t{reason}'] },
-        { status: 'Review it in Settings › Memory › Review, or `notre memory apply {id} --yes` (or `--items <id>` for one).' },
+        { status: 'Review it in the Memory panel’s Review tab, or `notre memory apply {id} --yes` (or `--items <id>` for one).' },
       ],
     },
   },

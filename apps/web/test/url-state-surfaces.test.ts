@@ -341,16 +341,16 @@ const team = (): Surface => {
   }
 }
 
-/** Settings › Memory: the search over the notes. */
+/** The Memory panel: the search over the notes. */
 const memory = (): Surface => {
   let choose = () => {}
   let readUrl = () => {}
   let chosen = () => ''
   return {
-    surface: 'Settings › Memory',
+    surface: 'the Memory panel',
     key: 'p.memory.q',
     pick: 'release notes',
-    placement: { _tag: 'section', value: 'plugin:memory' },
+    placement: { _tag: 'page' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(MemoryNoDeps, {})

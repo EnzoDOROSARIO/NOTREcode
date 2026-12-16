@@ -131,7 +131,7 @@
     {
       "id": "review",
       "title": "Review proposed memory changes before any is made",
-      "summary": "Suggest clean-up (`memory.clean`) and agents' passes (`memory.propose`) store a proposal and change no note; Settings › Memory › Review shows each item as a removed and an added line with its reason, and Apply or Skip one item or all of them. Only a person applies; an item whose note changed since is left alone; dropped and replaced notes are archived, never deleted. `notre memory proposals`, `notre memory apply <proposal> --yes`.",
+      "summary": "Suggest clean-up (`memory.clean`) and agents' passes (`memory.propose`) store a proposal and change no note; the Memory panel’s Review tab shows each item as a removed and an added line with its reason, and Apply or Skip one item or all of them. Only a person applies; an item whose note changed since is left alone; dropped and replaced notes are archived, never deleted. `notre memory proposals`, `notre memory apply <proposal> --yes`.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["memory.propose", "memory.clean", "memory.proposals", "memory.apply", "memory.dismiss"],
       "proof": [

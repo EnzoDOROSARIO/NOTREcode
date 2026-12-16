@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { openSession, openSettings, platform, seeGone, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openPanel, openSession, platform, seeGone, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner ask 2026-12-07 (r66): a memory clean-up never acts on its own. On the real app, Suggest clean-up stores a
@@ -59,8 +59,7 @@ describe('Settings › Memory reviews every change before it happens (r66)', () 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* Effect.forEach(notes, note => call(page, 'memory.note', note), { discard: true })
-            yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Memory')
+            yield* openPanel({ page, kind: 'memory' })
             yield* seeFirst(page, '[data-note-list] [data-note]')
             yield* paths.shoot(page, `${dir}/${viewport.name}-01-notes.png`)
 

@@ -2,7 +2,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { entries as catalogRows } from './exposures.ts'
-import { memorySettingsSection } from './ui-metadata.ts'
+import { memoryPanel } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { principalOf } from '@notrecode/kernel/delegation'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
@@ -39,34 +39,12 @@ import {
 import { cleanChanges } from './review.ts'
 import { redactText } from '@notrecode/runtime-contracts/text'
 import { MemoryScoring } from './scoring.ts'
+import type { MemoryOptions } from './settings.ts'
 import { makeStore, migrations, prepareFullTextSearch } from './store.ts'
 import { Utf8 } from './utf8.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
-export interface MemoryOptions {
-  /**
-   * `auto` (default) indexes notes with SQLite FTS5 when the build has it and falls back to LIKE + simple scoring;
-   * `like` always takes the fallback, which tests use to prove both paths behave the same way.
-   */
-  readonly search?: 'auto' | 'like'
-  /**
-   * `off` (default) returns the retrieval order. `decide` asks a judge — the `decide.ask` seam, by operation id — whether
-   * each of the top hits is relevant to the query, and puts the ones it passed first. A hit the judge abstains on keeps
-   * retrieval order, and nothing is ever dropped. It spends one judge call per hit per search, so it stays off until a
-   * measurement shows it pays.
-   */
-  readonly rerank?: 'off' | 'decide'
-  /**
-   * `off` (default) saves a note and suggests nothing. `decide` asks a judge — the same `decide.ask` seam, by operation
-   * id — whether the new note contradicts and replaces each of the three closest older notes, and records the ones it
-   * named as `supersedes` on the new note; `memory.list` and `memory.search` show them. Nothing is ever deleted for the
-   * user: a person archives an old note or applies a proposal. It spends up to three judge calls per note saved, so it
-   * stays off until a measurement shows it pays.
-   */
-  readonly supersedeAdvice?: 'off' | 'decide'
-  /** Extra literal secrets to redact on top of the ported credential shapes; short literals are ignored. */
-  readonly redactLiterals?: ReadonlyArray<string>
-}
+export type { MemoryOptions } from './settings.ts'
 
 const defaultLimit = 10
 const defaultListLimit = 50
@@ -324,13 +302,13 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
             { id: 'rerank', operation: 'memory.search', question: 'Is this note relevant to the search?', active: options.rerank === 'decide' },
           ],
         }),
-        // The memory tools' timeline rows: the note it filed, the search it ran; and Settings › Memory.
+        // The memory tools' timeline rows: the note it filed, the search it ran; and the Memory panel.
         contributeUi({
           plugin: 'memory',
           entries: [
             { _tag: 'ToolView', plugin: 'memory', id: 'memory.view.memory.note', tool: 'memory.note', label: 'Remember', summary: ['{input.text}'] },
             { _tag: 'ToolView', plugin: 'memory', id: 'memory.view.memory.search', tool: 'memory.search', label: 'Recall', summary: ['{input.query}'] },
-            memorySettingsSection,
+            memoryPanel,
           ],
         }),
         contribute(memoryNote).impl({
@@ -449,7 +427,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
 
               return {
                 proposal,
-                hint: `Review the ${changes.length} suggested change(s) in Settings › Memory › Review, or \`notre memory apply ${proposal.id} --yes\`.`,
+                hint: `Review the ${changes.length} suggested change(s) in the Memory panel’s Review tab, or \`notre memory apply ${proposal.id} --yes\`.`,
               }
             }),
         }),
@@ -477,7 +455,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 return yield* Effect.fail(
                   new MemoryApplyRefused({
                     message: `${principal.kind} ${principal.id} may not apply a memory proposal: only a person applies one`,
-                    hint: 'Ask the person to review it in Settings › Memory › Review, or to run `notre memory apply <proposal> --yes`.',
+                    hint: 'Ask the person to review it in the Memory panel’s Review tab, or to run `notre memory apply <proposal> --yes`.',
                   }),
                 )
               const now = yield* Clock.currentTimeMillis

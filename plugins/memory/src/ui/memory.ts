@@ -26,27 +26,28 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { type WordRun, wordDiff } from './word-diff.ts'
 
 /**
- * The Memory section (`plans/work/ui-parity.md` §4.6): three tabs. Notes: the active notes newest first (`memory.list`), a
+ * The Memory panel (`plans/work/ui-parity.md` §4.6): three tabs. Notes: the active notes newest first (`memory.list`), a
  * ranked search (`memory.search`), the note form (`memory.note`) and Archive with Undo (`memory.archive`, Gmail's archive:
  * reversible, so no confirmation). Archived: the archived notes, still searchable, each with Unarchive. Review: the stored
  * proposals (`memory.proposals`) as GitHub suggested changes, a removed and an added line per item with its reason, applied
  * one by one or all at once (`memory.apply`) or skipped (`memory.dismiss`); Suggest clean-up runs `memory.clean`, which
- * only proposes. Nothing here deletes a note. An Effect UI island opened as a Settings tab.
+ * only proposes. Nothing here deletes a note. An Effect UI island opened as the Memory panel.
  */
 
-/** The notes one read asks for: newest first, bounded by what a settings list can show without its own paging. */
+/** The notes one read asks for: newest first, bounded by what a panel list can show without its own paging. */
 const listLimit = 50
 
 export const memoryViews = ['notes', 'archived', 'review'] as const
 export const MemoryView = Schema.Literals(memoryViews)
 export type MemoryView = typeof MemoryView.Type
 
-/** Settings › Memory's own URL state (`p.memory.q`, `p.memory.view`): the search and the tab a link carries. */
+/** The Memory panel's own URL state (`p.memory.q`, `p.memory.view`): the search and the tab a link carries. */
 export const memoryUrl = PanelUrl.make({ plugin: 'memory', fields: { q: Schema.String, view: Schema.String }, defaults: { q: '', view: 'notes' } })
 
 const viewOf = (value: string): MemoryView => memoryViews.find(view => view === value) ?? 'notes'
@@ -1037,9 +1038,12 @@ export const MemoryNoDeps = MemoryDef.make({
     ]
     return h.section
       .attr('id', 'memory-panel')
+      .attr('data-panel-page', '')
+      .attr('aria-label', 'Memory')
       .attr('aria-busy', String(model.busy))
-      .class(classes(styles.panel, phoneTargets))
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'Memory' }),
         // Suggest clean-up sits on the tab row while proposals are listed, so the first card starts right under it.
         h.div.class(styles.tabRow).children(tablist),
         model.error === '' ? [] : h.p.attrs({ id: 'memory-error', role: 'alert' }).class(inlineError).children(model.error),
