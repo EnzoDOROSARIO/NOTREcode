@@ -95,8 +95,8 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
       lines: [
         '{id}\t{description}{isDefault|yes:\t(default)}',
         'model     {model|default:(no model)}',
-        // An agent with no configured cap prints no step line (owner decision 2026-12-06: unset means no cap).
-        'approvals {approvalMode}[[ · max {maxSteps} steps]]',
+        // An agent with no configured cap says so instead of hiding the line (owner decision 2026-12-06: unset means no cap).
+        'approvals {approvalMode} · maxSteps {maxSteps|default:no cap}',
         'system    {systemPrompt}',
         { each: 'tools', lines: ['tool      {operationId} ({toolName}){available|no: — not loaded}'] },
       ],
