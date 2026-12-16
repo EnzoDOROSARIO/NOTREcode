@@ -147,7 +147,7 @@
     "apps/web/test/panel-single.system.test.ts": 1,
     "apps/web/test/panels-look.system.test.ts": 1,
     "apps/web/test/panels-r28.system.test.ts": 1,
-    "apps/web/test/phone-drawer.system.test.ts": 1,
+    "apps/web/test/phone-drawer.system.test.ts": 2,
     "apps/web/test/phone-landing.system.test.ts": 1,
     "apps/web/test/phone-plugins.system.test.ts": 1,
     "apps/web/test/phone-switcher-edges.system.test.ts": 1,
