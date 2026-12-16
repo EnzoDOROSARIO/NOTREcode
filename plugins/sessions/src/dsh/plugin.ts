@@ -15,6 +15,7 @@ import {
   threadsGet,
   ThreadsStorageFailure,
 } from '@notrecode/threads/contracts'
+import { threadsSee, threadsSeen } from '@notrecode/threads/seen'
 import { Deferred, Duration, Effect, FileSystem, Option, Path, Ref, Schema, Semaphore, Stream } from 'effect'
 import {
   DshLiveDisabled,
@@ -480,6 +481,24 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
             Option.match(sessionOf(input.thread), {
               onNone: () => next(input),
               onSome: session => watchLog(input.thread, session, input),
+            }),
+        }),
+        contribute(threadsSeen).around({
+          name: 'dsh-sessions',
+          band: 'transport',
+          wrap: next => input =>
+            Option.match(sessionOf(input.thread), {
+              onNone: () => next(input),
+              onSome: () => Effect.succeed({ thread: input.thread, seq: 0, at: null }),
+            }),
+        }),
+        contribute(threadsSee).around({
+          name: 'dsh-sessions',
+          band: 'transport',
+          wrap: next => input =>
+            Option.match(sessionOf(input.thread), {
+              onNone: () => next(input),
+              onSome: () => Effect.succeed({ thread: input.thread, seq: input.seq, at: null }),
             }),
         }),
       ]

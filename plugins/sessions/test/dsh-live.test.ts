@@ -7,6 +7,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { type Message, type MessagesEvent, messagesList, messagesWatch, threadsGet } from '@notrecode/threads/contracts'
+import { threadsSee, threadsSeen } from '@notrecode/threads/seen'
 import { Effect, Exit, FileSystem, Path, Queue, type Scope, Stream } from 'effect'
 import { type DshSession, sessionsDshGet, sessionsDshList, sessionsDshWatch } from '../src/contracts.ts'
 import { zstdFrames } from '../src/dsh/frames.ts'
@@ -130,6 +131,17 @@ describe('DSH sessions as read-only threads', () => {
         assert.isNull(older.next)
         const escape = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'dsh:../../etc/passwd' }))
         assert.strictEqual(escape._tag, 'ThreadNotFound')
+      }),
+    ),
+  )
+
+  it.effect('answers threads.seen and threads.see for a read-only DSH thread so its view stops retrying ThreadNotFound', () =>
+    withDsh(({ kernel }) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* kernel.invoke(threadsSeen, { thread }), { thread, seq: 0, at: null })
+        assert.deepStrictEqual(yield* kernel.invoke(threadsSee, { thread, seq: 8 }), { thread, seq: 8, at: null })
+        const missing = yield* Effect.flip(kernel.invoke(threadsSee, { thread: 'missing-thread', seq: 1 }))
+        assert.strictEqual(missing._tag, 'ThreadNotFound', 'a thread that is neither DSH nor local still fails')
       }),
     ),
   )

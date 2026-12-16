@@ -115,6 +115,7 @@
     "extends": [
       "./facts",
       "./projects",
+      "./seen",
       "./thread-sections"
     ],
     "cli": [
