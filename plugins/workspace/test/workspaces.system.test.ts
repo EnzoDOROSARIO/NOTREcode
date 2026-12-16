@@ -11,6 +11,7 @@ import {
   workspacesList,
   workspacesRemove,
   workspacesSnapshot,
+  workspacesStack,
   workspacesStatus,
 } from '../src/contracts.ts'
 import { asThread, autoWorkspaceKernel, executable, initRepo, installationRoot, services, testGit, workspaceKernel } from './harness.ts'
@@ -364,6 +365,37 @@ describe.concurrent('jj thread workspaces', () => {
           ['feat: c', 'feat: b', 'feat: a', 'base'],
           'the copies are not landed a second time',
         )
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
+    "stack lands threads whose repository makes other workspaces' working copies immutable",
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* jj.text(['config', 'set', '--repo', 'revset-aliases."immutable_heads()"', 'builtin_immutable_heads() | (working_copies() ~ @)'], { cwd: root })
+        const snapshots = yield* Effect.forEach(
+          ['s1', 's2'],
+          thread =>
+            Effect.gen(function* () {
+              const workspace = yield* kernel.invoke(workspacesCreate, { thread, project: root })
+              yield* fs.writeFileString(path.join(workspace.path, `${thread}.txt`), `${thread}\n`)
+              return yield* kernel.invoke(workspacesSnapshot, { thread, message: `feat: ${thread}` })
+            }),
+          { concurrency: 1 },
+        )
+
+        const stacked = yield* kernel.invoke(workspacesStack, { bookmark: 'stack/immutable', units: [{ thread: 's1' }, { thread: 's2' }] })
+        assert.deepStrictEqual(
+          stacked.units.map(unit => unit.conflicts.length),
+          [0, 0],
+        )
+        assert.strictEqual(stacked.topChangeId, snapshots[1]?.changeId)
+        assert.strictEqual(yield* jj.changeId('stack/immutable-', { cwd: root }), snapshots[0]?.changeId)
       }).pipe(Effect.provide(services)),
     45_000,
   )

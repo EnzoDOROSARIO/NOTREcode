@@ -1436,11 +1436,15 @@ export const workspaceContributions = ({
           const anchor = (index: number) => `(${units[index]?.unit.from ?? repo.base})`
           // Everything back onto the base first, so a stack is idempotent whatever a previous run or a bisection left.
           // Last unit first, each range its own revisions: the rewrites below and the flattening never touch two units.
-          // A unit whose pinned source moved is left untouched, here and below.
+          // A unit whose pinned source moved is left untouched, here and below. Each rebase runs in the unit's own workspace,
+          // as integrate's does: from the project its `@` is another workspace's working copy, which a repository's
+          // `immutable_heads()` may protect.
           const flattenable = heads.flatMap((current, position) => (current.sourceChanged ? [] : [position]))
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each unit must leave the stack before the next one is read
           for (const index of flattenable.toReversed())
-            yield* jj.text(['rebase', '-r', `${anchor(index)}..(${heads[index]?.head ?? repo.base})`, '-d', repo.base], { cwd: repo.project })
+            yield* jj.text(['rebase', '-r', `${anchor(index)}..(${heads[index]?.head ?? repo.base})`, '-d', repo.base], {
+              cwd: units[index]?.repo.path ?? repo.project,
+            })
           const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project, ignoreWorkingCopy: true }))
             .split('\n')
             .map(line => line.trim())
@@ -1495,7 +1499,7 @@ export const workspaceContributions = ({
             const originals = (yield* repairConfigured)
               ? yield* conflictSources({ cwd: repo.project, side: tip.changeId, other: destination })
               : new Map<string, OriginalBytes>()
-            yield* jj.text(['rebase', '-s', `roots((${repo.base})..(${current.head}))`, '-d', destination], { cwd: repo.project })
+            yield* jj.text(['rebase', '-s', `roots((${repo.base})..(${current.head}))`, '-d', destination], { cwd: entry.repo.path })
             yield* jj.text(['workspace', 'update-stale'], { cwd: entry.repo.path })
             let conflicts = yield* jj.log(`conflicts() & ((${repo.base})..(${current.head}))`, { cwd: repo.project })
             if (
@@ -1516,7 +1520,7 @@ export const workspaceContributions = ({
             }
             if (conflicts.length > 0) {
               // Out of the batch: back onto the base, where its own landing reports the conflict it would meet.
-              yield* jj.text(['rebase', '-s', `roots((${repo.base})..(${current.head}))`, '-d', repo.base], { cwd: repo.project })
+              yield* jj.text(['rebase', '-s', `roots((${repo.base})..(${current.head}))`, '-d', repo.base], { cwd: entry.repo.path })
               yield* jj.text(['workspace', 'update-stale'], { cwd: entry.repo.path })
               stacked.push({ thread: entry.workspace.thread, changeId: current.head, commitId: tip.commitId, revisions, conflicts, upToDate: false })
               continue
