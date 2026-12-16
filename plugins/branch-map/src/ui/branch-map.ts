@@ -36,13 +36,15 @@ const Range = Schema.Literals(['any', '24h', '7d', '30d'])
 /** The panel's address: a link, a reload and Back land on the same orientation, branch and search. Two panels keep their own. */
 export const branchMapUrl = PanelUrl.make({
   plugin: 'branch-map',
-  fields: { orientation: Schema.String, branch: Schema.String, search: Schema.String, lane: Schema.String, range: Schema.String },
-  defaults: { orientation: 'landscape', branch: '', search: '', lane: 'all', range: 'any' },
+  fields: { orientation: Schema.String, branch: Schema.String, search: Schema.String, lane: Schema.String, range: Schema.String, view: Schema.String },
+  defaults: { orientation: 'landscape', branch: '', search: '', lane: 'all', range: 'any', view: '' },
 })
 
 const orientationOf = (value: string): typeof Orientation.Type => (value === 'portrait' ? 'portrait' : 'landscape')
 const laneOf = (value: string): FinderLane => finderLanes.find(lane => lane === value) ?? 'all'
 const rangeOf = (value: string): FinderRange => finderRanges.find(range => range.id === value)?.id ?? 'any'
+
+const OffScreenCounts = Schema.Struct({ question: Schema.Number, conflict: Schema.Number, landing: Schema.Number, working: Schema.Number })
 
 const Request = Schema.Struct({ kind: Schema.Literals(['none', 'focus', 'fit', 'zoomIn', 'zoomOut']), id: Schema.String, nonce: Schema.Number })
 
@@ -53,10 +55,14 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   Changed: {},
   ClickedRetry: {},
   /** The panel opened, or Back and Forward moved the address: these are the choices it names now. */
-  ReadUrl: { orientation: Schema.String, branch: Schema.String, search: Schema.String, lane: Schema.String, range: Schema.String },
+  ReadUrl: { orientation: Schema.String, branch: Schema.String, search: Schema.String, lane: Schema.String, range: Schema.String, view: Schema.String },
   /** The canvas picked a branch (click, Enter, N), or `''` to close the drawer. */
   Selected: { id: Schema.String },
   Zoomed: { percent: Schema.Number },
+  /** A person moved the map by hand: where to reopen it. */
+  Moved: { view: Schema.String },
+  /** How many live branches of each state the canvas leaves off screen. */
+  OffScreen: { counts: OffScreenCounts },
   OpenedConversation: { id: Schema.String },
   ClickedCount: { state: Schema.String },
   ClickedZoom: { kind: Schema.Literals(['fit', 'zoomIn', 'zoomOut']) },
@@ -106,6 +112,7 @@ const CanvasArgs = Schema.Struct({
   selected: Schema.String,
   filter: Schema.String,
   request: Request,
+  saved: Schema.String,
 })
 
 /** The canvas, while its host is on the page: it follows the args the view gives it and reports what a person did. */
@@ -128,6 +135,8 @@ const messageOf = (event: CanvasEvent): BranchMapMessage =>
   Match.valueTags(event, {
     Selected: selected => BranchMapMessage.Selected({ id: selected.id }),
     Zoomed: zoomed => BranchMapMessage.Zoomed({ percent: zoomed.percent }),
+    Moved: moved => BranchMapMessage.Moved({ view: moved.view }),
+    OffScreen: off => BranchMapMessage.OffScreen({ counts: off.counts }),
     OpenedConversation: opened => BranchMapMessage.OpenedConversation({ id: opened.id }),
     OpenedFinder: () => BranchMapMessage.OpenedFinder(),
     Focused: () => BranchMapMessage.Ignored(),
@@ -157,6 +166,8 @@ const BranchMapModel = Schema.Struct({
   filter: Schema.String,
   zoom: Schema.Number,
   request: Request,
+  view: Schema.String,
+  offScreen: OffScreenCounts,
   legend: Schema.Boolean,
   finder: Schema.Boolean,
   search: Schema.String,
@@ -200,6 +211,7 @@ const styles = {
   }),
   countNumber: css.class({ fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums' }),
   countLabel: css.class({ color: 'fg-muted', phone: { display: 'none' }, paneNarrow: { display: 'none' } }),
+  countOff: css.class({ color: 'fg-subtle', phone: { display: 'none' }, paneNarrow: { display: 'none' } }),
   dot: css.class({ display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round' }),
   spacer: css.class({ flex: '1 1 auto' }),
   zoom: css.class({ minWidth: '44px', textAlign: 'center', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
@@ -372,6 +384,9 @@ const BranchMapDef = Html.component({ name: 'BranchMap', model: BranchMapModel, 
 
 const counted: ReadonlyArray<BranchState> = ['question', 'conflict', 'landing', 'working']
 
+const offScreenOf = (model: BranchMapModel, state: BranchState): number =>
+  state === 'question' || state === 'conflict' || state === 'landing' || state === 'working' ? model.offScreen[state] : 0
+
 const branchesOf = (model: BranchMapModel): ReadonlyArray<Branch> => model.snapshot?.branches ?? []
 
 /** The finder's hits for this model, flat in the order they are drawn, with their groups. */
@@ -432,6 +447,12 @@ const bar = BranchMapDef.fragment((h, model: BranchMapModel) => {
               dot(h, state),
               h.b.class(styles.countNumber).children(model.snapshot === null ? '?' : String(branches.filter(branch => branch.state === state).length)),
               h.span.class(styles.countLabel).children(stateLabels[state]),
+              offScreenOf(model, state) > 0
+                ? h.span
+                    .attr('data-branch-count-off', state)
+                    .class(styles.countOff)
+                    .children(`(${offScreenOf(model, state)} off-screen)`)
+                : [],
             ),
         ),
       ),
@@ -733,6 +754,8 @@ export const BranchMapNoDeps = BranchMapDef.make({
       filter: '',
       zoom: 100,
       request: { kind: 'none', id: '', nonce: 0 },
+      view: '',
+      offScreen: { question: 0, conflict: 0, landing: 0, working: 0 },
       legend: false,
       finder: false,
       search: '',
@@ -752,10 +775,13 @@ export const BranchMapNoDeps = BranchMapDef.make({
         search: values.search,
         lane: laneOf(values.lane),
         range: rangeOf(values.range),
+        view: values.view,
         finder: values.search !== '' || $.model.finder,
       }).run(load),
     Selected: ($, { id }) => $.evolve({ selected: id }).run(branchMapUrl.save({ branch: id })),
     Zoomed: ($, { percent }) => $.evolve({ zoom: percent }),
+    Moved: ($, { view }) => $.evolve({ view }).run(branchMapUrl.save({ view }, 'replace')),
+    OffScreen: ($, { counts }) => $.evolve({ offScreen: counts }),
     OpenedConversation: ($, { id }) => {
       const thread = branchesOf($.model).find(branch => branch.id === id)?.thread
       return thread == null ? $ : $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread.id, title: thread.title } }))
@@ -853,6 +879,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
                   selected: model.selected,
                   filter: model.filter,
                   request: model.request,
+                  saved: model.view,
                 }).pipe(Mount.map(messageOf)),
               ),
             selected === undefined ? [] : drawer(h, model, selected),

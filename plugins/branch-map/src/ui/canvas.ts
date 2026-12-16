@@ -3,7 +3,6 @@ import { type Obstacle, placeLabels, type Tip, unitVector } from '../labels.ts'
 import {
   type Camera,
   centerOn,
-  firstView,
   frame,
   type Layout,
   layoutBranches,
@@ -17,6 +16,7 @@ import {
   zoomAt,
 } from '../layout.ts'
 import { describeBranch, lineage, nextWaiting, shortAge, spatialNext, stackNext } from '../navigation.ts'
+import { decodeView, type Edge, type EdgeChip, edgeChips, encodeView, openingView, repoKey, restoredView, type ViewBranch } from '../opening.ts'
 import { stateColors, trunkColor } from './states.ts'
 
 /**
@@ -37,6 +37,8 @@ export interface CanvasInput {
   readonly filter: string
   /** A one-shot ask: fly to a branch, fit, or zoom; a new `nonce` repeats it. */
   readonly request: { readonly kind: 'none' | 'focus' | 'fit' | 'zoomIn' | 'zoomOut'; readonly id: string; readonly nonce: number }
+  /** The view a person last left this panel on (`encodeView`), `''` for none: reopened when `restoredView` allows. */
+  readonly saved: string
 }
 
 export type CanvasEvent =
@@ -45,6 +47,17 @@ export type CanvasEvent =
   | { readonly _tag: 'Zoomed'; readonly percent: number }
   | { readonly _tag: 'OpenedConversation'; readonly id: string }
   | { readonly _tag: 'OpenedFinder' }
+  /** A person moved the camera by hand: the view to reopen on (`encodeView`). */
+  | { readonly _tag: 'Moved'; readonly view: string }
+  /** How many live branches of each state lie off screen. */
+  | { readonly _tag: 'OffScreen'; readonly counts: OffScreenCounts }
+
+interface OffScreenCounts {
+  readonly question: number
+  readonly conflict: number
+  readonly landing: number
+  readonly working: number
+}
 
 const svgNs = 'http://www.w3.org/2000/svg'
 let instances = 0
@@ -68,6 +81,15 @@ const rayOpacity = (input: { readonly dimmed: boolean; readonly isLive: boolean;
 
 const byStateKey = (state: string): Branch['state'] | undefined =>
   state === 'question' || state === 'conflict' || state === 'landing' || state === 'working' || state === 'idle' || state === 'landed' ? state : undefined
+
+const chipWords = { question: 'waiting', conflict: 'conflicted', landing: 'landing', working: 'working', idle: 'idle', landed: 'landed' } as const
+const edgeArrows = { left: '◀', right: '▶', top: '▲', bottom: '▼' } as const satisfies Record<Edge, string>
+const edgePlaces = {
+  left: { left: '8px', top: '50%', transform: 'translateY(-50%)', flexDirection: 'column', alignItems: 'flex-start' },
+  right: { right: '8px', top: '50%', transform: 'translateY(-50%)', flexDirection: 'column', alignItems: 'flex-end' },
+  top: { top: '8px', left: '50%', transform: 'translateX(-50%)', flexDirection: 'row' },
+  bottom: { bottom: '8px', left: '50%', transform: 'translateX(-50%)', flexDirection: 'row' },
+} as const satisfies Record<Edge, Partial<CSSStyleDeclaration>>
 
 const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
@@ -134,9 +156,18 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     Object.assign(hidden.style, { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' })
   viewport.setAttribute('aria-owns', tree.id)
   viewport.append(svg, mini)
-  host.append(viewport, live, tree)
+  const chipLayers = new Map<Edge, HTMLDivElement>(
+    (['left', 'right', 'top', 'bottom'] as const).map(edge => {
+      const layer = document.createElement('div')
+      layer.dataset['branchMapChips'] = edge
+      Object.assign(layer.style, { position: 'absolute', display: 'flex', gap: '6px', pointerEvents: 'none', ...edgePlaces[edge] })
+      return [edge, layer]
+    }),
+  )
+  host.append(viewport, ...chipLayers.values(), live, tree)
 
   const size = () => ({ width: viewport.clientWidth, height: viewport.clientHeight })
+  const viewBranches = (): ReadonlyArray<ViewBranch> => branches.map(branch => ({ id: branch.id, state: branch.state, activity: branch.tipAt }))
   const screenOf = (point: Point) => toScreen(input.orientation, camera, point)
   const now = () => input.snapshot?.readAt ?? 0
 
@@ -176,8 +207,81 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     return segment === undefined ? undefined : [(segment.x0 + segment.x1) / 2, (segment.y0 + segment.y1) / 2]
   }
 
-  /** Open on the newest work at a readable zoom, main placed so the live side has room. */
   const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds))
+
+  /** The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. */
+  const place = () => {
+    if (layout === null || viewport.clientWidth === 0) return
+    const root = input.snapshot?.root ?? ''
+    camera =
+      restoredView({ saved: decodeView(input.saved), root, orientation: input.orientation, now: now(), branches: viewBranches() }) ??
+      openingView({ layout, orientation: input.orientation, viewport: size(), branches: viewBranches() }).camera
+    placed = true
+  }
+
+  let movedTimer: ReturnType<typeof setTimeout> | undefined
+  /** A person moved the camera: say where, once they stop, so the panel reopens there. */
+  const movedByHand = () => {
+    clearTimeout(movedTimer)
+    movedTimer = setTimeout(() => {
+      const root = input.snapshot?.root
+      if (root === undefined) return
+      emit({ _tag: 'Moved', view: encodeView({ camera, at: now(), orientation: input.orientation, repo: repoKey(root) }) })
+    }, 500)
+  }
+
+  let chipKey = ''
+  let countsKey = ''
+  const flyToChip = (chip: EdgeChip) => {
+    const middle = middleOf(chip.ids[0] ?? '')
+    if (middle === undefined) return
+    flyTo(centerOn(input.orientation, size(), middle, Math.min(0.9, Math.max(0.6, camera.k))))
+    movedByHand()
+  }
+  /** The live work off screen, pinned to the edge it lies past; rebuilt only when what it says changes. */
+  const drawChips = () => {
+    const chips = layout === null ? [] : edgeChips({ layout, orientation: input.orientation, camera, viewport: size(), branches: viewBranches() })
+    const counts = { question: 0, conflict: 0, landing: 0, working: 0 }
+    for (const chip of chips)
+      for (const id of chip.ids) {
+        const state = byId.get(id)?.state
+        if (state === 'question' || state === 'conflict' || state === 'landing' || state === 'working') counts[state] += 1
+      }
+    const nextCounts = JSON.stringify(counts)
+    if (nextCounts !== countsKey) {
+      countsKey = nextCounts
+      emit({ _tag: 'OffScreen', counts })
+    }
+    const nextKey = chips.map(chip => `${chip.edge}${chip.state}${chip.count}${shortAge(chip.newest, now())}`).join('|')
+    if (nextKey === chipKey) return
+    chipKey = nextKey
+    for (const [edge, layer] of chipLayers)
+      layer.replaceChildren(
+        ...chips
+          .filter(chip => chip.edge === edge)
+          .map(chip => {
+            const button = document.createElement('button')
+            button.type = 'button'
+            button.dataset['branchMapChip'] = `${edge}:${chip.state ?? 'more'}`
+            const words = chip.state === null ? `+${chip.count}` : `${chip.count} ${chipWords[chip.state]} · ${shortAge(chip.newest, now())}`
+            button.textContent = `${edgeArrows[edge]} ${words}`
+            button.setAttribute('aria-label', `${words}, off screen; fly there`)
+            Object.assign(button.style, {
+              pointerEvents: 'auto',
+              font: '600 12px var(--notre-font-sans)',
+              padding: '3px 9px',
+              borderRadius: 'var(--notre-radius-md, 6px)',
+              border: `1px solid ${chip.state === null ? 'var(--notre-color-border)' : stateColors[chip.state]}`,
+              background: 'var(--notre-color-bg-raised)',
+              color: 'var(--notre-color-fg)',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            })
+            button.addEventListener('click', () => flyToChip(chip))
+            return button
+          }),
+      )
+  }
 
   const keepInView = (id: string) => {
     const segment = layout?.segments.get(id)
@@ -280,6 +384,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   const draw = () => {
     if (layout === null) {
       screen.innerHTML = ''
+      drawChips()
       return
     }
     const [ra, rb] = orient(input.orientation, [1, 0])
@@ -437,6 +542,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
     screen.innerHTML = out.join('')
     drawMinimap()
+    drawChips()
   }
 
   // ----------------------------------------------------------------------------------------------- the minimap
@@ -558,6 +664,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     if (request.kind === 'zoomIn' || request.kind === 'zoomOut') {
       const { width, height } = size()
       camera = zoomAt(camera, [width / 2, height / 2], request.kind === 'zoomIn' ? 1.4 : 1 / 1.4)
+      movedByHand()
       schedule()
     }
     if (request.kind === 'focus' && byId.has(request.id)) {
@@ -578,15 +685,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const reoriented = previous.orientation !== next.orientation
     sizeMinimap()
     if (previous.snapshot !== next.snapshot || reoriented) relayout()
-    if ((!placed || reoriented) && layout !== null && viewport.clientWidth > 0) {
-      camera = firstView({
-        layout,
-        orientation: input.orientation,
-        viewport: size(),
-        live: new Set((input.snapshot?.branches ?? []).filter(branch => liveStates.has(branch.state)).map(branch => branch.id)),
-      })
-      placed = true
-    }
+    if (!placed || reoriented) place()
     if (next.request.nonce !== previous.request.nonce) handleRequest(next.request)
     schedule()
   }
@@ -611,6 +710,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       const box = viewport.getBoundingClientRect()
       if (event.ctrlKey || event.metaKey) camera = zoomAt(camera, [event.clientX - box.left, event.clientY - box.top], Math.exp(-event.deltaY * 0.0105))
       else camera = { ...camera, x: camera.x - event.deltaX, y: camera.y - event.deltaY }
+      movedByHand()
       schedule()
     },
     { passive: false },
@@ -643,6 +743,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     camera = { ...camera, x: camera.x + dx, y: camera.y + dy }
     pan.x = event.clientX
     pan.y = event.clientY
+    movedByHand()
     schedule()
   })
   listen(viewport, 'pointerup', () => {
@@ -686,6 +787,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const dy = ((event.offsetY - miniDrag[1]) / map.k) * camera.k
     camera = { ...camera, x: camera.x - dx, y: camera.y - dy }
     miniDrag = [event.offsetX, event.offsetY]
+    movedByHand()
     schedule()
   })
   listen(mini, 'pointerup', () => {
@@ -708,6 +810,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       event.preventDefault()
       if (event.shiftKey) {
         camera = { ...camera, x: camera.x - direction[0] * 120, y: camera.y - direction[1] * 120 }
+        movedByHand()
         return schedule()
       }
       if (focus === '') focus = firstFocus()
@@ -767,15 +870,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
 
   const resize = new ResizeObserver(() => {
     sizeMinimap()
-    if (!placed && layout !== null && viewport.clientWidth > 0) {
-      camera = firstView({
-        layout,
-        orientation: input.orientation,
-        viewport: size(),
-        live: new Set((input.snapshot?.branches ?? []).filter(branch => liveStates.has(branch.state)).map(branch => branch.id)),
-      })
-      placed = true
-    }
+    if (!placed) place()
     schedule()
   })
   resize.observe(viewport)
@@ -788,9 +883,11 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     detach: () => {
       cancelAnimationFrame(frameRequest)
       cancelAnimationFrame(flight)
+      clearTimeout(movedTimer)
       resize.disconnect()
       for (const remove of listeners) remove()
       viewport.remove()
+      for (const layer of chipLayers.values()) layer.remove()
       live.remove()
       tree.remove()
     },

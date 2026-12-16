@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { placeLabels, segmentDistance, type Tip } from '../src/labels.ts'
 import {
-  firstView,
   frame,
   joint,
   type Layout,
@@ -15,6 +14,7 @@ import {
   toWorld,
   unorient,
 } from '../src/layout.ts'
+import { decodeView, edgeChips, encodeView, openingView, repoKey, restoredView, type ViewBranch } from '../src/opening.ts'
 
 const hour = 3_600_000
 
@@ -277,34 +277,100 @@ describe('placeLabels', () => {
     // `land-line-queue-2` has side columns a gap to its right: its label turns to run along its own column.
     assert.strictEqual(Math.abs(placement.labels.find(label => label.id === 'land-line-queue-2')?.angle ?? 0), 90)
   })
+})
 
-  it('opens on every live branch, even one that forked long before the newest parked work', () => {
-    const old: LayoutBranch = { id: 'old-conflict', parent: null, forkAt: 0, tipAt: hour, live: true }
-    const recent = Array.from({ length: 40 }, (_, index): LayoutBranch => ({
-      id: `parked-${index}`,
-      parent: null,
-      forkAt: (index + 10) * hour,
-      tipAt: (index + 11) * hour,
-      live: false,
-    }))
-    const fresh: LayoutBranch = { id: 'fresh-work', parent: null, forkAt: 60 * hour, tipAt: 61 * hour, live: true }
-    const layout = layoutBranches([old, ...recent, fresh])
-    const viewport = { width: 980, height: 660 }
-    for (const orientation of ['landscape', 'portrait'] as const) {
-      const camera = firstView({ layout, orientation, viewport, live: new Set([old.id, fresh.id]) })
-      for (const id of [old.id, fresh.id]) {
-        const segment = layout.segments.get(id)!
-        for (const end of [
-          [segment.x0, segment.y0],
-          [segment.x1, segment.y1],
-        ] as const) {
-          const [x, y] = toScreen(orientation, camera, end)
-          assert.isTrue(
-            x >= 0 && x <= viewport.width && y >= 0 && y <= viewport.height,
-            `${orientation}: ${id} at ${Math.round(x)},${Math.round(y)} is off screen`,
-          )
-        }
+/** A map of plain stacks off main, each named by its state, with its fork and last activity in hours. */
+const map = (rows: ReadonlyArray<readonly [id: string, state: ViewBranch['state'], forkHour: number]>) => {
+  const branches = rows.map(([id, state, forkHour]) => ({ id, state, parent: null, forkAt: forkHour * hour, tipAt: (forkHour + 1) * hour }))
+  const layout = layoutBranches(branches.map(branch => ({ ...branch, live: branch.state !== 'idle' && branch.state !== 'landed' })))
+  return { layout, view: branches.map((branch): ViewBranch => ({ id: branch.id, state: branch.state, activity: branch.tipAt })) }
+}
+const desk = { width: 980, height: 660 }
+const working = Array.from({ length: 5 }, (_, index) => [`work-${index}`, 'working', 200 + index] as const)
+const parked = Array.from({ length: 60 }, (_, index) => [`parked-${index}`, 'idle', 100 + index] as const)
+
+describe('the opening view', () => {
+  it('frames now and the newest live work, then adds what needs the person while the zoom stays readable', () => {
+    const { layout, view } = map([
+      ...working,
+      ...parked,
+      ['near-conflict', 'conflict', 150.5],
+      ['edge-conflict', 'conflict', 112.5],
+      ['far-conflict', 'conflict', 1],
+    ])
+    const opened = openingView({ layout, orientation: 'landscape', viewport: desk, branches: view })
+    assert.deepStrictEqual(opened.framed, ['work-4', 'work-3', 'work-2', 'work-1', 'work-0', 'near-conflict', 'edge-conflict'])
+    assert.isAtLeast(opened.camera.k, 0.6)
+    assert.isAtMost(opened.camera.k, 0.9)
+    for (const id of opened.framed) {
+      const segment = layout.segments.get(id)!
+      for (const end of [
+        [segment.x0, segment.y0],
+        [segment.x1, segment.y1],
+      ] as const) {
+        const [x, y] = toScreen('landscape', opened.camera, end)
+        assert.isTrue(x >= 0 && x <= desk.width && y >= 0 && y <= desk.height, `${id} at ${Math.round(x)},${Math.round(y)} is off screen`)
       }
     }
+    const far = layout.segments.get('far-conflict')!
+    assert.isBelow(toScreen('landscape', opened.camera, [far.x1, far.y1])[0], 0)
+  })
+
+  it('adds the questions before the conflicts, newest first within each', () => {
+    const { layout, view } = map([...working, ['old-question', 'question', 150], ['new-conflict', 'conflict', 190], ['new-question', 'question', 180]])
+    const opened = openingView({ layout, orientation: 'landscape', viewport: desk, branches: view })
+    assert.deepStrictEqual(opened.framed.slice(5), ['new-question', 'old-question', 'new-conflict'])
+  })
+
+  it('frames now and the five newest live branches when nothing needs the person, and opens on now with no live work', () => {
+    const { layout, view } = map([...working, ['work-old', 'working', 10], ['work-older', 'landing', 5], ...parked])
+    const opened = openingView({ layout, orientation: 'landscape', viewport: desk, branches: view })
+    assert.deepStrictEqual(opened.framed, ['work-4', 'work-3', 'work-2', 'work-1', 'work-0'])
+
+    const quiet = map(parked)
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      const calm = openingView({ layout: quiet.layout, orientation, viewport: desk, branches: quiet.view })
+      assert.deepStrictEqual(calm.framed, [])
+      assert.strictEqual(calm.camera.k, 0.9)
+      const [x, y] = toScreen(orientation, calm.camera, [quiet.layout.now, 0])
+      assert.isTrue(x >= 0 && x <= desk.width && y >= 0 && y <= desk.height)
+    }
+  })
+
+  it('pins the live work it left out to the edge it lies past, one chip per state, most urgent first', () => {
+    const { layout, view } = map([
+      ...working,
+      ...parked,
+      ['old-work', 'working', 2],
+      ['old-conflict', 'conflict', 1],
+      ['older-conflict', 'conflict', 0.5],
+      ['old-question', 'question', 3],
+      ['old-idle', 'idle', 4],
+    ])
+    const camera = openingView({ layout, orientation: 'landscape', viewport: desk, branches: view }).camera
+    const chips = edgeChips({ layout, orientation: 'landscape', camera, viewport: desk, branches: view })
+    assert.deepStrictEqual(
+      chips.map(chip => [chip.edge, chip.state, chip.count, chip.ids]),
+      [
+        ['left', 'question', 1, ['old-question']],
+        ['left', 'conflict', 2, ['old-conflict', 'older-conflict']],
+        ['left', 'working', 1, ['old-work']],
+      ],
+    )
+    assert.strictEqual(chips[1]?.newest, 2 * hour)
+  })
+
+  it('reopens on the view a person left for a day, unless something came to need them since', () => {
+    const saved = { camera: { k: 0.7, x: -120, y: 300 }, at: 10 * hour, orientation: 'landscape' as const, repo: repoKey('/repo') }
+    assert.deepStrictEqual(decodeView(encodeView(saved)), saved)
+    const branches: ReadonlyArray<ViewBranch> = [{ id: 'a', state: 'conflict', activity: 9 * hour }]
+    const restore = (overrides: Partial<Parameters<typeof restoredView>[0]>) =>
+      restoredView({ saved, root: '/repo', orientation: 'landscape', now: 20 * hour, branches, ...overrides })
+    assert.deepStrictEqual(restore({}), saved.camera)
+    assert.isUndefined(restore({ now: 35 * hour }))
+    assert.isUndefined(restore({ root: '/other' }))
+    assert.isUndefined(restore({ orientation: 'portrait' }))
+    assert.isUndefined(restore({ branches: [...branches, { id: 'b', state: 'question', activity: 11 * hour }] }))
+    assert.isUndefined(restore({ saved: decodeView('') }))
   })
 })

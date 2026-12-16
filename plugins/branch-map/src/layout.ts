@@ -221,41 +221,6 @@ export const frame = (orientation: Orientation, viewport: Viewport, bounds: Boun
   }
 }
 
-/**
- * The first view of a map: its newest end at a readable zoom, unless that leaves a live branch out — then the frame of
- * every live branch and the newest end, so what needs the person is on screen before anything parked.
- */
-export const firstView = (input: {
-  readonly layout: Layout
-  readonly orientation: Orientation
-  readonly viewport: Viewport
-  readonly live: ReadonlySet<string>
-}): Camera => {
-  const k = 0.9
-  const { layout, viewport, orientation } = input
-  const share = -layout.bounds.top / (layout.bounds.bottom - layout.bounds.top || 1)
-  const recent: Camera =
-    orientation === 'portrait'
-      ? { k, x: viewport.width * Math.min(0.62, share * 0.95 + 0.05), y: 150 + layout.now * k }
-      : { k, x: viewport.width - 160 - layout.now * k, y: viewport.height * share * 0.95 + 10 }
-  const ends = [...layout.segments.values()]
-    .filter(segment => input.live.has(segment.id))
-    .flatMap((segment): Array<Point> => [
-      [segment.x0, segment.y0],
-      [segment.x1, segment.y1],
-    ])
-  const onScreen = ([x, y]: Point) => x >= 0 && x <= viewport.width && y >= 0 && y <= viewport.height
-  if (ends.every(end => onScreen(toScreen(orientation, recent, end)))) return recent
-  const xs = ends.map(end => end[0])
-  const ys = ends.map(end => end[1])
-  return frame(orientation, viewport, {
-    left: Math.min(...xs),
-    right: Math.max(layout.now, ...xs),
-    top: Math.min(0, ...ys),
-    bottom: Math.max(0, ...ys),
-  })
-}
-
 /** Screen unit vectors: along a ray on `side`, and away from main toward `side`. */
 export const rayDirection = (orientation: Orientation, side: Side): Point => orient(orientation, [k45, side * k45])
 export const sideDirection = (orientation: Orientation, side: Side): Point => orient(orientation, [0, side])

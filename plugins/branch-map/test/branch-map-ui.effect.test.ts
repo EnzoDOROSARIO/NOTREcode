@@ -55,6 +55,24 @@ describe('the Branch map panel', () => {
     }),
   )
 
+  it.effect('scene: a count names the part of its state the map leaves off screen, and a hand-moved view is kept in the address', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .expect(Locator.attr('data-branch-count-off', 'conflict'))
+        .toBeAbsent()
+        .mounted(BranchMapCanvas, { _tag: 'OffScreen', counts: { question: 0, conflict: 1, landing: 0, working: 2 } })
+        .expect(Locator.attr('data-branch-count-off', 'conflict'))
+        .toHaveText('(1 off-screen)')
+        .expect(Locator.attr('data-branch-count-off', 'working'))
+        .toHaveText('(2 off-screen)')
+        .expect(Locator.attr('data-branch-count-off', 'question'))
+        .toBeAbsent()
+        .mounted(BranchMapCanvas, { _tag: 'Moved', view: '0.700~-120~300~36000000~landscape~abc' })
+        .resolve(branchMapUrl.writing, undefined)
+    }),
+  )
+
   it.effect('scene: a picked branch opens its details — state, question, stack and revisions — and Open conversation opens its thread', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
