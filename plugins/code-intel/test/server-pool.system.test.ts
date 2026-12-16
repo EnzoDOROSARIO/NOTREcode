@@ -9,12 +9,17 @@ import { fakeLspSource } from './harness.ts'
 interface ServerLog {
   readonly started: ReadonlyArray<number>
   readonly stopped: ReadonlyArray<number>
+  readonly events: ReadonlyArray<{ readonly kind: string; readonly pid: number }>
 }
 
 const parseLog = (text: string): ServerLog => {
-  const lines = text.split('\n').map(line => line.split(' '))
+  const lines = text
+    .split('\n')
+    .filter(line => line !== '')
+    .map(line => line.split(' '))
   const pidsOf = (event: string) => lines.filter(([kind]) => kind === event).map(([, pid]) => Number(pid))
-  return { started: pidsOf('start'), stopped: pidsOf('stop') }
+  const events = lines.map(([kind = '', pid = '0']) => ({ kind, pid: Number(pid) }))
+  return { started: pidsOf('start'), stopped: pidsOf('stop'), events }
 }
 
 /** Every server the pool starts logs `start <pid>`, and `stop <pid>` when the pool terminates it. */
@@ -43,6 +48,8 @@ const withPool = (
           `const log = ${JSON.stringify(log)}`,
           'appendFileSync(log, `start ${process.pid}\\n`)',
           "process.on('exit', () => appendFileSync(log, `stop ${process.pid}\\n`))",
+          'const exit = process.exit.bind(process)',
+          'process.exit = code => { setTimeout(() => exit(code), 200) }',
           "for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => process.exit(0))",
           "process.stdin.on('end', () => process.exit(0))",
           "await import('./fake-lsp.mjs')",
@@ -88,6 +95,33 @@ describe('language server pool', () => {
 
         assert.deepStrictEqual(after.started, [first, second, third], 'a was used after b, so its server is reused')
         assert.deepStrictEqual(after.stopped, [second])
+      }),
+    ),
+  )
+
+  it.live('serializes eviction before spawning when workspace roots race over maxServers, so two servers never overlap', () =>
+    withPool({ maxServers: 1 }, ({ start, log, roots }) =>
+      Effect.gen(function* () {
+        yield* Effect.all(
+          roots.map(root => start(root)),
+          { concurrency: 'unbounded' },
+        )
+        const { events } = yield* log()
+        let active = 0
+        for (const event of events) {
+          if (event.kind === 'start') {
+            active += 1
+            assert.isAtMost(active, 1, 'a new server started before the previous one exited')
+          } else {
+            active -= 1
+            assert.isAtLeast(active, 0, 'a stop arrived before its start')
+          }
+        }
+        assert.strictEqual(active, 1, 'the last server stays alive')
+        assert.lengthOf(
+          events.filter(event => event.kind === 'start'),
+          3,
+        )
       }),
     ),
   )

@@ -1,6 +1,6 @@
 import type { SpawnSlotDecision } from '@notrecode/tools-core/spawn-guard'
 import { ChildProcessSpawner } from 'effect/process'
-import { Clock, Deferred, Effect, Exit, FileSystem, Option, Path, Schedule, Schema, Scope } from 'effect'
+import { Clock, Deferred, Effect, Exit, FileSystem, Option, Path, Schedule, Schema, Scope, Semaphore } from 'effect'
 import { CodeIntelFailure, type CodeIntelSettings, type LanguageServerSpec, defaults } from '../contracts.ts'
 import { WorkspacePaths } from '../workspace.ts'
 import { type LspClient, makeLspClient } from './client.ts'
@@ -193,6 +193,10 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
 }) {
   const sets = new Map<string, Effect.Effect<ServerSet>>()
   const servers = new Map<string, PooledServer>()
+  // Eviction and the start it makes room for are one pool transaction: two workspace roots racing must never close a
+  // scope that is about to spawn, nor spawn the new server before the evicted one has exited (2026-12-16: a serve process
+  // with maxServers 1 kept an old tsrs alive beside a fresh one).
+  const poolLock = yield* Semaphore.make(1)
   const startTimeoutMs = input.settings.diagnostics?.startTimeoutMs ?? defaults.startTimeoutMs
   const maxServers = input.settings.diagnostics?.maxServers ?? defaults.maxServers
   const idleTimeoutMs = input.settings.diagnostics?.idleTimeoutMs ?? defaults.idleTimeoutMs
@@ -205,13 +209,11 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
       return Scope.close(pooled.scope, Exit.void)
     })
 
-  const leastRecentlyUsed = (keep: string) =>
-    [...servers.entries()]
-      .filter(([key]) => key !== keep)
-      .reduce<[string, PooledServer] | undefined>(
-        (oldest, entry) => (oldest === undefined || entry[1].lastUsed < oldest[1].lastUsed ? entry : oldest),
-        undefined,
-      )?.[0]
+  const leastRecentlyUsed = () =>
+    [...servers.entries()].reduce<[string, PooledServer] | undefined>(
+      (oldest, entry) => (oldest === undefined || entry[1].lastUsed < oldest[1].lastUsed ? entry : oldest),
+      undefined,
+    )?.[0]
 
   const stopIdle = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
@@ -237,42 +239,54 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
         existing.lastUsed = now
         return yield* Deferred.await(existing.deferred)
       }
-      const pooled: PooledServer = { deferred: Deferred.makeUnsafe<LspClient, CodeIntelFailure>(), scope: Scope.forkUnsafe(input.scope), lastUsed: now }
-      // Registered before anything can suspend, so a concurrent edit of the same root awaits this server, not a second one.
-      servers.set(key, pooled)
-      while (servers.size > maxServers) {
-        const oldest = leastRecentlyUsed(key)
-        if (oldest === undefined) break
-        yield* stop(oldest)
-      }
-      const rootUri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: root })
-      const start = Effect.gen(function* () {
-        if (input.guard !== undefined) {
-          const decision = yield* input.guard.claim(server.command.join(' '))
-          if (decision._tag === 'Refused') return yield* new CodeIntelFailure({ message: decision.message, server: server.language, hint: decision.hint })
-          if (decision._tag === 'Granted') yield* Scope.addFinalizer(pooled.scope, input.guard.release(decision.ticket))
-        }
-        return yield* makeLspClient({
-          language: server.language,
-          root,
-          rootUri,
-          command: server.command,
-          environment: server.environment,
-          initializationOptions: server.initializationOptions,
-          startTimeoutMs,
-        }).pipe(Effect.provideService(Scope.Scope, pooled.scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner))
-      })
-      yield* start.pipe(
-        Effect.flatMap(client => Deferred.succeed(pooled.deferred, client)),
-        Effect.catchCause(cause =>
-          Effect.gen(function* () {
-            if (servers.get(key) === pooled) yield* stop(key)
-            yield* Deferred.failCause(pooled.deferred, cause)
-          }),
-        ),
-        Effect.forkIn(input.scope),
+      return yield* poolLock.withPermit(
+        Effect.gen(function* () {
+          const raced = servers.get(key)
+          if (raced !== undefined) {
+            raced.lastUsed = yield* Clock.currentTimeMillis
+            return yield* Deferred.await(raced.deferred)
+          }
+          while (servers.size >= maxServers) {
+            const oldest = leastRecentlyUsed()
+            if (oldest === undefined) break
+            yield* stop(oldest)
+          }
+          const rootUri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: root })
+          const pooled: PooledServer = {
+            deferred: Deferred.makeUnsafe<LspClient, CodeIntelFailure>(),
+            scope: Scope.forkUnsafe(input.scope),
+            lastUsed: yield* Clock.currentTimeMillis,
+          }
+          servers.set(key, pooled)
+          const start = Effect.gen(function* () {
+            if (input.guard !== undefined) {
+              const decision = yield* input.guard.claim(server.command.join(' '))
+              if (decision._tag === 'Refused') return yield* new CodeIntelFailure({ message: decision.message, server: server.language, hint: decision.hint })
+              if (decision._tag === 'Granted') yield* Scope.addFinalizer(pooled.scope, input.guard.release(decision.ticket))
+            }
+            return yield* makeLspClient({
+              language: server.language,
+              root,
+              rootUri,
+              command: server.command,
+              environment: server.environment,
+              initializationOptions: server.initializationOptions,
+              startTimeoutMs,
+            }).pipe(Effect.provideService(Scope.Scope, pooled.scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner))
+          })
+          yield* start.pipe(
+            Effect.flatMap(client => Deferred.succeed(pooled.deferred, client)),
+            Effect.catchCause(cause =>
+              Effect.gen(function* () {
+                if (servers.get(key) === pooled) yield* stop(key)
+                yield* Deferred.failCause(pooled.deferred, cause)
+              }),
+            ),
+            Effect.forkIn(input.scope),
+          )
+          return yield* Deferred.await(pooled.deferred)
+        }),
       )
-      return yield* Deferred.await(pooled.deferred)
     })
 
   const outcome = (servers: ServerSet, server: ResolvedServer | undefined, root: string) =>

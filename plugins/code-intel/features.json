@@ -148,7 +148,7 @@
     {
       "id": "language-server-pool",
       "title": "At most two language servers stay alive, and an idle one stops",
-      "summary": "Every thread edits in its own worktree and a tsrs server holds the whole program, so the pool keeps at most `diagnostics.maxServers` (2) servers: starting another stops the least recently used, and a server nobody asked for during `diagnostics.idleTimeoutMs` (10 minutes) stops until the next edit starts it again.",
+      "summary": "Every thread edits in its own worktree and a tsrs server holds the whole program, so the pool keeps at most `diagnostics.maxServers` (2) servers: starting another stops the least recently used, waits for it to exit before spawning the new one, and a server nobody asked for during `diagnostics.idleTimeoutMs` (10 minutes) stops until the next edit starts it again.",
       "surfaces": ["agent"],
       "operations": ["code.diagnostics"],
       "settings": ["code-intel.diagnostics"],
@@ -162,6 +162,11 @@
           "kind": "system",
           "file": "plugins/code-intel/test/server-pool.system.test.ts",
           "test": "stops a server nobody used for idleTimeoutMs"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/server-pool.system.test.ts",
+          "test": "serializes eviction before spawning when workspace roots race over maxServers, so two servers never overlap"
         }
       ]
     },
