@@ -5,11 +5,12 @@ import type { Proposal } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import { ImproveMessage, ImproveNoDeps, LoadProposals, RunReview } from '../src/ui/improve.ts'
 import Island, { Improve } from '../src/ui/improve.ts'
-import { improveSettingsSection } from '../src/ui-metadata.ts'
+import { SelfImproveOptions } from '../src/settings.ts'
+import * as improveUi from '../src/ui-metadata.ts'
 
 /**
- * Settings › Improve (`plans/work/ui-parity.md` §4.15), the states around the rows themselves: the empty list, a failed
- * read, the review's answer, a proposal without proof, and the two instances of the section (writing-plugins rule 7).
+ * The Improve panel (`plans/work/ui-parity.md` §4.15), the states around the rows themselves: the empty list, a failed
+ * read, the review's answer, a proposal without proof, and the two instances of the panel (writing-plugins rule 7).
  * The decision rows — Fix with an agent, Dismiss with a reason, Apply only with a patch — are
  * `improve-decisions.effect.test.ts`.
  */
@@ -53,7 +54,7 @@ const twoProposals = ImproveMessage.Loaded({ proposals: [proposal(), rule()] })
 const row = (id: string) => Locator.attr('data-proposal', id)
 const inRow = (id: string, action: string) => Locator.inside(row(id), Locator.attr('data-proposal-action', action))
 
-describe('Settings › Improve on Effect UI', () => {
+describe('Improve on Effect UI', () => {
   it.effect('scene: the open proposals are listed with one example each and their own actions', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ImproveNoDeps, {})
@@ -137,12 +138,40 @@ describe('Settings › Improve on Effect UI', () => {
   )
 })
 
-describe('Settings › Improve is the self-improve plugin’s own Settings section', () => {
-  it('is listed by the plugin and drawn by its island', () => {
-    assert.deepInclude(improveSettingsSection, { plugin: 'self-improve', id: 'improve', group: 'harness' })
-    assert.deepStrictEqual(improveSettingsSection.source, { _tag: 'Island', module: '@notrecode/self-improve/ui/improve' })
+describe('the Improve panel is the self-improve plugin’s own panel, and Settings keeps only its configuration', () => {
+  it('is listed by the plugin as a rail panel drawn by its island, and contributes no Settings section of its own', () => {
+    assert.deepInclude(improveUi.improvePanel, { _tag: 'PanelKind', plugin: 'self-improve', id: 'improve', rail: true, opensIn: 'main' })
+    assert.deepStrictEqual(improveUi.improvePanel.source, { _tag: 'Island', module: '@notrecode/self-improve/ui/improve' })
+    assert.deepStrictEqual(Object.keys(improveUi), ['improvePanel'], 'the findings list is no Settings section any more')
     assert.strictEqual(Island.component, Improve)
   })
+
+  it('exposes the self-improve options as the built-in config, so Settings › Self-improve lists that form', () => {
+    assert.deepStrictEqual(Object.keys(SelfImproveOptions.fields), [
+      'collectors',
+      'ignoreErrors',
+      'slowMs',
+      'maxEvents',
+      'recurring',
+      'retroThread',
+      'signalAdvice',
+      'review',
+      'retro',
+    ])
+  })
+
+  it.effect('draws the shared panel page: the Improve header above its findings', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ImproveNoDeps, {})
+      s.resolve(LoadProposals, twoProposals)
+        .expect(Locator.attr('data-panel-header', ''))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Improve')))
+        .toExist()
+        .expect(Locator.attr('id', 'improve-list'))
+        .toExist()
+    }),
+  )
 
   // Writing-plugins rule 7: the Settings dialog and a Settings tab are two instances; each keeps its own read.
   it.effect('two instances keep their own state: a failed read in one leaves the other’s answer alone', () =>

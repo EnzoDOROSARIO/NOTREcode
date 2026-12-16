@@ -1,16 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, openSettings, platform, seeAttached, seeText, seeVisible, settingsTab, text, type Viewport } from '@notrecode/web-testing'
+import { fill, openPanel, openSession, platform, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 
 /**
- * Settings › Improve on the real dev process, desktop 1280 and phone 390: the open proposals the self-improve plugin
+ * The Improve panel on the real dev process, desktop 1280 and phone 390: the open proposals the self-improve plugin
  * raised from recorded friction, the evidence each cites and the proof that decides whether it may land, then a
  * person's Dismissal behind its question — the row leaves, and `improve.proposals` says the proposal is dismissed.
  *
  * The friction and the proposal are the installation's, made over the process's own transport (`POST
  * /invoke/improve.record` then `/invoke/improve.review` with the token the page carries), which is the channel an agent
- * and a plugin use: Settings › Improve must show what those recorded, not rows a fixture seeded. Three events for one
+ * and a plugin use: the Improve panel must show what those recorded, not rows a fixture seeded. Three events for one
  * key is the default bar (`self-improve.recurring`: 2 threads or 3 hits), so the signal is recurring without a review
  * model and without spending a token (a `POST /invoke` call has no thread scope, so its events count as one thread and
  * `hits: 3` is what makes them recurring — the same shape as `improve.record` from one session).
@@ -90,7 +90,7 @@ const statusOf = (options: { readonly server: string; readonly token: string; re
     return all.proposals.find(item => item.id === options.id)?.status
   })
 
-describe('web: Settings › Improve', () => {
+describe('web: the Improve panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'a recorded proposal is listed with its proof, and a dismissal through its question leaves the list at 1280 and 390 px',
@@ -109,8 +109,7 @@ describe('web: Settings › Improve', () => {
             pages[index] = page
             const id = yield* propose({ server, token })
 
-            yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Improve')
+            yield* openPanel({ page, kind: 'improve' })
             yield* seeVisible(page, '#improve-panel')
             // The row the operations raised, with its own evidence and the before/after proof that may let it land.
             yield* seeAttached(page, `#improve-list [data-proposal="${id}"]`)

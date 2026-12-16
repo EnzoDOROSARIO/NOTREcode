@@ -3,16 +3,17 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { improveApply, improveDismiss, improveProposals, improveReview, Proposal } from '../contracts.ts'
 import { Effect, Option, Record, Schema } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
- * Settings › Improve (`plans/work/ui-parity.md` §4.15, r85 forms round): the open findings the self-improve plugin raised,
+ * The Improve panel (`plans/work/ui-parity.md` §4.15, r85 forms round): the open findings the self-improve plugin raised,
  * one decision each. The owner read the old section and said he had no idea what to do with the results and that the Apply
  * dialog was weird, so every row carries the same three things in the same order:
  *
@@ -617,9 +618,12 @@ export const ImproveNoDeps = ImproveDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'improve-panel')
+      .attr('data-panel-page', '')
+      .attr('aria-label', 'Improve')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'Improve', count: model.proposals.length === 0 ? undefined : model.proposals.length }),
         h.p
           .attr('id', 'improve-error')
           .attr('role', model.error === '' ? 'status' : 'alert')

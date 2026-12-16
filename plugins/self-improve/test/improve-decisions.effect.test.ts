@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { ApplyProposal, DismissProposal, ImproveMessage, ImproveNoDeps, LoadProposals, RunReview, StartThread, threadTask } from '../src/ui/improve.ts'
 
 /**
- * Settings › Improve after the r85 forms round (owner: "no weird dialog", "no idea what to do with these results"): a
+ * The Improve panel after the r85 forms round (owner: "no weird dialog", "no idea what to do with these results"): a
  * finding is a decision row. One primary, Fix with an agent, starts a thread that carries the evidence and opens it; a
  * finding that carries a patch also shows the patch inline and writes it on one click, never behind a dialog. Dismiss
  * asks its reason inline, and the notice keeps the way back.
@@ -55,7 +55,7 @@ const loaded = ImproveMessage.Loaded({ proposals: [proposal(), rule()] })
 const row = (id: string) => Locator.attr('data-proposal', id)
 const inRow = (id: string, attr: string, value: string) => Locator.inside(row(id), Locator.attr(attr, value))
 
-describe('Settings › Improve, a finding is a decision row', () => {
+describe('the Improve panel, a finding is a decision row', () => {
   it.effect('a finding shows its title, one example and its count; the rest waits behind Show all', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ImproveNoDeps, {})

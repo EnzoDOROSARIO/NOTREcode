@@ -1,6 +1,6 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { improveSettingsSection } from './ui-metadata.ts'
+import { improvePanel } from './ui-metadata.ts'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { delegationChain } from '@notrecode/kernel/delegation'
 import { type ApprovalRequired, type OperationDenied } from '@notrecode/kernel/errors'
@@ -829,7 +829,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           ],
         }),
         ...collectorContributions,
-        contributeUi({ plugin: 'self-improve', entries: [improveSettingsSection] }),
+        contributeUi({ plugin: 'self-improve', entries: [improvePanel] }),
         contribute(improveRecord).impl({
           name: 'sqlite',
           strength: 'default',
