@@ -195,20 +195,6 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
 
       const load = (id: string) => Effect.flatMap(store.get(id), Option.match({ onNone: () => Effect.fail(notFound(id)), onSome: Effect.succeed }))
 
-      /** Refreshes the kernel in the background when a trigger starts observing an operation nobody tapped yet. */
-      const watchOperations = (ids: ReadonlyArray<string>) =>
-        Effect.gen(function* () {
-          const fresh = ids.filter(id => !watchedOperations.has(id))
-          if (fresh.length === 0) return
-          for (const id of fresh) watchedOperations.add(id)
-          yield* Effect.forkIn(
-            Effect.flatMap(handle.ready, kernel => kernel.refresh()).pipe(
-              Effect.catchCause(cause => Effect.logWarning(`could not start observing ${fresh.join(', ')}; restart the runtime to apply`, cause)),
-            ),
-            scope,
-          )
-        })
-
       const check = (source: Trigger['source']) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -294,6 +280,29 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           })
         })
 
+      /**
+       * Taps exactly the operations the enabled triggers observe, refreshing the kernel in the background only when that set
+       * changed: a disabled trigger taps nothing, so a project file holding one costs no rebuild at boot.
+       */
+      const rewatch = Effect.gen(function* () {
+        const wanted = new Set<string>()
+        for (const stored of yield* store.list({ enabled: true })) {
+          const described = yield* Effect.option(check(stored.trigger.source))
+          if (Option.isSome(described)) for (const id of described.value.operations) wanted.add(id)
+        }
+        if (wanted.size === watchedOperations.size && [...wanted].every(id => watchedOperations.has(id))) return
+        watchedOperations.clear()
+        for (const id of wanted) watchedOperations.add(id)
+        yield* Effect.forkIn(
+          Effect.flatMap(handle.ready, kernel => kernel.refresh()).pipe(
+            Effect.catchCause(cause =>
+              Effect.logWarning(`could not change the observed operations to ${[...wanted].join(', ')}; restart the runtime to apply`, cause),
+            ),
+          ),
+          scope,
+        )
+      })
+
       const save = (input: typeof triggersCreate.input.Type, origin: { readonly origin: 'api' | 'file'; readonly file: string | null }) =>
         Effect.gen(function* () {
           const described = yield* check(input.source)
@@ -326,7 +335,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           const creator = Option.match(existing, { onNone: () => invocation.participant, onSome: stored => stored.trigger.creator })
           const trigger: Trigger = creator === undefined ? base : { ...base, creator }
           yield* store.put(trigger)
-          yield* watchOperations(described.operations)
+          yield* rewatch
           yield* notify
 
           return trigger
@@ -336,6 +345,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         Effect.gen(function* () {
           yield* load(id)
           yield* store.setEnabled(id, enabled)
+          yield* rewatch
           yield* notify
 
           return (yield* load(id)).trigger
@@ -666,6 +676,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             Effect.gen(function* () {
               const existing = yield* load(input.id)
               yield* store.remove(input.id)
+              yield* rewatch
               yield* notify
 
               return existing.trigger
@@ -709,7 +720,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               return { trigger, summary: `${trigger.name}: ${trigger.summary}${trigger.once ? ' (once)' : ''} → wakes ${threadId}` }
             }),
         }),
-        // The observe tap exists only for operations a trigger watches (see watchOperations).
+        // The observe tap exists only for operations a trigger watches (see rewatch).
         contributeEach({
           select: operation => watchedOperations.has(operation.id),
           build: operation => ({
