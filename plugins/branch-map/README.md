@@ -31,7 +31,7 @@ run, landed (an integration settled at or after the tip), idle.
    `after:` / `before:` in the query.
 5. Landscape or portrait; the choice, the picked branch and the finder live in the panel's URL state.
 6. Days read as a ruler at the edge and as notches on main; Display switches each on or off, kept in the panel's URL
-   state.
+   state. Dragging or clicking the canvas never selects text.
 7. The map reloads when threads, runs, integrations or the inbox change, and after each turn step.
 
 ## Limits

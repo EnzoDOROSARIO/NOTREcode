@@ -239,6 +239,13 @@ describe('the branch map edge chips', () => {
       }
   })
 
+  it('never selects text in the canvas, so a drag or click picks nothing', () => {
+    const snapshot = snapshotOf([branch('only', 'working', 3, 2)])
+    withCanvas(inputFor(snapshot, 'landscape'), ({ viewport }) => {
+      assert.strictEqual(viewport.style.userSelect, 'none')
+    })
+  })
+
   it('draws the day ruler and the notches on main, and switches each off on its own', () => {
     const snapshot = daySnapshot()
     const view = cameraAt('landscape', [0, 0], [width / 2, height / 2], 5)

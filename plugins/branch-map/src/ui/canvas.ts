@@ -136,6 +136,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     touchAction: 'none',
     cursor: 'grab',
     outline: 'none',
+    userSelect: 'none',
   })
   const svg = document.createElementNS(svgNs, 'svg')
   svg.setAttribute('aria-hidden', 'true')

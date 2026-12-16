@@ -255,7 +255,7 @@ const styles = {
   hint: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-muted', fontSize: 'xs', phone: { display: 'none' } }),
   notice: css.class({ margin: 0, paddingBlock: 0.5, paddingInline: 1.5, color: 'fg-muted', fontSize: 'xs' }),
   stage: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minHeight: '240px', overflow: 'hidden' }),
-  canvas: css.class({ position: 'relative', flex: '1 1 auto', minWidth: 0, backgroundColor: 'bg' }),
+  canvas: css.class({ position: 'relative', flex: '1 1 auto', minWidth: 0, backgroundColor: 'bg', userSelect: 'none' }),
   drawer: css.class({
     flex: 'none',
     width: '360px',
