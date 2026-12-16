@@ -33,6 +33,7 @@ import {
   leftoversScan,
   leftoverKinds,
   type Outcome,
+  type OwnerState,
 } from './contracts.ts'
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
@@ -56,6 +57,11 @@ export interface LeftoversOptions {
    */
   readonly autoReap?: boolean
   /**
+   * With `autoReap` on, a scratch home or an artifact whose thread was archived at least this many days ago is removed
+   * too: never a pinned or held artifact, nor anything of an open, purged or unreadable thread. Default 7.
+   */
+  readonly autoReapAfterDays?: number
+  /**
    * Installation home the ownership ledger lives under (`<home>/leftovers/owners.json`). Default `NOTRECODE_HOME`, else
    * `$HOME/.notrecode`, the same rule `packages/runtime` and the processes supervisor resolve.
    */
@@ -73,9 +79,20 @@ interface Gated {
 }
 
 const defaultOlderThanDays = 7
+const defaultAutoReapAfterDays = 7
+const dayMillis = 86_400_000
 
 /** The kinds an unattended sweep may remove: their owners refuse unlanded work themselves, so no force is ever needed. */
 const autoReapKinds: ReadonlyArray<string> = ['workspace', 'jj-workspace']
+
+/**
+ * The kinds an unattended sweep removes only once their thread was archived `autoReapAfterDays` ago: an artifact (its
+ * owner never lists a pinned or held one) and, among `owned` records, a scratch home.
+ */
+const threadBoundReapKinds: ReadonlyArray<string> = ['owned', 'artifact']
+
+/** Whether a thread-bound row is one the sweep may take at all: every artifact, and only the scratch homes of the ledger. */
+const isThreadBoundReapable = (item: Leftover): boolean => item.kind === 'artifact' || item.id.startsWith('owned:scratch/')
 
 /** `NOTRECODE_HOME`, else `$HOME/.notrecode`: where the ownership ledger of this installation lives. */
 const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: string | undefined) {
@@ -194,11 +211,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const kernel = yield* Kernel
           const state = yield* kernel
             .invoke(leftoversOwnerGone, item.owner)
-            .pipe(
-              Effect.catch((): Effect.Effect<{ readonly state: 'unknown'; readonly reason: string }> =>
-                Effect.succeed({ state: 'unknown' as const, reason: 'the owner could not be resolved' }),
-              ),
-            )
+            .pipe(Effect.catch((): Effect.Effect<OwnerState> => Effect.succeed({ state: 'unknown', reason: 'the owner could not be resolved', since: null })))
 
           return { ...item, ownerGone: state.state === 'gone' }
         })
@@ -534,22 +547,50 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         })
 
       /**
-       * The unattended sweep: the same receipt a person's removal takes, minus the person, over the safe kinds only.
-       * Through the kernel as an automation, so guards and observers see each removal like any call.
+       * The unattended sweep: the same receipt a person's removal takes, minus the person. Workspaces go as soon as their
+       * owner would remove them; a scratch home or an artifact goes only once the thread it names was archived
+       * `autoReapAfterDays` ago, as `leftovers.ownerGone` dates it, so an open, purged or unreadable thread keeps it.
+       * Through the kernel as an automation, so guards and observers see each removal like any call; one log line per
+       * sweep carries the counts and ids.
        */
       if (options.autoReap === true) {
-        const kinds = autoReapKinds.filter(kind => configured.includes(kind))
+        const workspaceKinds = autoReapKinds.filter(kind => configured.includes(kind))
+        const threadKinds = threadBoundReapKinds.filter(kind => configured.includes(kind))
+        const graceDays = options.autoReapAfterDays ?? defaultAutoReapAfterDays
         const handle = yield* KernelHandle
-        const sweep = Effect.gen(function* () {
-          const criteria = criteriaOf({})
-          const { items, kinds: reports } = yield* list({ kinds: [...kinds], refresh: true })
-          const receipt = Actions.receiptOf({ action: 'remove', ids: items.map(item => item.id), items, kinds: reports })
-          const ready = receipt.items.filter(item => item.outcome === 'will').map(item => item.id)
-          const outcomes = (yield* Effect.forEach(Actions.groupIdsByKind(ready), ([kind, ids]) => reapKind(kind, ids, criteria), { concurrency: 2 })).flat()
-          yield* Effect.logInfo('leftovers: auto-reap swept', {
-            removed: outcomes.filter(outcome => outcome.removed).map(outcome => outcome.id),
-            refused: outcomes.filter(outcome => !outcome.removed).map(outcome => `${outcome.id}: ${outcome.message}`),
+        const ready = (scan: { readonly items: ReadonlyArray<Leftover>; readonly kinds: ReadonlyArray<KindReport> }) =>
+          Actions.receiptOf({ action: 'remove', ids: scan.items.map(item => item.id), items: scan.items, kinds: scan.kinds })
+            .items.filter(item => item.outcome === 'will')
+            .map(item => item.id)
+        const archivedBefore = (cutoff: number) => (item: Leftover) =>
+          Effect.gen(function* () {
+            if (!isThreadBoundReapable(item) || item.owner === null || item.owner.thread === null) return false
+            const kernel = yield* Kernel
+            const state = yield* kernel.invoke(leftoversOwnerGone, item.owner).pipe(Effect.option)
+
+            return Option.isSome(state) && state.value.state === 'gone' && state.value.since !== null && state.value.since <= cutoff
           })
+        const reapAll = (ids: ReadonlyArray<string>, criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
+          Effect.map(
+            Effect.forEach(Actions.groupIdsByKind(ids), ([kind, kindIds]) => reapKind(kind, kindIds, criteria), { concurrency: 2 }),
+            outcomes => outcomes.flat(),
+          )
+        const sweep = Effect.gen(function* () {
+          const workspaces = yield* list({ kinds: [...workspaceKinds], refresh: true })
+          const workspaceOutcomes = yield* reapAll(ready(workspaces), criteriaOf({}))
+          const bound = yield* list({ kinds: [...threadKinds], olderThanDays: graceDays, refresh: true })
+          const cutoff = (yield* Clock.currentTimeMillis) - graceDays * dayMillis
+          const due = yield* Effect.filter(bound.items, archivedBefore(cutoff), { concurrency: 8 })
+          const boundOutcomes = yield* reapAll(ready({ items: due, kinds: bound.kinds }), { olderThanDays: graceDays, project: null })
+          const outcomes = [...workspaceOutcomes, ...boundOutcomes]
+          const removed = outcomes
+            .filter(outcome => outcome.removed)
+            .map(outcome => outcome.id)
+            .toSorted()
+          const refused = outcomes.filter(outcome => !outcome.removed).map(outcome => ({ id: outcome.id, message: outcome.message }))
+          const counts = { listed: workspaces.items.length + bound.items.length, due: due.length, removed: removed.length, refused: refused.length }
+          yield* Effect.annotateCurrentSpan(counts)
+          yield* Effect.logInfo('leftovers: auto-reap swept', { ...counts, graceDays, removed, refused })
         }).pipe(Effect.withSpan('leftovers auto-reap'))
         const tick = Effect.flatMap(handle.ready, kernel =>
           sweep.pipe(
@@ -579,15 +620,19 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const ownerGone = (owner: LeftoverOwner) =>
         Effect.gen(function* () {
           if (owner.thread !== null)
-            return { state: 'unknown' as const, reason: `only the plugin that owns threads can tell whether thread ${owner.thread} is gone` }
+            return { state: 'unknown' as const, reason: `only the plugin that owns threads can tell whether thread ${owner.thread} is gone`, since: null }
           if (owner.pid === null)
-            return { state: 'unknown' as const, reason: 'this owner recorded no thread and no pid, so a dead process cannot be told apart from a live one' }
-          if (Option.isNone(host)) return { state: 'unknown' as const, reason: 'this installation has no Host service, so no pid can be checked' }
+            return {
+              state: 'unknown' as const,
+              reason: 'this owner recorded no thread and no pid, so a dead process cannot be told apart from a live one',
+              since: null,
+            }
+          if (Option.isNone(host)) return { state: 'unknown' as const, reason: 'this installation has no Host service, so no pid can be checked', since: null }
           const alive = yield* host.value.isAlive(owner.pid)
 
           return alive
-            ? { state: 'live' as const, reason: `the owner (pid ${owner.pid}) is still running` }
-            : { state: 'gone' as const, reason: `the owner (pid ${owner.pid}) is no longer running` }
+            ? { state: 'live' as const, reason: `the owner (pid ${owner.pid}) is still running`, since: null }
+            : { state: 'gone' as const, reason: `the owner (pid ${owner.pid}) is no longer running`, since: null }
         })
 
       const ownedDeps = (ledger: Owners) => ({ owners: ledger, home: home ?? '', host, spawner, fs, path })

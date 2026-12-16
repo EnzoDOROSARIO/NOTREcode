@@ -51,9 +51,9 @@ const ownerStateOf = (owner: LeftoverOwner): Effect.Effect<OwnerState, InvokeErr
   Kernel.pipe(
     Effect.flatMap(kernel => kernel.invoke(leftoversOwnerGone, owner)),
     Effect.catchTag('ResolutionError', (error): Effect.Effect<OwnerState> =>
-      Effect.succeed({ state: 'unknown', reason: `no plugin can tell whether ${ownerLabel(owner)} is gone: ${error.message}` }),
+      Effect.succeed({ state: 'unknown', reason: `no plugin can tell whether ${ownerLabel(owner)} is gone: ${error.message}`, since: null }),
     ),
-    Effect.catch((error): Effect.Effect<OwnerState> => Effect.succeed({ state: 'unknown', reason: leftoverFailure(error).message })),
+    Effect.catch((error): Effect.Effect<OwnerState> => Effect.succeed({ state: 'unknown', reason: leftoverFailure(error).message, since: null })),
   )
 
 /** Where the thing runs, when the record names a worker or an epoch: a move's leftovers are on the machine that moved. */
@@ -101,6 +101,7 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
         owner: record.owner,
         ownerGone: true,
         since: record.startedAt,
+        path: record.path,
         removable: hasRemovalProof(record),
         blocker: hasRemovalProof(record) ? null : unprovedBlocker,
       }))

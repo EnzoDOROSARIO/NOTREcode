@@ -81,6 +81,20 @@
       ]
     },
     {
+      "id": "auto-reap",
+      "title": "Clean up leftovers without being asked",
+      "summary": "With autoReap on, a timed sweep removes what a removal would take among thread and JJ workspaces, and the scratch homes and unpinned artifacts of threads archived autoReapAfterDays ago (proved with the artifacts owner in its own features).",
+      "surfaces": ["server"],
+      "operations": ["leftovers.reap"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/leftovers.test.ts",
+          "test": "autoReap sweeps only the workspace kinds, each interval, and only what a removal receipt would take"
+        }
+      ]
+    },
+    {
       "id": "settings",
       "title": "Leftover settings, and a way into the panel",
       "summary": "Grace period, the kinds to list and auto-scan stay in Settings, with one button that opens the Leftovers panel where the list and the actions live.",

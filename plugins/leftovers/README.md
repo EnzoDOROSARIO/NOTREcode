@@ -1,7 +1,7 @@
 # @notrecode/leftovers
 
 The installation's leftovers as one preview and one removal: orphaned processes, thread workspaces whose thread is archived or
-gone, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. `leftovers.list` shows what
+gone, parked runs, expired artifacts and those of archived threads, and anything a starter recorded as owned whose owner is gone. `leftovers.list` shows what
 can go, `leftovers.remove` removes only ids that a fresh `leftovers.list` still shows as removable. Each kind removes through
 the operation that owns it (`processes.stop`, `workspaces.remove`, `runs.cancel`, `artifacts.remove`); the ownership ledger
 is the one place this package ends a process or deletes a folder itself, and only on the proof the record carries.
@@ -37,12 +37,12 @@ names the `owner` it was started for (thread, participant, test run, pid, since)
 | `unlanded-thread` | `workspace` | A live thread that settled (`threads.settleAfterHours`, never a pinned one) and that auto-archive keeps because its workspace holds unlanded revisions; `olderThanDays` does not apply | never removed: `leftovers.land` or `leftovers.abandon`, then the sweep archives it |
 | `jj-workspace`    | `workspace` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                                                                                                | `jj workspace forget`, then its folder                                             |
 | `run`             | `runs`      | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                                                                                                     | `runs.cancel`                                                                      |
-| `artifact`        | `artifacts` | An unpinned artifact past its `expiresAt`                                                                                                                                              | `artifacts.remove`                                                                 |
+| `artifact`     | `artifacts` | An unpinned artifact no holder keeps, past its `expiresAt` or of a thread archived longer than the threshold | `artifacts.remove`                     |
 | `worker-run`      | `fleet`     | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold                                                                              | the worker's Release                                                               |
 
 `worker-run` lists only directories on a worker connected right now: nobody here can delete one on a disconnected
-machine, and its next start prunes it. `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. `artifact` ignores it too (its own
-`expiresAt` is the grace period), and `jj-workspace` keeps a workspace whose `@` still carries changes nothing else keeps (the
+machine, and its next start prunes it. `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. An expired `artifact` ignores it too (its own
+`expiresAt` is the grace period; one of an archived thread waits the threshold from the archive), and `jj-workspace` keeps a workspace whose `@` still carries changes nothing else keeps (the
 blocker says to land or abandon them), or whose folder holds files `.gitignore` ignores that are not a regenerable cache, such
 as a copied `.env` or a local config: deleting the folder would lose them, so the blocker names up to five and says to move or
 delete them first. `node_modules`, `dist`, `build`, `.turbo`, `.cache`, `coverage`, `.vite`, `target`, `.next`, `__pycache__` and
@@ -79,9 +79,15 @@ read are refusals naming the next step, never a guess.
 | `olderThanDays`           | `7`                                                                                                 | Grace period: a younger leftover is left alone                       |
 | `autoScan`                | `false`                                                                                             | Answer the last scan while it is fresh instead of scanning on open   |
 | `autoScanIntervalMinutes` | `60`                                                                                                | How long a scan stays fresh with auto-scan on, and the sweep period  |
-| `autoReap`                | `false`                                                                                             | Remove removable `workspace` and `jj-workspace` leftovers on a timer |
+| `autoReap`                | `false`                                                                          | Remove removable workspaces, and the scratch homes and artifacts of long-archived threads, on a timer |
+| `autoReapAfterDays`       | `7`                                                                              | With `autoReap` on, how many days after its thread's archive a scratch home or artifact goes          |
 
-Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only. With `autoReap` on, a sweep every `autoScanIntervalMinutes` removes what a removal receipt says would go among `workspace` and `jj-workspace` leftovers, without force: unlanded work, ignored files and a live session still keep a workspace.
+Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only. With `autoReap` on, a sweep every `autoScanIntervalMinutes` takes the receipt a person's removal takes and removes what it says would go, through each owner's own reap and as the `automation:leftovers-reap` participant:
+
+1. `workspace` and `jj-workspace` leftovers, without force: unlanded work, ignored files and a live session still keep a workspace.
+2. Scratch homes (`owned:scratch/…` records) and artifacts whose recorded thread was archived at least `autoReapAfterDays` ago, as `leftovers.ownerGone` dates the archive. An open thread, a thread nobody can read, and a purged thread (its archive date is gone with it) keep theirs. The artifacts owner never lists a pinned artifact or one a holder (`run:<id>`, `space:<pageId>`) keeps, and a scratch home is deleted only while its marker still names the record. Other `owned` records (servers, daemons, jobs) are never swept.
+
+Each sweep logs one `leftovers: auto-reap swept` line inside the `leftovers auto-reap` span, with the counts (`listed`, `due`, `removed`, `refused`), `graceDays`, the removed ids and each refused id with its owner's reason. A scratch instance records the thread it was started in (`NOTRE_THREAD_ID`); one started outside a thread names only its verifier's pid and is never swept.
 
 ## Removing
 

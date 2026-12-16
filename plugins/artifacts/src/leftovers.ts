@@ -4,9 +4,12 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
-import { Clock, Effect } from 'effect'
+import { threadsGet } from '@notrecode/threads/contracts'
+import { Clock, Effect, Option } from 'effect'
 import type { Artifact, ArtifactStorageFailure } from './contracts.ts'
 import { artifactsList, artifactsRemove } from './contracts.ts'
+
+const dayMillis = 86_400_000
 
 /** Rows one scan reads at most: beyond this the installation has other cleanup to run first (`artifacts.prune`). */
 const maxRows = 1_000
@@ -35,38 +38,71 @@ interface ArtifactLeftoversDeps {
 }
 
 /**
- * The artifacts side of the leftovers seam: an artifact past the `expiresAt` its retention set, not pinned and not kept
- * by a holder, is a delete candidate (`artifacts.prune` would take it too). The age threshold is not applied: the
- * artifact's own expiry is already the grace period.
+ * When each thread was archived, for the threads that are: an open thread, a purged one, or one nobody can read (the
+ * threads plugin off) is left out, so its artifacts are never listed on its account.
  */
-const scanWith = (deps: ArtifactLeftoversDeps) => () =>
+const archivedAtOf = Effect.fn('archive dates read')(function* (threads: ReadonlyArray<string>) {
+  const kernel = yield* Kernel
+  const read = yield* Effect.forEach(
+    threads,
+    thread =>
+      kernel.invoke(threadsGet, { thread }).pipe(
+        Effect.map(found => (found.archivedAt === null ? Option.none<readonly [string, number]>() : Option.some([thread, found.archivedAt] as const))),
+        Effect.orElseSucceed(() => Option.none<readonly [string, number]>()),
+      ),
+    { concurrency: 4 },
+  )
+
+  return new Map(read.flatMap(entry => (Option.isSome(entry) ? [entry.value] : [])))
+})
+
+/**
+ * The artifacts side of the leftovers seam. An artifact that is not pinned and not kept by a holder is a delete
+ * candidate once it is past the `expiresAt` its retention set (`artifacts.prune` would take it too; its own expiry is the
+ * grace period), or once its thread was archived `olderThanDays` ago.
+ */
+const scanWith = (deps: ArtifactLeftoversDeps) => (criteria: Criteria) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    const artifacts = yield* readAll(null, 0)
-    const expired = artifacts.filter(artifact => !artifact.pinned && artifact.expiresAt !== null && artifact.expiresAt <= now)
-    const held = yield* deps.heldAmong(expired.map(artifact => artifact.id))
+    const cutoff = now - criteria.olderThanDays * dayMillis
+    const unpinned = (yield* readAll(null, 0)).filter(artifact => !artifact.pinned)
+    const isExpired = (artifact: Artifact) => artifact.expiresAt !== null && artifact.expiresAt <= now
+    const archived = yield* archivedAtOf([...new Set(unpinned.flatMap(artifact => (artifact.thread === null || isExpired(artifact) ? [] : [artifact.thread])))])
+    const archivedAt = (artifact: Artifact) => (artifact.thread === null ? undefined : archived.get(artifact.thread))
+    const candidates = unpinned.filter(artifact => {
+      if (isExpired(artifact)) return true
+      const at = archivedAt(artifact)
+      return at !== undefined && at <= cutoff
+    })
+    const held = yield* deps.heldAmong(candidates.map(artifact => artifact.id))
 
-    return expired
+    return candidates
       .filter(artifact => !held.has(artifact.id))
-      .map((artifact): Leftover => ({
-        id: `artifact:${artifact.id}`,
-        kind: 'artifact',
-        title: artifact.name ?? artifact.id,
-        detail: `expired at ${new Date(artifact.expiresAt ?? now).toISOString()}; removing deletes its bytes`,
-        since: artifact.expiresAt,
-        removable: true,
-        blocker: null,
-        owner: { thread: artifact.thread, by: artifact.createdBy, test: false, pid: null, since: artifact.createdAt },
-        ownerGone: false,
-        // An artifact is a blob, not a folder: its own size is the bytes removing it frees, already read above.
-        sizeBytes: artifact.size,
-      }))
+      .map((artifact): Leftover => {
+        const at = isExpired(artifact) ? undefined : archivedAt(artifact)
+        return {
+          id: `artifact:${artifact.id}`,
+          kind: 'artifact',
+          title: artifact.name ?? artifact.id,
+          detail:
+            at === undefined
+              ? `expired at ${new Date(artifact.expiresAt ?? now).toISOString()}; removing deletes its bytes`
+              : `its thread ${artifact.thread ?? ''} was archived on ${new Date(at).toISOString()}; removing deletes its bytes`,
+          since: at ?? artifact.expiresAt,
+          removable: true,
+          blocker: null,
+          owner: { thread: artifact.thread, by: artifact.createdBy, test: false, pid: null, since: artifact.createdAt },
+          ownerGone: false,
+          // An artifact is a blob, not a folder: its own size is the bytes removing it frees, already read above.
+          sizeBytes: artifact.size,
+        }
+      })
   }).pipe(Effect.withSpan('leftovers scan artifacts'), Effect.mapError(leftoverFailure))
 
 const reapWith = (scan: ReturnType<typeof scanWith>) => (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const fresh = yield* scan()
+    const fresh = yield* scan(input)
     const byId = new Map(fresh.map(item => [item.id, item]))
     return yield* Effect.forEach(
       input.ids,

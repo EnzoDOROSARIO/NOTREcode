@@ -158,6 +158,16 @@
           "kind": "unit",
           "file": "plugins/artifacts/test/leftovers.test.ts",
           "test": "never lists an artifact a holder keeps, though it has no lifetime of its own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/auto-reap.test.ts",
+          "test": "removes what a thread archived past the grace period left, and keeps pinned, held, younger and open-thread ones"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/auto-reap.test.ts",
+          "test": "removes nothing with autoReap off, though the same rows are listed"
         }
       ]
     },

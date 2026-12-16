@@ -229,6 +229,11 @@ export const OwnerState = Schema.Struct({
   state: Schema.Literals(['gone', 'live', 'unknown']),
   /** What the owner is and why it is gone, in a sentence the preview shows. */
   reason: Schema.String,
+  /**
+   * Epoch milliseconds the owner went away (the archive of its thread), or null when it is not gone or nobody knows when
+   * (a purged thread, a dead pid). An unattended sweep waits out its grace period from here, so null never reaps.
+   */
+  since: Schema.NullOr(Schema.Int),
 })
 export type OwnerState = typeof OwnerState.Type
 
@@ -292,7 +297,7 @@ export const leftoversList = defineOperation({
   // Fans out over the seam implementations the loaded plugins register (the kinds it reports as unread otherwise).
   readsSeams: true,
   description:
-    'What the installation no longer needs and can remove: orphaned processes, thread workspaces whose thread is archived or gone, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone (a server, a daemon, a background job, a scratch home), with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.',
+    'What the installation no longer needs and can remove: orphaned processes, thread workspaces whose thread is archived or gone, parked runs, expired artifacts and the unpinned ones of a thread archived past the grace period, and anything a starter recorded as owned whose owner is gone (a server, a daemon, a background job, a scratch home), with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.',
   input: Schema.Struct({
     kinds: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Only these kinds. Default: the configured ones.' }),
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({

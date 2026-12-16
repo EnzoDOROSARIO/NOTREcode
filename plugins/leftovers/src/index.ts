@@ -17,4 +17,4 @@ export {
 } from './contracts.ts'
 export { ownerOf } from './owner.ts'
 export { makeOwners, type Owners } from './owners.ts'
-export { leftoversPlugin } from './plugin.ts'
+export { leftoversPlugin, type LeftoversOptions } from './plugin.ts'

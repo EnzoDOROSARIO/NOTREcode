@@ -1,0 +1,133 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { leftoversPlugin, type LeftoversOptions } from '@notrecode/leftovers'
+import { leftoversList, leftoversOwn } from '@notrecode/leftovers/contracts'
+import { threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, FileSystem, Logger, Path, Queue } from 'effect'
+import { TestClock } from 'effect/testing'
+import { artifactsGet, artifactsPut } from '../src/contracts.ts'
+import { alice, artifactsKernel, scratch, type Scratch } from './harness.ts'
+
+/**
+ * Auto-reap over the real owners: the threads plugin dates each archive, the artifacts plugin lists and deletes its
+ * blobs, and the leftovers ledger deletes a scratch home only while its marker names the record. The sweep period is the
+ * whole grace period plus a day, so one clock jump runs exactly one sweep.
+ */
+const sweepMinutes = 8 * 24 * 60
+const swept = 'leftovers: auto-reap swept'
+
+/** A kernel with threads, artifacts and leftovers; each auto-reap sweep's one log line lands in `sweeps`. */
+const reapKernel = (dir: Scratch, leftovers: LeftoversOptions) =>
+  Effect.gen(function* () {
+    const sweeps = yield* Queue.unbounded<ReadonlyArray<unknown>>()
+    const collector = Logger.make(options => {
+      const message = Array.isArray(options.message) ? options.message : [options.message]
+      if (message[0] === swept) Queue.offerUnsafe(sweeps, message)
+    })
+    const kernel = yield* artifactsKernel({
+      scratch: dir,
+      providers: [leftoversPlugin({ kinds: ['artifact', 'owned'], home: dir.join('home'), ...leftovers })],
+    }).pipe(Effect.provide(Logger.layer([collector], { mergeWithExisting: true })))
+
+    return { kernel, sweeps }
+  })
+
+/** A scratch home owned by `thread`, recorded in the ledger with the marker removal checks. */
+const scratchHome = (kernel: KernelShape, dir: Scratch, name: string, thread: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = dir.join('scratch', name)
+    const marker = path.join(root, 'owner')
+    yield* fs.makeDirectory(root, { recursive: true })
+    const record = yield* kernel.invoke(leftoversOwn, {
+      kind: 'scratch',
+      key: root,
+      title: `scratch instance ${name}`,
+      detail: `a verification scratch instance at ${root}`,
+      owner: { thread, by: { id: 'verification', kind: 'service' }, test: true, pid: null, since: 0 },
+      path: root,
+      marker,
+    })
+    yield* fs.writeFileString(marker, `${record.id}\n`)
+
+    return { id: record.id, root }
+  })
+
+const exists = (kernel: KernelShape, id: string) =>
+  kernel.invoke(artifactsGet, { id }).pipe(
+    Effect.as(true),
+    Effect.catchTag('ArtifactNotFound', () => Effect.succeed(false)),
+  )
+
+describe('leftovers auto-reap of scratch homes and artifacts', () => {
+  it.effect(
+    'removes what a thread archived past the grace period left, and keeps pinned, held, younger and open-thread ones',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+        const young = yield* kernel.invoke(threadsCreate, { title: 'Archived recently' })
+        const open = yield* kernel.invoke(threadsCreate, { title: 'Still open' })
+        const oldArtifact = yield* kernel.invoke(artifactsPut, { text: 'old output', thread: old.id })
+        const oldPinned = yield* kernel.invoke(artifactsPut, { text: 'old attachment', thread: old.id, pinned: true })
+        const oldHeld = yield* kernel.invoke(artifactsPut, { text: "old run's prompt", thread: old.id, holder: 'run:r1' })
+        const youngArtifact = yield* kernel.invoke(artifactsPut, { text: 'young output', thread: young.id })
+        const openArtifact = yield* kernel.invoke(artifactsPut, { text: 'open output', thread: open.id })
+        const oldScratch = yield* scratchHome(kernel, dir, 'old', old.id)
+        const youngScratch = yield* scratchHome(kernel, dir, 'young', young.id)
+        const openScratch = yield* scratchHome(kernel, dir, 'open', open.id)
+
+        yield* kernel.invoke(threadsArchive, { thread: old.id })
+        yield* TestClock.adjust('3 days')
+        yield* kernel.invoke(threadsArchive, { thread: young.id })
+        yield* TestClock.adjust('5 days')
+        const event = yield* Queue.take(sweeps)
+
+        assert.isFalse(yield* exists(kernel, oldArtifact.id), 'an unpinned artifact of a thread archived 8 days ago goes')
+        assert.isFalse(yield* fs.exists(oldScratch.root), 'a scratch home of a thread archived 8 days ago goes')
+        assert.isTrue(yield* exists(kernel, oldPinned.id), 'a pinned artifact stays')
+        assert.isTrue(yield* exists(kernel, oldHeld.id), 'an artifact a holder keeps stays')
+        assert.isTrue(yield* exists(kernel, youngArtifact.id), 'a thread archived 5 days ago is inside the grace period')
+        assert.isTrue(yield* fs.exists(youngScratch.root), 'so is its scratch home')
+        assert.isTrue(yield* exists(kernel, openArtifact.id), 'an open thread keeps its artifact')
+        assert.isTrue(yield* fs.exists(openScratch.root), 'and its scratch home')
+        assert.deepInclude(event[1], {
+          removed: [`artifact:${oldArtifact.id}`, oldScratch.id].toSorted(),
+          refused: [],
+          graceDays: 7,
+        })
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+    // It boots SQLite for threads and artifacts and migrates both.
+    15_000,
+  )
+
+  it.effect(
+    'removes nothing with autoReap off, though the same rows are listed',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const { kernel } = yield* reapKernel(dir, { autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+        const artifact = yield* kernel.invoke(artifactsPut, { text: 'old output', thread: old.id })
+        const home = yield* scratchHome(kernel, dir, 'old', old.id)
+        yield* kernel.invoke(threadsArchive, { thread: old.id })
+        yield* TestClock.adjust('8 days')
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['artifact', 'owned'] })
+        assert.deepStrictEqual(
+          listed.items.map(item => item.id).toSorted(),
+          [`artifact:${artifact.id}`, home.id].toSorted(),
+          'both are leftovers a person can remove',
+        )
+        assert.isTrue(yield* exists(kernel, artifact.id))
+        assert.isTrue(yield* fs.exists(home.root))
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+})

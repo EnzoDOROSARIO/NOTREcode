@@ -555,21 +555,25 @@ export const makePortableThreadsPlugin = (
             match: { keys: ['thread'] },
             run: owner =>
               Effect.gen(function* () {
-                if (owner.thread === null) return { state: 'unknown' as const, reason: 'this owner names no thread' }
+                if (owner.thread === null) return { state: 'unknown' as const, reason: 'this owner names no thread', since: null }
                 const thread = yield* store.resolveThread(owner.thread).pipe(
                   Effect.map(Option.some),
                   Effect.catchTag('ThreadNotFound', () => Effect.succeed(Option.none())),
                 )
 
-                if (Option.isNone(thread)) return { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists` }
+                if (Option.isNone(thread)) return { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists`, since: null }
                 const archivedAt = thread.value.archivedAt
                 return archivedAt === null
-                  ? { state: 'live' as const, reason: `thread ${owner.thread} is open` }
-                  : { state: 'gone' as const, reason: `thread ${owner.thread} was archived on ${new Date(archivedAt).toISOString()}` }
+                  ? { state: 'live' as const, reason: `thread ${owner.thread} is open`, since: null }
+                  : { state: 'gone' as const, reason: `thread ${owner.thread} was archived on ${new Date(archivedAt).toISOString()}`, since: archivedAt }
               }).pipe(
                 // A read that fails answers "unknown", never "gone": the preview keeps what it cannot judge.
                 Effect.catch(error =>
-                  Effect.succeed({ state: 'unknown' as const, reason: `thread ${owner.thread} could not be read: ${leftoverFailure(error).message}` }),
+                  Effect.succeed({
+                    state: 'unknown' as const,
+                    reason: `thread ${owner.thread} could not be read: ${leftoverFailure(error).message}`,
+                    since: null,
+                  }),
                 ),
               ),
           }),

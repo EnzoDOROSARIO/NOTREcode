@@ -22,10 +22,15 @@ export const LeftoversSettings = Schema.Struct({
   autoScanIntervalMinutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
     description: 'How many minutes a scan stays fresh while auto-scan is on, and how often auto-reap sweeps. Default 60.',
   }),
-  /** Remove removable thread workspaces and JJ workspaces on a timer, without force. Default off. */
+  /** Remove removable thread workspaces and JJ workspaces on a timer, without force, and the scratch homes and artifacts of long-archived threads. Default off. */
   autoReap: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      'Every autoScanIntervalMinutes, remove the thread workspaces and JJ workspaces a removal would take, without force: one holding unlanded work, ignored files or a live session stays. Default off.',
+      'Every autoScanIntervalMinutes, remove the thread workspaces and JJ workspaces a removal would take, without force: one holding unlanded work, ignored files or a live session stays. Also removes the scratch homes and the artifacts of threads archived autoReapAfterDays ago. Default off.',
+  }),
+  /** With auto-reap on, how many days after its thread's archive a scratch home or an unpinned artifact is removed. Default 7. */
+  autoReapAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description:
+      'With autoReap on, remove a scratch home or an artifact once its thread was archived this many days ago. A pinned or held artifact, and anything of an open thread, stays. Default 7.',
   }),
 })
 export type LeftoversSettings = typeof LeftoversSettings.Type
