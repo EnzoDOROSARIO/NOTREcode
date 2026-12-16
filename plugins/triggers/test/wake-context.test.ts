@@ -6,12 +6,13 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
+import { runsGet } from '@notrecode/runs'
 import { builtin, local } from '@notrecode/runtime'
 import { type Message, messagesList, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Queue, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { expandWake, type Fire, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
+import { expandWake, type Fire, triggersFire, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -37,7 +38,15 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,
       threadOnlySettings: ThreadSettings.threadOnlyFields,
-      plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', tools: [] }] })],
+      plugins: () => [
+        agentLoopPlugin({
+          defaultModel: 'scripted/default',
+          agents: [
+            { id: 'default', tools: [] },
+            { id: 'writer', model: 'scripted/default', tools: [] },
+          ],
+        }),
+      ],
     }),
   ]
   const runtime = local({
@@ -130,6 +139,64 @@ describe('wake context', () => {
       assert.match(notice === undefined ? '' : textOf(notice), /Scheduled run date: \d{4}-\d\d-\d\dT\d\d:30:00\.000Z/u)
       assert.isFalse(result.messages.some(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'trigger.previousRun')))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect(
+    "a fresh wake copies an agent-only thread's agent so the new thread runs the same agent",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-fresh-agent-' })
+        const result = yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'agent only' })
+            yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: 'writer', scope: 'thread', thread: thread.id })
+            const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', context: 'fresh', message: 'Check the deploy.' })
+            const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+            const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+            const input = (yield* kernel.invoke(runsGet, { runId: started.runId })).input
+
+            return { fire, input }
+          }),
+        )
+        assert.strictEqual(result.fire.outcome, 'fired', result.fire.reason ?? '')
+        assert.include(JSON.stringify(result.input), '"agent":"writer"', 'the fresh thread inherited the woken thread’s agent')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    10_000,
+  )
+
+  it.effect(
+    'a fresh wake copies an agent and route together instead of silently switching to the default agent',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-fresh-agent-route-' })
+        const result = yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'agent and route' })
+            yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: 'writer', scope: 'thread', thread: thread.id })
+            yield* kernel.invokeEncoded('config.set', {
+              key: 'agent-loop.modelRoute',
+              value: { model: 'scripted/default', account: null, effort: null },
+              scope: 'thread',
+              thread: thread.id,
+            })
+            const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', context: 'fresh', message: 'Check the deploy.' })
+            const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+            const started = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.String }))(fire.result)
+            const input = (yield* kernel.invoke(runsGet, { runId: started.runId })).input
+
+            return { fire, input }
+          }),
+        )
+        assert.strictEqual(result.fire.outcome, 'fired', result.fire.reason ?? '')
+        assert.include(JSON.stringify(result.input), '"agent":"writer"', 'the fresh thread kept the woken thread’s agent beside its route')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    10_000,
   )
 
   it('wake carries context into the trigger spec', () => {

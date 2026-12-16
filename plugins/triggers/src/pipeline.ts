@@ -38,18 +38,32 @@ const ThreadRoute = Schema.Struct({
   route: Schema.NullOr(Schema.Struct({ model: Schema.String, account: Schema.NullOr(Schema.String), effort: Schema.NullOr(Schema.String) })),
 })
 const decodeThreadRoute = Schema.decodeUnknownEffect(ThreadRoute)
+const ResolvedSetting = Schema.Struct({ value: Schema.Json, source: Schema.String })
+const decodeResolvedSetting = Schema.decodeUnknownEffect(ResolvedSetting)
+const isString = Schema.is(Schema.String)
 
 /**
- * A fresh run's thread, on the route of the thread its wake names: a route sticks to its thread, and a new thread has
- * none, so a wake naming no agent or model would otherwise be refused.
+ * A fresh run's thread inherits the woken thread's agent and route, field by field: whatever the wake names wins and
+ * the rest is copied, so a wake naming no agent or model neither refuses the fresh thread nor switches its agent.
  */
 const openFreshThread = Effect.fn('trigger fresh thread')(function* (trigger: Trigger, wake: Extract<StepAction, { _tag: 'Wake' }>) {
   const kernel = yield* Kernel
   const opened = yield* kernel.invoke(threadsCreate, { title: `Scheduled run of ${trigger.name}`.slice(0, 120) })
-  if (wake.agent !== undefined || wake.model !== undefined) return opened.id
-  const carried = yield* kernel.invokeEncoded('agent.threadRoute', { threadId: wake.threadId }).pipe(Effect.flatMap(decodeThreadRoute), Effect.option)
-  const route = Option.getOrUndefined(carried)?.route ?? null
-  if (route !== null) yield* kernel.invokeEncoded('agent.threadRoute', { threadId: opened.id, route }).pipe(Effect.ignore)
+  if (wake.agent === undefined) {
+    const carried = yield* kernel.invokeEncoded('config.resolve', { key: 'agent-loop.agent', threadId: wake.threadId }).pipe(
+      Effect.flatMap(decodeResolvedSetting),
+      Effect.map(setting => (setting.source === 'thread' && isString(setting.value) && setting.value !== '' ? setting.value : undefined)),
+      Effect.option,
+    )
+    const agent = Option.getOrUndefined(carried)
+    if (agent !== undefined)
+      yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.agent', value: agent, scope: 'thread', thread: opened.id }).pipe(Effect.ignore)
+  }
+  if (wake.model === undefined) {
+    const carried = yield* kernel.invokeEncoded('agent.threadRoute', { threadId: wake.threadId }).pipe(Effect.flatMap(decodeThreadRoute), Effect.option)
+    const route = Option.getOrUndefined(carried)?.route ?? null
+    if (route !== null) yield* kernel.invokeEncoded('agent.threadRoute', { threadId: opened.id, route }).pipe(Effect.ignore)
+  }
 
   return opened.id
 })
