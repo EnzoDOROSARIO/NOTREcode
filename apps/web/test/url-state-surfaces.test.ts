@@ -377,7 +377,7 @@ const memory = (): Surface => {
   }
 }
 
-/** Settings › Skills: the search over the installed and project skills. */
+/** The Skills panel: the search over the installed and project skills. */
 const skills = (): Surface => {
   let choose = () => {}
   let readUrl = () => {}
@@ -392,10 +392,10 @@ const skills = (): Surface => {
     pack: null,
   }
   return {
-    surface: 'Settings › Skills',
+    surface: 'the Skills panel',
     key: 'p.skills.q',
     pick: 'alpha',
-    placement: { _tag: 'section', value: 'plugin:skills' },
+    placement: { _tag: 'page' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(SkillsNoDeps, {})

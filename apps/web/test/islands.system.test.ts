@@ -586,7 +586,9 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
 
-            yield* openSection(page, viewport, 'Skills')
+            // Skills is its own panel: open it through the layout's own command.
+            yield* openPanel({ page, kind: 'skills' })
+            yield* attach(page, '#skills-panel')
             yield* attach(page, '[data-skill-list]')
             yield* read(page, '[data-skill="repo-map"]', 'project')
             yield* read(page, '[data-skill="tdd"]', 'installed')
@@ -621,9 +623,8 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
               yield* detach(page, '[data-skill="imported"]')
             }
 
-            // Memory is its own panel: close Settings and open it through the layout's own command.
-            // `memory.list` first, then the form's `memory.note`, the ranked `memory.search` and Archive.
-            yield* pressKey(page, 'Escape')
+            // Memory is its own panel too: `memory.list` first, then the form's `memory.note`, the ranked `memory.search`
+            // and Archive.
             yield* openPanel({ page, kind: 'memory' })
             yield* attach(page, '#memory-panel')
             yield* attach(page, '[data-memory-empty]')

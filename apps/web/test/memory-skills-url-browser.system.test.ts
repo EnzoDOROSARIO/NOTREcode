@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openPanel, openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { fill, openPanel, openSession, platform, seeAttached, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Memory and Skills islands keep nothing shareable to themselves: the search over the notes, the search over the
@@ -31,30 +31,6 @@ const wrote = (page: Page, name: string, wanted: string) =>
   )
 
 const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 30_000 }))
-
-/**
- * The page after a reload, on one Settings section, with that section's island drawn.
- *
- * The section is chosen rather than assumed: a boot can land on `general` when the island section the URL names has not
- * registered its tab yet, which is the shell's business and not this test's claim. The island then reads the URL it
- * booted on, which is exactly the claim below.
- */
-const reopened = (page: Page, section: string, panel: string) =>
-  Effect.gen(function* () {
-    yield* connected(page)
-    const shown = yield* Effect.promise(() =>
-      page
-        .getByRole('dialog')
-        .waitFor({ state: 'visible', timeout: 10_000 })
-        .then(
-          () => true,
-          () => false,
-        ),
-    )
-    if (!shown) yield* openSettings(page, desktop)
-    yield* settingsTab(page, section)
-    yield* Effect.promise(() => page.locator(panel).waitFor({ state: 'attached', timeout: 30_000 }))
-  })
 
 /** The page after a reload on a panel that stays open: the layout store reopened it, so its island draws it again. */
 const reopenedPanel = (page: Page, selector: string) =>
@@ -138,8 +114,7 @@ describe('the Memory and Skills islands put their search and their open item in 
           assert.strictEqual(yield* drawn(page, '[data-search-hit]'), 1, 'and ran that search again')
 
           // Skills: both real folders are listed, and a search narrows the list by name and description.
-          yield* openSettings(page, desktop)
-          yield* settingsTab(page, 'Skills')
+          yield* openPanel({ page, kind: 'skills' })
           yield* seeAttached(page, '#skills-panel')
           yield* seeAttached(page, '[data-skill-list]')
           yield* drawnAs(page, '[data-skill]', 2)
@@ -153,7 +128,7 @@ describe('the Memory and Skills islands put their search and their open item in 
 
           // The reload lands on the same narrowed list.
           yield* reload(page)
-          yield* reopened(page, 'Skills', '#skills-panel')
+          yield* reopenedPanel(page, '#skills-panel')
           assert.strictEqual(yield* value(page, '#skills-search'), 'alpha', 'the reload restored the Skills search')
           yield* seeAttached(page, '[data-skill-list]')
           yield* drawnAs(page, '[data-skill="alpha-writer"]', 1)
@@ -165,7 +140,7 @@ describe('the Memory and Skills islands put their search and their open item in 
           yield* seeAttached(page, '[data-skill-detail="alpha-writer"]')
           assert.strictEqual(yield* param(page, 'p.skills.skill'), 'alpha-writer', 'the open skill is in the address bar')
           yield* reload(page)
-          yield* reopened(page, 'Skills', '#skills-panel')
+          yield* reopenedPanel(page, '#skills-panel')
           yield* seeAttached(page, '[data-skill-detail="alpha-writer"]')
           assert.include(
             yield* Effect.promise(() => page.locator('[data-skill-detail="alpha-writer"]').innerText()),

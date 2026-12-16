@@ -21,7 +21,8 @@ import {
   FocusDrawer,
 } from '../src/ui/skills.ts'
 import Island, { Skills } from '../src/ui/skills.ts'
-import { skillsSettingsSection } from '../src/ui-metadata.ts'
+import { skillsBuiltin } from '../src/builtin.ts'
+import * as skillsUi from '../src/ui-metadata.ts'
 
 /**
  * Skills (`plans/work/ui-parity.md` §4.5): `skills.list` with Show (`skills.get`), Remove behind a confirmation, and the other
@@ -250,12 +251,30 @@ describe('Skills on Effect UI', () => {
   )
 })
 
-describe('Settings › Skills is the skills plugin’s own Settings section', () => {
-  it('is listed by the plugin and drawn by its island', () => {
-    assert.deepInclude(skillsSettingsSection, { plugin: 'skills', id: 'skills', group: 'harness' })
-    assert.deepStrictEqual(skillsSettingsSection.source, { _tag: 'Island', module: '@notrecode/skills/ui/skills' })
+describe('the Skills panel is the skills plugin’s own panel, and Settings keeps only its configuration', () => {
+  it('is listed by the plugin as a rail panel drawn by its island, and contributes no Settings section of its own', () => {
+    assert.deepInclude(skillsUi.skillsPanel, { _tag: 'PanelKind', plugin: 'skills', id: 'skills', rail: true, opensIn: 'main' })
+    assert.deepStrictEqual(skillsUi.skillsPanel.source, { _tag: 'Island', module: '@notrecode/skills/ui/skills' })
+    assert.deepStrictEqual(Object.keys(skillsUi).sort(), ['skillsMentionSource', 'skillsPanel'], 'the skills list is no Settings section any more')
     assert.strictEqual(Island.component, Skills)
   })
+
+  it('exposes the skills options as the built-in config, so Settings › Skills lists that form', () => {
+    assert.deepStrictEqual(Object.keys(skillsBuiltin.config.fields), ['projectRoots'])
+  })
+
+  it.effect('draws the shared panel page: the Skills header above its list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SkillsNoDeps, {}).pipe(Effect.map(s => s.resolve(skillsUrl.reading, skillsUrl.defaults)))
+      s.resolve(LoadSkills, loaded([skill('tdd', 'installed')]))
+        .expect(Locator.attr('data-panel-header', ''))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Skills')))
+        .toExist()
+        .expect(Locator.attr('data-skill-list', ''))
+        .toExist()
+    }),
+  )
 
   // Writing-plugins rule 7: the Settings dialog and a Settings tab are two instances; each keeps its own read.
   it.effect('two instances keep their own state: a failed read in one leaves the other’s answer alone', () =>
@@ -270,8 +289,8 @@ describe('Settings › Skills is the skills plugin’s own Settings section', ()
   )
 })
 
-describe('Settings › Skills keeps its search and open skill in the URL', () => {
-  it.effect('scene: a link opens the section on its search and asks for the skill it names', () =>
+describe('the Skills panel keeps its search and open skill in the URL', () => {
+  it.effect('scene: a link opens the panel on its search and asks for the skill it names', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SkillsNoDeps, {})
       s.resolve(LoadSkills, loaded([skill('tdd', 'installed'), skill('repo-map', 'project')]))

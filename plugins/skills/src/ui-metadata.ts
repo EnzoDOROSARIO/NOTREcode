@@ -1,17 +1,21 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
-/** Settings › Skills: the skills agents can load, searched, read and removed. Listed while skills is on. */
-export const skillsSettingsSection = {
-  _tag: 'SettingsSection',
+/**
+ * The Skills panel: the skills agents can load, searched, read and removed. `rail: true` gives it a tab in the left rail;
+ * the palette opens it in the main area (`opensIn: 'main'`). Settings › Skills keeps only the plugin's configuration
+ * (`SkillsSettings`: the project folders that hold skills).
+ */
+export const skillsPanel = {
+  _tag: 'PanelKind',
   plugin: 'skills',
   id: 'skills',
   title: 'Skills',
-  group: 'harness',
-  category: 'models',
   icon: 'book',
-  keywords: 'skills instructions import remove SKILL.md',
+  multiple: false,
+  rail: true,
+  opensIn: 'main',
   description: 'The skills agents can load, and their instructions.',
-  rank: 10,
+  keywords: 'skills instructions import remove SKILL.md',
   source: { _tag: 'Island', module: '@notrecode/skills/ui/skills' },
 } satisfies UiContribution
 

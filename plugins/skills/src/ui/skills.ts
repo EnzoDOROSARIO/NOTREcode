@@ -13,11 +13,12 @@ import {
   skillsRemove,
 } from '../contracts.ts'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
@@ -25,13 +26,13 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { closeGlyph, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 
 /**
- * The Skills section (`plans/work/ui-parity.md` §4.5): the skills this installation and project offer (`skills.list`), one
+ * The Skills panel (`plans/work/ui-parity.md` §4.5): the skills this installation and project offer (`skills.list`), one
  * skill's instructions (`skills.get`), the other harnesses' folders worth importing (`skills.importable` →
  * `skills.import`), and Remove (`skills.remove`) behind a confirmation. An Effect UI island (`effect-ui/island.ts`)
- * opened as a Settings tab; it reads and writes through the page's connection.
+ * opened as the Skills panel; it reads and writes through the page's connection.
  */
 
-/** Settings › Skills' own URL state (`p.skills.q`, `.skill`): the search and the skill a link opens. */
+/** The Skills panel's own URL state (`p.skills.q`, `.skill`): the search and the skill a link opens. */
 export const skillsUrl = PanelUrl.make({ plugin: 'skills', fields: { q: Schema.String, skill: Schema.String }, defaults: { q: '', skill: '' } })
 
 const openedByUrl = (values: typeof skillsUrl.defaults) => SkillsMessage.OpenedByUrl({ query: values.q, name: values.skill })
@@ -533,9 +534,12 @@ export const SkillsNoDeps = SkillsDef.make({
     const listed = model.skills.filter(skill => matches(model.query, skill))
     return h.section
       .attr('id', 'skills-panel')
+      .attr('data-panel-page', '')
+      .attr('aria-label', 'Skills')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'Skills', count: model.skills.length === 0 ? undefined : model.skills.length }),
         model.error === '' ? h.p.attr('id', 'skills-error') : h.p.attrs({ id: 'skills-error', role: 'alert' }).class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'skills-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         h.div

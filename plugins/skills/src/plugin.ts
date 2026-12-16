@@ -4,7 +4,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { skillsMentionSource, skillsSettingsSection } from './ui-metadata.ts'
+import { skillsMentionSource, skillsPanel } from './ui-metadata.ts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { entries as catalogRows } from './exposures.ts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -307,7 +307,7 @@ export const skillsPlugin = (options: SkillsOptions) =>
     setup: Effect.gen(function* () {
       const skills = yield* makeSkills(options)
       const contributions = [
-        contributeUi({ plugin: 'skills', entries: [skillsSettingsSection, skillsMentionSource] }),
+        contributeUi({ plugin: 'skills', entries: [skillsPanel, skillsMentionSource] }),
         contribute(skillsList).impl({ name: 'folders', run: skills.list }),
         // The span names the skill it loaded, so `analytics.skills` totals loads without reading any payload: only on a
         // successful lookup (a failed one names no skill) and only the name.
