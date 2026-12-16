@@ -8,7 +8,7 @@ These apply even without the global contract.
 
 1. Use `jj`, not `git`. One logical change per revision: Conventional Commit title, body says why, a last line `Changelog: <what a user can now do, in their words>` or `Changelog: none` (plans/work/work-hierarchy.md WH29), no `Co-Authored-By` or agent handles. Always pass `-m` to `jj describe` and `jj squash`: a bare command opens an editor and hangs.
 2. Before a history edit, run `jj status` in each affected workspace. Never rewrite a revision another workspace holds as `@` or builds on. After a rebase, check `jj log -r 'conflicts()'`.
-3. Read a file before you overwrite it. Fix the cause with the smallest edit.
+3. Read a file with `fs.read` before `fs.write` or `fs.edit` (a shell read leaves no receipt), and edit only paths inside this thread's workspace root; other checkouts are read-only reference. Fix the cause with the smallest edit.
 4. Done means a fresh, focused check passed. A regression check fails before the fix and passes after. Report `Verified: <command> → <result>` and `Unverified: <what>`.
 5. Never `sleep` or loop a tool to pass time. Wait on a notification, or end the turn with a named wake.
 6. Never print secrets. Refer to them by env var name or `secret:ALIAS`.

@@ -433,4 +433,17 @@ describe('AGENTS.md checks', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     15_000,
   )
+
+  it.effect('the read-before-edit baseline rule names the read tool and the thread workspace root', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '../../..')
+      const rule = (yield* fs.readFileString(path.join(root, 'AGENTS.md'))).split('\n').find(line => /^3\.\s/.test(line))
+      assert.isDefined(rule, 'AGENTS.md baseline keeps rule 3')
+      assert.include(rule ?? '', 'fs.read', 'the rule names the read that records the receipt')
+      for (const write of ['fs.write', 'fs.edit']) assert.include(rule ?? '', write, `the rule names ${write}`)
+      assert.include((rule ?? '').toLowerCase(), 'workspace root', 'the rule bounds edits to the thread workspace root')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
