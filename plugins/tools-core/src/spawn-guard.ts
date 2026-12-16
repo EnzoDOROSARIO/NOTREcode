@@ -29,15 +29,15 @@ const decodeDecision = Schema.decodeUnknownOption(SpawnSlotDecision)
  * a matching limit) answers `Unlimited`, so the spawn proceeds exactly as before; callers map `Refused` to their own
  * typed failure with the guard's message and recovery hint.
  */
-export const claimSpawnSlot = (command: string): Effect.Effect<SpawnSlotDecision, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const raw = yield* kernel.invokeEncoded('processes.guardAcquire', { command }).pipe(Effect.option)
-    if (Option.isNone(raw)) return { _tag: 'Unlimited' } as const
-    const decided = decodeDecision(raw.value)
-    if (Option.isNone(decided)) return { _tag: 'Unlimited' } as const
-    return decided.value
-  })
+export const claimSpawnSlot = Effect.fn('spawn slot claim')(function* (command: string): Effect.fn.Return<SpawnSlotDecision, never, Kernel> {
+  const kernel = yield* Kernel
+  const raw = yield* kernel.invokeEncoded('processes.guardAcquire', { command }).pipe(Effect.option)
+  if (Option.isNone(raw)) return { _tag: 'Unlimited' } as const
+  const decided = decodeDecision(raw.value)
+  if (Option.isNone(decided)) return { _tag: 'Unlimited' } as const
+
+  return decided.value
+})
 
 /** Frees the slot once the child is gone; a missing guard plugin is a no-op. */
 export const releaseSpawnSlot = (ticket: string): Effect.Effect<void> =>

@@ -328,7 +328,10 @@ presets.list
 presets.preview
 processes.count
 processes.follow
+processes.guardAcquire
+processes.guardRelease
 processes.input
+processes.limits
 processes.list
 processes.logs
 processes.probe

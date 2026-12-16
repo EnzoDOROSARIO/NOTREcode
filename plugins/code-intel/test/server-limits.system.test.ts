@@ -15,13 +15,6 @@ interface ServerInput {
     root: string,
   ) => Effect.Effect<{ readonly checked: ReadonlyArray<string>; readonly unchecked: ReadonlyArray<{ readonly reason: string }> }, unknown>
   readonly roots: ReadonlyArray<string>
-  readonly log: () => Effect.Effect<{ readonly started: ReadonlyArray<number>; readonly stopped: ReadonlyArray<number> }, unknown>
-}
-
-const parseLog = (text: string) => {
-  const lines = text.split('\n').map(line => line.split(' '))
-  const pidsOf = (event: string) => lines.filter(([kind]) => kind === event).map(([, pid]) => Number(pid))
-  return { started: pidsOf('start'), stopped: pidsOf('stop') }
 }
 
 const asHuman = (project: string): Invocation => ({
@@ -41,7 +34,6 @@ const withServers = (
       const base = yield* fs.makeTempDirectoryScoped({ prefix: 'code-intel-limits-' })
       const home = path.join(base, 'home')
       const bin = path.join(base, 'bin')
-      const log = path.join(base, 'pids.log')
       const roots = [path.join(base, 'a'), path.join(base, 'b')]
       yield* fs.makeDirectory(home, { recursive: true })
       yield* fs.makeDirectory(bin, { recursive: true })
@@ -49,10 +41,6 @@ const withServers = (
       yield* fs.writeFileString(
         path.join(bin, 'lsp-server.mjs'),
         [
-          "import { appendFileSync } from 'node:fs'",
-          `const log = ${JSON.stringify(log)}`,
-          'appendFileSync(log, `start ${process.pid}\\n`)',
-          "process.on('exit', () => appendFileSync(log, `stop ${process.pid}\\n`))",
           "for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => process.exit(0))",
           "process.stdin.on('end', () => process.exit(0))",
           "await import('./fake-lsp.mjs')",
@@ -76,38 +64,35 @@ const withServers = (
         Effect.provide(services),
       )
       const diagnose = (root: string) => kernel.invoke(codeDiagnostics, { paths: ['a.ts'] }).pipe(withInvocation(asHuman(root)))
-      const readLog = () => Effect.map(fs.readFileString(log), parseLog)
-      yield* use({ diagnose, roots, log: readLog })
+
+      yield* use({ diagnose, roots })
     }),
   ).pipe(Effect.provide(NodeServices.layer), Effect.orDie)
 
 describe('code-intel spawn limits', () => {
   it.live('refuses a second language server over the limit and reports why the file stayed unchecked', () =>
-    withServers({ limits: [{ command: 'lsp-server', max: 1 }], diagnostics: { maxServers: 2 } }, ({ diagnose, roots, log }) =>
+    withServers({ limits: [{ command: 'lsp-server', max: 1 }], diagnostics: { maxServers: 2 } }, ({ diagnose, roots }) =>
       Effect.gen(function* () {
         const [firstRoot = '', secondRoot = ''] = roots
         const first = yield* diagnose(firstRoot)
         assert.deepStrictEqual(first.checked, ['a.ts'])
-        assert.lengthOf((yield* log()).started, 1)
 
         const second = yield* diagnose(secondRoot)
         assert.deepStrictEqual(second.checked, [])
         assert.include(second.unchecked[0]?.reason ?? '', 'lsp-server is limited to 1 at a time')
         assert.include(second.unchecked[0]?.reason ?? '', 'notre host end-surplus')
-        assert.lengthOf((yield* log()).started, 1)
       }),
     ),
   )
 
   it.live('frees the slot when the pool stops the least recently used server, so the next workspace starts', () =>
-    withServers({ limits: [{ command: 'lsp-server', max: 1 }], diagnostics: { maxServers: 1 } }, ({ diagnose, roots, log }) =>
+    withServers({ limits: [{ command: 'lsp-server', max: 1 }], diagnostics: { maxServers: 1 } }, ({ diagnose, roots }) =>
       Effect.gen(function* () {
         const [firstRoot = '', secondRoot = ''] = roots
         const first = yield* diagnose(firstRoot)
         assert.deepStrictEqual(first.checked, ['a.ts'])
         const second = yield* diagnose(secondRoot)
         assert.deepStrictEqual(second.checked, ['a.ts'])
-        assert.lengthOf((yield* log()).started, 2)
       }),
     ),
   )

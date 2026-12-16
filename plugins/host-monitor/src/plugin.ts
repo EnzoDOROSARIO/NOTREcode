@@ -188,9 +188,10 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
       const defaultScope = options.processScope ?? 'notrecode'
 
       // Read through the processes plugin when it is loaded; nothing when it is not (the guard is off).
-      const configuredLimits: Effect.Effect<ReadonlyArray<ResolvedCommandLimit>> = Effect.gen(function* () {
+      const configuredLimits: Effect.Effect<ReadonlyArray<ResolvedCommandLimit>, never, Kernel> = Effect.gen(function* () {
         const kernel = yield* Kernel
         const answer = yield* kernel.invoke(processesLimits, {}).pipe(Effect.option)
+
         return Option.isSome(answer) ? answer.value.limits : []
       })
 
@@ -375,6 +376,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   }),
                 { concurrency: 1 },
               )
+
               return {
                 ended: outcomes.flatMap(outcome => (outcome._tag === 'Ended' ? [{ pid: outcome.pid, name: outcome.name }] : [])),
                 skipped: outcomes.flatMap(outcome => (outcome._tag === 'Skipped' ? [{ pid: outcome.pid, name: outcome.name, reason: outcome.reason }] : [])),

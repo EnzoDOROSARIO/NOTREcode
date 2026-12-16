@@ -92,7 +92,7 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       // Attach on boot when a supervisor already runs (a restart or a hot reload); never spawn here, so loading the
       // plugin in a kernel that does no process work costs one file read and no process.
       yield* client.attach.pipe(Effect.ignore)
-      const guard = yield* makeSpawnGuard({ limits: options.limits ?? [], client })
+      const guard = makeSpawnGuard({ limits: options.limits ?? [], client })
       const probe = frameProbeContribution(yield* frameProbeClient)
       if (options.terminalNotifications === false)
         return [

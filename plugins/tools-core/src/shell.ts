@@ -282,12 +282,15 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
               concurrency: 'unbounded',
             }).pipe(Effect.map(([exitCode]): Outcome => ({ status: 'exited', exitCode: Number(exitCode) })))
             // On timeout the scope closes, which kills the process group and waits for it.
-            return params.timeoutMs === undefined
-              ? yield* finished
-              : Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
-                  status: 'timedOut',
-                  exitCode: null,
-                }))
+            const finishedOutcome =
+              params.timeoutMs === undefined
+                ? yield* finished
+                : Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
+                    status: 'timedOut',
+                    exitCode: null,
+                  }))
+
+            return finishedOutcome
           }),
         )
         // A command that exits nonzero is still a successful effect, so the outcome is recorded on the span as data: the

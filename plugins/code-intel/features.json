@@ -164,6 +164,26 @@
           "test": "stops a server nobody used for idleTimeoutMs"
         }
       ]
+    },
+    {
+      "id": "spawn-limits",
+      "title": "Language servers respect the configured per-command spawn limits",
+      "summary": "The server pool claims a slot from the processes spawn guard before starting a server and releases it from the pooled scope's finalizer; a refusal becomes a clear unchecked reason naming the limit and recovery hint, and when the pool stops the least recently used server its slot frees for the next workspace.",
+      "surfaces": ["agent"],
+      "operations": ["code.diagnostics"],
+      "settings": ["processes.limits"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/server-limits.system.test.ts",
+          "test": "refuses a second language server over the limit and reports why the file stayed unchecked"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/server-limits.system.test.ts",
+          "test": "frees the slot when the pool stops the least recently used server, so the next workspace starts"
+        }
+      ]
     }
   ]
 }

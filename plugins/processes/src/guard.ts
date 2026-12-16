@@ -31,10 +31,7 @@ const hintOf = (limit: ResolvedCommandLimit) =>
  * released by the caller's finalizer; a supervised slot follows its process name until it stops or the supervisor says
  * it is gone.
  */
-export const makeSpawnGuard = Effect.fn('spawn guard make')(function* (input: {
-  readonly limits: ReadonlyArray<CommandLimit>
-  readonly client: SupervisorClient
-}): Effect.fn.Return<SpawnGuard> {
+export const makeSpawnGuard = (input: { readonly limits: ReadonlyArray<CommandLimit>; readonly client: SupervisorClient }): SpawnGuard => {
   const limits = SpawnLimits.resolve(input.limits)
   const semaphores = new Map<string, Semaphore.Semaphore>()
   const tickets = new Map<string, Ticket>()
@@ -58,6 +55,7 @@ export const makeSpawnGuard = Effect.fn('spawn guard make')(function* (input: {
       tickets.delete(ticketId)
       if (ticket.processName !== undefined && byProcess.get(ticket.processName) === ticketId) byProcess.delete(ticket.processName)
       if (ticket.holdsPermit) yield* semaphoreOf(ticket.limit).release(1)
+
       return true
     })
 
@@ -103,6 +101,7 @@ export const makeSpawnGuard = Effect.fn('spawn guard make')(function* (input: {
       }
       tickets.set(ticket, held)
       if (options.processName !== undefined) byProcess.set(options.processName, ticket)
+
       return { _tag: 'Granted', ticket, reused: false, limit: options.limit, running: runningOf(options.limit) }
     })
 
@@ -168,11 +167,12 @@ export const makeSpawnGuard = Effect.fn('spawn guard make')(function* (input: {
       const ticketId = request.ticket ?? (request.processName === undefined ? undefined : byProcess.get(request.processName))
       if (ticketId === undefined) return { released: false }
       const released = yield* releaseTicket(ticketId)
+
       return { released }
     })
 
   return { limits, acquire, release }
-})
+}
 
 export interface SpawnGuard {
   readonly limits: ReadonlyArray<ResolvedCommandLimit>

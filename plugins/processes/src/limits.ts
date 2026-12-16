@@ -85,15 +85,39 @@ const wordOf = (token: string) => {
   return base.replace(/\.(m?js|cjs)$/u, '').toLowerCase()
 }
 
-/** True when the pattern's words appear as a contiguous run anywhere in the command line's normalized words. */
+const shellWords = new Set(['sh', 'bash', 'zsh', 'dash'])
+const runtimeWords = new Set(['node', 'bun', 'deno'])
+const packageManagerWords = new Set(['pnpm', 'npm', 'yarn', 'npx', 'bunx', 'corepack'])
+const execSubcommands = new Set(['exec', 'dlx', 'x'])
+
+/** Where the command actually starts in a normalized word list: the program itself, a script after node, or a subcommand after a package manager. */
+const commandStarts = (words: ReadonlyArray<string>): ReadonlyArray<number> => {
+  const starts = new Set<number>([0])
+  const first = words[0]
+  if (first === undefined) return []
+  if (runtimeWords.has(first) || packageManagerWords.has(first)) {
+    const next = words.findIndex((word, index) => index > 0 && !word.startsWith('-'))
+    if (next !== -1) {
+      starts.add(next)
+      if (packageManagerWords.has(first) && execSubcommands.has(words[next] ?? '')) {
+        const after = words.findIndex((word, index) => index > next && !word.startsWith('-'))
+        if (after !== -1) starts.add(after)
+      }
+    }
+  }
+  return [...starts]
+}
+
+/** True when the pattern's words appear as a contiguous run at a command position (program, node script, package-manager subcommand, shell `-c`). */
 const commandMatches = (commandLine: string, pattern: string): boolean => {
   const words = tokensOf(commandLine).map(wordOf)
   const wanted = tokensOf(pattern).map(wordOf)
   if (wanted.length === 0) return false
-  for (let index = 0; index + wanted.length <= words.length; index += 1) {
-    if (wanted.every((word, offset) => words[index + offset] === word)) return true
+  if (shellWords.has(words[0] ?? '')) {
+    const dashC = words.indexOf('-c')
+    if (dashC !== -1 && commandMatches(words.slice(dashC + 1).join(' '), pattern)) return true
   }
-  return false
+  return commandStarts(words).some(index => index + wanted.length <= words.length && wanted.every((word, offset) => words[index + offset] === word))
 }
 
 /** The first configured limit that matches the command line, if any. */

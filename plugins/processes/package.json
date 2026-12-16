@@ -93,6 +93,9 @@
           "processes.logs"
         ]
       }
+    ],
+    "extends": [
+      "./limits"
     ]
   }
 }

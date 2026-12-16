@@ -34,6 +34,9 @@
     "effect": "catalog:"
   },
   "notrecode": {
-    "id": "tools"
+    "id": "tools",
+    "extends": [
+      "./spawn-guard"
+    ]
   }
 }
