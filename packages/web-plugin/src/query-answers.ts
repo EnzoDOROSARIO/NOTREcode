@@ -23,7 +23,9 @@ export const queryAnswers = (query: {
 }): Stream.Stream<Schema.Json | null, never, KernelClient> =>
   Stream.unwrap(
     KernelClient.use(client => {
-      const read = client.invokeById(query.operation, query.input ?? {}).pipe(Effect.orElseSucceed(() => null))
+      // A declared query is a read: marking it read-only lets the transport share one in-flight request between every
+      // badge and status item asking the same operation and input, and stops each read from clearing the page's cache.
+      const read = client.invokeById(query.operation, query.input ?? {}, { readOnly: true }).pipe(Effect.orElseSucceed(() => null))
       const poll = Stream.tick(pollEvery).pipe(Stream.filter(visible))
       const triggers =
         query.watch === undefined
