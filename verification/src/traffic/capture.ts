@@ -1,18 +1,7 @@
 import { modKey } from '@notrecode/web-testing'
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test'
 import { Console, Effect, FileSystem, Path, Runtime, Schema } from 'effect'
-import {
-  analyzeTraffic,
-  classifyFrame,
-  HarDocument,
-  redactHar,
-  renderTrafficSummary,
-  trafficSummaryJson,
-  type TrafficCapture,
-  type TrafficFrame,
-  type TrafficHandshake,
-  type TrafficHttp,
-} from './analyze.ts'
+import { HarDocument, WebTraffic, type TrafficAnalysis, type TrafficCapture, type TrafficFrame, type TrafficHandshake, type TrafficHttp } from './analyze.ts'
 
 /** A traffic recording could not run: the page never connected, Chromium did not start, or the artifact could not be written. */
 class TrafficFailure extends Schema.TaggedError<TrafficFailure>()('TrafficFailure', {
@@ -38,7 +27,7 @@ export interface RecordTrafficOptions {
 export interface RecordedTraffic {
   readonly out: string
   readonly files: ReadonlyArray<string>
-  readonly analysis: ReturnType<typeof analyzeTraffic>
+  readonly analysis: TrafficAnalysis
   readonly capture: TrafficCapture
 }
 
@@ -136,7 +125,7 @@ const instrument = async (options: {
     (direction: 'sent' | 'received') =>
     (event: { readonly timestamp: number; readonly response: { readonly opcode: number; readonly payloadData: string } }) => {
       options.context.frames.push(
-        classifyFrame({
+        WebTraffic.classifyFrame({
           atMs: options.clock.at(event.timestamp),
           direction,
           opcode: event.response.opcode,
@@ -299,7 +288,7 @@ export const recordTraffic = Effect.fn('traffic record')(function* (options: Rec
     const decodedHar = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(HarDocument))(rawText).pipe(
       Effect.orElseSucceed(() => ({ log: { version: '1.2', entries: [] } })),
     )
-    const redacted = redactHar(decodedHar)
+    const redacted = WebTraffic.redactHar(decodedHar)
     const capture: TrafficCapture = {
       version: 1,
       startedAt: session.startedAt,
@@ -312,7 +301,7 @@ export const recordTraffic = Effect.fn('traffic record')(function* (options: Rec
       http: session.http,
       pageErrors: session.pageErrors,
     }
-    const analysis = analyzeTraffic(capture)
+    const analysis = WebTraffic.analyze(capture)
     yield* fs.makeDirectory(options.out, { recursive: true })
     const files = {
       capture: path.join(options.out, 'traffic.json'),
@@ -322,8 +311,8 @@ export const recordTraffic = Effect.fn('traffic record')(function* (options: Rec
     }
     yield* fs.writeFileString(files.capture, `${JSON.stringify(capture, null, 2)}\n`)
     yield* fs.writeFileString(files.har, `${JSON.stringify(redacted, null, 2)}\n`)
-    yield* fs.writeFileString(files.summary, renderTrafficSummary(analysis, capture))
-    yield* fs.writeFileString(files.summaryJson, trafficSummaryJson(analysis))
+    yield* fs.writeFileString(files.summary, WebTraffic.renderSummary(analysis, capture))
+    yield* fs.writeFileString(files.summaryJson, WebTraffic.summaryJson(analysis))
 
     return { out: options.out, files: Object.values(files), analysis, capture } satisfies RecordedTraffic
   }).pipe(Effect.ensuring(cleanup))

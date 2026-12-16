@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { analyzeTraffic, classifyFrame, redactHar, renderTrafficSummary, type TrafficCapture } from '../src/traffic/analyze.ts'
+import { WebTraffic, type TrafficCapture } from '../src/traffic/analyze.ts'
 
 const frame = (options: {
   readonly atMs: number
@@ -8,7 +8,7 @@ const frame = (options: {
   readonly opcode?: number
   readonly page?: number
 }) =>
-  classifyFrame({
+  WebTraffic.classifyFrame({
     atMs: options.atMs,
     direction: options.direction,
     opcode: options.opcode ?? 1,
@@ -47,7 +47,7 @@ describe('traffic analysis', () => {
       frame({ atMs: 110, direction: 'received', payload: { _tag: 'Element', id: 's1', output: { _tag: 'Delta', message: { seq: 1 } } } }),
       frame({ atMs: 120, direction: 'received', payload: { _tag: 'Complete', id: 's1' } }),
     ]
-    const analysis = analyzeTraffic(capture({ frames }))
+    const analysis = WebTraffic.analyze(capture({ frames }))
     const list = analysis.operations.find(row => row.operation === 'threads.list')
     assert.isDefined(list)
     assert.strictEqual(list?.calls, 2)
@@ -66,11 +66,11 @@ describe('traffic analysis', () => {
     assert.strictEqual(analysis.streams[0]?.elements, 2)
     assert.strictEqual(analysis.streams[0]?.completed, true)
     assert.isTrue(analysis.ws.compressionNegotiated)
-    assert.include(renderTrafficSummary(analysis, capture({ frames })), 'permessage-deflate: negotiated')
+    assert.include(WebTraffic.renderSummary(analysis, capture({ frames })), 'permessage-deflate: negotiated')
   })
 
   it('reports no compression when the handshake negotiated none and counts HTTP encodings', () => {
-    const analysis = analyzeTraffic(
+    const analysis = WebTraffic.analyze(
       capture({
         handshakes: [{ page: 0, path: '/', status: 101, offered: 'permessage-deflate', negotiated: null }],
         http: [
@@ -92,7 +92,7 @@ describe('traffic analysis', () => {
     assert.isFalse(analysis.ws.compressionNegotiated)
     assert.strictEqual(analysis.http.requests, 2)
     assert.deepStrictEqual(analysis.http.byEncoding, { gzip: 1000, identity: 4000 })
-    assert.include(renderTrafficSummary(analysis, capture()), 'permessage-deflate: NOT negotiated')
+    assert.include(WebTraffic.renderSummary(analysis, capture()), 'permessage-deflate: NOT negotiated')
   })
 })
 
@@ -119,7 +119,7 @@ describe('traffic redaction', () => {
       payload: { _tag: 'Invoke', id: 'r2', operation: 'threads.send', input: { text: 'private words', thread: 't1' } },
     })
     assert.strictEqual(invoke.inputDigest, same.inputDigest, 'equal inputs hash the same whatever their key order')
-    const binary = classifyFrame({ atMs: 3, direction: 'received', opcode: 2, payload: 'AQIDBA==', page: 0 })
+    const binary = WebTraffic.classifyFrame({ atMs: 3, direction: 'received', opcode: 2, payload: 'AQIDBA==', page: 0 })
     assert.strictEqual(binary.opcode, 'binary')
     assert.strictEqual(binary.bytes, 4)
   })
@@ -157,7 +157,7 @@ describe('traffic redaction', () => {
         ],
       },
     }
-    const redacted = redactHar(har)
+    const redacted = WebTraffic.redactHar(har)
     const text = JSON.stringify(redacted)
     assert.notInclude(text, 'secret-cookie')
     assert.notInclude(text, 'secret-query')

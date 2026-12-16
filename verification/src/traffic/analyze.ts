@@ -238,7 +238,7 @@ const base64Bytes = (payload: string): number => {
  * Redacts a Playwright HAR: keeps timings, sizes, statuses, paths with their query replaced by a short hash, and the
  * response's content-encoding name only. No header, cookie, query value, request body or response body survives.
  */
-export const redactHar = (har: HarDocument): RedactedHar => ({
+const redactHar = (har: HarDocument): RedactedHar => ({
   log: {
     version: har.log.version ?? '1.2',
     entries: har.log.entries.map(entry => {
@@ -358,7 +358,7 @@ const receivedFrame = (
  * decoded through the JSON Schema here, once, and never leaves this function: a Hello loses its token, an Invoke
  * keeps its operation, sizes, digest and template placeholders only, and a response keeps its size and inner tag only.
  */
-export const classifyFrame = (raw: {
+const classifyFrame = (raw: {
   readonly atMs: number
   readonly direction: Direction
   readonly opcode: number
@@ -470,7 +470,7 @@ const modeOf = (values: ReadonlyArray<string>): string => {
  * Summarizes a capture: per-operation call rate, logical bytes, duplicate inputs, cancels, stream elements, unfilled
  * placeholders, HTTP encodings and whether permessage-deflate was negotiated. Pure: takes the decoded artifact.
  */
-export const analyzeTraffic = (capture: TrafficCapture): TrafficAnalysis => {
+const analyzeTraffic = (capture: TrafficCapture): TrafficAnalysis => {
   const frames = [...capture.frames].sort((left, right) => left.atMs - right.atMs)
   const windowMs = Math.max(capture.observedMs, frames.at(-1)?.atMs ?? 0, 1)
   const minutes = windowMs / 60_000
@@ -709,7 +709,7 @@ export const analyzeTraffic = (capture: TrafficCapture): TrafficAnalysis => {
 const kb = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} kB`)
 
 /** The markdown summary written beside the artifact: numbers, no payloads. */
-export const renderTrafficSummary = (
+const renderTrafficSummary = (
   analysis: TrafficAnalysis,
   capture: Pick<TrafficCapture, 'startedAt' | 'pages' | 'threadTabs' | 'hostPanel' | 'pageErrors'>,
 ): string => {
@@ -783,4 +783,11 @@ export const renderTrafficSummary = (
   return lines.join('\n')
 }
 
-export const trafficSummaryJson = (analysis: TrafficAnalysis): string => `${JSON.stringify(analysis, null, 2)}\n`
+/** The traffic analyzer's one namespace: frame parsing, HAR redaction, analysis and its summary renderers. */
+export class WebTraffic {
+  static readonly classifyFrame = classifyFrame
+  static readonly redactHar = redactHar
+  static readonly analyze = analyzeTraffic
+  static readonly renderSummary = renderTrafficSummary
+  static readonly summaryJson = (analysis: TrafficAnalysis): string => `${JSON.stringify(analysis, null, 2)}\n`
+}
