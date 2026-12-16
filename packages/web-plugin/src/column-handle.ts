@@ -147,12 +147,13 @@ export const ColumnHandle = ColumnHandleDef.make({
         'keydown',
         ({ key, shift }) => {
           // Arrows move the column's edge (left widens a centred column, right widens one hanging from the start), Shift
-          // further; Home goes back to the default.
+          // further; Home goes back to the default. A move never leaves the bounds the caller declared.
           const step = shift ? 64 : 32
           const grow = h.props.anchor === 'start' ? 1 : -1
+          const moved = (delta: number) => Math.min(h.props.max, Math.max(h.props.min, h.props.width + delta))
           if (key === 'Home') return ColumnHandleMessage.Resized({ width: null })
-          if (key === 'ArrowRight') return ColumnHandleMessage.Resized({ width: h.props.width + grow * step })
-          if (key === 'ArrowLeft') return ColumnHandleMessage.Resized({ width: h.props.width - grow * step })
+          if (key === 'ArrowRight') return ColumnHandleMessage.Resized({ width: moved(grow * step) })
+          if (key === 'ArrowLeft') return ColumnHandleMessage.Resized({ width: moved(-grow * step) })
           return undefined
         },
         { preventDefault: true },

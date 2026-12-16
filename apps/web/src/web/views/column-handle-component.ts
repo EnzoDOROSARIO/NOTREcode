@@ -53,6 +53,8 @@ const DocumentColumnMessage = UiSchema.TaggedEnum({
   Resized: { width: Schema.NullOr(Schema.Number) },
   /** A page column appeared under this panel: its own default width, measured before the handle set one. */
   Measured: { fallback: Schema.Number },
+  /** The panel's own width, as its track measured it: the widest the page may be dragged to. */
+  Tracked: { room: Schema.Number },
   /** The address bar moved (Back or Forward): this panel's own width is what it names now. */
   ReceivedUrl: { override: Schema.NullOr(Schema.Number) },
   /** `web.documentWidth` for this panel's kind. */
@@ -63,6 +65,8 @@ const DocumentColumnModel = Schema.Struct({
   usable: Schema.Boolean,
   /** The page's own default width, measured from the page class. */
   fallback: Schema.NullOr(Schema.Number),
+  /** The panel's own width: its track's measurement, the widest a drag may reach (`null`: not measured yet). */
+  room: Schema.NullOr(Schema.Number),
   /** The width this panel was dragged to, from its own URL parameter. */
   override: Schema.NullOr(Schema.Number),
   /** The width `web.documentWidth` gives this panel's kind. */
@@ -71,6 +75,9 @@ const DocumentColumnModel = Schema.Struct({
 
 /** A page whose class default cannot be read: the panel page's own default. */
 const defaultPageWidth = 1200
+
+/** The widest a page may be made: the panel's own width once measured, its ceiling before that (never under the minimum). */
+const widestOf = (room: number | null) => Math.max(DocumentWidth.min, room ?? DocumentWidth.max)
 
 /** The dock body a panel page is drawn in: the handle's positioning box and the scroll container. */
 const hostOf = (node: HTMLElement): HTMLElement | null => {
@@ -132,6 +139,14 @@ const DocumentColumnMount = Mount.makeStream('DocumentColumnWidth', { args: { wi
       if (host === null) return yield* Effect.never
       let width = args.width
       let seen: HTMLElement | null = null
+      let room: number | null = null
+      /** The panel's own width: the track the page's column centres in, which bounds how wide a drag may go. */
+      const measureRoom = (column: HTMLElement) => {
+        const measured = Math.round((column.parentElement ?? host).getBoundingClientRect().width)
+        if (measured <= 0 || measured === room) return
+        room = measured
+        Queue.offerUnsafe(queue, DocumentColumnMessage.Tracked({ room: measured }))
+      }
       const check = () => {
         const column = columnOf(node)
         if (column === null) return
@@ -147,15 +162,23 @@ const DocumentColumnMount = Mount.makeStream('DocumentColumnWidth', { args: { wi
           column.parentElement?.setAttribute('data-document-column-track', '')
           Queue.offerUnsafe(queue, DocumentColumnMessage.Measured({ fallback: measureColumn(column) }))
         }
+        measureRoom(column)
         paintColumn(column, width)
         placeHandle(node, column)
       }
       check()
       const observer = new MutationObserver(check)
       observer.observe(host, { childList: true, subtree: true })
+      // A splitter drag or a window resize moves the dock's width: the room a drag may reach follows the panel.
+      const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check)
+      resized?.observe(host)
       yield* Effect.acquireRelease(
         Effect.sync(() => observer),
         found => Effect.sync(() => found.disconnect()),
+      )
+      yield* Effect.acquireRelease(
+        Effect.sync(() => resized),
+        found => Effect.sync(() => found?.disconnect()),
       )
       yield* changes.pipe(
         Stream.drop(1),
@@ -193,6 +216,7 @@ export const DocumentColumn = DocumentColumnDef.make({
     $.set({
       usable: false,
       fallback: null,
+      room: null,
       setting: null,
       override: documentWidthOverride({ instance: $.props.panel, search: PageUrl.search() }),
     }),
@@ -220,15 +244,19 @@ export const DocumentColumn = DocumentColumnDef.make({
   ],
   update: {
     Resized: ($, { width }) => {
-      const override = width === null ? null : DocumentWidth.clamp(width)
+      const widest = widestOf($.model.room)
+      const override = width === null ? null : DocumentWidth.clamp(width, widest)
       return $.evolve({ override }).run(WriteWidth.make({ panel: $.props.panel, width: override }))
     },
     Measured: ($, { fallback }) => $.evolve({ usable: true, fallback }),
+    Tracked: ($, { room }) => $.evolve({ room }),
     ReceivedUrl: ($, { override }) => $.evolve({ override }),
     ReceivedSetting: ($, { setting }) => $.evolve({ setting }),
   },
   view: (h, model) => {
-    const width = DocumentWidth.effective({ setting: model.setting, override: model.override, fallback: model.fallback })
+    const widest = widestOf(model.room)
+    const chosen = DocumentWidth.effective({ setting: model.setting, override: model.override, fallback: model.fallback })
+    const width = chosen === null ? null : DocumentWidth.clamp(chosen, widest)
     const active = model.usable && width !== null
     return h.div
       .class(styles.page)
@@ -241,7 +269,7 @@ export const DocumentColumn = DocumentColumnDef.make({
               id: `document-column-handle-${h.props.panel}`,
               width,
               min: DocumentWidth.min,
-              max: DocumentWidth.max,
+              max: widest,
               scope: '[data-wb-body]',
               track: '[data-document-column-track]',
               anchor: 'centre',

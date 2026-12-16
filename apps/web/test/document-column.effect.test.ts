@@ -16,9 +16,11 @@ import { appeared } from './fixtures/appeared.ts'
 const handleSelector = '[data-part="column-handle"]'
 
 /** The dock body a panel page is drawn in: the shell puts the handle beside the page there (`data-wb-body`). */
-const panelBody = (options: { readonly panel: string; readonly base: number }): Element => {
+const panelBody = (options: { readonly panel: string; readonly base: number; readonly width?: number }): Element => {
   const host = document.createElement('div')
   host.setAttribute('data-wb-body', '')
+  // A laid-out panel: `width` is the box the page centres in, which bounds how wide a drag goes (0: not laid out).
+  if (options.width !== undefined) host.getBoundingClientRect = () => new DOMRect(0, 0, options.width ?? 0, 600)
   const column = document.createElement('div')
   column.className = documentColumnClass
   // A class default, as the page classes carry it: the handle measures it, then writes the width it shows.
@@ -30,7 +32,7 @@ const panelBody = (options: { readonly panel: string; readonly base: number }): 
 }
 
 /** Mounts one panel's handle into a fresh body and hands back the host once its width is on the page and its drag is live. */
-const mounted = (options: { readonly panel: string; readonly base: number; readonly initial?: number }) =>
+const mounted = (options: { readonly panel: string; readonly base: number; readonly width?: number; readonly initial?: number }) =>
   Effect.gen(function* () {
     const host = yield* Effect.acquireRelease(
       Effect.sync(() => panelBody(options)),
@@ -81,6 +83,14 @@ const drag = (host: Element, width: number) => {
   // The pointer leaves the 24 px strip: the drag keeps resizing until it is released.
   window.dispatchEvent(new PointerEvent('pointermove', { clientX: Math.round(width / 2) }))
   window.dispatchEvent(new PointerEvent('pointerup', { clientX: Math.round(width / 2) }))
+}
+
+/** The same drag, with the pointer at a given x: a laid-out panel's width is twice the pointer's distance from its centre. */
+const dragTo = (host: Element, clientX: number) => {
+  const handle = handleOf(host)
+  handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 0, button: 0 }))
+  window.dispatchEvent(new PointerEvent('pointermove', { clientX }))
+  window.dispatchEvent(new PointerEvent('pointerup', { clientX }))
 }
 
 const press = (host: Element, key: string, shift = false) =>
@@ -158,7 +168,7 @@ describe('web: a panel page’s width handle', () => {
       assert.strictEqual(DocumentWidth.settingOf({ inbox: 920, 'settings-section': 1000 }, 'inbox'), 920)
       assert.strictEqual(DocumentWidth.settingOf({ 'settings-section': 1000 }, 'inbox'), null, 'a kind the setting does not name keeps its class default')
       assert.strictEqual(DocumentWidth.settingOf({ inbox: 'wide' }, 'inbox'), null, 'a value that is not a number is no width')
-      assert.strictEqual(DocumentWidth.settingOf({ inbox: 9000 }, 'inbox'), 1600, 'a value past the widest is the widest')
+      assert.strictEqual(DocumentWidth.settingOf({ inbox: 9000 }, 'inbox'), DocumentWidth.max, 'a value past the ceiling is the ceiling')
       assert.strictEqual(DocumentWidth.settingOf({ inbox: 10 }, 'inbox'), 480, 'and one below the narrowest is the narrowest')
       assert.strictEqual(DocumentWidth.effective({ setting: 920, override: null, fallback: 1200 }), 920, 'the setting wins over the page’s default')
       assert.strictEqual(DocumentWidth.effective({ setting: 920, override: 760, fallback: 1200 }), 760, 'a panel’s own drag wins over the setting')
@@ -169,6 +179,32 @@ describe('web: a panel page’s width handle', () => {
       yield* widthApplied(host, 880)
       handleOf(host).dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
       yield* appeared(host, '[aria-valuenow="880"]')
+    }),
+  )
+
+  it.effect('a wide panel lets its page fill it: a drag and the arrows reach the panel’s own width, not a fixed ceiling', () =>
+    Effect.gen(function* () {
+      freshAddress()
+      const host = yield* mounted({ panel: 'p1', base: 1200, width: 2200 })
+      assert.strictEqual(widthOf(host), 1200, 'the page starts at its class default')
+      yield* appeared(host, '[aria-valuemax="2200"]')
+      assert.strictEqual(handleOf(host).getAttribute('aria-valuemax'), '2200', 'the handle’s widest is the panel’s own width')
+      // The panel is 2200 wide with its left edge at 0: its centre is 1100, so a pointer at 50 asks for 2100.
+      dragTo(host, 50)
+      yield* appeared(host, '[aria-valuenow="2100"]')
+      yield* widthApplied(host, 2100)
+      // To the panel’s own edge: the page fills the panel, past the old 1600 px ceiling.
+      dragTo(host, 0)
+      yield* appeared(host, '[aria-valuenow="2200"]')
+      yield* widthApplied(host, 2200)
+      // An arrow never pushes past the panel’s own width.
+      press(host, 'ArrowLeft')
+      yield* appeared(host, '[aria-valuenow="2200"]')
+      assert.strictEqual(applied(host), '2200px')
+      // A double-click goes back to the page’s class default, as on any panel.
+      handleOf(host).dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+      yield* appeared(host, '[aria-valuenow="1200"]')
+      yield* widthApplied(host, 1200)
     }),
   )
 })
