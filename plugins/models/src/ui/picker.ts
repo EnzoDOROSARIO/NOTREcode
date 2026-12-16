@@ -16,6 +16,7 @@ import { css } from '@notrecode/design/css'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { ModelInfo, modelsList, ReasoningEffort } from '../contracts.ts'
 import { FallbackChains, modelsFallbacksGet, modelsFallbacksSet, modelsRouteGet, modelsRouteSet, PickedRoute } from '../picker-contracts.ts'
+import { loadCatalog, readCatalogCache } from './catalog-cache.ts'
 import { modelShortName } from './model-short-name.ts'
 import { AccountView, emptyCatalog, Picker, type PickerAccount, PickerAgent, PickerCatalog, type PickerRow } from './picker-rows.ts'
 
@@ -225,19 +226,29 @@ export class LoadCatalog extends Command.Service<LoadCatalog>()('models-picker/L
         const there = (operation: string, input: Schema.Json) =>
           host === '' ? client.invokeById(operation, input) : client.invokeById('web.serverInvoke', { server: host, operation, input })
         const agentsInput = readModels ? { includeModels: true, readModels: true } : { includeModels: true }
-        return Effect.all(
-          [
-            Effect.flatMap(there('agents.list', agentsInput), decodeAgents),
-            host === '' ? client.invoke(modelsList, read ? { read } : {}) : Effect.flatMap(there('models.list', {}), decodeModels),
-            Effect.flatMap(there('accounts.list', {}), decodeAccounts).pipe(Effect.orElseSucceed((): ReadonlyArray<AccountView> => [])),
-            Clock.currentTimeMillis,
-          ],
-          { concurrency: 'unbounded' },
-        ).pipe(
-          Effect.map(([agents, models, accounts, now]) =>
-            PickerMessage.LoadedCatalog({ catalog: { agents, models, accounts: accounts.map(view => Picker.account(view, now)) }, read }),
+        return loadCatalog({
+          host,
+          read,
+          readModels,
+          load: Effect.all(
+            [
+              Effect.flatMap(there('agents.list', agentsInput), decodeAgents),
+              host === '' ? client.invoke(modelsList, read ? { read } : {}) : Effect.flatMap(there('models.list', {}), decodeModels),
+              Effect.flatMap(there('accounts.list', {}), decodeAccounts).pipe(Effect.orElseSucceed((): ReadonlyArray<AccountView> => [])),
+              Clock.currentTimeMillis,
+            ],
+            { concurrency: 'unbounded' },
+          ).pipe(
+            Effect.map(([agents, models, accounts, now]) => ({
+              ok: true as const,
+              catalog: { agents, models, accounts: accounts.map(view => Picker.account(view, now)) },
+            })),
+            Effect.catch(error => Effect.succeed({ ok: false as const, message: describeError(error) })),
           ),
-          Effect.catch(error => Effect.succeed(PickerMessage.CatalogFailed({ message: describeError(error), read }))),
+        }).pipe(
+          Effect.map(outcome =>
+            outcome.ok ? PickerMessage.LoadedCatalog({ catalog: outcome.catalog, read }) : PickerMessage.CatalogFailed({ message: outcome.message, read }),
+          ),
         )
       }
     }),
@@ -922,13 +933,15 @@ type PickerStep<R, L> = Component.Step<PickerModel, typeof PickerMessage.Type, t
  * caret in the search (a touch screen keeps its keyboard down).
  */
 const opened = <R, L>($: PickerStep<R, L>) => {
+  const cached = readCatalogCache(hostOf($.model.facts.threadId))
   const next = $.evolve({
     open: true,
-    loading: true,
+    catalog: cached ?? $.model.catalog,
+    loading: cached === undefined,
     catalogError: '',
     query: '',
     active: '',
-    reveal: '',
+    reveal: cached === undefined ? '' : listed({ ...$.model, catalog: cached }).active,
     addingFallbackTo: '',
     error: '',
     confirmSpent: '',
@@ -950,12 +963,14 @@ const closedPicker = <R, L>($: PickerStep<R, L>) =>
 export const PickerNoDeps = PickerDef.make({
   init: $ => {
     const target = $.props.target
+    const facts = target === undefined ? noFacts : { threadId: '', ...target }
+    const cached = readCatalogCache(hostOf(facts.threadId))
     const next = $.set({
-      facts: target === undefined ? noFacts : { threadId: '', ...target },
+      facts,
       open: false,
-      catalog: emptyCatalog,
+      catalog: cached ?? emptyCatalog,
       readModels: false,
-      loading: true,
+      loading: cached === undefined,
       catalogError: '',
       active: '',
       reveal: '',
@@ -980,7 +995,11 @@ export const PickerNoDeps = PickerDef.make({
     $.model.open ? Subscription.make('fix', watchFix) : false,
   ],
   update: {
-    GotFacts: ($, { facts }) => $.evolve({ facts }),
+    GotFacts: ($, { facts }) => {
+      const cached = readCatalogCache(hostOf(facts.threadId))
+      if (cached !== undefined) return $.evolve({ facts, catalog: cached, loading: false })
+      return hostOf(facts.threadId) === hostOf($.model.facts.threadId) ? $.evolve({ facts }) : $.evolve({ facts, catalog: emptyCatalog, loading: true })
+    },
     Toggled: $ => ($.model.open ? closedPicker($) : opened($)),
     Asked: ($, { open }) => {
       if (open === $.model.open) return $
@@ -989,7 +1008,8 @@ export const PickerNoDeps = PickerDef.make({
     LoadedCatalog: ($, { catalog, read }) => {
       const next = $.evolve({ catalog, loading: false, catalogError: '' })
       // The catalog landed: the picked route may sit below the fold, so it scrolls into view once.
-      const revealed = $.model.loading ? next.evolve({ reveal: listed({ ...$.model, catalog }).active }) : next
+      const active = listed({ ...$.model, catalog }).active
+      const revealed = $.model.loading || ($.model.reveal === '' && active !== '') ? next.evolve({ reveal: active }) : next
       // The providers' own lists come second: the picker shows what is known at once, then what the providers answered.
       return read ? revealed : revealed.run(LoadCatalog.make({ host: hostOf($.model.facts.threadId), read: true, readModels: false }))
     },

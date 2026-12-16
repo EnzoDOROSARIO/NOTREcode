@@ -9,6 +9,7 @@ import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { Subscription } from '@effect/ui'
 import { Effect } from 'effect'
 import type { ModelInfo } from '../src/contracts.ts'
+import { loadCatalog } from '../src/ui/catalog-cache.ts'
 import {
   LoadCatalog,
   LoadDetails,
@@ -375,6 +376,35 @@ describe('the models picker', () => {
         .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve' }))
         .resolve(PublishOpen, PickerMessage.Focused())
         .resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
+  // Owner 2026-12-16 img13: a busy host opened the picker on a blank Loading… list even though the same list had just
+  // been fetched. The kept catalog draws at once, the background read updates it in place.
+  it.effect('a cached catalog draws at once, refreshes in the background and updates in place', () =>
+    Effect.gen(function* () {
+      const cached: PickerCatalog = { agents: [agent('default')], models: [model('scripted/cached', true)], accounts: [] }
+      const refreshed: PickerCatalog = { ...cached, models: [...cached.models, model('scripted/fresh', true)] }
+      yield* loadCatalog({
+        host: 'busy',
+        read: false,
+        readModels: false,
+        load: Effect.succeed({ ok: true as const, catalog: cached }),
+      })
+      const facts = { ...thread, threadId: 'server:busy/t1', model: 'scripted/cached' }
+      const s = yield* placed(facts)
+      s.click(chip)
+      s.expect(Locator.attr('data-value', 'model:scripted/cached')).toExist()
+      s.expect(Locator.attr('data-value', 'model:scripted/fresh')).toBeAbsent()
+      s.expect(Locator.attr('id', 'picker-empty')).toBeAbsent()
+      s.expectMount(RevealActiveListRow({ id: revealOf(cached, facts) }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+        .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
+        .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: refreshed, read: false }))
+        .resolve(PublishOpen, PickerMessage.Focused())
+      s.expect(Locator.attr('data-value', 'model:scripted/fresh')).toExist()
+      s.expect(Locator.attr('data-value', 'model:scripted/cached')).toExist()
+      s.resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: refreshed, read: true }))
     }),
   )
 
