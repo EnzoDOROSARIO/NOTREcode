@@ -338,6 +338,17 @@ export const inboxList = defineOperation({
   error: InboxStorageFailure,
 })
 
+/** How many unread inbox rows the caller holds per thread: one grouped read for a whole page of thread rows. */
+export const inboxThreadCounts = defineOperation({
+  id: 'inbox.threadCounts',
+  kind: 'query',
+  description:
+    'Internal to `threads.facts`: how many unread inbox rows the calling participant holds on each of these threads, in one grouped read. Not exposed. Read-only.',
+  input: Schema.Struct({ threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
+  output: Schema.Struct({ counts: Schema.Array(Schema.Struct({ thread: Schema.String, count: Schema.Int })) }),
+  error: InboxStorageFailure,
+})
+
 export const inboxWatch = defineOperation({
   id: 'inbox.watch',
   kind: 'subscription',
@@ -513,6 +524,7 @@ export const operations = [
   inboxUnarchive,
   inboxSnooze,
   inboxList,
+  inboxThreadCounts,
   inboxWatch,
   inboxMarkRead,
   inboxMarkAllRead,

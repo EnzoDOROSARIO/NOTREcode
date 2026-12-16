@@ -4,12 +4,15 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsPlugin } from '@notrecode/runs'
+import { threadsGet } from '@notrecode/threads/contracts'
+import { threadsFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
-import { Effect, Queue } from 'effect'
+import { Effect, Queue, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
   type AttentionItem,
   type InboxEvent,
+  inboxList,
   inboxMarkAllRead,
   inboxMarkRead,
   inboxWatch,
@@ -298,6 +301,37 @@ describe('attention inbox', () => {
         counts.byKind.map(entry => entry.kind),
         ['needsApproval', 'failed', 'mentioned', 'finished', 'notification'],
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  // 2026-12-16: every thread row's unread badge listed its inbox per row, and each list looked the thread up again.
+  it.effect('threads.facts counts a row’s unread inbox rows in one grouped read, never a list and thread lookup per row', () =>
+    Effect.gen(function* () {
+      const seen = yield* Ref.make({ inboxList: 0, threadsGet: 0 })
+      const counter = definePlugin({
+        id: 'fixture-inbox-reads',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(inboxList).observe({
+            name: 'count-inbox-list',
+            tap: event => (event._tag === 'Started' ? Ref.update(seen, current => ({ ...current, inboxList: current.inboxList + 1 })) : Effect.void),
+          }),
+          contribute(threadsGet).observe({
+            name: 'count-threads-get',
+            tap: event => (event._tag === 'Started' ? Ref.update(seen, current => ({ ...current, threadsGet: current.threadsGet + 1 })) : Effect.void),
+          }),
+        ]),
+      })
+      const capture = yield* deliveryCapture
+      const kernel = yield* makeKernelWithBus([...plugins(), capture.plugin, counter])
+      const thread = yield* createThread(kernel)
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'go' }, threadId: thread.id })
+      yield* takeUntil(capture.take, delivered => delivered.item.kind === 'needsApproval')
+
+      yield* Ref.set(seen, { inboxList: 0, threadsGet: 0 })
+      const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] }).pipe(withInvocation(alice))
+      assert.strictEqual(facts[0]?.notified, 1)
+      assert.deepStrictEqual(yield* Ref.get(seen), { inboxList: 0, threadsGet: 0 })
     }).pipe(Effect.provide(database)),
   )
 

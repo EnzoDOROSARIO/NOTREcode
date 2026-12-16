@@ -58,6 +58,7 @@ import {
   inboxReadCommitted,
   type InboxReadReceipt,
   inboxSnooze,
+  inboxThreadCounts,
   inboxUnarchive,
   InboxEvent,
   inboxWatch,
@@ -1162,6 +1163,22 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 groups.set(key, ids)
               }
               return { ...page, groups: Array.from(groups, ([key, ids]) => ({ key, ids })) }
+            }),
+        }),
+        contribute(inboxThreadCounts).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const filter = yield* filterFor({})
+              const counts = yield* store.countByThread(filter, input.threads)
+
+              return {
+                counts: input.threads.flatMap(thread => {
+                  const count = counts.get(thread)
+                  return count === undefined ? [] : [{ thread, count }]
+                }),
+              }
             }),
         }),
         contribute(inboxWatch).impl({

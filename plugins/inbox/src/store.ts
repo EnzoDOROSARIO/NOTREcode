@@ -421,6 +421,21 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
     /** Rows in the order the inbox screen shows them, one page. */
     list: (filter: ListFilter) => Effect.mapError(selectItems(filter), storageFailure),
 
+    /**
+     * How many rows the filter keeps on each of these threads, in one grouped read: what a thread row's "N notified"
+     * counts (`threads.facts`), without a list read per row.
+     */
+    countByThread: (filter: ListFilter, threads: ReadonlyArray<string>) =>
+      threads.length === 0
+        ? Effect.succeed<ReadonlyMap<string, number>>(new Map())
+        : sql<{ readonly thread: string; readonly count: number }>`
+            SELECT thread, COUNT(*) AS count FROM inbox_items
+            WHERE ${where({ ...filter, thread: undefined, cursor: undefined, limit: undefined })} AND ${sql.in('thread', threads)}
+            GROUP BY thread`.pipe(
+            Effect.mapError(storageFailure),
+            Effect.map(rows => new Map(rows.map(row => [row.thread, row.count] as const))),
+          ),
+
     /** The rows and the cursor they reflect, read in one transaction so a watcher can drop every change it already has. */
     snapshot: (filter: ItemFilter) =>
       atomically(
