@@ -192,7 +192,6 @@
     "plugins/self-improve/src/plugin.ts \u2192 @notrecode/tools-core/workspace",
     "plugins/sessions/bench/import-recent.ts \u2192 @notrecode/storage-sqlite",
     "plugins/sessions/bench/import-recent.ts \u2192 @notrecode/threads",
-    "plugins/spaces/src/apply.ts \u2192 @notrecode/drafts/document",
     "plugins/spaces/src/plugin.ts \u2192 @notrecode/events-bus",
     "plugins/storage-libsql/bench/drivers.ts \u2192 @notrecode/storage-sqlite",
     "plugins/swarm/src/plugin.ts \u2192 @notrecode/runs/authoring",

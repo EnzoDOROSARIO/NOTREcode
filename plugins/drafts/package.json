@@ -35,6 +35,9 @@
   },
   "notrecode": {
     "id": "drafts",
+    "extends": [
+      "./document"
+    ],
     "cli": [
       {
         "path": [
