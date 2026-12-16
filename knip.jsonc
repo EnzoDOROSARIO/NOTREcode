@@ -98,6 +98,8 @@
         "tooling/land-queue/main-check.ts",
         // `node tooling/land-queue/main-system.ts` is the nightly system run landq.sh system-run starts by path.
         "tooling/land-queue/main-system.ts",
+        // `node tooling/fleet-lead/sweep-remote.ts` is the host-side cleanup pass fleet hosts run by path.
+        "tooling/fleet-lead/sweep-remote.ts",
       ],
       "project": ["verification/bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
