@@ -17,6 +17,7 @@ import { parseDurations, planShardCount, projectFiles } from './plan.ts'
 import { runShardQueue } from './queue.ts'
 import { advanceBaselineState, formatBaselineState, parseBaselineState, pendingShards } from './state.ts'
 import {
+  jobNeedsVitestSummary,
   mergeShardRuns,
   planShards,
   prefixLines,
@@ -346,7 +347,7 @@ const program = Effect.gen(function* () {
         reds: result.reds,
         hasSummary: result.hasSummary,
       }
-      if (result.timedOut || !result.hasSummary) {
+      if (result.timedOut || (jobNeedsVitestSummary(input.job[0] ?? '') && !result.hasSummary)) {
         const nextWorker = connections.find(candidate => candidate.worker.workerId !== connection.worker.workerId)?.worker.workerId
         const reason = result.timedOut ? `timed out after ${String(Math.round(wallMs / 1000))}s` : 'ended without a vitest summary'
         yield* Console.error(

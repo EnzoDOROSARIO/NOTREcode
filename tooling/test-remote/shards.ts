@@ -99,8 +99,20 @@ export const redIdOfLine = (raw: string): string | undefined => {
   return /^[^\s]+\.test\.[cm]?[jt]sx?( > |$)/u.test(rest) ? rest : undefined
 }
 
-/** Whether one line is Vitest's `Tests  N passed | M failed (...)` summary: the mark of a finished shard. */
-export const hasSummaryLine = (raw: string): boolean => /^\s*Tests\s+[0-9]/u.test(raw.replace(ansiPattern, ''))
+/**
+ * Whether one line marks a Vitest shard finished: its `Tests  N passed | M failed (...)` summary, or the exit-0 line of
+ * an empty selection (`--passWithNoTests`), which is a green shard with nothing to run.
+ */
+export const hasSummaryLine = (raw: string): boolean => {
+  const line = raw.replace(ansiPattern, '')
+  return /^\s*Tests\s+[0-9]/u.test(line) || /^\s*No test files found, exiting with code 0\s*$/u.test(line)
+}
+
+/**
+ * Whether a job's finished marker is Vitest's summary line. Only a Vitest project prints one: the typecheck and the
+ * preflight end when their exit status arrives, so demanding a summary there retried a finished worker.
+ */
+export const jobNeedsVitestSummary = (project: string): boolean => project !== 'typecheck' && project !== 'preflight'
 
 /** A shard no worker could take: every candidate failed to hold the connection. */
 export interface ShardFailure {

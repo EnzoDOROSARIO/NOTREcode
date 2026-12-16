@@ -1,6 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { mergeShardRuns, planShards, prefixLines, shardArgs, shardTimeoutMs, shardTimeoutSeconds, type ShardRun } from '../shards.ts'
+import {
+  hasSummaryLine,
+  jobNeedsVitestSummary,
+  mergeShardRuns,
+  planShards,
+  prefixLines,
+  shardArgs,
+  shardTimeoutMs,
+  shardTimeoutSeconds,
+  type ShardRun,
+} from '../shards.ts'
 
 const run = (input: {
   readonly workerId: string
@@ -61,6 +71,21 @@ describe('the split across workers', () => {
   it('asks vitest for the shard and tolerates an empty chunk only when there is more than one worker', () => {
     assert.deepEqual(shardArgs({ index: 2, total: 3 }), ['--shard=2/3', '--passWithNoTests'])
     assert.deepEqual(shardArgs({ index: 1, total: 1 }), [])
+  })
+})
+
+describe('when a job is finished', () => {
+  it('asks Vitest for its summary only from a Vitest project, never from typecheck or preflight', () => {
+    assert.isTrue(jobNeedsVitestSummary('unit'))
+    assert.isTrue(jobNeedsVitestSummary('system'))
+    assert.isTrue(jobNeedsVitestSummary('acceptance'))
+    assert.isFalse(jobNeedsVitestSummary('typecheck'))
+    assert.isFalse(jobNeedsVitestSummary('preflight'))
+  })
+
+  it('takes an empty selection that exits 0 as a finished shard, and a nonzero empty exit as not finished', () => {
+    assert.isTrue(hasSummaryLine('\u001b[33mNo test files found, exiting with code 0\u001b[39m'))
+    assert.isFalse(hasSummaryLine('No test files found, exiting with code 1'))
   })
 })
 
