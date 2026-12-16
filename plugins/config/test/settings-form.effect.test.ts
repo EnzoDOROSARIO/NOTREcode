@@ -91,7 +91,50 @@ const hide = (id: string) =>
     Locator.attr('data-region-item-action', `${id}/hide`),
   )
 
+const flagsInfo: SettingInfo = {
+  key: 'demo.flags',
+  plugin: 'demo',
+  description: '',
+  path: ['demo', 'flags'],
+  scopes: ['installation'],
+  saves: 'installation',
+  apply: 'live',
+  secret: false,
+  hasDefault: true,
+  default: { on: true },
+  env: null,
+  jsonSchema: { type: 'object', properties: { on: { type: 'boolean', description: 'Default on.', default: true } }, additionalProperties: true },
+}
+
+const flagsSetting: EffectiveSetting = {
+  ...effective,
+  key: 'demo.flags',
+  plugin: 'demo',
+  value: null,
+  default: { on: true },
+  modified: false,
+}
+
+const flagsLoaded = ConfigMessage.Loaded({
+  plugins: [{ id: 'demo', title: 'Demo', description: '', settings: [flagsInfo] }],
+  slotItems: {},
+  pluginNames: {},
+  settings: [flagsSetting],
+  themes: [],
+})
+
 describe('settings form', () => {
+  it.effect('an unset nested switch shows the default its Schema declares as On, not Off', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'demo', query: '', modifiedOnly: false })
+      s.resolve(LoadConfig, flagsLoaded)
+        .expect(Locator.attr('id', 'setting-demo-flags--on'))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('id', 'setting-demo-flags--on'))
+        .toHaveText('On')
+    }),
+  )
+
   it.effect('two forms of one plugin keep their own state: a write from one leaves the other as it was', () =>
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(ConfigNoDeps, props)

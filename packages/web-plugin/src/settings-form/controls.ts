@@ -152,8 +152,10 @@ const control = <Msg>(
   const contributed = contributedControl(context, shape, path, label, value, optional)
   if (contributed !== undefined) return contributed
   switch (shape.kind) {
-    case 'boolean':
-      return switchView(context, path, value === true, label, value === true ? 'On' : 'Off')
+    case 'boolean': {
+      const on = typeof value === 'boolean' ? value : fallback === true
+      return switchView(context, path, on, label, on ? 'On' : 'Off')
+    }
     case 'enum': {
       const shown = display(value)
       const chosen = shape.options.some(option => display(option) === shown) ? shown : ''

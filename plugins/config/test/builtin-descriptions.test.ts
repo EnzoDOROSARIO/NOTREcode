@@ -44,6 +44,37 @@ describe('built-in config field descriptions', () => {
     )
   })
 
+  /**
+   * Owner screenshot 2026-12-16: Settings › Improve drew every collector as Off while its own text said "Default on",
+   * because the nested switches had no annotated default and the parent object no default value.
+   */
+  it('gives the self-improve collectors their on/off defaults, not only the prose', () => {
+    const collectors = registry.byKey.get('self-improve.collectors')?.info
+    assert.isDefined(collectors)
+    assert.deepStrictEqual(collectors?.default, { failures: true, slow: true, queries: false, runs: true, corrections: true })
+    const properties = Schema.decodeUnknownSync(
+      Schema.Struct({
+        properties: Schema.Struct({
+          failures: Schema.Struct({ default: Schema.Boolean }),
+          slow: Schema.Struct({ default: Schema.Boolean }),
+          queries: Schema.Struct({ default: Schema.Boolean }),
+          runs: Schema.Struct({ default: Schema.Boolean }),
+          corrections: Schema.Struct({ default: Schema.Boolean }),
+        }),
+      }),
+    )(collectors?.jsonSchema)
+    assert.deepStrictEqual(
+      [
+        properties.properties.failures.default,
+        properties.properties.slow.default,
+        properties.properties.queries.default,
+        properties.properties.runs.default,
+        properties.properties.corrections.default,
+      ],
+      [true, true, false, true, true],
+    )
+  })
+
   /** Owner round 18 (img2): Decisions › Allowed › Sample rate reached the form with no bounds, description, default or unit. */
   it('gives the decision log sample share its bounds, default and unit', () => {
     const allowed = registry.byKey.get('decisions.allowed')?.info

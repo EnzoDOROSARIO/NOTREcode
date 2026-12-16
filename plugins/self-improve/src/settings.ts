@@ -23,9 +23,13 @@ export const SelfImproveOptions = Schema.Struct({
       /** Failed mutation calls (and queries with `queries`), keyed by operation and error tag. Default on. */
       failures: Schema.optionalKey(Schema.Boolean).annotate({
         description: 'Failed mutation calls (and queries with `queries`), keyed by operation and error tag. Default on.',
+        default: true,
       }),
       /** Mutation calls (and queries with `queries`) slower than `slowMs`. Default on. */
-      slow: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Mutation calls (and queries with `queries`) slower than `slowMs`. Default on.' }),
+      slow: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'Mutation calls (and queries with `queries`) slower than `slowMs`. Default on.',
+        default: true,
+      }),
       /**
        * Time and record queries too. Default off: a failing query is mostly a probe (`workspaces.get` asking whether a
        * thread has a workspace, the top signal of the first dogfooding pass), and unwrapped queries keep the kernel's
@@ -34,34 +38,50 @@ export const SelfImproveOptions = Schema.Struct({
       queries: Schema.optionalKey(Schema.Boolean).annotate({
         description:
           "Time and record queries too. Default off: a failing query is mostly a probe (`workspaces.get` asking whether a thread has a workspace, the top signal of the first dogfooding pass), and unwrapped queries keep the kernel's direct path for reads, the hot path.",
+        default: false,
       }),
       /** Rejected approvals (`runs.reject`) and retried runs (`runs.retry`). Default on. */
-      runs: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Rejected approvals (`runs.reject`) and retried runs (`runs.retry`). Default on.' }),
+      runs: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'Rejected approvals (`runs.reject`) and retried runs (`runs.retry`). Default on.',
+        default: true,
+      }),
       /** A human message right after an agent's that reads as pushback (lexical, first 400 characters). Default on. */
       corrections: Schema.optionalKey(Schema.Boolean).annotate({
         description: "A human message right after an agent's that reads as pushback (lexical, first 400 characters). Default on.",
+        default: true,
       }),
-    }).annotate({ description: 'Which signals the collectors record: failed and slow calls, queries, rejected runs, corrections.' }),
+    }).annotate({
+      description: 'Which signals the collectors record: failed and slow calls, queries, rejected runs, corrections.',
+      default: { failures: true, slow: true, queries: false, runs: true, corrections: true },
+    }),
   ),
   /**
    * Error tags that are control flow, not friction. Default `['RunSuspended']` (a durable run parking on an approval).
    */
   ignoreErrors: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description: "Error tags that are control flow, not friction. Default `['RunSuspended']` (a durable run parking on an approval).",
+    default: ['RunSuspended'],
   }),
   /** A call slower than this counts as friction. Default 30 000 ms. */
-  slowMs: Schema.optionalKey(PositiveInt).annotate({ description: 'A call slower than this counts as friction. Default 30 000 ms.' }),
+  slowMs: Schema.optionalKey(PositiveInt).annotate({ description: 'A call slower than this counts as friction. Default 30 000 ms.', default: 30_000 }),
   /** Events kept; the oldest are dropped beyond it. Default 5 000. */
   maxEvents: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 1_000_000 }))).annotate({
     description: 'Events kept; the oldest are dropped beyond it. Default 5 000.',
+    default: 5_000,
   }),
   /**
    * When a signal counts as recurring: seen in `threads` threads or `hits` times. Defaults 2 and 3, so one person's
    * session proposes once the same failure comes back (3 and 10 proposed nothing in the first dogfooding pass).
    */
-  recurring: Schema.optionalKey(Schema.Struct({ threads: Schema.optionalKey(PositiveInt), hits: Schema.optionalKey(PositiveInt) })).annotate({
+  recurring: Schema.optionalKey(
+    Schema.Struct({
+      threads: Schema.optionalKey(PositiveInt).annotate({ description: 'Threads in which a key must appear to count as recurring. Default 2.', default: 2 }),
+      hits: Schema.optionalKey(PositiveInt).annotate({ description: 'Hits a key needs to count as recurring. Default 3.', default: 3 }),
+    }),
+  ).annotate({
     description:
       "When a signal counts as recurring: seen in `threads` threads or `hits` times. Defaults 2 and 3, so one person's session proposes once the same failure comes back (3 and 10 proposed nothing in the first dogfooding pass).",
+    default: { threads: 2, hits: 3 },
   }),
   /**
    * The thread a recurring signal wakes, once per key per day: the plugin asks the triggers plugin to wake it with a
@@ -79,32 +99,41 @@ export const SelfImproveOptions = Schema.Struct({
    */
   signalAdvice: Schema.optionalKey(SignalAdviceMode).annotate({
     description:
-      "Whether a judge may second-guess the session-pattern classifier: 'off' (the default) keeps the heuristic final and spends nothing; 'decide' asks a cheap model once per classification that fires, and it can only demote the pattern to a near miss, never promote one.",
+      "Whether a judge may second-guess the session-pattern classifier: 'off' (the default) keeps the heuristic final and spends nothing; 'decide' asks a cheap model once per classification that fires, and it can only demote a pattern to a near miss, never promote one.",
+    default: 'off',
   }),
   /** The model review that turns recorded friction into proposals: off until it is enabled. */
   review: Schema.optionalKey(
     Schema.Struct({
-      enabled: Schema.Boolean,
+      enabled: Schema.Boolean.annotate({ description: 'Run the model review; off by default.', default: false }),
       /** A cheap model; default `deepseek/deepseek-chat`. `models.invoke` checks the id. */
       model: Schema.optionalKey(ModelSetting).annotate({
         description: 'A cheap model; default `deepseek/deepseek-chat`. `models.invoke` checks the id.',
+        default: 'deepseek/deepseek-chat',
       }),
-      maxOutputTokens: Schema.optionalKey(PositiveInt),
+      maxOutputTokens: Schema.optionalKey(PositiveInt).annotate({
+        description: 'Most tokens one review model answer may carry. Default 1 200.',
+        default: 1_200,
+      }),
       /** Signals sent to the model per review. Default 10. */
       maxSignals: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
         description: 'Signals sent to the model per review. Default 10.',
+        default: 10,
       }),
       /** New proposals stored per review; the rest wait for the next one. Default 3. */
       maxProposals: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))).annotate({
         description: 'New proposals stored per review; the rest wait for the next one. Default 3.',
+        default: 3,
       }),
       /** Days a `helped` verdict is watched before a key that did not fall is demoted to `confounded`. Default 14. */
       watchDays: Schema.optionalKey(PositiveInt).annotate({
         description: 'Days a `helped` verdict is watched before a key that did not fall is demoted to `confounded`. Default 14.',
+        default: 14,
       }),
       /** New friction events since the last fire before a trigger runs the review. Default 5. */
       minEvents: Schema.optionalKey(PositiveInt).annotate({
         description: 'New friction events since the last fire before a trigger runs the review. Default 5.',
+        default: 5,
       }),
       /**
        * Micro-dollars the retro may spend per UTC day, installation-wide, charged to its own participant
@@ -115,7 +144,10 @@ export const SelfImproveOptions = Schema.Struct({
         description:
           'Micro-dollars the retro may spend per UTC day, installation-wide, charged to its own participant (`self-improve:retro`). Unset (the default): no automatic retro — a trigger, automation or agent acting for a person never reaches the model, only a person’s own `improve.review` call does.',
       }),
-    }).annotate({ description: 'The model review that turns recorded friction into proposals: off until it is enabled.' }),
+    }).annotate({
+      description: 'The model review that turns recorded friction into proposals: off until it is enabled.',
+      default: { enabled: false, model: 'deepseek/deepseek-chat', maxOutputTokens: 1_200, maxSignals: 10, maxProposals: 3, watchDays: 14, minEvents: 5 },
+    }),
   ),
   /**
    * `improve.retro`: the loop running on its own. Off until a person turns it on, because a fire spends tokens; and never
@@ -126,10 +158,12 @@ export const SelfImproveOptions = Schema.Struct({
       /** Run the retro on a trigger. Default off: a fire spends tokens, so nobody's installation starts spending on its own. */
       enabled: Schema.Boolean.annotate({
         description: 'Run the retro on a trigger. Default off: a fire spends tokens, so nobody’s installation starts spending on its own.',
+        default: false,
       }),
       /** At most one fire per this many minutes, whatever the trigger asks for. Default 60. */
       cooldownMinutes: Schema.optionalKey(PositiveInt).annotate({
         description: 'At most one fire per this many minutes, whatever the trigger asks for. Default 60.',
+        default: 60,
       }),
       /**
        * The `@notrecode/budgets` definition that is the loop's ceiling: a fire is skipped while it has nothing left. Omitted
@@ -139,7 +173,10 @@ export const SelfImproveOptions = Schema.Struct({
         description:
           "The budgets definition that is the loop's ceiling: a fire is skipped while it has nothing left. When it is set and cannot be read, the loop does not spend.",
       }),
-    }).annotate({ description: 'The loop running on its own: off by default, at most one fire per cooldown, never past its budget.' }),
+    }).annotate({
+      description: 'The loop running on its own: off by default, at most one fire per cooldown, never past its budget.',
+      default: { enabled: false, cooldownMinutes: 60 },
+    }),
   ),
 })
 export type SelfImproveOptions = typeof SelfImproveOptions.Type
