@@ -47,4 +47,27 @@ describe('scratch ownership', () => {
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.effect("started inside a thread's turn, the record names that thread as the owner", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-owner-test-' })
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const home = path.join(root, 'home')
+          const scratch = path.join(root, 'scratch')
+          yield* fs.makeDirectory(scratch, { recursive: true })
+          const inThread = { ...host, pid: host.pid, env: Effect.succeed({ NOTRE_THREAD_ID: 'thread-1' }) }
+
+          yield* Scratch.recordOwnership({ dir: scratch, devPid: 4321, home }).pipe(Effect.provideService(Host, inThread))
+
+          const records = yield* makeOwners({ fs, path, home }).list
+          assert.strictEqual(records[0]?.owner.thread, 'thread-1', 'the scratch home goes with the thread once that thread is archived')
+        }),
+        fs.remove(root, { recursive: true, force: true }).pipe(Effect.ignore),
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

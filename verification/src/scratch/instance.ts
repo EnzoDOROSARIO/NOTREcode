@@ -278,7 +278,8 @@ const ledgerHome = Effect.gen(function* () {
 /**
  * Records the scratch home in the installation's ownership ledger, under the pid of this verifier: an instance nobody
  * took down (a crashed run, a killed shell) then shows up in `notre leftovers` as an owned scratch directory carrying its
- * marker, instead of sitting in the temporary folder unnoticed. Removal deletes the folder only while that marker still
+ * marker, instead of sitting in the temporary folder unnoticed. Started inside a thread's turn (`NOTRE_THREAD_ID`), the
+ * record names that thread as its owner, so it stays while the thread is open and goes with the thread once archived. Removal deletes the folder only while that marker still
  * names the record. Only a caller with no installation at all (`NOTRECODE_HOME` and `HOME` both unset) has nowhere to
  * record; a home that exists but cannot be written is a failure the start rolls back, never a logged line.
  */
@@ -286,6 +287,7 @@ const recordOwnership = Effect.fn('scratch record ownership')(function* (state: 
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const host = yield* Host
+  const thread = (yield* host.env)['NOTRE_THREAD_ID']
   const resolved = state.home === undefined ? yield* ledgerHome : Option.some(state.home)
   if (Option.isNone(resolved)) return Option.none<string>()
   const owners = makeOwners({ fs, path, home: resolved.value })
@@ -300,7 +302,13 @@ const recordOwnership = Effect.fn('scratch record ownership')(function* (state: 
       key: state.dir,
       title: `scratch instance ${path.basename(state.dir)}`,
       detail: `a verification scratch notrecode instance at ${state.dir} (dev process group ${state.devPid})`,
-      owner: { thread: null, by: { id: 'verification', kind: 'service' }, test: true, pid: host.pid, since: WallClock.currentTimeMillis() },
+      owner: {
+        thread: thread === undefined || thread === '' ? null : thread,
+        by: { id: 'verification', kind: 'service' },
+        test: true,
+        pid: host.pid,
+        since: WallClock.currentTimeMillis(),
+      },
       pid: null,
       command: null,
       path: state.dir,
