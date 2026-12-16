@@ -1,12 +1,13 @@
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { Context, Effect, FileSystem, Path } from 'effect'
+import { Config, Context, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type LandingFleet,
   LandingNotFound,
   landingDrop,
   landingEnqueue,
+  landingFleetSetup,
   landingHistory,
   landingQueue,
   landingReorder,
@@ -15,6 +16,7 @@ import {
   LandingWriteFailed,
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { detectFleetSetup } from './landing-setup.ts'
 import { requireMergeable } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
 
@@ -207,6 +209,22 @@ const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: Landing
   return entries
 })
 
+const setupEnv = Effect.gen(function* () {
+  const names = ['LANDQ_CONFIG', 'NOTRECODE_FLEET_DIR', 'LANDQ_DIR', 'LANDQ_STATE'] as const
+  const pairs = yield* Effect.forEach(
+    names,
+    name =>
+      Config.option(Config.String(name)).pipe(
+        Effect.orElseSucceed(() => Option.none<string>()),
+        Effect.map(value => [name, Option.getOrUndefined(value)] as const),
+      ),
+    { concurrency: 'unbounded' },
+  )
+
+  const env: Record<string, string | undefined> = Object.fromEntries(pairs)
+  return env
+})
+
 export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribution> => [
   contribute(landingQueue).impl({ name: 'fleet-files', run: () => entriesNow(deps) }),
   contribute(landingHistory).impl({
@@ -231,5 +249,9 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
         next: lines => lines.filter(line => line.bookmark !== input.bookmark),
         require: requireBookmark(input.bookmark),
       }),
+  }),
+  contribute(landingFleetSetup).impl({
+    name: 'detect',
+    run: () => setupEnv.pipe(Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env[name] }))),
   }),
 ]

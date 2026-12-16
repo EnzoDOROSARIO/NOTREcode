@@ -564,6 +564,16 @@ export const landingDrop = defineOperation({
   error: LandingError,
 })
 
+export const landingFleetSetup = defineOperation({
+  id: 'landing.fleetSetup',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'The fleet landing queue paths the setup form starts from: the `land-queue.txt` and `ledger.tsv` a detected landq.conf names (or the known defaults that exist beside the detected fleet folder), empty for either path nothing named. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ queue: Schema.String, ledger: Schema.String }),
+})
+
 export const operations = [
   integrationsEnqueue,
   integrationsList,
@@ -576,4 +586,5 @@ export const operations = [
   landingEnqueue,
   landingReorder,
   landingDrop,
+  landingFleetSetup,
 ] as const

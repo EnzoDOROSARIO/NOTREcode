@@ -5,7 +5,7 @@ import { panelIcons } from '@notrecode/web-plugin/panel'
 import { Effect } from 'effect'
 import type { LandingHistoryRow, LandingQueueEntry } from '../src/contracts.ts'
 import { fleetQueuePanel } from '../src/ui-metadata.ts'
-import { LandingFleetMessage, LandingFleetNoDeps, LoadLandingFleet } from '../src/ui/landing-fleet.ts'
+import { LandingFleetMessage, LandingFleetNoDeps, LoadLandingFleet, SaveFleetSetup } from '../src/ui/landing-fleet.ts'
 import Island from '../src/ui/landing-fleet.ts'
 
 /**
@@ -218,15 +218,54 @@ describe('Fleet landing queue panel', () => {
       const failed = yield* Effect.gen(function* () {
         const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
 
-        return s.resolve(LoadLandingFleet, LandingFleetMessage.Failed({ message: 'integration-queue.fleet.queue is not set' }))
+        return s.resolve(LoadLandingFleet, LandingFleetMessage.Failed({ message: 'the queue’s ledger could not be read at /fleet/ledger.tsv' }))
       })
       failed
         .expect(Locator.attr('data-fleet-error'))
-        .toHaveText(/integration-queue\.fleet\.queue is not set/u)
+        .toHaveText(/the queue’s ledger could not be read at \/fleet\/ledger\.tsv/u)
         .expect(Locator.attr('data-fleet-empty'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-fleet-setup'))
         .toBeAbsent()
         .expect(row('l-r124-alpha'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an unconfigured fleet draws its setup form prefilled, and Save sends both paths together', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Setup({ queue: '/fleet/land-queue.txt', ledger: '/fleet/ledger.tsv' }))
+        .expect(Locator.attr('data-fleet-setup'))
+        .toExist()
+        .expect(Locator.attr('data-fleet-error'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-fleet-empty'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-fleet-queue-input'))
+        .toHaveValue('/fleet/land-queue.txt')
+        .expect(Locator.attr('data-fleet-ledger-input'))
+        .toHaveValue('/fleet/ledger.tsv')
+        .expect(Locator.attr('data-fleet-save'))
+        .toExist()
+      s.click(Locator.attr('data-fleet-save'))
+        .expectExact(SaveFleetSetup.make({ queue: '/fleet/land-queue.txt', ledger: '/fleet/ledger.tsv' }))
+        .resolve(SaveFleetSetup, LandingFleetMessage.SaveFailed({ message: 'the path must be absolute' }))
+      s.expect(Locator.attr('data-fleet-setup-error')).toHaveText('the path must be absolute')
+      s.click(Locator.attr('data-fleet-save'))
+        .expectExact(SaveFleetSetup.make({ queue: '/fleet/land-queue.txt', ledger: '/fleet/ledger.tsv' }))
+        .resolve(SaveFleetSetup, LandingFleetMessage.Saved())
+      // Saving reloads the queue; once it answers, the setup form is gone.
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [alpha], history: [] }))
+      s.expect(Locator.attr('data-fleet-setup')).toBeAbsent()
+      s.expect(row('l-r124-hmrb56')).toExist()
+
+      // Save waits until both paths are present.
+      const blank = yield* HtmlScene.make(LandingFleetNoDeps, {})
+      blank
+        .resolve(LoadLandingFleet, LandingFleetMessage.Setup({ queue: '', ledger: '/fleet/ledger.tsv' }))
+        .expect(Locator.attr('data-fleet-save'))
+        .toHaveAttribute('disabled', '')
     }),
   )
 })

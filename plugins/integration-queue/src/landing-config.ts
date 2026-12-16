@@ -280,35 +280,69 @@ const hostLine = (spec: string) => {
 
 const words = (text: string) => text.split(/\s+/u).filter(word => word !== '')
 
+/** The `key=value` lines and `host` candidates of a landq.conf. */
+const readConf = (text: string) => {
+  const keys = new Map<string, string>()
+  const lines: Array<ReturnType<typeof hostLine>> = []
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\r$/u, '')
+    if (line.startsWith('host ')) {
+      lines.push(hostLine(line.slice('host '.length)))
+      continue
+    }
+    const eq = line.indexOf('=')
+    if (eq > 0 && confKeys.has(line.slice(0, eq))) keys.set(line.slice(0, eq), unquote(line.slice(eq + 1)))
+  }
+
+  return { keys, lines }
+}
+
+/** The key and environment readers a landq.conf's lines give. */
+const confReader = (keys: Map<string, string>, env: Env) => {
+  const value = (variable: string, key?: string) =>
+    Option.orElse(
+      Option.filter(env(variable), found => found !== ''),
+      () => Option.filter(Option.fromNullishOr(key === undefined ? undefined : keys.get(key)), found => found !== ''),
+    )
+  const positive = (variable: string, fallback: number) => {
+    const parsed = Number(Option.getOrElse(env(variable), () => ''))
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+  }
+  const count = (variable: string, fallback: number) => {
+    const found = Option.getOrElse(env(variable), () => '')
+    const parsed = Number(found)
+    return found !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
+  }
+  const on = (variable: string, fallback: boolean) => Option.match(env(variable), { onNone: () => fallback, onSome: found => found === '1' })
+
+  return { value, positive, count, on }
+}
+
+/** Where landq.conf and the environment point the fleet queue's files. */
+interface QueueConfigFiles {
+  readonly fleet: Option.Option<string>
+  readonly directory: Option.Option<string>
+  readonly state: Option.Option<string>
+  readonly queue: Option.Option<string>
+}
+
 export class QueueConfigRules {
+  /** The paths `landq.conf` and the environment resolve, without requiring host lines: what a setup form prefills. */
+  static files(text: string, env: Env): QueueConfigFiles {
+    const { keys } = readConf(text)
+    const { value } = confReader(keys, env)
+    const fleet = value('NOTRECODE_FLEET_DIR', 'fleet')
+    const directory = Option.orElse(value('LANDQ_DIR'), () => Option.map(fleet, root => `${root}/landq`))
+    const state = Option.orElse(value('LANDQ_STATE', 'state'), () => Option.map(directory, root => `${root}/state`))
+    const queue = Option.filter(Option.fromNullishOr(keys.get('queue')), found => found !== '')
+
+    return { fleet, directory, state, queue }
+  }
+
   /** The settings `landq.conf` (its text) and the environment give, or what to run to write the missing part. */
   static decode(conf: string, text: string, env: Env): QueueConfig | ConfigProblem {
-    const keys = new Map<string, string>()
-    const lines: Array<ReturnType<typeof hostLine>> = []
-    for (const raw of text.split('\n')) {
-      const line = raw.replace(/\r$/u, '')
-      if (line.startsWith('host ')) {
-        lines.push(hostLine(line.slice('host '.length)))
-        continue
-      }
-      const eq = line.indexOf('=')
-      if (eq > 0 && confKeys.has(line.slice(0, eq))) keys.set(line.slice(0, eq), unquote(line.slice(eq + 1)))
-    }
-    const value = (variable: string, key?: string) =>
-      Option.orElse(
-        Option.filter(env(variable), found => found !== ''),
-        () => Option.filter(Option.fromNullishOr(key === undefined ? undefined : keys.get(key)), found => found !== ''),
-      )
-    const positive = (variable: string, fallback: number) => {
-      const parsed = Number(Option.getOrElse(env(variable), () => ''))
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
-    }
-    const count = (variable: string, fallback: number) => {
-      const found = Option.getOrElse(env(variable), () => '')
-      const parsed = Number(found)
-      return found !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
-    }
-    const on = (variable: string, fallback: boolean) => Option.match(env(variable), { onNone: () => fallback, onSome: found => found === '1' })
+    const { keys, lines } = readConf(text)
+    const { value, positive, count, on } = confReader(keys, env)
     const fleet = value('NOTRECODE_FLEET_DIR', 'fleet')
     if (Option.isNone(fleet)) {
       return {

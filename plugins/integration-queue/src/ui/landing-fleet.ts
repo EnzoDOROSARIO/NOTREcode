@@ -7,8 +7,8 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
-import { Context, Effect, Schema } from 'effect'
-import { LandingHistoryRow, LandingQueueEntry, LandingStatus, landingHistory, landingQueue } from '../contracts.ts'
+import { Context, Effect, Option, Schema } from 'effect'
+import { LandingHistoryRow, LandingQueueEntry, LandingStatus, landingFleetSetup, landingHistory, landingQueue } from '../contracts.ts'
 
 /**
  * The Fleet landing queue panel: the lead's `land-queue.txt` and its `ledger.tsv` as one screen, so the queue the shell
@@ -20,9 +20,14 @@ import { LandingHistoryRow, LandingQueueEntry, LandingStatus, landingHistory, la
 
 export const LandingFleetMessage = UiSchema.TaggedEnum({
   Loaded: { entries: Schema.Array(LandingQueueEntry), history: Schema.Array(LandingHistoryRow) },
+  Setup: { queue: Schema.String, ledger: Schema.String },
   Failed: { message: Schema.String },
   Toggled: { bookmark: Schema.String },
   Refresh: {},
+  Drafted: { field: Schema.Literals(['queue', 'ledger']), value: Schema.String },
+  Save: {},
+  Saved: {},
+  SaveFailed: { message: Schema.String },
 })
 
 /** The verdict column's pieces, as whole classes: YumCSS class strings can collide, so a state never overrides another. */
@@ -173,6 +178,8 @@ const styles = {
     phone: { paddingInline: 1.5 },
   }),
   groupCount: css.class({ fontVariantNumeric: 'tabular-nums' }),
+  setup: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, maxWidth: '560px', minWidth: 0 }),
+  setupActions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
 }
 
 /** One row the panel draws, from the queue file or from the ledger's settled verdicts. */
@@ -370,18 +377,43 @@ const Model = Schema.Struct({
   entries: Schema.NullOr(Schema.Array(LandingQueueEntry)),
   history: Schema.NullOr(Schema.Array(LandingHistoryRow)),
   error: Schema.String,
+  setup: Schema.NullOr(Schema.Struct({ queue: Schema.String, ledger: Schema.String })),
+  setupError: Schema.String,
+  saving: Schema.Boolean,
   expanded: Schema.Array(Schema.String),
 })
 type Model = typeof Model.Type
 
+const UnconfiguredError = Schema.Struct({ _tag: Schema.String, message: Schema.String })
+
+const isUnconfigured = (error: unknown) => {
+  const decoded = Schema.decodeUnknownOption(UnconfiguredError)(error)
+  return Option.isSome(decoded) && decoded.value._tag === 'LandingQueueUnavailable' && decoded.value.message === 'the fleet landing queue is not configured'
+}
+
 /** `landing.queue` plus `landing.history`: what runs and waits, and what the ledger settled. */
-const read = (client: Context.Service.Shape<typeof KernelClient>) =>
-  Effect.all({ entries: client.invoke(landingQueue, {}), history: client.invoke(landingHistory, { limit: 8 }) }, { concurrency: 'unbounded' }).pipe(
-    Effect.match({
-      onSuccess: read => LandingFleetMessage.Loaded({ entries: [...read.entries], history: [...read.history.rows] }),
-      onFailure: error => LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(error)}).` }),
-    }),
-  )
+const read = (client: Context.Service.Shape<typeof KernelClient>): Effect.Effect<typeof LandingFleetMessage.Type, never> =>
+  Effect.gen(function* () {
+    const queue = yield* Effect.result(client.invoke(landingQueue, {}))
+
+    if (queue._tag === 'Failure') {
+      if (!isUnconfigured(queue.failure)) {
+        return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(queue.failure)}).` })
+      }
+      const setup = yield* Effect.result(client.invoke(landingFleetSetup, {}))
+
+      return setup._tag === 'Success'
+        ? LandingFleetMessage.Setup({ queue: setup.success.queue, ledger: setup.success.ledger })
+        : LandingFleetMessage.Setup({ queue: '', ledger: '' })
+    }
+    const history = yield* Effect.result(client.invoke(landingHistory, { limit: 8 }))
+
+    if (history._tag === 'Failure') {
+      return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(history.failure)}).` })
+    }
+
+    return LandingFleetMessage.Loaded({ entries: [...queue.success], history: [...history.success.rows] })
+  })
 
 export class LoadLandingFleet extends Command.Service<LoadLandingFleet>()('landing-fleet/Load', {
   args: {},
@@ -391,18 +423,51 @@ export class LoadLandingFleet extends Command.Service<LoadLandingFleet>()('landi
   static readonly layer = this.toLayer(Effect.map(KernelClient, client => () => read(client)))
 }
 
+export class SaveFleetSetup extends Command.Service<SaveFleetSetup>()('landing-fleet/Save', {
+  args: { queue: Schema.String, ledger: Schema.String },
+  success: LandingFleetMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ queue, ledger }) =>
+        client
+          .invokeById('config.set', {
+            key: 'integration-queue.fleet',
+            value: { queue: queue.trim(), ledger: ledger.trim() },
+          })
+          .pipe(
+            Effect.match({
+              onSuccess: () => LandingFleetMessage.Saved(),
+              onFailure: error => LandingFleetMessage.SaveFailed({ message: describeError(error) }),
+            }),
+          )
+    }),
+  )
+}
+
 const Def = Html.component({ name: 'FleetLandingQueue', model: Model, message: LandingFleetMessage, events: IslandEvents })
 
 export const LandingFleetNoDeps = Def.make({
-  init: $ => $.set({ entries: null, history: null, error: '', expanded: [] }).run(LoadLandingFleet.make()),
+  init: $ => $.set({ entries: null, history: null, error: '', setup: null, setupError: '', saving: false, expanded: [] }).run(LoadLandingFleet.make()),
   update: {
-    Loaded: ($, { entries, history }) => $.evolve({ entries: entries, history: history, error: '' }),
-    Failed: ($, { message }) => $.evolve({ error: message }),
+    Loaded: ($, { entries, history }) => $.evolve({ entries: entries, history: history, error: '', setup: null, setupError: '', saving: false }),
+    Setup: ($, { queue, ledger }) => $.evolve({ entries: null, history: null, error: '', setup: { queue, ledger }, setupError: '', saving: false }),
+    Failed: ($, { message }) => $.evolve({ error: message, setup: null, saving: false }),
+    Drafted: ($, { field, value }) => ($.model.setup === null ? $ : $.evolve({ setup: { ...$.model.setup, [field]: value }, setupError: '' })),
+    Save: $ =>
+      $.model.setup === null
+        ? $
+        : $.evolve({ saving: true, setupError: '' }).run(SaveFleetSetup.make({ queue: $.model.setup.queue, ledger: $.model.setup.ledger })),
+    Saved: $ => $.evolve({ saving: false, setup: null, setupError: '' }).run(LoadLandingFleet.make()),
+    SaveFailed: ($, { message }) => $.evolve({ saving: false, setupError: message }),
     Toggled: ($, { bookmark }) =>
       $.evolve({
         expanded: $.model.expanded.includes(bookmark) ? $.model.expanded.filter(open => open !== bookmark) : [...$.model.expanded, bookmark],
       }),
-    Refresh: $ => $.evolve({ error: '' }).run(LoadLandingFleet.make()),
+    Refresh: $ => $.evolve({ error: '', setupError: '' }).run(LoadLandingFleet.make()),
   },
   view: (h, model) => {
     const entries = model.entries
@@ -416,6 +481,51 @@ export const LandingFleetNoDeps = Def.make({
     const settled = rows.filter(row => row.status !== 'running' && row.status !== 'queued')
     const recent = [...settled, ...(history ?? []).filter(row => !inQueue.has(row.bookmark)).map(historyRow)].toSorted(byTimeDesc).slice(0, 8)
     const live = running.length + queued.length
+    const setup = model.setup
+    const setupReady = setup !== null && setup.queue.trim() !== '' && setup.ledger.trim() !== '' && !model.saving
+    const setupForm =
+      setup === null
+        ? []
+        : h.div
+            .attr('data-fleet-setup', '')
+            .class(styles.setup)
+            .children(
+              h.label.class(panelClasses.field).children(
+                'Queue file',
+                h.input
+                  .class(panelClasses.input)
+                  .attr('type', 'text')
+                  .attr('data-fleet-queue-input', '')
+                  .attr('aria-label', 'Queue file')
+                  .attr('autocomplete', 'off')
+                  .attr('spellcheck', 'false')
+                  .value(setup.queue)
+                  .on('input', ({ value }) => LandingFleetMessage.Drafted({ field: 'queue', value })),
+              ),
+              h.label.class(panelClasses.field).children(
+                'Ledger file',
+                h.input
+                  .class(panelClasses.input)
+                  .attr('type', 'text')
+                  .attr('data-fleet-ledger-input', '')
+                  .attr('aria-label', 'Ledger file')
+                  .attr('autocomplete', 'off')
+                  .attr('spellcheck', 'false')
+                  .value(setup.ledger)
+                  .on('input', ({ value }) => LandingFleetMessage.Drafted({ field: 'ledger', value })),
+              ),
+              model.setupError === '' ? [] : h.p.attr('role', 'alert').attr('data-fleet-setup-error', '').class(panelClasses.error).children(model.setupError),
+              h.div.class(styles.setupActions).children(
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-fleet-save', '')
+                  .attr('disabled', setupReady ? undefined : '')
+                  .attr('aria-busy', model.saving ? 'true' : 'false')
+                  .class(buttonClasses.primarySm)
+                  .on('click', LandingFleetMessage.Save())
+                  .children('Save'),
+              ),
+            )
     return h.section
       .attr('data-panel-page', '')
       .class(panelClasses.pageLane)
@@ -442,43 +552,48 @@ export const LandingFleetNoDeps = Def.make({
                   ),
               ),
           ),
-        model.error === ''
-          ? entries === null || history === null
-            ? PanelParts.loading(h, { label: 'Reading the fleet queue', marker: 'data-fleet-loading' })
-            : entries.length === 0 && history.length === 0
-              ? PanelParts.empty(h, {
-                  icon: panelIcons.branch,
-                  marker: 'data-fleet-empty',
-                  title: 'The queue is empty',
-                  text: 'Nothing is queued to land yet.',
-                })
-              : h.ul
-                  .class(panelClasses.list)
-                  .children(
-                    ...(running.length === 0
-                      ? []
-                      : [groupRow(h, 'running', 'Landing now', running.length), ...running.map(row => rowView(h, row, model.expanded.includes(row.bookmark)))]),
-                    ...(queued.length === 0
-                      ? []
-                      : [
-                          groupRow(h, 'queued', 'Queued', queued.length),
-                          ...queued.map((row, index) => rowView(h, { ...row, seq: index + 1 }, model.expanded.includes(row.bookmark))),
-                        ]),
-                    ...(recent.length === 0
-                      ? []
-                      : [groupRow(h, 'recent', 'Recent', recent.length), ...recent.map(row => rowView(h, row, model.expanded.includes(row.bookmark)))]),
-                  )
-          : h.div.attr('data-fleet-error', '').children(
-              PanelParts.error(h, {
-                message: model.error,
-                recovery: 'Point this installation at the fleet’s queue files in Settings, then refresh.',
-                action: { label: 'Refresh', onPress: LandingFleetMessage.Refresh() },
-              }),
-            ),
+        setup !== null
+          ? setupForm
+          : model.error === ''
+            ? entries === null || history === null
+              ? PanelParts.loading(h, { label: 'Reading the fleet queue', marker: 'data-fleet-loading' })
+              : entries.length === 0 && history.length === 0
+                ? PanelParts.empty(h, {
+                    icon: panelIcons.branch,
+                    marker: 'data-fleet-empty',
+                    title: 'The queue is empty',
+                    text: 'Nothing is queued to land yet.',
+                  })
+                : h.ul
+                    .class(panelClasses.list)
+                    .children(
+                      ...(running.length === 0
+                        ? []
+                        : [
+                            groupRow(h, 'running', 'Landing now', running.length),
+                            ...running.map(row => rowView(h, row, model.expanded.includes(row.bookmark))),
+                          ]),
+                      ...(queued.length === 0
+                        ? []
+                        : [
+                            groupRow(h, 'queued', 'Queued', queued.length),
+                            ...queued.map((row, index) => rowView(h, { ...row, seq: index + 1 }, model.expanded.includes(row.bookmark))),
+                          ]),
+                      ...(recent.length === 0
+                        ? []
+                        : [groupRow(h, 'recent', 'Recent', recent.length), ...recent.map(row => rowView(h, row, model.expanded.includes(row.bookmark)))]),
+                    )
+            : h.div.attr('data-fleet-error', '').children(
+                PanelParts.error(h, {
+                  message: model.error,
+                  recovery: 'Point this installation at the fleet’s queue files in Settings, then refresh.',
+                  action: { label: 'Refresh', onPress: LandingFleetMessage.Refresh() },
+                }),
+              ),
       )
   },
 })
 
-export const LandingFleet = LandingFleetNoDeps.pipe(Component.provide([LoadLandingFleet.layer], { local: true }))
+export const LandingFleet = LandingFleetNoDeps.pipe(Component.provide([LoadLandingFleet.layer, SaveFleetSetup.layer], { local: true }))
 
 export default { component: LandingFleet, events: IslandEvents } satisfies IslandModule

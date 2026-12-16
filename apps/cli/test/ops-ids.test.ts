@@ -218,6 +218,7 @@ integrations.watch
 kit.catalog
 landing.drop
 landing.enqueue
+landing.fleetSetup
 landing.history
 landing.queue
 landing.reorder

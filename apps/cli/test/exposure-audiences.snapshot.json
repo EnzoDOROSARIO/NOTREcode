@@ -359,6 +359,7 @@
     "invites.list",
     "invites.reset",
     "invites.revoke",
+    "landing.fleetSetup",
     "mcp.servers.list",
     "models.fallbacks.get",
     "models.list",
