@@ -306,6 +306,8 @@ export const connect = Effect.fn('client connect')(function* (
   const nextAttempt = yield* SubscriptionRef.make<NextAttempt | undefined>(undefined)
   // Each press of Retry now bumps it; a delay waiting on the schedule ends at the next bump.
   const retries = yield* SubscriptionRef.make(0)
+  // The presses already counted when the latest attempt started: one made before its delay began waiting still ends it.
+  let pressesAtAttempt = 0
   let current: Connection | undefined
   let token = options.token
   let terminal: Unauthenticated | ProtocolError | Disconnected | undefined
@@ -462,6 +464,7 @@ export const connect = Effect.fn('client connect')(function* (
 
   /** One connection from dial to drop. Fails before `Welcome`; succeeds when a welcomed connection ends, so backoff restarts. */
   const session = Effect.gen(function* () {
+    pressesAtAttempt = yield* SubscriptionRef.get(retries)
     // One socket per session: a write still pending on a dropped connection fails instead of leaking into the next one.
     const socket = yield* Socket.fromWebSocket(acquireWebSocket, { disableReconnects: true, openTimeout: options.openTimeout })
     const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(error => dropped(`could not reach ${url}: ${error.message}`)))
@@ -561,7 +564,10 @@ export const connect = Effect.fn('client connect')(function* (
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         yield* SubscriptionRef.set(nextAttempt, { attempt, at: now + Duration.toMillis(duration) })
-        const pressed = SubscriptionRef.changes(retries).pipe(Stream.drop(1), Stream.runHead)
+        const pressed = SubscriptionRef.changes(retries).pipe(
+          Stream.filter(presses => presses > pressesAtAttempt),
+          Stream.runHead,
+        )
         yield* Effect.raceFirst(Effect.sleep(duration), pressed)
         yield* SubscriptionRef.set(nextAttempt, undefined)
 

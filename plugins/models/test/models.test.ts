@@ -65,6 +65,21 @@ describe('models.invoke over the scripted provider', () => {
     }),
   )
 
+  it.effect('a request that accepts unoffered tool calls gets the call back as a ToolCall part', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ turns: [{ toolCalls: [{ id: 'c1', name: 'rm', params: { path: 'a.txt' } }] }] })])
+      const parts = yield* collect(kernel, {
+        ...ask('scripted/default', 'x'),
+        tools: [{ name: 'read', parameters: { type: 'object' } }],
+        acceptUnofferedToolCalls: true,
+      })
+      assert.deepStrictEqual(
+        parts.find(part => part._tag === 'ToolCall'),
+        { _tag: 'ToolCall', id: 'c1', name: 'rm', params: { path: 'a.txt' } },
+      )
+    }),
+  )
+
   it.effect('a turn can answer what it was asked: tool results reach the next call', () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel([

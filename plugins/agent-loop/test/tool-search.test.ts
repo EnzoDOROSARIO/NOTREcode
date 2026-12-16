@@ -207,9 +207,9 @@ describe.concurrent('deferred tools', () => {
           agentLoop: {
             agents: [
               { id: 'default', model, tools: ['fs.read'], deferredTools: ['catalog.forecast'], deferred: 'off', deferThreshold: { toolTokens: 20 } },
-              { id: 'byCount', model, tools: ['fs.read'], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 1, tokens: 100000 } },
-              { id: 'byTokens', model, tools: ['fixture.heavy'], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 100, tokens: 60 } },
-              { id: 'catalogOnly', model, tools: [], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 100, tokens: 60 } },
+              { id: 'by-count', model, tools: ['fs.read'], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 1, tokens: 100000 } },
+              { id: 'by-tokens', model, tools: ['fixture.heavy'], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 100, tokens: 60 } },
+              { id: 'catalog-only', model, tools: [], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 100, tokens: 60 } },
             ],
           },
         },
@@ -223,11 +223,11 @@ describe.concurrent('deferred tools', () => {
           assert.include(forecast?.description ?? '', 'per-tool budget of 20 tokens')
           assert.notInclude(forecast?.description ?? '', 'next days')
 
-          const byCount = yield* kernel.invoke(agentTools, { threadId, agent: 'byCount' })
+          const byCount = yield* kernel.invoke(agentTools, { threadId, agent: 'by-count' })
           assert.strictEqual(byCount.mode, 'deferred', 'two always/catalog tools exceed a budget of one')
-          const byTokens = yield* kernel.invoke(agentTools, { threadId, agent: 'byTokens' })
+          const byTokens = yield* kernel.invoke(agentTools, { threadId, agent: 'by-tokens' })
           assert.strictEqual(byTokens.mode, 'deferred', 'the always tool + catalog exceed the token budget although the catalog alone fits')
-          const catalogOnly = yield* kernel.invoke(agentTools, { threadId, agent: 'catalogOnly' })
+          const catalogOnly = yield* kernel.invoke(agentTools, { threadId, agent: 'catalog-only' })
           assert.strictEqual(catalogOnly.mode, 'eager', 'the catalog alone fits the same budget')
         }),
       )

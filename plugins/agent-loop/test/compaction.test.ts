@@ -451,7 +451,7 @@ describe('context compaction', () => {
             agents: [{ id: 'default', model, tools: [] }],
             compaction: { ...compaction, ...summarizer, keepRecentTurns: 1, pruneMinChars: 100_000 },
           },
-          turns: [{ text: ['SUM'] }],
+          turns: [{ text: ['answer one'] }, { text: ['SUM'] }],
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -466,11 +466,18 @@ describe('context compaction', () => {
               { _tag: 'AttachmentRef', uri: artifact.uri, mediaType: 'text/plain', name: 'attached.txt' },
             ],
           })
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
           yield* say(thread.id, 'second')
           yield* fs.remove(dirs.file('notes.txt'))
           yield* kernel.invokeEncoded('artifacts.remove', { id: artifact.id, confirm: true })
 
-          const compacted = yield* kernel.invoke(contextCompact, { threadId: thread.id, agent: 'default', model, force: true })
+          const compacted = yield* kernel.invoke(contextCompact, {
+            threadId: thread.id,
+            agent: 'default',
+            model,
+            force: true,
+            idempotencyKey: 'compact-deleted',
+          })
           assert.isTrue(compacted.compacted, 'compaction survives a deleted mentioned file and artifact')
           const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
           assert.isAtLeast(context.messages.length, 1)
@@ -528,11 +535,11 @@ describe('context compaction', () => {
             .invoke(messagesSend, {
               thread,
               parts: [
-                { _tag: 'Text' as const, text: `<system-reminder>\n${label}\n</system-reminder>` },
+                { _tag: 'Text' as const, text: `<system-reminder>\n${label}\n${text}\n</system-reminder>` },
                 {
                   _tag: 'Extension' as const,
                   kind: 'agent-loop.context-injection',
-                  data: { agent: 'agent:default', changed: [{ kind: 'memory', key: 'digest', text }], removed: [] },
+                  data: { agent: 'agent:default', changed: [{ kind: 'memory', key: 'digest', text, source: 'agent-loop/memory' }], removed: [] },
                 },
               ],
             })
@@ -546,6 +553,7 @@ describe('context compaction', () => {
           workspace: dirs.workspace,
           agentLoop: { agents: [{ id: 'default', model, tools: [] }], compaction: { ...compaction, ...summarizer, keepRecentTurns: 1 } },
           turns: [
+            { text: ['answer one'] },
             request => {
               summaryRequests.push(request)
               return { text: ['SUM'] }
@@ -556,11 +564,18 @@ describe('context compaction', () => {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'memory reminders' })
           yield* say(thread.id, `first ${'a'.repeat(2_400)}`)
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
           yield* reminder(thread.id, 'OLD-MEMORY', 'old memory digest')
           yield* say(thread.id, 'second')
           yield* reminder(thread.id, 'NEW-MEMORY', 'new memory digest')
 
-          const compacted = yield* kernel.invoke(contextCompact, { threadId: thread.id, agent: 'default', model, force: true })
+          const compacted = yield* kernel.invoke(contextCompact, {
+            threadId: thread.id,
+            agent: 'default',
+            model,
+            force: true,
+            idempotencyKey: 'compact-memory',
+          })
           assert.isTrue(compacted.compacted)
           const content = summaryRequests[0]?.messages[0]
           const text = content?.role === 'user' ? content.content : ''

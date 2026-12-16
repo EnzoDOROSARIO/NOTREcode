@@ -162,7 +162,7 @@ describe('the agent loop resolves what a composer mentions', () => {
                   {
                     _tag: 'Extension',
                     kind: 'agent-loop.context-injection',
-                    data: { agent: 'agent:default', changed: [{ kind: 'memory', key: 'digest', text: 'note' }], removed: [] },
+                    data: { agent: 'agent:default', changed: [{ kind: 'memory', key: 'digest', text: 'note', source: 'agent-loop/memory' }], removed: [] },
                   },
                 ],
               })

@@ -525,6 +525,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           system: prompt.system,
           messages: prompt.messages,
           tools: prompt.tools,
+          acceptUnofferedToolCalls: true,
           ...(cache.enabled ? { cache: cache.ttl === undefined ? { key: input.threadId } : { key: input.threadId, ttl: cache.ttl } } : {}),
         }
         // What this step sends, hashed per section, and which section moved since the newest stamped step: recorded on

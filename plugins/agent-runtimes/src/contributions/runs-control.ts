@@ -1,7 +1,7 @@
 import { agentInterrupt, agentRun } from '@notrecode/agent-loop/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { RunStateConflict, runsCancel, runsGet, runsRecord, runsRecover, runsRetry } from '@notrecode/runs/contracts'
+import { RunStateConflict, RunStates, runsCancel, runsGet, runsRecord, runsRecover, runsRetry } from '@notrecode/runs/contracts'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ExternalReceipt, intentStep, launchStep } from '../external-receipt.ts'
 import { KeeperClient } from '../keeper/client.ts'
@@ -67,6 +67,8 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           yield* kill
           return output
         }
+        // Cancelled between its first step and its CLI's start: the CLI that starts next is stopped as it registers.
+        if (!RunStates.isTerminal(output.run.state)) sources.stopOnRegister(output.run.runId)
         if (sources.keeperHome === null) return output
         const kept = yield* KeeperClient.find({ home: sources.keeperHome, runId: output.run.runId })
         if (Option.isSome(kept)) yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)

@@ -77,6 +77,8 @@ export interface RuntimeSources {
   readonly queuesSteering: boolean
   /** Stops each CLI this process started, by run. */
   readonly kills: ReadonlyMap<string, Effect.Effect<void>>
+  /** Stops the CLI of a run cancelled before it started, once it registers. */
+  readonly stopOnRegister: (runId: string) => void
   readonly keeperHome: string | null
   readonly fileSystem: FileSystem.FileSystem
   readonly path: Path.Path

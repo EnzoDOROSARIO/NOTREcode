@@ -18,6 +18,7 @@ const errorStream = (payload: Readonly<Record<string, Schema.Json>>) =>
     'event: error',
     `data: ${JSON.stringify({ type: 'error', sequence_number: 2, ...payload })}`,
     '',
+    '',
   ].join('\n')
 
 const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ OPENAI_TEST_KEY: 'sk-openai-test' }))
@@ -66,7 +67,7 @@ describe('an error part inside a 200 SSE stream', () => {
 
   it.live('maps a 5xx status in the error payload to server', () =>
     Effect.gen(function* () {
-      const error = yield* streamFailure({ code: 'server_error', message: 'gateway blew up', status: 500 })
+      const error = yield* streamFailure({ code: 'server_error', message: 'gateway blew up', param: null, status: 500 })
       assert(error._tag === 'ModelError')
       assert.strictEqual(error.reason, 'server')
       assert.strictEqual(error.status, 500)

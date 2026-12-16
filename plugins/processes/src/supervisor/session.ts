@@ -19,7 +19,7 @@ export const decideRestart = (input: {
   const { restart, exitCode, restarts } = input
   const restartable = restart.policy === 'always' || (restart.policy === 'on-failure' && exitCode !== 0)
   if (restartable && restarts < restart.maxRestarts) return { _tag: 'Restart' }
-  if (exitCode === null) return { _tag: 'Finish', status: 'lost', note: 'Ended by a signal.' }
+  if (exitCode === null) return { _tag: 'Finish', status: 'lost', note: restartable ? input.gaveUpNote : 'Ended by a signal.' }
   const status = exitCode === 0 ? 'exited' : 'failed'
   if (exitCode === 0) return { _tag: 'Finish', status, note: 'Exited with code 0.' }
   return { _tag: 'Finish', status, note: restartable ? input.gaveUpNote : `Exited with code ${exitCode}.` }

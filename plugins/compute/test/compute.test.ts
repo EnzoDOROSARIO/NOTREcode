@@ -354,6 +354,7 @@ describe('compute', () => {
             }),
             contribute(computeProviders).finalize({
               name: 'probe-capable',
+              before: ['compute-local/provider-local'],
               map: providers =>
                 Effect.succeed(
                   providers.map(provider =>

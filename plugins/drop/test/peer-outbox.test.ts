@@ -1,12 +1,13 @@
 import type { EventBus } from '@notrecode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { artifactsPlugin } from '@notrecode/artifacts'
 import { type DropPluginOptions, makeDropPlugin } from '@notrecode/drop'
 import { dropAudit, dropList, dropOpen, dropSend } from '@notrecode/drop/contracts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { Clock, ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../../federation/src/contracts.ts'
@@ -45,7 +46,10 @@ const start = (options: { readonly name: string; readonly drop?: DropPluginOptio
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: `notre-drop-peer-${options.name}-` })
-    return yield* startInstallation({ databasePath: path.join(directory, `${options.name}.sqlite`), plugins: [dropWithSecrets(options.drop)] })
+    return yield* startInstallation({
+      databasePath: path.join(directory, `${options.name}.sqlite`),
+      plugins: [artifactsPlugin({ expose: false }), dropWithSecrets(options.drop)],
+    })
   })
 
 const as = (id: string, kind: 'human' | 'agent' = 'human'): Invocation => ({
@@ -206,6 +210,7 @@ describe('peer drops and the outbox', () => {
           const b = yield* start({ name: 'b' })
           yield* pair({ a, b })
           const bytes = Base64.encode(new TextEncoder().encode('the file the sender stored'))
+          const now = yield* Clock.currentTimeMillis
           const forged: PeerDrop = {
             id: 'drp_00000000000000cc',
             to: b.did,
@@ -218,7 +223,7 @@ describe('peer drops and the outbox', () => {
             thread: null,
             viewOnce: false,
             createdAt: 1_000,
-            expiresAt: 9_999_999_999_999,
+            expiresAt: now + 3_600_000,
             payload: { kind: 'file', artifactId: `sha256:${'0'.repeat(64)}`, base64: bytes, mediaType: 'text/plain' },
           }
           const refused = yield* Effect.result(b.kernel.invoke(dropPeerDeliver, forged).pipe(withInvocation(installationOf(a))))

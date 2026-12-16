@@ -51,6 +51,12 @@ describe('the question card draft', () => {
         .toHaveAttribute('aria-pressed', 'true')
         .click(Locator.attr('data-question-submit', 'q-1'))
         .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['Yes'], custom: 'next week' } }))
+        .resolve(
+          AnswerQuestion,
+          QuestionCardMessage.Loaded({
+            question: question({ status: 'answered', answer: { selected: ['Yes'], custom: 'next week', by: 'person:alice', at: 1_796_490_060_000 } }),
+          }),
+        )
       assert.isNull(globalThis.localStorage.getItem('notrecode.question-card.draft.q-1'), 'sending the answer clears the saved draft')
     }),
   )

@@ -137,6 +137,8 @@ export const ModelRequest = Schema.Struct({
   system: Schema.optionalKey(Schema.String),
   messages: Schema.Array(ModelMessage),
   tools: Schema.optionalKey(Schema.Array(ToolSpec)),
+  /** True: a tool call naming a tool `tools` did not offer comes back as a ToolCall part for the caller to answer, instead of failing as invalid-output. */
+  acceptUnofferedToolCalls: Schema.optionalKey(Schema.Boolean),
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
   maxOutputTokens: Schema.optionalKey(PositiveCount),
   cache: Schema.optionalKey(PromptCache),

@@ -12,7 +12,7 @@ import { messagesList, messagesSend, ThreadArchived, threadsGet } from '@notreco
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Config, Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -482,6 +482,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the pending wakes of warm Claude Code sessions were not re-armed', { cause })))
       /** How to stop each CLI this process started, by run. */
       const kills = new Map<string, Effect.Effect<void>>()
+      /** Runs cancelled before their CLI registered a way to stop it: that CLI is stopped as soon as it registers. */
+      const stopOnRegister = new Set<string>()
+      const runStop = yield* FiberSet.makeRuntime()
       /** Each CLI this process runs on this machine, by run: `harness.processes` names its thread to the host dashboard. */
       const cliProcesses = new Map<string, (typeof harnessProcesses.output.Type)[number]>()
       const locks = new Map<string, Semaphore.Semaphore>()
@@ -595,6 +598,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         path,
         register: run => {
           kills.set(run.runId, run.started.kill)
+          if (stopOnRegister.delete(run.runId)) runStop(run.started.kill)
           if (run.started.pid === null) return
           cliProcesses.set(run.runId, { pid: run.started.pid, agent: definition.id, thread: run.thread, runId: run.runId })
           // A keeper's CLI outlives this server on purpose: the next boot re-attaches to it, never stops it.
@@ -793,6 +797,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             // The claim lives until the journal owns the turn: recorded, this run needs no claim (activeRun finds it), and a
             // refusal or an interrupt before that clears it so the next caller claims a new turn instead of joining nothing.
             Effect.ensuring(Effect.sync(() => releaseClaim(thread.id, claimed.runId))),
+            Effect.ensuring(Effect.sync(() => stopOnRegister.delete(claimed.runId))),
             Effect.tap(run =>
               RunStates.isTerminal(run.state) ? Effect.forkIn(followUp({ threadId: thread.id, through: claimed.through }), forkScope) : Effect.void,
             ),
@@ -835,6 +840,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         steerLive,
         queuesSteering: definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id,
         kills,
+        stopOnRegister: runId => {
+          stopOnRegister.add(runId)
+        },
         keeperHome,
         fileSystem,
         path,

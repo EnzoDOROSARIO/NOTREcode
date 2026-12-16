@@ -424,11 +424,12 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             // provider's latency and not prompt conversion. `now` above stays the wall clock a retry-after is measured
             // against; this is the only other clock read, and only when the setting is on.
             const startedAt = timingFirstEvent ? yield* Clock.monotonicTimeNanos : undefined
+            const toolCallValidation = request.acceptUnofferedToolCalls === true ? 'deferred' : 'strict'
             const parts = toolkit
-              ? model.streamText({ prompt, toolkit, disableToolCallResolution: true })
-              : model.streamText({ prompt, disableToolCallResolution: true })
+              ? model.streamText({ prompt, toolkit, disableToolCallResolution: true, toolCallValidation })
+              : model.streamText({ prompt, disableToolCallResolution: true, toolCallValidation })
 
-            const convert = (part: Response.StreamPart<Record<string, JsonTool>, 'encoded'>): Effect.Effect<ReadonlyArray<ModelPart>, ModelError> => {
+            const convert = (part: Response.StreamPart<Record<string, JsonTool>, 'deferred'>): Effect.Effect<ReadonlyArray<ModelPart>, ModelError> => {
               switch (part.type) {
                 case 'text-delta':
                   estimate.outputCharacters += part.delta.length
