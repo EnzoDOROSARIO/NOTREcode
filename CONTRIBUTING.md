@@ -79,16 +79,18 @@ Another plugin is reached through `Kernel.invoke`, or through its `contracts` an
 ## Landing
 
 1. One logical change per revision, described as in [AGENTS.md](AGENTS.md#baseline-rules), built on `main@origin`.
-2. Queue it with the lead's `qadd.sh <commit-id-12> <bookmark>`; it refuses a wip, conflicted, unknown or already
+2. **Land all ready work together.** Queue every ready line and let the greens land in the queue's batches; the land
+   lock serializes lands, so never poll for "no land running". Agents may land themselves.
+3. Queue it with the lead's `qadd.sh <commit-id-12> <bookmark>`; it refuses a wip, conflicted, unknown or already
    queued line, and a red precheck. Nobody edits the queue file.
-3. The gate takes 5–10 minutes (15 at most) and never runs the whole unit suite: the selected tests plus the tree
+4. The gate takes 5–10 minutes (15 at most) and never runs the whole unit suite: the selected tests plus the tree
    guards; what does not fit runs on main after the push (AGENTS.md toolchain 11).
-4. A refusal names every red step at once, with a `repro=` command: fix them all in one round, then requeue. A refused
+5. A refusal names every red step at once, with a `repro=` command: fix them all in one round, then requeue. A refused
    line is re-gated on its red steps and on what the fix touches, not from scratch
    ([tooling/land-queue/README.md](tooling/land-queue/README.md)).
-5. A repository-wide change (a rename, a codemod over many plugins) is pushed directly by the lead instead of queued,
+6. A repository-wide change (a rename, a codemod over many plugins) is pushed directly by the lead instead of queued,
    after oxlint and `oxfmt --check` on the changed files, the typecheck and the composition guards.
-6. Main is fixed forward: a red on main gets a new fixing revision (or a quarantine) the same day, never a rewrite of
+7. Main is fixed forward: a red on main gets a new fixing revision (or a quarantine) the same day, never a rewrite of
    landed history.
 
 ## What stays out of the repository
