@@ -392,28 +392,27 @@ const isUnconfigured = (error: unknown) => {
 }
 
 /** `landing.queue` plus `landing.history`: what runs and waits, and what the ledger settled. */
-const read = (client: Context.Service.Shape<typeof KernelClient>): Effect.Effect<typeof LandingFleetMessage.Type, never> =>
-  Effect.gen(function* () {
-    const queue = yield* Effect.result(client.invoke(landingQueue, {}))
+const read = Effect.fn('fleet queue read')(function* (client: Context.Service.Shape<typeof KernelClient>) {
+  const queue = yield* Effect.result(client.invoke(landingQueue, {}))
 
-    if (queue._tag === 'Failure') {
-      if (!isUnconfigured(queue.failure)) {
-        return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(queue.failure)}).` })
-      }
-      const setup = yield* Effect.result(client.invoke(landingFleetSetup, {}))
-
-      return setup._tag === 'Success'
-        ? LandingFleetMessage.Setup({ queue: setup.success.queue, ledger: setup.success.ledger })
-        : LandingFleetMessage.Setup({ queue: '', ledger: '' })
+  if (queue._tag === 'Failure') {
+    if (!isUnconfigured(queue.failure)) {
+      return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(queue.failure)}).` })
     }
-    const history = yield* Effect.result(client.invoke(landingHistory, { limit: 8 }))
+    const setup = yield* Effect.result(client.invoke(landingFleetSetup, {}))
 
-    if (history._tag === 'Failure') {
-      return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(history.failure)}).` })
-    }
+    return setup._tag === 'Success'
+      ? LandingFleetMessage.Setup({ queue: setup.success.queue, ledger: setup.success.ledger })
+      : LandingFleetMessage.Setup({ queue: '', ledger: '' })
+  }
+  const history = yield* Effect.result(client.invoke(landingHistory, { limit: 8 }))
 
-    return LandingFleetMessage.Loaded({ entries: [...queue.success], history: [...history.success.rows] })
-  })
+  if (history._tag === 'Failure') {
+    return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(history.failure)}).` })
+  }
+
+  return LandingFleetMessage.Loaded({ entries: [...queue.success], history: [...history.success.rows] })
+})
 
 export class LoadLandingFleet extends Command.Service<LoadLandingFleet>()('landing-fleet/Load', {
   args: {},
