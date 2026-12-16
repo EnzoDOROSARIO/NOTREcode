@@ -73,7 +73,32 @@ another 3 GiB checker. A holder whose pid is gone is reclaimed; a gate-cache ski
 each loading the project) are outside it; code-intel bounds its own to two, and stops one idle for ten minutes
 (`plugins/code-intel/src/lsp/servers.ts`).
 
-## What the two modes do
+## Per-package typecheck and the fleet tsbuildinfo cache (2026-12-16)
+
+Measured on the fleet worker `emi` (Linux x86_64 WSL2, Node 24.22.3, pnpm 12.23.0, tsrs 7.1.0-beta.tsrs4) through
+`node --run test:remote -- unit --shards 1` on one worker snapshot; each row is a `node tooling/typecheck/main.ts ...
+--no-cache` child's wall time, so Node startup is included. `fresh` removes the workspace
+`node_modules/.cache/notrecode-typecheck` while keeping the host state cache, which is what a materialized
+`test:remote` snapshot sees; `warm` keeps the same workspace; `change` rewrites one probe file
+(`plugins/acp/src/__measure-probe.ts`, value 1 → 2) with the host state kept.
+
+| run                                                    | cold     | warm     | fresh    | one-file change |
+| ------------------------------------------------------ | -------- | -------- | -------- | --------------- |
+| before, `--all` (whole repository)                     | 26.839 s | 10.858 s | 27.321 s | 26.184 s        |
+| after, `--all` (host state cache restored on fresh)    | 25.933 s | 11.650 s | 10.332 s | 10.681 s        |
+| before, affected (`plugins/acp`, 5 packages)           | 4.473 s  | 2.359 s  | 4.513 s  | 4.328 s         |
+| after, affected (`plugins/acp`, 5 packages)            | 4.340 s  | 2.381 s  | 3.412 s  | 2.486 s         |
+| after, package (`node --run typecheck -- plugins/acp`) | 2.149 s  | 1.812 s  | 1.841 s  | 2.151 s         |
+
+The per-package command (2.15 s cold, 1.81 s warm) costs a third of the whole-repository cold run and a sixth of its
+warm run. The host state cache (`NOTRECODE_TYPECHECK_STATE_DIR`, else `$XDG_CACHE_HOME/notrecode/typecheck-state`)
+mirrors the last green `<scope>.tsbuildinfo` and seeds a fresh workspace store, which is why the fresh and changed rows
+whose tree differed from the previous run stop paying the whole cold check; the same workspace's warm row pays one
+buildinfo copy back to the host cache (~0.8 s on the whole repository). The per-package run's include scope is
+`plugins/acp/src` + `plugins/acp/test` (the package has no separate test manifest), and its scope name is the hash of
+that include list, shared with an affected run over the same list.
+
+## What the modes do
 
 1. `node --run typecheck` reads the changed files against `origin/main` (then `main`; `NOTRECODE_TYPECHECK_BASE` names
    another base), maps each file to the workspace package that owns it — the deepest package directory above it — and
@@ -82,10 +107,15 @@ each loading the project) are outside it; code-intel bounds its own to two, and 
 2. It falls back to the whole repository when a changed file belongs to no package (the lockfile, a tsconfig,
    `vitest.config.ts`, `tooling/`), when there is no revision to compare against (no git, no `main`), when nothing
    changed, or when the closure reaches 60% of the workspace packages, which is what a shared package looks like.
-3. Both modes pass `--checkers 4` and `--incremental --tsBuildInfoFile <scope>.tsbuildinfo`, under
-   `node_modules/.cache/notrecode-typecheck`. The scope names the file, so a narrowed program never reuses the whole
-   repository's state.
-4. `node --run typecheck:all` is the whole-repository run, uncached-by-scope: CI and `node --run land` use it.
+3. `node --run typecheck -- <pkg>` resolves a workspace package (full name, short name or directory; a path inside a
+   package resolves to that package) and checks only the root-tsconfig include directories it owns, through the same
+   generated scope config and tsbuildinfo pipeline.
+4. Every scope passes `--checkers 4` and `--incremental --tsBuildInfoFile <scope>.tsbuildinfo`, under
+   `node_modules/.cache/notrecode-typecheck`. The scope name is the hash of the include list, so an affected run and a
+   per-package run with the same include list share one buildinfo, and a narrowed program never reuses the whole
+   repository's state. Before a run the workspace file is seeded from the host state cache when missing; a green run
+   copies it back.
+5. `node --run typecheck:all` is the whole-repository run: CI and the landing gate use it. Its scope is `all`.
 
 ## Why dependents are in the scope
 

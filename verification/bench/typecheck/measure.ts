@@ -70,6 +70,11 @@ const scenarios: ReadonlyArray<Scenario> = [
     args: ['node', 'tooling/typecheck/main.ts'],
     env: { NOTRECODE_TYPECHECK_BASE: 'HEAD' },
   },
+  {
+    name: 'typecheck:package-acp',
+    runs: 3,
+    args: ['node', 'tooling/typecheck/main.ts', 'plugins/acp', '--no-cache'],
+  },
 ]
 
 /** The resident set of one process and its descendants, in bytes: `ps` per pid, summed over the tree. */
