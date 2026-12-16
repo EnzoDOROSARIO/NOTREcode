@@ -19,10 +19,14 @@ const userText = (request: ModelRequest) => request.messages.flatMap(message => 
 /** The scripted agent: it acknowledges a turn-end notice and answers anything else with its standard line. */
 const script = (request: ModelRequest) => (userText(request).includes('[thread notice]') ? { text: ['acknowledged'] } : { text: ['parser fixed'] })
 
-/** A coordinator that delegates one task, ends its turn, then summarizes the report; the child answers the task. */
+/**
+ * A coordinator that delegates one task, ends its turn, then summarizes the report; the child answers the task, and the
+ * control thread, which is offered no delegation tool, answers plainly.
+ */
 const delegateScript = (request: ModelRequest) => {
   const text = userText(request)
   if (text.includes('count apples')) return { text: ['apples: 3'] }
+  if (text.includes('control work')) return { text: ['control done'] }
   if (text.includes('Subagent results')) return { text: [`Summary: ${/apples: \d/u.exec(text)?.[0] ?? 'nothing'}`] }
   if (request.messages.at(-1)?.role === 'tool') return { text: ['Delegated; ending my turn until the child reports.'] }
   return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'count apples', title: 'apples' }] } }] }

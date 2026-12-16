@@ -88,6 +88,9 @@ chat-bridge.relayUrl               (plugin default)       default
 compute-microvm.engines            (plugin default)       default
   The isolation engines to consider, in order of preference; the first one the
   host supports wins. Default strongest first.
+compute.healthMisses               (plugin default)       default
+  Consecutive missed health probes before a machine is reported unhealthy and
+  takes no new work. Default 2.
 config.enabled                     true                   default
   Load the config plugin. Settings registry:
   config.get/set/unset/diff/search/schema, export and import, and named user
@@ -163,5 +166,5 @@ whiteboard.enabled                 false                  default
   Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
   agents draw shapes, text and arrows, read boards back and export PNG/SVG
   (whiteboard.*).
-46 settings found
+47 settings found
 

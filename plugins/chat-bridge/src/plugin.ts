@@ -334,7 +334,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                         thread: message.thread,
                         place: binding.place,
                         text: `**${labelOf(message)}**\n${text}`,
-                        at: now,
+                        at: message.at,
                       })
                       yield* Queue.offer(outbound, undefined)
                     }),

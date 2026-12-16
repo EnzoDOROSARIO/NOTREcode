@@ -102,10 +102,20 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
         agentLoopPlugin({
           defaultModel: 'scripted/default',
           agents: [
-            { id: 'coordinator', systemPrompt: 'COORDINATOR: delegate, then end your turn.', tools: ['agent.delegate', 'agent.children'] },
-            { id: 'parked-coord', systemPrompt: 'PARKED-COORD: delegate, then write.', tools: ['agent.delegate', 'agent.children', 'fs.write'] },
-            { id: 'careful', systemPrompt: 'CAREFUL: write the file.', tools: ['fs.write'] },
-            { id: 'worker', systemPrompt: 'WORKER: answer briefly.', tools: ['fixture.hold'] },
+            {
+              id: 'coordinator',
+              model: 'scripted/default',
+              systemPrompt: 'COORDINATOR: delegate, then end your turn.',
+              tools: ['agent.delegate', 'agent.children'],
+            },
+            {
+              id: 'parked-coord',
+              model: 'scripted/default',
+              systemPrompt: 'PARKED-COORD: delegate, then write.',
+              tools: ['agent.delegate', 'agent.children', 'fs.write'],
+            },
+            { id: 'careful', model: 'scripted/default', systemPrompt: 'CAREFUL: write the file.', tools: ['fs.write'] },
+            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: answer briefly.', tools: ['fixture.hold'] },
           ],
         }),
       ],

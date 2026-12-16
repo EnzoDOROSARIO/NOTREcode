@@ -366,6 +366,7 @@ reviews.waiting
 revocations.accept
 runs.approve
 runs.cancel
+runs.decideMany
 runs.get
 runs.kinds
 runs.list

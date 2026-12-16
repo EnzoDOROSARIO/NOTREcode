@@ -35,6 +35,7 @@ const guest = [
   'runs.timeline',
   'runs.approve',
   'runs.reject',
+  'runs.decideMany',
   'agent.events',
   'agent.run',
   'agent.steer',

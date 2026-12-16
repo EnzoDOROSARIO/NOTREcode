@@ -33,6 +33,25 @@ const triggerParticipant = (trigger: Trigger): Participant => ({
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: Schema.String, messageId: Schema.optionalKey(Schema.String) })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
+const ThreadRoute = Schema.Struct({
+  route: Schema.NullOr(Schema.Struct({ model: Schema.String, account: Schema.NullOr(Schema.String), effort: Schema.NullOr(Schema.String) })),
+})
+const decodeThreadRoute = Schema.decodeUnknownEffect(ThreadRoute)
+
+/**
+ * A fresh run's thread, on the route of the thread its wake names: a route sticks to its thread, and a new thread has
+ * none, so a wake naming no agent or model would otherwise be refused.
+ */
+const openFreshThread = Effect.fn('trigger fresh thread')(function* (trigger: Trigger, wake: Extract<StepAction, { _tag: 'Wake' }>) {
+  const kernel = yield* Kernel
+  const opened = yield* kernel.invoke(threadsCreate, { title: `Scheduled run of ${trigger.name}`.slice(0, 120) })
+  if (wake.agent !== undefined || wake.model !== undefined) return opened.id
+  const carried = yield* kernel.invokeEncoded('agent.threadRoute', { threadId: wake.threadId }).pipe(Effect.flatMap(decodeThreadRoute), Effect.option)
+  const route = Option.getOrUndefined(carried)?.route ?? null
+  if (route !== null) yield* kernel.invokeEncoded('agent.threadRoute', { threadId: opened.id, route }).pipe(Effect.ignore)
+
+  return opened.id
+})
 const PublishedEvent = Schema.Struct({ seq: Schema.Number, at: Schema.Number, source: Schema.String })
 const decodePublished = Schema.decodeUnknownOption(PublishedEvent)
 
@@ -120,7 +139,7 @@ export const makePipeline = (options: {
             const text = typeof due === 'number' ? `${requested}\n\nScheduled run date: ${new Date(due).toISOString()}` : requested
             // `fresh` starts the run in a thread of its own, so the previous runs' output stays out of its context.
             const fresh = wake.context === 'fresh'
-            const threadId = fresh ? (yield* kernel.invoke(threadsCreate, { title: `Scheduled run of ${trigger.name}`.slice(0, 120) })).id : wake.threadId
+            const threadId = fresh ? yield* openFreshThread(trigger, wake) : wake.threadId
             const previous: ReadonlyArray<Json> = fresh
               ? [{ _tag: 'Extension', kind: 'trigger.previousRun', data: { threadId: wake.threadId, triggerId: trigger.id, trigger: trigger.name } }]
               : []

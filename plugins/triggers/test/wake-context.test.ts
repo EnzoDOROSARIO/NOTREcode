@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { agentLoopPlugin, AgentLoopSettings, ThreadSettings } from '@notrecode/agent-loop'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
@@ -32,14 +33,17 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       id: 'agent-loop',
       description: 'Native agent loop.',
       enabledByDefault: true,
-      config: NoConfig,
+      // Its settings declare the thread-scoped `agent-loop.modelRoute` a person's wake fills from Use for new threads.
+      config: AgentLoopSettings,
+      threadSettings: ThreadSettings.fields,
+      threadOnlySettings: ThreadSettings.threadOnlyFields,
       plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', tools: [] }] })],
     }),
   ]
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'config'].includes(entry.id)), ...extra]),
     plugins: [triggersPlugin({ reconcileInterval: '1 minute' })],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))

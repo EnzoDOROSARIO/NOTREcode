@@ -103,8 +103,10 @@ export const TriggerSpec = Schema.Struct({
   dedupKey: Schema.optionalKey(Schema.String),
   /** Default: 30 fires per hour. A fire over the limit is recorded as `rateLimited`, not run. */
   rateLimit: Schema.optionalKey(RateLimit),
-  /** What a repeating time source (`timer` with `every`, `cron`) does with instants it missed while nothing ran. Default: `latest`. */
-  onMissed: Schema.optionalKey(MissedPolicy),
+  onMissed: Schema.optionalKey(MissedPolicy).annotate({
+    description:
+      'What a repeating time source (`timer` with `every`, `cron`) does with instants it missed while nothing ran: `latest` (default) fires once for the newest, `skip` moves on to now.',
+  }),
   /** Disable after the first fire. Default: true for one-shot sources (`timer` with `after`/`at`, `run` with `all`), else false. */
   once: Schema.optionalKey(Schema.Boolean),
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -237,7 +239,10 @@ export const triggersUpdate = defineOperation({
     action: Schema.optionalKey(TriggerAction),
     dedupKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
     rateLimit: Schema.optionalKey(RateLimit),
-    onMissed: Schema.optionalKey(MissedPolicy),
+    onMissed: Schema.optionalKey(MissedPolicy).annotate({
+      description:
+        'What a repeating time source (`timer` with `every`, `cron`) does with instants it missed while nothing ran: `latest` (default) fires once for the newest, `skip` moves on to now.',
+    }),
     once: Schema.optionalKey(Schema.Boolean),
   }),
   output: Trigger,
@@ -415,9 +420,13 @@ export const WakeInput = Schema.Struct({
     description: "The model the woken turn runs on (`provider/model`); default: the thread's route.",
   }),
   once: Schema.optionalKey(Schema.Boolean),
-  onMissed: Schema.optionalKey(MissedPolicy),
-  /** `continue` (default) re-enters the thread on each wake; `fresh` starts each wake in a new thread, naming the previous one. */
-  context: Schema.optionalKey(Schema.Literals(['continue', 'fresh'])),
+  onMissed: Schema.optionalKey(MissedPolicy).annotate({
+    description:
+      'What a repeating wake (`every`, `cron`) does with instants it missed while nothing ran: `latest` (default) wakes once for the newest, `skip` moves on to now.',
+  }),
+  context: Schema.optionalKey(Schema.Literals(['continue', 'fresh'])).annotate({
+    description: '`continue` (default) re-enters the thread on each wake; `fresh` starts each wake in a new thread, naming the previous one.',
+  }),
 })
 export type WakeInput = typeof WakeInput.Type
 

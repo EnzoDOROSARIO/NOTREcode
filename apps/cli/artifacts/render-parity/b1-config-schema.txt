@@ -18,6 +18,12 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
   runs.maxRedrives             integer, installation/project, live, no default
     How many restarts may redrive one run before recovery fails it with the
     command that starts it again by hand. Default 3.
+  runs.stallWatchdog           object, installation/project, live, no default
+    Mark a running run with no heartbeat or progress for `afterMinutes` (default
+    30) as stalled (failed, reason starting with `stalled:`) and free its
+    exclusive slot so the next pass is not blocked. Unset by default: no
+    watchdog runs.
+    afterMinutes: integer (optional)
   runs.records                 boolean, installation/project, live, default true
     Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay`
     checks): the plugin set and each step's inputs. Default true: measured +0.5

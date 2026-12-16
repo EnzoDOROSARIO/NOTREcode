@@ -50,7 +50,11 @@ import { rolldown } from 'rolldown'
 // The lander measured 78 190 B gz on build-box against the 78 100 budget, with no module entering the chunk (messages.send
 // already carries threads' message-part Schema, so nothing lazy applies); the macOS lander reads ~30 B more, so 78 300
 // keeps ~80 B headroom.
-const budgetGzipBytes = 79_800
+// 79 800 → 80 150 (2026-12-16): the harness-checklist line on main@origin uomxynkz measures 80 072 B gz against 79 726 at
+// the last raise. No module entered the chunk (kernel/idempotency-key already loads with ai-accounts' contract): the
+// growth is contract fields the client decodes — runs.decideMany, agent.run/agent.steer's idempotency key, the account a
+// run spends on its approval, the declared identity on accounts.add and its CLI flag description — which cannot load later.
+const budgetGzipBytes = 80_150
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

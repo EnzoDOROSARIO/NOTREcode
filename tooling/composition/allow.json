@@ -74,6 +74,11 @@
       "file": "packages/runtime/src/profiles.ts",
       "specifier": "@notrecode/storage-sqlite",
       "reason": "Same composition: the SQLite driver layer everything above is provided with."
+    },
+    {
+      "file": "packages/runtime/src/profiles.ts",
+      "specifier": "@notrecode/storage-sqlite/idempotency-store",
+      "reason": "Same composition: the kernel's IdempotencyStore is provided before any plugin loads, so a write answered before a restart still answers its first result; it is the SQLite store on the same driver."
     }
   ]
 }

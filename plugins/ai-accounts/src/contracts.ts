@@ -224,8 +224,10 @@ export const AccountsAddInput = Schema.Struct({
   priority: Schema.optionalKey(Schema.Int),
   labels: Schema.optionalKey(Schema.Array(Label)),
   allowExtraUsage: Schema.optionalKey(Schema.Boolean),
-  /** The identity the account must be signed in as: an email, an organization or a provider login. A login reporting another identity fails with IdentityMismatch. */
-  expectedIdentity: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(320))),
+  expectedIdentity: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(320))).annotate({
+    description:
+      'The identity the account must be signed in as: an email, an organization or a provider login. A login reporting another identity fails with IdentityMismatch.',
+  }),
   enabled: Schema.optionalKey(Schema.Boolean),
   idempotencyKey: idempotencyKeyField,
 })

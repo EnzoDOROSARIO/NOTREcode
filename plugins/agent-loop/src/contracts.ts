@@ -377,8 +377,10 @@ export const contextCompact = defineOperation({
     force: Schema.optionalKey(Schema.Boolean),
     /** Makes a retried compaction return the marker an earlier attempt wrote instead of writing a second one. */
     idempotencyKey: Schema.optionalKey(Schema.String),
-    /** The prompt's token count as the caller measured it (the provider's reported input tokens plus the new tail). */
-    measuredTokens: Schema.optionalKey(Schema.Int),
+    measuredTokens: Schema.optionalKey(Schema.Int).annotate({
+      description:
+        "The prompt's token count as the caller measured it (the provider's reported input tokens plus the new tail), used over the character estimate.",
+    }),
   }),
   output: CompactResult,
   error: Schema.Union([AgentNotFound, AgentModelMissing, AgentLoopFailure, ...ThreadErrors]),

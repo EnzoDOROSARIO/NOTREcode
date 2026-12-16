@@ -109,7 +109,7 @@ describe('wake', () => {
             )
           }),
         )
-        assert.strictEqual(textOf(reply), 'awake: Time to check the deploy.')
+        assert.strictEqual(textOf(reply), 'awake: Time to check the deploy.\n\nScheduled run date: 1970-01-01T00:30:00.000Z')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime twice on one SQLite home, with the config built-in: near 30 s at load 30.
     60_000,
