@@ -86,6 +86,7 @@ describe('wake', () => {
               const thread = yield* kernel.invoke(threadsCreate, { title: 'waiting' })
               const result = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'landing', target: 'l-test' })
               assert.isTrue(result.trigger.once)
+
               return thread.id
             }),
           )

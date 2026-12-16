@@ -215,6 +215,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
       Effect.gen(function* () {
         const fleet = yield* fleetOf(deps)
         const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+
         return LandingQueueFiles.historyRows({ ledger, limit: input.limit ?? 20, bookmark: input.bookmark })
       }),
   }),

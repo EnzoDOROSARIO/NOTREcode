@@ -21,6 +21,7 @@ export const armLanding = (source: TriggerSource) =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeUnknownEffect(Config)(source.config)
     const baseline = yield* history(config.bookmark, 1)
+
     return { type: 'landing', config: { bookmark: config.bookmark, every: config.every ?? '30s', after: baseline.total } }
   }).pipe(Effect.mapError(() => new InvalidTrigger({ message: 'Cannot read the fleet landing ledger.', hint })))
 
@@ -53,6 +54,7 @@ export const landingSource = triggerSource({
             cursor,
           })
         }
+
         return [events, Option.some({ after: page.total, first: false })] as const
       }),
     )
