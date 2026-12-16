@@ -8,6 +8,7 @@ import { Effect, Schema } from 'effect'
 import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { type Block, parseBlocks } from '@notrecode/runtime-contracts/markdown'
 import { codePath, linkTarget } from '@notrecode/web-plugin/markdown-blocks'
+import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { CodeHighlight, type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { pageSlots } from '@notrecode/web-plugin/page-sources'
 
@@ -187,6 +188,78 @@ describe('markdown on Effect UI', () => {
       s.expect(HtmlLocator.role('link', { name: 'the docs' })).toHaveAttribute('rel', 'noopener')
       s.expect(Locator.attr('href', 'src/web/main.ts')).toBeAbsent()
       s.expect(Locator.attr('data-file-path', 'src/web/main.ts')).toExist()
+    }),
+  )
+
+  // An address written bare, as agents mostly write one, was plain text.
+  it.effect('opens a bare http(s) address in a new tab, without the punctuation around it', () =>
+    Effect.gen(function* () {
+      const source =
+        'Up on http://localhost:4173/?a=1&b=2, see <https://x.dev/a>, (https://x.dev/Foo_(bar)), **https://x.dev/b** and `https://x.dev/c`. Link:https://x.dev/d.'
+      const s = yield* drawn(source)
+      for (const href of [
+        'http://localhost:4173/?a=1&b=2',
+        'https://x.dev/a',
+        'https://x.dev/Foo_(bar)',
+        'https://x.dev/b',
+        'https://x.dev/c',
+        'https://x.dev/d',
+      ]) {
+        s.expect(Locator.attr('href', href)).toHaveText(href)
+        s.expect(Locator.attr('href', href)).toHaveAttribute('target', '_blank')
+        s.expect(Locator.attr('href', href)).toHaveAttribute('rel', 'noopener')
+      }
+      s.expect(HtmlLocator.role('link')).toHaveCount(6)
+      s.expect(Locator.tag('p')).toHaveText(source.replaceAll(/[<>`]|\*\*/gu, ''))
+    }),
+  )
+
+  it.effect('draws no link inside a link, and none for an address that is not whole', () =>
+    Effect.gen(function* () {
+      const s = yield* drawn('[https://x.dev/label](https://x.dev/target) then https://... and `curl https://x.dev/e` and ftp://x.dev/f')
+      s.expect(HtmlLocator.role('link')).toHaveCount(1)
+      s.expect(HtmlLocator.role('link')).toHaveAttribute('href', 'https://x.dev/target')
+    }),
+  )
+
+  it.effect('opens an address with refs too: in a person’s message beside its mentions, while an image address stays its preview', () =>
+    Effect.gen(function* () {
+      const Message = Html.component({ name: 'Message', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
+        init: $ => $.set($.props.source),
+        update: {},
+        view: (h, source) =>
+          h.p.children(
+            ...refNodes(h, source, {
+              token: token => [h.span.attr('data-token', token.value).children(token.value)],
+              image: (image, label) => [h.span.attr('data-image', image.uri).children(...label)],
+              mention: span => h.span.attr('data-mention', span.target).children(span.target),
+            }),
+          ),
+      })
+      const s = yield* HtmlScene.make(Message, { source: 'Read https://x.dev/a?q=1 with @thread:t1, https://x.dev/shot.png?w=2 and jj:mtkz.' })
+      s.expect(HtmlLocator.role('link')).toHaveCount(1)
+      s.expect(Locator.attr('href', 'https://x.dev/a?q=1')).toHaveText('https://x.dev/a?q=1')
+      s.expect(Locator.attr('data-mention', 't1')).toExist()
+      s.expect(Locator.attr('data-image', 'https://x.dev/shot.png?w=2')).toExist()
+      s.expect(Locator.attr('data-token', 'mtkz')).toExist()
+      const answer = yield* HtmlScene.make(RefProse, { source: 'Open https://x.dev/a or `https://x.dev/b`.' })
+      answer.expect(HtmlLocator.role('link')).toHaveCount(2)
+    }),
+  )
+
+  it.effect('opens the addresses in a command’s output or its JSON, and keeps the text as written', () =>
+    Effect.gen(function* () {
+      const Output = Html.component({ name: 'Output', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
+        init: $ => $.set($.props.source),
+        update: {},
+        view: (h, source) => h.pre.children(...linkNodes(h, source)),
+      })
+      const source = JSON.stringify({ stdout: 'Local: http://localhost:5173/\nDocs: https://x.dev/a.' })
+      const s = yield* HtmlScene.make(Output, { source })
+      s.expect(HtmlLocator.role('link')).toHaveCount(2)
+      s.expect(Locator.attr('href', 'http://localhost:5173/')).toExist()
+      s.expect(Locator.attr('href', 'https://x.dev/a')).toExist()
+      s.expect(Locator.tag('pre')).toHaveText(source)
     }),
   )
 
@@ -426,7 +499,7 @@ describe('what a message names', () => {
         update: {},
         view: (h, source) =>
           h.p.children(
-            ...refNodes(source, {
+            ...refNodes(h, source, {
               ...refs,
               image: (image, label) => [h.span.attr('data-image', image.uri).children(...label)],
             }),

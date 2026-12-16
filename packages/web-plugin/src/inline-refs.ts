@@ -11,7 +11,9 @@ const linkToken = new RegExp(String.raw`^\[([^\]\n]*)\]\(${target}\)$`)
 const embedToken = new RegExp(String.raw`^!\[([^\]\n]*)\]\(${target}\)$`)
 /** Splits plain text around each whole `![alt](target)`, kept by `split`: a person's message is drawn without Markdown. */
 const embedPiece = new RegExp(String.raw`(!\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`)
-const inlineToken = new RegExp(String.raw`(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|!?\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`)
+/** `<https://…>`, CommonMark's autolink: the address without its brackets. */
+const autolinkToken = /^<(https?:\/\/[^\s<>]+)>$/
+const inlineToken = new RegExp(String.raw`(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|<https?:\/\/[^\s<>]+>|!?\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`)
 
 const scheme = /^[a-z][a-z0-9+.-]*:/i
 
@@ -41,12 +43,21 @@ const tokenRef = /^([a-z][a-z0-9-]*):([A-Za-z0-9](?:[\w.@/+-]*[\w@])?)$/
 const globPart = /[*?[\]{}]/u
 
 /**
- * The refs a plain run of text holds, as one capturing group so `split` keeps them: an image URL, an artifact uri, an
- * image path, then a token. A path or token never starts inside a word, a path or a URL (the look-behind), so
- * `src/a.ts:12` and the middle of `https://…` stay text.
+ * An http(s) address as prose, a log or JSON writes one, ending where GitHub ends it: before the sentence's punctuation
+ * and an unmatched `)`, while `…/Foo_(bar)` keeps its own. A backslash ends it too: `\\n` follows an address in JSON.
  */
-const bareRef =
-  /((?<![\w/.:@-])https?:\/\/[^\s<>()`"']+\.(?:png|jpe?g|webp|gif)\b|(?<![\w/.:@-])artifact:(?:sha256:[0-9a-f]{8,64}\b|[\w-]{8,})|(?<![\w/.:@~-])(?:~|\.{1,2})?\/?(?:[\w@.-]+\/)*[\w@-][\w@.-]*\.(?:png|jpe?g|webp|gif)\b|(?<![\w/.:@-])[a-z][a-z0-9-]*:[A-Za-z0-9](?:[\w.@/+-]*[\w@])?)/
+const urlPattern = String.raw`(?<![\w/])https?:\/\/(?:[^\s<>()\x60"'\\]|\([^\s<>()\x60"'\\]*\))*(?:[^\s<>()\x60"'\\.,:;!?*_~|\]}”’»…]|\([^\s<>()\x60"'\\]*\))`
+const bareUrl = new RegExp(`(${urlPattern})`)
+const wholeUrl = new RegExp(`^${urlPattern}$`)
+
+/**
+ * The refs a plain run of text holds, as one capturing group so `split` keeps them: an http(s) address (an image's or
+ * a page's), an artifact uri, an image path, then a token. A path or token never starts inside a word, a path or a URL
+ * (the look-behind), so `src/a.ts:12` stays text, and a token's value is never an address (`url:https://…`).
+ */
+const bareRef = new RegExp(
+  String.raw`(${urlPattern}|(?<![\w/.:@-])artifact:(?:sha256:[0-9a-f]{8,64}\b|[\w-]{8,})|(?<![\w/.:@~-])(?:~|\.{1,2})?\/?(?:[\w@.-]+\/)*[\w@-][\w@.-]*\.(?:png|jpe?g|webp|gif)\b|(?<![\w/.:@-])[a-z][a-z0-9-]*:(?!https?:\/\/)[A-Za-z0-9](?:[\w.@/+-]*[\w@])?)`,
+)
 
 /** The last segment of a path or URL, decoded: what a preview and the gallery name an image by. */
 const nameOf = (uri: string): string => {
@@ -212,6 +223,12 @@ export class InlineRefs {
   /** Splits a line into code spans, `**strong**` and links, kept by `split`. */
   static readonly inline = inlineToken
   static readonly bare = bareRef
+  /** Splits plain text around each http(s) address, kept by `split`. */
+  static readonly url = bareUrl
+  /** A text that is one http(s) address and nothing else: what a code span must be to open. */
+  static readonly wholeUrl = wholeUrl
+  /** A whole `<https://…>`: its address. */
+  static readonly autolink = autolinkToken
   static readonly imageOf = imageRefOf
   static readonly of = inlineRefOf
   static readonly imagesOf = imageRefsOf

@@ -92,6 +92,7 @@
     "./sandboxed-page": "./src/sandboxed-page.ts",
     "./highlight": "./src/highlight.ts",
     "./inline-refs": "./src/inline-refs.ts",
+    "./link-nodes": "./src/link-nodes.ts",
     "./operation-form": "./src/operation-form.ts",
     "./settings-form": "./src/settings-form.ts",
     "./settings-form/controls": "./src/settings-form/controls.ts",
