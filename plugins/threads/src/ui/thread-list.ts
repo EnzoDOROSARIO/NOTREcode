@@ -2062,8 +2062,11 @@ const makeThreadList = (compact: boolean) =>
         return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project))) : next
       },
       ChoseGroup: ($, { group }) => {
-        ListUrl.write({ group }, 'push')
-        return $.evolve({ group })
+        // Picking the grouping already on unselects it: one flat list (`none`), as the other lists' grouping toggles do.
+        const next = group === $.model.group && group !== 'none' ? 'none' : group
+        if (next === $.model.group) return $.evolve({})
+        ListUrl.write({ group: next }, 'push')
+        return $.evolve({ group: next })
       },
       MarkThread: ($, { threadId, mark }) => $.evolve({ menu: '' }).run(MarkThread.make({ threadId, mark })),
       // The marks moved a row between sections: read the facts again rather than guess what the server decided.
@@ -2383,6 +2386,7 @@ const makeThreadList = (compact: boolean) =>
           { value: 'state', label: 'Group by state' },
           { value: 'project', label: 'Group by project' },
           { value: 'host', label: 'Group by machine' },
+          { value: 'none', label: 'No grouping' },
         ] as const
         const selectable = model.filter !== 'archived' && model.threads.length > 0
         const items = [
@@ -3292,7 +3296,7 @@ const makeThreadList = (compact: boolean) =>
                 return count === 0 ? [] : [{ section, inside, count }]
               }),
           groups:
-            model.group === 'state'
+            model.group === 'state' || model.group === 'none'
               ? []
               : model.group === 'host'
                 ? ThreadRow.hostGroups(
@@ -3307,6 +3311,7 @@ const makeThreadList = (compact: boolean) =>
                     // Known folders without a thread yet keep their header (and its +) on the plain list only.
                     model.filter === 'all' && model.project === '' ? model.known : [],
                   ),
+          flat: model.group === 'none' ? ordered : [],
           extras: extraLists(threads),
         }
       }
@@ -3319,7 +3324,9 @@ const makeThreadList = (compact: boolean) =>
         : [
             ...(model.group === 'state'
               ? listed.sections.filter(entry => !sectionCollapsed(entry.section)).flatMap(entry => rowsIn(entry.inside, entry.section))
-              : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
+              : model.group === 'none'
+                ? rowsIn(listed.flat)
+                : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
             ...listed.extras.filter(extra => model.collapsed.includes(`extra:${extra.key}`)).flatMap(extra => extra.threads),
           ].map(thread => thread.id)
       // The dock's list is what Alt+↑/↓ walk (`page.thread.next`); the phone landing's short list is not.
@@ -3371,7 +3378,9 @@ const makeThreadList = (compact: boolean) =>
                 ]
               : model.group === 'state'
                 ? listed.sections.map(entry => stateSection(entry.section, entry.inside, entry.count))
-                : listed.groups.map(group => (model.group === 'host' ? hostSection(group) : projectSection(group)))),
+                : model.group === 'none'
+                  ? inOrder(listed.flat).flatMap(withChildren)
+                  : listed.groups.map(group => (model.group === 'host' ? hostSection(group) : projectSection(group)))),
             ...listed.extras.map(extra => extraGroup(extra.key, extra.title, extra.threads)),
             ...(model.next === null || stateUnread
               ? []
