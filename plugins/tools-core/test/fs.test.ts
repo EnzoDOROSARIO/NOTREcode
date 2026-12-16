@@ -141,10 +141,12 @@ describe('fs.write and fs.edit', () => {
     Effect.gen(function* () {
       const { kernel, fs, path, root } = yield* workspace({ files: { 'same.txt': 'aaaa' } })
       const as = withInvocation(threadA)
-      yield* kernel.invoke(fsRead, { path: 'same.txt' }).pipe(as)
       const absolute = path.join(root, 'same.txt')
+      // A sub-millisecond mtime does not survive the utimes round trip, so pin a whole second first.
+      const mtime = new Date(1_700_000_000_000)
+      yield* fs.utimes(absolute, mtime, mtime)
+      yield* kernel.invoke(fsRead, { path: 'same.txt' }).pipe(as)
       const before = yield* fs.stat(absolute)
-      const mtime = Option.getOrThrow(before.mtime)
       yield* fs.writeFileString(absolute, 'bbbb')
       yield* fs.utimes(absolute, mtime, mtime)
       const after = yield* fs.stat(absolute)

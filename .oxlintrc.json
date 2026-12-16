@@ -78,6 +78,7 @@
     "notrecode/no-try-catch-around-effect": "error",
     "notrecode/no-unscoped-timer": "error",
     "notrecode/no-wall-clock-in-tests": "error",
+    "notrecode/no-stat-time-into-utimes": "error",
     "notrecode/no-gen-inside-fn": "error",
     "notrecode/no-inline-schema-decode": "error",
     "notrecode/no-effect-gen-arrow": "error",

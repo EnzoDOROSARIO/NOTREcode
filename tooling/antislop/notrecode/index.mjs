@@ -553,6 +553,51 @@ const plugin = {
         return { CallExpression: check, NewExpression: check }
       },
     },
+    'no-stat-time-into-utimes': {
+      create(context) {
+        if (!/(?:^|\/)test\//u.test(normalizePath(context.getFilename()))) return {}
+        const statTimes = new Set(['mtime', 'atime', 'ctime', 'birthtime', 'mtimeMs', 'atimeMs', 'ctimeMs', 'birthtimeMs'])
+        const initOf = node => {
+          for (let scope = context.sourceCode.getScope(node); scope !== null && scope !== undefined; scope = scope.upper) {
+            const variable = scope.set.get(node.name)
+            const declarator = variable?.defs[0]?.node
+            if (declarator !== undefined) return declarator.type === 'VariableDeclarator' && declarator.id.type === 'Identifier' ? declarator.init : undefined
+          }
+          return undefined
+        }
+        const statCalls = new Set(['stat', 'lstat', 'fstat', 'statSync', 'lstatSync', 'fstatSync'])
+        const isStatResult = (node, depth) => {
+          if (node === undefined || node === null || depth > 6) return false
+          if (node.type === 'Identifier') return isStatResult(initOf(node), depth + 1)
+          if (node.type === 'YieldExpression' || node.type === 'AwaitExpression') return isStatResult(node.argument, depth + 1)
+          if (node.type !== 'CallExpression') return false
+          const name = node.callee.type === 'Identifier' ? node.callee.name : memberName(node.callee)
+          return statCalls.has(name) || node.arguments.some(argument => isStatResult(argument, depth + 1))
+        }
+        const fromStat = (node, depth) => {
+          if (node === undefined || node === null || depth > 6) return false
+          if (node.type === 'MemberExpression') return (statTimes.has(memberName(node)) && isStatResult(node.object, 0)) || fromStat(node.object, depth + 1)
+          if (node.type === 'Identifier') return fromStat(initOf(node), depth + 1)
+          if (node.type === 'CallExpression' || node.type === 'NewExpression') return fromStat(node.callee, depth + 1) || node.arguments.some(argument => fromStat(argument, depth + 1))
+          if (node.type === 'BinaryExpression') return fromStat(node.left, depth + 1) || fromStat(node.right, depth + 1)
+          if (node.type === 'YieldExpression' || node.type === 'AwaitExpression') return fromStat(node.argument, depth + 1)
+          return false
+        }
+        return {
+          CallExpression(node) {
+            const name = node.callee.type === 'Identifier' ? node.callee.name : memberName(node.callee)
+            if (name !== 'utimes' && name !== 'utimesSync' && name !== 'lutimes') return
+            const time = node.arguments.slice(1).find(argument => fromStat(argument, 0))
+            if (time === undefined) return
+            context.report({
+              node: time,
+              message:
+                'utimes takes float seconds and the file system keeps whole nanoseconds, so a time read back from stat can return 1 ms off. Set a whole-second constant (`new Date(1_700_000_000_000)`) before the read instead of restoring the stat time (no-stat-time-into-utimes).',
+            })
+          },
+        }
+      },
+    },
     'no-effect-unstable-import': {
       create(context) {
         const check = (node, source) => {
