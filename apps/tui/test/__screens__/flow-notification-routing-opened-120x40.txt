@@ -4,7 +4,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Notification rules · quiet hours · 16 ────────────────────────────────────────────────┐              │
+│              ┌─ Notification rules · quiet hours · 17 ────────────────────────────────────────────────┐              │
 │              │ › Quiet hours                          off                                             │              │
 │              │   ● All notifications                  on                                              │              │
 │              │   ● Someone asks to sign in            on                                              │              │
@@ -19,12 +19,12 @@
 │              │   ● A goal stopped                     on                                              │              │
 │              │   ● A new machine connects             on                                              │              │
 │              │   ● An agent asks you a question       on                                              │              │
+│              │   ● A thread lost its model            on                                              │              │
 │              │   ● Agent mail arrives                 on                                              │              │
 │              │   ● Auto landed a thread               on                                              │              │
 │              │                                                                                        │              │
 │              │ [q] Quiet hours on or off  [b] Blocking breaks through  [esc] close                    │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
