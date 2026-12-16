@@ -128,15 +128,17 @@ describe('landing.queue', () => {
   )
 
   it.live(
-    'off by default: without the two paths it refuses and names the settings that turn it on, never an empty queue',
+    'off by default: without the two paths it refuses and names the object write that actually sets them',
     () =>
       withQueue(
         ({ kernel }) =>
           Effect.gen(function* () {
             const error = yield* Effect.flip(kernel.invoke(landingQueue, {}).pipe(withInvocation(alice)))
             assert.strictEqual(error._tag, 'LandingQueueUnavailable')
-            assert.include(error.hint, 'integration-queue.fleet.queue')
-            assert.include(error.hint, 'integration-queue.fleet.ledger')
+            assert.include(error.hint, 'notre config set integration-queue.fleet \'{"queue":')
+            assert.include(error.hint, '"ledger":')
+            assert.notInclude(error.hint, 'config set integration-queue.fleet.queue')
+            assert.notInclude(error.hint, 'config set integration-queue.fleet.ledger')
           }),
         { fleet: false },
       ),

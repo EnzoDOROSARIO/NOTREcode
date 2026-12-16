@@ -12,7 +12,7 @@ const Config = Schema.Struct({
 const Verdict = Schema.Struct({ bookmark: Schema.String, verdict: Schema.String, sha: Schema.NullOr(Schema.String), gate: Schema.NullOr(Schema.String) })
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Struct({ total: Schema.Int, rows: Schema.Array(Verdict) }))
 const hint =
-  'Enable integration-queue and set integration-queue.fleet.queue and integration-queue.fleet.ledger to the fleet files; the Fleet landing queue panel lists the verdicts.'
+  'Enable integration-queue and set both fleet paths in the Fleet landing queue panel (or `notre config set integration-queue.fleet \'{"queue":"/path/to/land-queue.txt","ledger":"/path/to/ledger.tsv"}\'`); the panel lists the verdicts.'
 const history = (bookmark: string, limit: number) =>
   Kernel.use(kernel => kernel.invokeEncoded('landing.history', { bookmark, limit }).pipe(Effect.flatMap(decodeHistory)))
 

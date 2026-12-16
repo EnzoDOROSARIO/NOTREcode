@@ -66,4 +66,16 @@ describe('fleet settings', () => {
       for (const key of ['fleet.commandTimeoutMs', 'fleet.testCommand', 'fleet.minFreeDiskMb']) assert.isTrue(found.has(key), `search finds ${key}`)
     }),
   )
+
+  it.effect('config set writes both integration-queue.fleet paths in one object write', () =>
+    Effect.gen(function* () {
+      const { service, document } = yield* memoryService()
+      const fleet = { queue: '/fleet/land-queue.txt', ledger: '/fleet/ledger.tsv' }
+      const set = yield* service.set({ key: 'integration-queue.fleet', value: fleet })
+      assert.deepInclude(set, { key: 'integration-queue.fleet', scope: 'installation', value: fleet })
+      assert.deepStrictEqual(Option.getOrNull(yield* document), {
+        plugins: { builtin: { 'integration-queue': { config: { fleet } } } },
+      })
+    }),
+  )
 })

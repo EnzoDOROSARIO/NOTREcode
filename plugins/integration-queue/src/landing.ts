@@ -39,8 +39,8 @@ const lockName = '.qadd.lock'
 const tmpSuffix = '.tmp-notrecode'
 const retries = 10
 
-const unsetHint =
-  'Set `integration-queue.fleet.queue` and `integration-queue.fleet.ledger` to the fleet files’ absolute paths (Settings › Config, or `notre config set integration-queue.fleet.queue \'"/path/to/land-queue.txt"\'`).'
+const setFleetCommand = `notre config set integration-queue.fleet '{"queue":"/path/to/land-queue.txt","ledger":"/path/to/ledger.tsv"}'`
+const unsetHint = `Set both paths in the Fleet landing queue panel, or run \`${setFleetCommand}\`.`
 
 const unset = () => new LandingQueueUnavailable({ message: 'the fleet landing queue is not configured', hint: unsetHint })
 
@@ -54,7 +54,7 @@ const readFile = (deps: LandingDeps, file: string, what: 'queue' | 'ledger') =>
       () =>
         new LandingQueueUnavailable({
           message: `the queue’s ${what} could not be read at ${file}`,
-          hint: `Point \`integration-queue.fleet.${what}\` at the file the fleet writes, or check that this host can read it. ${unsetHint}`,
+          hint: `Check that this host can read ${file}, or set both fleet paths together: \`${setFleetCommand}\`.`,
         }),
     ),
   )
