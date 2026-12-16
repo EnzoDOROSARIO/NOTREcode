@@ -215,6 +215,16 @@
           "kind": "unit",
           "file": "plugins/processes/test/shell-guard.test.ts",
           "test": "refuses a second matching shell command with a clear notice and lets the next one run once the slot is freed"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/server-limits.system.test.ts",
+          "test": "refuses a second language server over the limit and reports why the file stayed unchecked"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/server-limits.system.test.ts",
+          "test": "frees the slot when the pool stops the least recently used server, so the next workspace starts"
         }
       ]
     }

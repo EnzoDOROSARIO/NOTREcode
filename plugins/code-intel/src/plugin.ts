@@ -1,7 +1,9 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
 import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { claimSpawnSlot, releaseSpawnSlot } from '@notrecode/tools-core/spawn-guard'
 import { Digest } from 'effect/crypto'
 import { ChildProcessSpawner } from 'effect/process'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
@@ -56,7 +58,14 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
         Effect.mapError(error => new CodeIntelOptionsInvalid({ message: `code-intel options do not decode: ${error.message}` })),
       )
       const scope = yield* Effect.scope
-      const pool = yield* makeServerPool({ fs, path, spawner, settings, scope })
+      const kernelHandle = yield* KernelHandle
+      const inKernel = <A>(effect: Effect.Effect<A, never, Kernel>) =>
+        Effect.flatMap(kernelHandle.ready, kernel => effect.pipe(Effect.provideService(Kernel, kernel)))
+      const guard = {
+        claim: (command: string) => inKernel(claimSpawnSlot(command)),
+        release: (ticket: string) => inKernel(releaseSpawnSlot(ticket)),
+      }
+      const pool = yield* makeServerPool({ fs, path, spawner, settings, scope, guard })
       const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
 
       const deps = {

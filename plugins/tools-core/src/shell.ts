@@ -19,7 +19,7 @@ import {
 } from './contracts.ts'
 import type { ToolLimits } from './limits.ts'
 import { publishShellOsc } from './notification.ts'
-import { acquireShellSlot, releaseShellSlot } from './spawn-guard.ts'
+import { claimSpawnSlot, releaseSpawnSlot } from './spawn-guard.ts'
 import type { Resolver } from './workspace.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -250,8 +250,18 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     readonly spawned?: Deferred.Deferred<void>
   }) =>
     Effect.gen(function* () {
-      const ticket = yield* acquireShellSlot(params.command)
-      const release = ticket === undefined ? Effect.void : releaseShellSlot(ticket)
+      const decision = yield* claimSpawnSlot(params.command)
+      if (decision._tag === 'Refused')
+        return yield* new CommandLimitReached({
+          command: decision.command,
+          limit: decision.limit.command,
+          max: decision.limit.max,
+          running: decision.running,
+          reason: decision.reason,
+          message: decision.message,
+          hint: decision.hint,
+        })
+      const release = decision._tag === 'Granted' ? releaseSpawnSlot(decision.ticket) : Effect.void
       return yield* Effect.gen(function* () {
         const env = yield* environment
         // One spawn is one execution, named before the process starts: the escapes it prints belong to this launch,

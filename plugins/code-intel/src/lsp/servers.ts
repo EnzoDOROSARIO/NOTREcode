@@ -1,3 +1,4 @@
+import type { SpawnSlotDecision } from '@notrecode/tools-core/spawn-guard'
 import { ChildProcessSpawner } from 'effect/process'
 import { Clock, Deferred, Effect, Exit, FileSystem, Option, Path, Schedule, Schema, Scope } from 'effect'
 import { CodeIntelFailure, type CodeIntelSettings, type LanguageServerSpec, defaults } from '../contracts.ts'
@@ -153,6 +154,12 @@ export const resolveServers = Effect.fn('servers resolve')(function* (input: Res
   }
 })
 
+/** The spawn guard seam, bound to the kernel by the plugin; a pool built without one (a bare test) spawns unlimited. */
+export interface ServerGuard {
+  readonly claim: (command: string) => Effect.Effect<SpawnSlotDecision>
+  readonly release: (ticket: string) => Effect.Effect<void>
+}
+
 export interface ServerPool {
   /** Starts (once) or returns the server for a language under this workspace root. */
   readonly clientFor: (input: { readonly root: string; readonly server: ResolvedServer }) => Effect.Effect<LspClient, CodeIntelFailure>
@@ -182,6 +189,7 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly settings: CodeIntelSettings
   readonly scope: Scope.Scope
+  readonly guard?: ServerGuard | undefined
 }) {
   const sets = new Map<string, Effect.Effect<ServerSet>>()
   const servers = new Map<string, PooledServer>()
@@ -238,15 +246,22 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
         yield* stop(oldest)
       }
       const rootUri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: root })
-      const start = makeLspClient({
-        language: server.language,
-        root,
-        rootUri,
-        command: server.command,
-        environment: server.environment,
-        initializationOptions: server.initializationOptions,
-        startTimeoutMs,
-      }).pipe(Effect.provideService(Scope.Scope, pooled.scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner))
+      const start = Effect.gen(function* () {
+        if (input.guard !== undefined) {
+          const decision = yield* input.guard.claim(server.command.join(' '))
+          if (decision._tag === 'Refused') return yield* new CodeIntelFailure({ message: decision.message, server: server.language, hint: decision.hint })
+          if (decision._tag === 'Granted') yield* Scope.addFinalizer(pooled.scope, input.guard.release(decision.ticket))
+        }
+        return yield* makeLspClient({
+          language: server.language,
+          root,
+          rootUri,
+          command: server.command,
+          environment: server.environment,
+          initializationOptions: server.initializationOptions,
+          startTimeoutMs,
+        }).pipe(Effect.provideService(Scope.Scope, pooled.scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner))
+      })
       yield* start.pipe(
         Effect.flatMap(client => Deferred.succeed(pooled.deferred, client)),
         Effect.catchCause(cause =>
