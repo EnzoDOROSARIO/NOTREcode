@@ -811,7 +811,7 @@ describe('the message queue', () => {
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
           yield* Deferred.await(gates.reached)
           const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
-          assert.isNull(queued.sent, 'the running turn holds it')
+          assert.strictEqual(queued.queued.state, 'queued', 'the running turn holds it')
           yield* kernel.invoke(agentInterrupt, { runId: run.runId, force: true })
           yield* kernel.stream(runsWatch, { runId: run.runId }).pipe(
             Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'cancelled'),

@@ -291,16 +291,7 @@ export const agentSteer = defineOperation({
     mode: Schema.optionalKey(SteerMode),
     delivered: Schema.Literals(['next-step', 'new-run', 'queued']),
   }),
-  error: Schema.Union([
-    AgentRunNotFound,
-    AgentNotFound,
-    AgentModelMissing,
-    TurnRouteMissing,
-    TurnRouteLost,
-    NothingToRun,
-    AgentLoopFailure,
-    ...ThreadErrors,
-  ]),
+  error: Schema.Union([AgentRunNotFound, AgentNotFound, AgentModelMissing, TurnRouteMissing, TurnRouteLost, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
   idempotencyKey: input => input.idempotencyKey,
 })
 

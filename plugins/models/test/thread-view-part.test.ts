@@ -200,7 +200,7 @@ describe('thread view messages', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Fix the login' }
     const sent = send(model, { _tag: 'Submitted' })
     assert.strictEqual(sent.commands[0]?.name, 'SendMessage')
-    const pressed = send({ ...sent.model, draft: 'Fix the login and the logout' }, { _tag: 'Submitted' })
+    const pressed = send({ ...sent.model, draft: 'and the logout' }, { _tag: 'Submitted' })
     assert.strictEqual(pressed.commands[0]?.name, 'QueueTurn')
     assert.deepStrictEqual(argsOf(pressed.commands[0]), {
       threadId: 't1',
@@ -209,7 +209,7 @@ describe('thread view messages', () => {
       correlationId: '',
       whileSending: true,
     })
-    assert.strictEqual(pressed.model.draft, 'Fix the login', 'the field keeps what is being sent')
+    assert.strictEqual(pressed.model.draft, '', 'the queued words leave the field')
     assert.lengthOf(send(pressed.model, { _tag: 'Submitted' }).commands, 0, 'a press with nothing new does nothing')
 
     const queued = send(pressed.model, ThreadViewMessage.QueuedMore()).model
@@ -222,7 +222,7 @@ describe('thread view messages', () => {
       pressed.model,
       ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'and the logout', files: [] }),
     ).model
-    assert.strictEqual(failed.draft, 'Fix the login\nand the logout', 'a queue that failed gives the words back')
+    assert.strictEqual(failed.draft, 'and the logout', 'a queue that failed gives the words back')
     assert.strictEqual(failed.error, 'Could not queue it: Disconnected')
     assert.isNotNull(failed.sending)
   })

@@ -51,7 +51,7 @@
         {
           "kind": "system",
           "file": "plugins/agent-runtimes/test/external.system.test.ts",
-          "test": "agent.steer on an external run: next-step starts the follow-up turn on the same CLI session, now is refused with a way out"
+          "test": "agent.steer on an external run: next-step starts the follow-up turn on the same CLI session"
         },
         {
           "kind": "system",

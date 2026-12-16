@@ -1783,20 +1783,16 @@ const sentAgent = (model: ThreadViewModel): ThreadViewModel['agent'] => {
 }
 
 /**
- * A press while the last send is still unanswered: the words typed after it (and any files added since) go to the thread's
- * queue in order instead of being dropped, and the field keeps only what is being sent so its own ack clears it. A press
- * with nothing new does nothing.
+ * A press while the last send is still unanswered: Send already emptied the field, so what it holds now (and the files
+ * added since) goes to the thread's queue in order instead of being dropped. A press with nothing new does nothing.
  */
 const queuedWhileSending = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
-  const sent = model.sending
-  if (sent === null || model.threadId === '') return only(model)
-  const text = typedAfterSend({ sent: sent.draft, field: model.draft }).trim()
-  // Files the send in flight already carries stay its own, for its ack to clear.
-  const files = model.pending.filter(file => !sent.files.includes(file))
-  if (text === '' && files.length === 0) return only(model)
+  if (model.sending === null || model.threadId === '') return only(model)
+  const text = model.draft.trim()
+  if (text === '' && model.pending.length === 0) return only(model)
   return {
-    model: { ...model, draft: sent.draft, pending: sent.files },
-    commands: [QueueTurn.make({ threadId: model.threadId, text, files, correlationId, whileSending: true })],
+    model: { ...model, draft: '', pending: [] },
+    commands: [QueueTurn.make({ threadId: model.threadId, text, files: model.pending, correlationId, whileSending: true })],
   }
 }
 
