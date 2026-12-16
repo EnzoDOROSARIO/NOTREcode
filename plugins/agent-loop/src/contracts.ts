@@ -500,7 +500,7 @@ export const agentTools = defineOperation({
 })
 
 /** Where the route a thread's automation runs on came from: already the thread's, named by the call, or its creator's. */
-export const ThreadRouteSource = Schema.Literals(['thread', 'call', 'person', 'agent'])
+const ThreadRouteSource = Schema.Literals(['thread', 'call', 'person', 'agent'])
 
 export const agentThreadRoute = defineOperation({
   id: 'agent.threadRoute',
