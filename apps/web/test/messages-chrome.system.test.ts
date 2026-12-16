@@ -6,7 +6,7 @@ import { fill, openSession, platform, press, seeAttached, seeText, seeVisible, t
 /**
  * Owner round 12 (r12-img1, img2, img3): a sent message draws its parts in one bubble with a tidy row of thumbnails; a
  * right click on any image opens Copy image / Download / Show in Finder, also over the gallery; a thread whose turn runs
- * shows a spinner in its tab.
+ * rings its tab's icon.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -54,7 +54,7 @@ const menuEntries = (page: Page) =>
 describe('web: message parts, the image menu and the busy tab', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'one bubble with a tidy row of thumbnails, a right click menu on a thumbnail and in the gallery, and a spinner in a working tab',
+      'one bubble with a tidy row of thumbnails, a right click menu on a thumbnail and in the gallery, and a ring on a working tab’s icon',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
@@ -122,7 +122,7 @@ describe('web: message parts, the image menu and the busy tab', () => {
             yield* Effect.promise(() => page.locator('[data-gallery-image]').waitFor({ state: 'detached', timeout: 5_000 }))
 
             if (viewport.name === 'desktop') {
-              // The second turn parks on an approval: the thread works, and its tab says so with a spinner.
+              // The second turn parks on an approval: the thread works, and its tab says so with a ring on its icon.
               yield* fill(page, '#message-draft', 'Write a note')
               yield* press(page, '#message-draft', 'Enter')
               yield* seeText(page, '#approval', 'Demo write')

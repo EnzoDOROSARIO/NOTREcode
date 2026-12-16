@@ -791,9 +791,9 @@ export const makeShellView = (options: ShellViewOptions) => {
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.
                 unavailable: panel => RailOrganize.unavailable(model, registry, panel),
                 folderIcons: RailFolderIcons.all,
-                // A thread whose turn runs shows DSH's spinner in its tab, from the run its panel already follows.
+                // A thread whose turn runs rings its tab's icon, from the run its panel already follows.
                 busy: panel => panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.busy === true,
-                // A turn parked on its own question runs nothing: the tab draws the waiting mark, not the spinner.
+                // A turn parked on its own question runs nothing: the tab draws the waiting mark, not the busy ring.
                 waiting: panel =>
                   panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.answerWait === true ? 'Needs your answer' : undefined,
                 // The view's own actions, as its kind declares them, on its title row or in its sidebar's bar.

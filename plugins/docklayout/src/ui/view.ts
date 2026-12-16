@@ -211,25 +211,22 @@ const styles = {
     height: '16px',
     '&::before': { content: '""', width: '7px', height: '7px', borderRadius: 'round', backgroundColor: 'warning' },
   }),
-  // A busy panel's ring in its icon's 16 px box (DSH's working tab): the one tab mark that moves.
-  busy: css.class({
-    display: 'inline-grid',
-    placeItems: 'center',
-    flex: 'none',
-    width: '16px',
-    height: '16px',
-    '&::before': {
-      content: '""',
-      boxSizing: 'border-box',
-      width: '12px',
-      height: '12px',
-      borderWidth: '1.5px',
-      borderStyle: 'solid',
-      borderColor: 'border-strong',
-      borderTopColor: 'fg-muted',
-      borderRadius: 'full',
-      animation: 'spin 0.9s linear infinite',
-    },
+  // A busy panel keeps its icon and wears a still accent ring at its corner (owner 2026-12-16: no spinner anywhere; an
+  // editor's tab keeps its file icon too).
+  busy: css.class({ position: 'relative' }),
+  busyRing: css.class({
+    position: 'absolute',
+    right: '-3px',
+    bottom: '-2px',
+    boxSizing: 'border-box',
+    width: '8px',
+    height: '8px',
+    borderWidth: '1.5px',
+    borderStyle: 'solid',
+    borderColor: 'accent',
+    borderRadius: 'full',
+    backgroundColor: 'bg',
+    $raw: { boxShadow: '0 0 0 1.5px var(--notre-color-bg)' },
   }),
   glyph: css.class({ flex: 'none', width: '16px', height: '16px' }),
   glyphSmall: css.class({ flex: 'none', width: '14px', height: '14px' }),
@@ -1113,7 +1110,7 @@ export interface LayoutViewInputs<M, RV = never> {
    * and the icon class it draws. None declared, the open folder offers no picker.
    */
   readonly folderIcons?: ReadonlyArray<{ readonly name: string; readonly icon: string }>
-  /** Whether a panel's work is running (a thread's turn): its tab draws a spinner in place of its icon. */
+  /** Whether a panel's work is running (a thread's turn): its tab keeps its icon and draws a still accent ring at its corner. */
   readonly busy?: (panel: Panel) => boolean
   /** What a panel waits on the person for ("Needs your answer"), or `undefined`: its tab draws the still amber mark instead. */
   readonly waiting?: (panel: Panel) => string | undefined
@@ -1289,9 +1286,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('role', 'img')
           .attr('aria-label', waiting)
           .children(h.span.class(styles.waiting))
-      if (inputs.busy?.(panel) === true)
-        return h.span.class(styles.icon).attr('data-wb-busy', panel.id).attr('role', 'img').attr('aria-label', 'Working').children(h.span.class(styles.busy))
       const icon = kindLook(panel.kind)?.icon
+      if (inputs.busy?.(panel) === true)
+        return h.span
+          .class(styles.icon, styles.busy)
+          .attr('data-wb-busy', panel.id)
+          .attr('role', 'img')
+          .attr('aria-label', 'Working')
+          .children(icon !== undefined && h.span.class(icon), h.span.class(styles.busyRing).attr('data-wb-busy-ring', ''))
       return icon === undefined ? null : h.span.class(styles.icon).attr('aria-hidden', 'true').children(h.span.class(icon))
     }
 
