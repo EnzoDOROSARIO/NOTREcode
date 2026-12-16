@@ -53,6 +53,8 @@ export const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.F
           builtin: {
             federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
             reviews: { config: { mode: 'human' } },
+            // Use for new threads: a person's wake fills its thread's route from it, here and over --remote-url alike.
+            'agent-loop': { config: { modelRoute: { model: 'scripted/default', account: null, effort: null } } },
           },
         },
       }),
