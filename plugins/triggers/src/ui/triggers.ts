@@ -5,28 +5,29 @@ import { Fire, Trigger, triggersDisable, triggersEnable, triggersHistory, trigge
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
- * Settings › Triggers: every trigger this installation has, its history, and a confirmed switch, whether `notre wake`, a
+ * The Triggers panel: every trigger this installation has, its history, and a confirmed switch, whether `notre wake`, a
  * project trigger file or another thread created it. It lists (`triggers.list`), reads one
  * trigger's fires (`triggers.history`) and switches one (`triggers.enable` / `triggers.disable`); firing, creating and
  * removing stay on the CLI and the agent until they have a surface of their own. An Effect UI island
- * (`effect-ui/island.ts`) opened as a Settings tab; the trigger whose history is open is the URL's `trigger`
+ * (`effect-ui/island.ts`) opened as the Triggers panel; the trigger whose history is open is the URL's `trigger`
  * (`url-state.ts`), so a reload or a link opens the same one.
  */
 
 /** The fires one trigger's history shows: enough to see a nightly run's week, short enough for a phone. */
 const historySize = 20
 
-/** Settings › Triggers' own URL state (`p.triggers.trigger`): the trigger whose history a link opens. */
+/** The Triggers panel's own URL state (`p.triggers.trigger`): the trigger whose history a link opens. */
 export const triggersUrl = PanelUrl.make({ plugin: 'triggers', fields: { trigger: Schema.String }, defaults: { trigger: '' } })
 
 export const TriggersMessage = UiSchema.TaggedEnum({
@@ -333,9 +334,12 @@ export const TriggersNoDeps = TriggersDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'triggers-panel')
+      .attr('data-panel-page', '')
+      .attr('aria-label', 'Triggers')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'Triggers', count: model.triggers.length === 0 ? undefined : model.triggers.length }),
         model.error === '' ? h.p.attr('id', 'triggers-error') : h.p.attr('id', 'triggers-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'triggers-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         model.triggers.length === 0

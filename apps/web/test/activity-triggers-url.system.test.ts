@@ -2,10 +2,10 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, openSettings, platform, pressKey, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { fill, openPanel, openSession, platform, pressKey, type Viewport } from '@notrecode/web-testing'
 
 /**
- * The Activity panel and Settings › Triggers keep their choices in the address bar (`url-state.ts`): the timeline's
+ * The Activity and Triggers panels keep their choices in the address bar (`url-state.ts`): the timeline's
  * level, window and open row, and the trigger whose history is open. This drives the real page — a reload, and
  * Back/Forward over an entry the address bar names — instead of trusting the models, so a view that keeps the choice in
  * its own state only fails here. One session per view, each at 1280 and 390 px.
@@ -238,23 +238,19 @@ describe('the activity and trigger choices live in the address bar', () => {
             // One fire in its history, so the open row has something to show: a dry run records why it would have run.
             yield* call('triggers.fire', { id: created.id, summary: 'a nightly check', dryRun: true })
 
-            yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Triggers')
+            yield* openPanel({ page, kind: 'triggers' })
             yield* seeFirst(page, '#triggers-panel', 30_000)
             yield* Effect.promise(() => page.locator(`[data-trigger-history="${created.id}"]`).click())
             yield* seeFirst(page, `[data-history="${created.id}"]`)
             // The open trigger is in the address bar.
             yield* seeUrlField(page, 'triggers', 'trigger', created.id)
 
-            // A reload boots on the trigger the address bar names, and reads its history again. A wide screen keeps the
-            // section drawn, so its rows are there at once; a phone's Settings comes back to its list with that section
-            // selected, and the history is what the next tap opens — the same rows either way, from the URL.
+            // A reload boots on the trigger the address bar names, and reads its history again: the layout store reopened
+            // the Triggers panel, and the panel reads `p.triggers.trigger` from the address bar on either viewport.
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
-            yield* seeAttribute(page, '[data-settings-section][aria-selected="true"]', 'data-settings-section', 'plugin:triggers')
-            if (viewport.width >= 768) yield* seeFirst(page, `[data-history="${created.id}"] [data-fire-list]`, 30_000)
-            yield* settingsTab(page, 'Triggers')
-            yield* seeFirst(page, `[data-history="${created.id}"] [data-fire-list]`, 30_000)
+            yield* seeAttached(page, '#triggers-panel', 30_000)
+            yield* seeAttached(page, `[data-history="${created.id}"] [data-fire-list]`, 30_000)
 
             // Back and Forward are the address bar's trigger: Forward names none, and the history closes.
             yield* pushSearch(page, { [yield* urlFieldName(page, 'triggers', 'trigger')]: null })

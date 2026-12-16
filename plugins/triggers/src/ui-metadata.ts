@@ -97,17 +97,21 @@ export const threadAutomationsCard = {
   },
 } satisfies UiContribution
 
-/** Settings › Triggers: every trigger this installation has, not one thread's, with each one's history. Listed while triggers is on. */
-export const triggersSettingsSection = {
-  _tag: 'SettingsSection',
+/**
+ * The Triggers panel: every trigger this installation has, not one thread's, with each one's history. `rail: true` gives
+ * it a tab in the left rail; the palette opens it in the main area (`opensIn: 'main'`). Settings › Triggers keeps only the
+ * plugin's configuration (`TriggersConfig`: supervision, reconcile cadence, loop depth, webhooks).
+ */
+export const triggersPanel = {
+  _tag: 'PanelKind',
   plugin: 'triggers',
   id: 'triggers',
   title: 'Triggers',
-  group: 'harness',
-  category: 'advanced',
   icon: 'clock',
+  multiple: false,
+  rail: true,
+  opensIn: 'main',
+  description: 'Schedules and events that start work, with each trigger’s history.',
   keywords: 'triggers schedules cron events wake history',
-  description: 'Schedules and events that start work.',
-  rank: 11,
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' },
 } satisfies UiContribution

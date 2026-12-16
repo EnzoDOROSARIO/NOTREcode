@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, seeVisible, settingsTab, text, type Viewport } from '@notrecode/web-plugin/testing'
+import { openSession, platform, runPageCommand, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
- * Settings › Triggers on the real dev process, desktop 1280 and phone 390: two triggers created through
+ * The Triggers panel on the real dev process, desktop 1280 and phone 390: two triggers created through
  * `triggers.create`, one of them fired once through `triggers.fire` so it has a history, both rows listed, the fired
  * one's history opened (the fire, its outcome and why), and the other switched off through the confirmation it asks
  * for — `triggers.get` then says one is disabled and the other is untouched.
@@ -103,8 +103,7 @@ describe('web: Settings › Triggers', () => {
           for (const [index, viewport] of viewports.entries()) {
             const page = pages[index] ?? (yield* open(viewport))
             pages[index] = page
-            yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Triggers')
+            yield* runPageCommand({ page, command: 'page.layout.open', input: { kind: 'triggers' } })
             yield* seeAttached(page, '#triggers-list')
             // Two triggers, each drawn with its own state: the installation's list, not one thread's wakes.
             assert.strictEqual(yield* Effect.promise(() => page.locator('#triggers-list [data-trigger]').count()), 2, 'both triggers are listed')

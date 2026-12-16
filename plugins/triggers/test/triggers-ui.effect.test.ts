@@ -6,11 +6,12 @@ import type { Fire, Trigger } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import { AskConfirm, LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps, triggersUrl } from '../src/ui/triggers.ts'
 import Island, { Triggers } from '../src/ui/triggers.ts'
-import { triggersSettingsSection } from '../src/ui-metadata.ts'
+import { TriggersConfig } from '../src/settings.ts'
+import * as triggersUi from '../src/ui-metadata.ts'
 
 /**
- * Settings › Triggers: the one place every trigger is listed, thread-scoped or not, with the history of each and a
- * confirmed switch. This section is the only view of the installation's automation. Two rows and one switch keeps the case small: the second trigger must
+ * Triggers: the one place every trigger is listed, thread-scoped or not, with the history of each and a
+ * confirmed switch. This panel is the only view of the installation's automation. Two rows and one switch keeps the case small: the second trigger must
  * stay exactly as it was.
  */
 
@@ -68,7 +69,7 @@ const twoTriggers = TriggersMessage.Loaded({ triggers: [wait(), nightly()] })
 
 const row = (id: string) => Locator.attr('data-trigger', id)
 
-describe('Settings › Triggers on Effect UI', () => {
+describe('Triggers on Effect UI', () => {
   it.effect('scene: two triggers are listed with their source and state, and switching one off asks the one confirmation', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
@@ -211,12 +212,34 @@ describe('Settings › Triggers on Effect UI', () => {
   )
 })
 
-describe('Settings › Triggers is the triggers plugin’s own Settings section', () => {
-  it('is listed by the plugin and drawn by its island', () => {
-    assert.deepInclude(triggersSettingsSection, { plugin: 'triggers', id: 'triggers', group: 'harness' })
-    assert.deepStrictEqual(triggersSettingsSection.source, { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' })
+describe('the Triggers panel is the triggers plugin’s own panel, and Settings keeps only its configuration', () => {
+  it('is listed by the plugin as a rail panel drawn by its island, and contributes no Settings section of its own', () => {
+    assert.deepInclude(triggersUi.triggersPanel, { _tag: 'PanelKind', plugin: 'triggers', id: 'triggers', rail: true, opensIn: 'main' })
+    assert.deepStrictEqual(triggersUi.triggersPanel.source, { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' })
+    assert.deepStrictEqual(
+      Object.keys(triggersUi),
+      ['remindCommand', 'threadRemindersItem', 'triggersPanel'],
+      'the triggers list is no Settings section any more',
+    )
     assert.strictEqual(Island.component, Triggers)
   })
+
+  it('exposes the trigger options as the built-in config, so Settings › Triggers lists that form', () => {
+    assert.deepStrictEqual(Object.keys(TriggersConfig.fields), ['maxDepth', 'reconcileIntervalMillis', 'restartDelayMillis', 'supervise', 'webhooks'])
+  })
+
+  it.effect('draws the shared panel page: the Triggers header above its list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
+      s.resolve(LoadTriggers, twoTriggers)
+        .expect(Locator.attr('data-panel-header', ''))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Triggers')))
+        .toExist()
+        .expect(Locator.attr('id', 'triggers-list'))
+        .toExist()
+    }),
+  )
 
   // Writing-plugins rule 7: the Settings dialog and a Settings tab are two instances; each keeps its own read.
   it.effect('two instances keep their own state: a failed read in one leaves the other’s answer alone', () =>

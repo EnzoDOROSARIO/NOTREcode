@@ -44,7 +44,7 @@
     {
       "id": "triggers-settings",
       "title": "Switch any trigger from Settings, and read why it fired",
-      "summary": "Settings › Triggers lists every trigger this installation has — one created by `notre wake`, a project trigger file or another thread, not only this thread’s wakes — opens one’s fires with their outcome and why, and switches one off behind a confirmation that says it keeps its history. Firing, creating and removing stay on the agent and the CLI.",
+      "summary": "The Triggers panel lists every trigger this installation has — one created by `notre wake`, a project trigger file or another thread, not only this thread’s wakes — opens one’s fires with their outcome and why, and switches one off behind a confirmation that says it keeps its history. Firing, creating and removing stay on the agent and the CLI.",
       "surfaces": ["web"],
       "operations": ["triggers.list", "triggers.history", "triggers.enable", "triggers.disable"],
       "proof": [

@@ -4,11 +4,11 @@ import { Effect } from 'effect'
 import { LoadHistory, LoadTriggers, TriggersMessage, TriggersNoDeps, triggersUrl } from '../src/ui/triggers.ts'
 
 /**
- * Settings › Triggers owns the open history in the address bar as `p.triggers.trigger` (`PanelUrl`): a link, a reload
+ * The Triggers panel owns the open history in the address bar as `p.triggers.trigger` (`PanelUrl`): a link, a reload
  * and Back open that trigger's history again.
  */
 
-describe('Settings › Triggers keeps the open history in the URL', () => {
+describe('the Triggers panel keeps the open history in the URL', () => {
   it.effect('the trigger whose history is open, and Back closing it', () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(TriggersNoDeps, {})
