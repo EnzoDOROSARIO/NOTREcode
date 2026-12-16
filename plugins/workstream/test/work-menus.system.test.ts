@@ -149,6 +149,7 @@ const session = () =>
     yield* seedRepository(project, root)
     const opened = yield* openSession('[]', { devArgs: ['--project', project], artifacts: path.join(root, 'plugins', 'workstream', 'artifacts') })
     if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(opened.paths.artifacts, 'work-menus'), { recursive: true })
+
     return opened
   })
 

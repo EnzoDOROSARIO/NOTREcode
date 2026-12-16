@@ -2198,7 +2198,7 @@ const workMenu = (
           .attr(input.mark[0], input.mark[1])
           .attr('aria-label', input.label)
           .children(
-            input.hint === undefined ? null : h.p.attr('data-work-lane-hint', input.hint.stage).class(styles.laneHint).children(input.hint.text),
+            input.hint !== undefined && h.p.attr('data-work-lane-hint', input.hint.stage).class(styles.laneHint).children(input.hint.text),
             ...input.items.map(item =>
               menu
                 .item({ element: h.div, value: item.value })
