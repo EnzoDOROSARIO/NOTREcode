@@ -27,8 +27,8 @@ or minutes of machine time.
 From the root of any notrecode jj workspace with dependencies installed:
 
 ```sh
-pnpm run test:remote -- system plugins/tools-core/test/shell.system.test.ts
-pnpm run test:remote -- acceptance 13
+node --run test:remote -- system plugins/tools-core/test/shell.system.test.ts
+node --run test:remote -- acceptance 13
 ```
 
 Omit the file filters to run the whole project. The command streams both output channels prefixed with the worker that
@@ -56,7 +56,7 @@ crash left behind for more than 12 hours.
 Several machines run the same project as shards, one per worker, in parallel:
 
 ```sh
-NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' pnpm run test:remote -- system
+NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' node --run test:remote -- system
 ```
 
 The workers come from configuration only; the repository names no machine. `NOTRECODE_TEST_REMOTE_WORKERS` carries
@@ -114,7 +114,7 @@ regressions only the old gate caught.
 ### Worker recipes
 
 Two more workers are proven, each with
-`NOTRECODE_TEST_REMOTE_WORKER=<id> NOTRECODE_TEST_REMOTE_SSH=<target> pnpm run test:remote -- system apps/cli/test/shared-server-daemon.system.test.ts`
+`NOTRECODE_TEST_REMOTE_WORKER=<id> NOTRECODE_TEST_REMOTE_SSH=<target> node --run test:remote -- system apps/cli/test/shared-server-daemon.system.test.ts`
 from a frozen workspace on `main` (6 tests, 4604 synced paths). Cold is a cache miss, warm a hit:
 
 | Worker                            | Target     | Cold              | Warm              |

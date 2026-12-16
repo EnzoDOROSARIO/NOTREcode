@@ -33,7 +33,7 @@ On Linux the checkout is git: `git -C ~/dev/maocode worktree add ~/qa-wt origin/
 `pnpm install --frozen-lockfile` and build. `/usr/bin/time` does not exist there; time a spawn in Python reading
 `/proc/<pid>/status` (`VmHWM` for peak RSS) and say so in the report.
 
-The Linux box also runs the repo's remote test harness (`pnpm run test:remote -- system`, worker `worker-a`), which is
+The Linux box also runs the repo's remote test harness (`node --run test:remote -- system`, worker `worker-a`), which is
 the fastest way to tell whether a Linux-only failure is the product or your scratch state.
 
 ## The remote pair

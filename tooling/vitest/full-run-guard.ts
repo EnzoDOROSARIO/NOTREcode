@@ -43,6 +43,8 @@ const shapeOf = (argv: ReadonlyArray<string>): RunShape => {
   let sharded = false
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? ''
+    // CAC (Vitest's parser) collects everything after `--` into `options['--']`: none of it is a filter or a flag.
+    if (arg === '--') break
     if (!arg.startsWith('-')) {
       filters.push(arg)
       continue
@@ -63,7 +65,7 @@ const refusalOf = (input: { readonly argv: ReadonlyArray<string>; readonly ci: b
   if (!system || shape.filters.length > 0 || shape.sharded) return undefined
   return [
     'A run of every system test is refused outside CI: it starts hundreds of servers and browsers and stalls every agent thread on this machine.',
-    'Name the files: `node --run test:system -- plugins/<plugin>/test/<file>.system.test.ts`,',
+    'Name the files: `node --run test:system -- plugins/<plugin>/test/<file>.system.test.ts` (`pnpm run test:system -- <files>` forwards the `--` to Vitest, which ignores the files after it),',
     'or run them on the fleet: `node --run test:remote -- system <files>`. Unit tests the change needs: `node --run test:select -- --run`.',
   ].join(' ')
 }

@@ -81,7 +81,7 @@ and a test unpacks it with GNU `tar` rather than with its own reader. It refuses
 root, a directory or link the inventory should not have named, a file that changed while the archive was written, or a
 size over `maxBytes` / `maxFileBytes`.
 
-Nothing submits that archive yet: `pnpm run test:remote --` takes no `--server`, and the SSH bootstrap above is the only
+Nothing submits that archive yet: `node --run test:remote --` takes no `--server`, and the SSH bootstrap above is the only
 path a run has today. Sending a local snapshot to a paired server needs one operation on the server side (a fleet
 operation that receives an archive and runs the shards from it) — it belongs in `plugins/fleet`, not here — so the
 packer is the half that already landed. `VISION.md` 13.31 is the line that stays open for it.

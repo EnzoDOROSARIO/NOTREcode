@@ -52,7 +52,7 @@ jj duplicate -r 'main@origin..<tip>' -d main@origin   # new ids on main@origin, 
 ## Heavy checks run on the CI host, not the orchestrator
 
 1. Full typecheck, the unit project, `system`, `acceptance` and the batch's repeat run go to the CI host:
-   `pnpm run test:remote -- <project> [file filters]`
+   `node --run test:remote -- <project> [file filters]`
    ([verification/README.md](../../../../verification/README.md#run-heavy-tests-on-a-remote-worker)), which never
    falls back to running the heavy project on this Mac.
 2. The orchestrator's machine runs one test file at a time and no typecheck batch; concurrent cold typechecks are how

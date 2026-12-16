@@ -1,6 +1,6 @@
 # `test:remote` on several machines: wall time, shard balance, slowest shard
 
-`pnpm run test:remote -- system` runs one vitest shard per enrolled worker (`tooling/test-remote/shards.ts`). Its merged
+`node --run test:remote -- system` runs one vitest shard per enrolled worker (`tooling/test-remote/shards.ts`). Its merged
 report already prints the three numbers this bench is about, per run:
 
 ```
@@ -16,9 +16,9 @@ that decides the next change is a 30 % gap: above it, shard by recorded per-file
 ```sh
 node verification/bench/test-remote/probe.ts worker-a=you@worker-a worker-b=you@worker-b   # is every worker ready?
 # baseline: one worker, the reference a second machine has to beat
-NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a' pnpm run test:remote -- system
+NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a' node --run test:remote -- system
 # three rounds on two workers
-NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' pnpm run test:remote -- system
+NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' node --run test:remote -- system
 ```
 
 Write one row per round below: wall seconds, each shard's seconds, balance, slowest shard and its host.
