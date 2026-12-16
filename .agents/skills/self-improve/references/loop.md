@@ -11,7 +11,7 @@
 | `correction`        | `correction:messages.send:<theme>`         | a human message right after an agent message, lexical themes on the first 400 chars | lexical only: read every hit in context                                       |
 | `reported`          | free-form                                  | `improve.record` from a human, an agent or another plugin                           | whatever the reporter decided                                                 |
 
-`recurring`: ≥3 threads or ≥10 hits (configurable). Ranking is a triage queue, not an ordering of truth.
+`recurring`: ≥2 threads or ≥3 hits (default, configurable). Ranking is a triage queue, not an ordering of truth.
 
 ## Where it came from
 

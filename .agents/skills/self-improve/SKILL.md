@@ -22,7 +22,7 @@ notre ops run improve.signals '{"recurring":true,"limit":10}'   # or the improve
 notre ops run improve.proposals                                     # open ones: work those first
 ```
 
-`recurring` means ≥3 threads or ≥10 hits. An open proposal for a key is the backlog entry: refresh and work it, do not
+`recurring` means ≥2 threads or ≥3 hits (the plugin defaults, `plugins.builtin.self-improve.config.recurring`). An open proposal for a key is the backlog entry: refresh and work it, do not
 open a second one. A dismissed key comes back only after new evidence (the plugin enforces it).
 
 ## 2. Investigate before believing
