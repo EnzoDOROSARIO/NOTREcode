@@ -69,7 +69,7 @@ export class MainCheckRules {
 export class MainSystemRules {
   /**
    * The nightly SYSTEM baseline's next run (2026-12-14): `main_system_workers` is the opt-in, and nothing else started
-   * `main-system.sh`, so `main-system/reds.txt` was never written and every gate counted main's system reds as new. The
+   * `main-system.ts`, so `main-system/reds.txt` was never written and every gate counted main's system reds as new. The
    * baseline is due when it is missing, older than `every` seconds, or main moved `lines` commits past the sha it was
    * taken on. `moved` is unknown while the queue's repo cannot count it: the age alone decides, never a guess.
    */
@@ -618,7 +618,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     }
   }).pipe(Effect.ignore)
   /**
-   * `system-run` from the tick (2026-12-14): nothing scheduled `main-system.sh`, so the baseline `main-system/reds.txt`
+   * `system-run` from the tick (2026-12-14): nothing scheduled `main-system.ts`, so the baseline `main-system/reds.txt`
    * was never written and every lander counted main's system reds as new forever. `main_system_workers` opts in; the run
    * self-guards on its own `.lock` and `last-sha`, and one start per `every` keeps a tick from spawning it every poll.
    */

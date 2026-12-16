@@ -48,7 +48,7 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh landers                            probe each candidate and print whether it can land, and why not
   landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
-  landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.sh)
+  landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)`
 
 const usageHint = 'Run `landq.sh` with no arguments for the commands and the arguments each takes.'

@@ -242,12 +242,15 @@ describe('fleet launcher', () => {
           assert.deepStrictEqual([queued.code, queued.out], [0, 'QUEUED 1 l-a\nQUEUED 2 l-b'])
           const cancelled = yield* launch({ LANDQ_CONFIG: file }, ['cancel', 'l-b'])
           assert.deepStrictEqual([cancelled.code, cancelled.out], [0, 'CANCELLED 2 l-b'])
-          // `system-run` is main-system.sh's, not the queue's: the launcher hands it the config and the arguments.
+          // `system-run` is main-system.ts's, not the queue's: the launcher hands it the config and the arguments.
           const checkout = path.join(fleet, 'checkout')
           yield* fs.makeDirectory(path.join(checkout, 'plugins/integration-queue/src'), { recursive: true })
           yield* fs.makeDirectory(path.join(checkout, 'tooling/land-queue'), { recursive: true })
           yield* fs.writeFileString(path.join(checkout, 'plugins/integration-queue/src/landing-ledger-main.ts'), '')
-          yield* fs.writeFileString(path.join(checkout, 'tooling/land-queue/main-system.sh'), 'echo "system-run $LANDQ_CONFIG $*"\n')
+          yield* fs.writeFileString(
+            path.join(checkout, 'tooling/land-queue/main-system.ts'),
+            "console.log(`system-run ${process.env.LANDQ_CONFIG ?? ''} ${process.argv.slice(2).join(' ')}`)\n",
+          )
           const system = yield* launch({ LANDQ_CONFIG: file, LANDQ_CHECKOUT: checkout }, ['system-run', '--x'])
           assert.deepStrictEqual([system.code, system.out], [0, `system-run ${file} --x`])
         }),

@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * The workspace's file list, the only thing a run sends as its inventory: every tracked file plus the untracked files
  * `.gitignore` does not cover, NUL-separated by the tool that knows the workspace.
  *
- * A jj workspace answers `jj file list`; a git checkout — `main-system.sh`'s worktree on the queue host, a CI clone, any
+ * A jj workspace answers `jj file list`; a git checkout — `main-system.ts`'s worktree on the queue host, a CI clone, any
  * plain checkout — has no `.jj` and used to die with `There is no jj repo in "."` before a shard started (2026-12-14:
  * `landq.sh system-run` could never write `main-system/reds.txt`). So git is the fallback, and its listing means the same
  * thing: `--cached` for the index, `--others --exclude-standard` for the files nobody tracks yet.

@@ -9,7 +9,7 @@
 #   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
 #   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
 #   landq.sh landers                            probe each candidate and print whether it can land, and why not
-#   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.sh)
+#   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
 #   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)
 #
 # Everything the queue does lives in that TypeScript tool (the plugin README, "The landing queue CLI"); this file only
@@ -32,5 +32,5 @@ main=${checkout:+$checkout/plugins/integration-queue/src/landing-ledger-main.ts}
 export LANDQ_CONFIG=$CONF LANDQ_LAUNCHER=$self
 [ $# = 0 ] && set -- status
 [ "${1:-}" = run ] && exec node "$main" --conf "$CONF" run --pid "$$"
-[ "${1:-}" = system-run ] && { shift; exec bash "$checkout/tooling/land-queue/main-system.sh" "$@"; }
+[ "${1:-}" = system-run ] && { shift; exec node "$checkout/tooling/land-queue/main-system.ts" "$@"; }
 exec node "$main" --conf "$CONF" "$@"

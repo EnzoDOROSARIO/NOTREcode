@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { inventory } from '../inventory.ts'
 
 /**
- * `main-system.sh` runs `test:remote` inside a git worktree of main on the queue host, which has no `.jj`: the inventory
+ * `main-system.ts` runs `test:remote` inside a git worktree of main on the queue host, which has no `.jj`: the inventory
  * answered `There is no jj repo in "."` and `landq.sh system-run` could never write `main-system/reds.txt` (2026-12-14).
  * The fallback lists the same files a jj workspace does — the index plus the untracked files `.gitignore` does not cover.
  */

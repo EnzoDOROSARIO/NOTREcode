@@ -54,7 +54,7 @@ own kill is only a backstop an hour past that wall.
 
 `unit` and `typecheck` shards are killed after 30 minutes; `system` and `acceptance` get 90 minutes, because they drive
 real browsers, served processes and CLIs (2026-12-14: both `system` shards of the baseline run were killed at 30, then the
-outer 60-minute `timeout` in `main-system.sh` killed the 60-minute retry one second before its shards' own wall, with both
+outer 60-minute `timeout` in `main-system.ts` killed the 60-minute retry one second before its shards' own wall, with both
 still going after 59 minutes, so `main-system/reds.txt` was never written and every gate counted main's system reds as
 new). One call that needs another wall sets `NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS=<s>`; empty, zero or junk keeps
 the project's default.

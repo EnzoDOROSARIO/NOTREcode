@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# main-system-stub.sh [<main-system.sh>]: the nightly system run on main. A complete run records main's system reds,
+# main-system-stub.sh <main-system entry>: the nightly system run on main. A complete run records main's system reds,
 # merges them into every lander's known reds (never a when=unreachable host) and names the new ones; the same main is
 # not run twice; a run that leaves shards without a summary writes a PARTIAL result (finished shards' reds + missing
 # shards) and the next tick resumes only those shards at the same sha while main moved at most N commits. Fake
 # node/pnpm/ssh/dshx stand in for test:remote and the landers (ssh runs the remote script here, against lander.conf
 # files in this folder); nothing leaves this folder.
 set -u
-MS=${1:-$(cd "$(dirname "$0")/.." && pwd)/main-system.sh}
+MS=${1:?pass the main-system entry}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0

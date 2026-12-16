@@ -152,7 +152,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
    once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
    A worktree that exists but is not a usable git checkout (the clone pruned its registration and left the directory: `fatal: gitfile does not point to a valid repository`) is removed and added again, never trusted, and the shard's previous `tests.log` is deleted first so a run that died before the shard can never install another run's record; the failure names the step that ended it (`rc=128 reason=…`) and the record stays as it was.
    `test/main-check.system.test.ts` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
-   `main-system.sh` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
+   `main-system.ts` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
    runs `node --run test:remote -- system --shards auto --state <fleet>/main-system/partial.txt` on main's tip from its
    own worktree of `repo=` (optional `--main-system-workers <test-workers.json>`), sizes each shard to about 15 minutes
    from the recorded durations it keeps in `main-system/durations.tsv` (file count when none), writes the reds to
@@ -168,7 +168,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
    commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`, and a baseline that is still
    due after an INCOMPLETE attempt is retried after `LANDQ_MAIN_SYSTEM_RETRY` (1 h), not after the whole window. Unset,
    nothing starts it.
-   `test/main-system-stub.sh` proves it, and `test/main-check.system.test.ts` the loud warning a missing baseline prints.
+   `test/main-system.system.test.ts` proves it, and `test/main-check.system.test.ts` the loud warning a missing baseline prints.
    `post_merge=` (default `shadow`, `off`/`shadow`/`revert`) is X1's scoped post-merge backstop
    (`plugins/integration-queue/src/post-merge.ts` and the single moved-check plan `src/post-merge-plan.ts`). The consumer
    tick starts `landq.sh post-merge` every `LANDQ_POST_MERGE_EVERY` (300 s). The job reuses main-check's complete unit

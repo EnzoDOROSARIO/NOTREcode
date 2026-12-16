@@ -96,6 +96,8 @@
         "tooling/cache/build-bundle.ts",
         // `node tooling/land-queue/main-check.ts` is the post-push full unit run landq.conf starts by path.
         "tooling/land-queue/main-check.ts",
+        // `node tooling/land-queue/main-system.ts` is the nightly system run landq.sh system-run starts by path.
+        "tooling/land-queue/main-system.ts",
       ],
       "project": ["verification/bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
