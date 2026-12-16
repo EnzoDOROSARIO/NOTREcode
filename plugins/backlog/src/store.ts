@@ -64,6 +64,21 @@ export const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // Which item each source item became: `backlog.import` keys a rerun by (source, source_key) so it never duplicates.
+    id: '003-backlog-import-keys',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE backlog_import_keys (
+          source TEXT NOT NULL,
+          source_key TEXT NOT NULL,
+          item TEXT NOT NULL,
+          imported_at INTEGER NOT NULL,
+          PRIMARY KEY (source, source_key)
+        )`,
+      ),
+    ),
+  },
 ]
 
 const ItemJson = Schema.fromJsonString(Item)
@@ -274,5 +289,16 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     recordSync: (source: string, at: number, error: string | null) =>
       sql`INSERT INTO backlog_sources (id, last_sync, last_error) VALUES (${source}, ${at}, ${error})
         ON CONFLICT (id) DO UPDATE SET last_sync = excluded.last_sync, last_error = excluded.last_error`.pipe(Effect.asVoid, Effect.mapError(failure)),
+
+    importedKeys: (source: string) =>
+      sql`SELECT source_key, item FROM backlog_import_keys WHERE source = ${source}`.pipe(
+        Effect.flatMap(rows(Schema.Struct({ source_key: Schema.String, item: Schema.String }))),
+        Effect.map(found => new Map(found.map(row => [row.source_key, row.item] as const))),
+        Effect.mapError(failure),
+      ),
+
+    recordImport: (input: { readonly source: string; readonly sourceKey: string; readonly item: string; readonly at: number }) =>
+      sql`INSERT INTO backlog_import_keys (source, source_key, item, imported_at) VALUES (${input.source}, ${input.sourceKey}, ${input.item}, ${input.at})
+        ON CONFLICT (source, source_key) DO UPDATE SET item = excluded.item, imported_at = excluded.imported_at`.pipe(Effect.asVoid, Effect.mapError(failure)),
   }
 }

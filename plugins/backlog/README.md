@@ -144,6 +144,24 @@ marks done" rule holds through `onBehalfOf`: an agent (or any non-`human` kind) 
 `TransitionRefused`, and a pending review still has to be decided first. `@notrecode/task-collab` is the one caller today
 (`doneWhen: verified` after a passing verification); the plain `backlog.move` rule is unchanged.
 
+## Importing another backlog
+
+`backlog.import { source: 'dsh', path?, ids?, dryRun? }` reads DSH's backlog database (`<DSH_HOME>/plugins/backlog/backlog.db`,
+`items` and `aliases`, opened read-only through `SqlitePlatform.open`) and stores each non-deleted item, or only the
+ones `ids` names (DSH's item id, short reference or legacy number). One item becomes one board item:
+
+1. **Fields.** Title, body, status (`inbox`/`todo`/`doing`/`done`/`dropped`; a status this board has no column for lands
+   in its first column), priority, tags (`dshfiles` and `dsh-<ref>` added, DSH's own tags cleaned to the tag grammar), URL
+   links as `related` links, and the DSH `createdAt` / `lastActivityAt` as the item's dates. `createdBy` is
+   `{ id: 'dshfiles', kind: 'service' }`, never a made-up person.
+2. **Body.** A DSH `b:<ref>` token is rewritten to `dsh#<ref>` so it stays readable and never links a random item here,
+   then one provenance line is appended (`Imported from dshfiles backlog #<ref> (<item id>) — status …, last activity …`).
+3. **Keyed and idempotent.** `backlog_import_keys` (migration `003`) maps `(source, source key)` to the new item; a
+   rerun skips every key already there, and `dryRun` reports `would-create` / `existing` without writing. A `created`
+   activity records the import on each new item.
+4. **Not carried.** DSH comments, events, attachments, its thread/revision/workspace/item links and its own ids: those
+   name things this installation does not have. The migration record lists what was imported and what was skipped.
+
 ## Tracker sync
 
 Sources are config (`sources: [{ id, kind, … }]`); `kind` selects the impl of the internal `backlog.tracker.fetch` and

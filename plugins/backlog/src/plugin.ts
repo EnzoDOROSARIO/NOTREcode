@@ -22,6 +22,7 @@ import {
   backlogCreate,
   backlogDone,
   backlogGet,
+  backlogImport,
   backlogList,
   backlogMove,
   backlogReorder,
@@ -44,6 +45,7 @@ import {
   operations,
 } from './contracts.ts'
 import { makeBacklog } from './service.ts'
+import { defaultDshBacklogPath, readDshBacklog } from './import-dsh.ts'
 import { BacklogSettings, defaultColumns } from './settings.ts'
 import { backlogDispatchOrder, executorDispatchContributions } from './executor-dispatch.ts'
 import { makeStore, migrations } from './store.ts'
@@ -113,6 +115,19 @@ const exposures = exposeTools({
       },
     },
     { _tag: 'Tool' as const, operation: backlogRemove.id, destructive: true },
+    {
+      _tag: 'Tool' as const,
+      operation: backlogImport.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '[[{dryRun|map:true=dry run · }}]]imported {imported} item(s) from {source}, {skipped} already there ({offered} offered)',
+          { each: 'items', lines: ['  {ref}\t{state}\t{item|default:-}'] },
+          { when: '{missing|count}', lines: ['missing: {missing|join}'] },
+          '{path}',
+        ],
+      },
+    },
     {
       _tag: 'Tool' as const,
       operation: backlogDispatchOrder.id,
@@ -251,6 +266,27 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         contribute(backlogReady).impl({ name: 'sqlite', strength: 'default', run: backlog.ready }),
         contribute(backlogSplit).impl({ name: 'sqlite', strength: 'default', run: backlog.split }),
         contribute(backlogCreate).impl({ name: 'sqlite', strength: 'default', run: backlog.create }),
+        contribute(backlogImport).impl({
+          name: 'dsh',
+          run: Effect.fn('backlog import')(function* (input) {
+            const path = input.path ?? (yield* defaultDshBacklogPath)
+            const read = yield* readDshBacklog({ path, ids: input.ids })
+            const dryRun = input.dryRun === true
+            const stored = yield* backlog.importBatch({ source: input.source, records: read.records, dryRun })
+            yield* Effect.annotateCurrentSpan({ 'backlog.imported': stored.imported, 'backlog.source': input.source })
+
+            return {
+              source: input.source,
+              path,
+              dryRun,
+              offered: read.records.length,
+              imported: stored.imported,
+              skipped: stored.skipped,
+              missing: read.missing,
+              items: stored.items,
+            }
+          }),
+        }),
         contribute(backlogUpdate).impl({ name: 'sqlite', strength: 'default', run: backlog.update }),
         contribute(backlogMove).impl({ name: 'sqlite', strength: 'default', run: backlog.moveTo }),
         contribute(backlogReorder).impl({ name: 'sqlite', strength: 'default', run: backlog.reorder }),

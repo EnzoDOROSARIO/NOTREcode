@@ -241,6 +241,12 @@ export class TransitionRefused extends Schema.TaggedError<TransitionRefused>()('
 
 export class BacklogFailure extends Schema.TaggedError<BacklogFailure>()('BacklogFailure', { message: Schema.String, hint: Schema.String }) {}
 
+/** Another backlog's database could not be read: missing file, missing tables or not a backlog database. */
+export class BacklogImportFailure extends Schema.TaggedError<BacklogImportFailure>()('BacklogImportFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export class TrackerFailure extends Schema.TaggedError<TrackerFailure>()('TrackerFailure', {
   source: Schema.String,
   message: Schema.String,
@@ -818,6 +824,52 @@ export const backlogDispatchOrder = defineOperation({
   error: DispatchFailure,
 })
 
+/** What one import did to a source item: created here, already there, or (on a dry run) what it would do. */
+export const ImportedItemState = Schema.Literals(['created', 'existing', 'would-create'])
+export type ImportedItemState = typeof ImportedItemState.Type
+
+export const ImportedItem = Schema.Struct({
+  /** The source's own item id (DSH's ULID). */
+  sourceId: Schema.String,
+  /** The source's short reference, or its legacy number when it has none. */
+  ref: Schema.String,
+  /** The item here; `null` on a dry run for an item that would be created. */
+  item: Schema.NullOr(ItemId),
+  state: ImportedItemState,
+})
+export type ImportedItem = typeof ImportedItem.Type
+
+export const backlogImport = defineOperation({
+  id: 'backlog.import',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Import items from another backlog database. `dsh` reads the DSH backlog database (default <DSH_HOME>/plugins/backlog/backlog.db, read only) and stores each selected item with its title, body, status, priority, tags, URL links and dates; a rerun imports only items never imported, and `dryRun` reports what it would create without writing. `ids` narrows to named source items (DSH item ids or short references). Runs only when the user asked.',
+  input: Schema.Struct({
+    source: Schema.Literals(['dsh']),
+    path: Schema.optionalKey(Schema.String.annotate({ description: 'The backlog database to read; default <DSH_HOME>/plugins/backlog/backlog.db.' })),
+    ids: Schema.optionalKey(
+      Schema.Array(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(64))).annotate({
+        description: 'Only these source items, by their item id or short reference; every non-deleted item when omitted.',
+      }),
+    ),
+    dryRun: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Report what would be imported without writing anything.' })),
+  }),
+  output: Schema.Struct({
+    source: Schema.String,
+    path: Schema.String,
+    dryRun: Schema.Boolean,
+    /** Items in the source database (after `ids` narrowing). */
+    offered: Count,
+    imported: Count,
+    skipped: Count,
+    /** Named `ids` that matched no item in the source database. */
+    missing: Schema.Array(Schema.String),
+    items: Schema.Array(ImportedItem),
+  }),
+  error: Schema.Union([BacklogImportFailure, BacklogFailure]),
+})
+
 export const operations = [
   backlogList,
   backlogGet,
@@ -844,4 +896,5 @@ export const operations = [
   backlogDispatchOrder,
   backlogSuggestTitle,
   backlogTitling,
+  backlogImport,
 ]

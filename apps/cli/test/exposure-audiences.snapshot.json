@@ -441,6 +441,7 @@
     "agent.external.sessions.unposted",
     "agent.external.sessions.wake",
     "artifacts.reveal",
+    "backlog.import",
     "capabilities.accept",
     "capabilities.grant",
     "chatBridge.bind",

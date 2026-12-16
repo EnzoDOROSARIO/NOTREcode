@@ -38,8 +38,10 @@ import {
   type backlogSplit,
   type backlogStart,
   type backlogUpdate,
+  type ImportedItem,
 } from './contracts.ts'
 import { Capture } from './capture.ts'
+import type { ImportedBacklogRecord } from './import-dsh.ts'
 import { ItemRefs } from './refs.ts'
 import { type BacklogSettings, defaultColumns, defaultPrompt } from './settings.ts'
 import type { Store } from './store.ts'
@@ -49,6 +51,9 @@ const nonHumanKinds: ReadonlySet<string> = new Set(['agent', 'automation', 'bot'
 const isPerson = (principal: Principal) => !nonHumanKinds.has(principal.kind)
 
 const backlogService: Principal = { id: 'service:backlog', kind: 'service' }
+
+/** Who created an imported item: the other app's backlog, as a service, never a made-up person. */
+const dshImportActor: Principal = { id: 'dshfiles', kind: 'service' }
 
 const caller = Effect.map(
   Effect.service(CurrentInvocation),
@@ -1410,6 +1415,80 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     return { runs: flags, expired }
   })
 
+  // ── Import: another backlog's items ──
+
+  /**
+   * Stores mapped records from another backlog, one at a time: each gets a fresh id, its dates stay the source's, a
+   * `created` activity records where it came from and the (source, source id) key makes a rerun skip it. `dryRun`
+   * reports what it would create and writes nothing.
+   */
+  const importBatch = (input: { readonly source: string; readonly records: ReadonlyArray<ImportedBacklogRecord>; readonly dryRun?: boolean | undefined }) =>
+    serialized(
+      Effect.gen(function* () {
+        const known = yield* store.importedKeys(input.source)
+        const now = yield* Clock.currentTimeMillis
+        const items: Array<ImportedItem> = []
+        let imported = 0
+        let skipped = 0
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each item mints its id from the ones already written
+        for (const record of input.records) {
+          const existing = known.get(record.sourceId)
+          if (existing !== undefined) {
+            skipped += 1
+            items.push({ sourceId: record.sourceId, ref: record.ref, item: existing, state: 'existing' })
+            continue
+          }
+          if (input.dryRun === true) {
+            imported += 1
+            items.push({ sourceId: record.sourceId, ref: record.ref, item: null, state: 'would-create' })
+            continue
+          }
+          const id = yield* nextId
+          const status = board.categoryOf(record.dshStatus) === undefined ? (board.columns[0]?.id ?? 'inbox') : record.dshStatus
+          const written: Item = {
+            id,
+            title: record.title,
+            body: record.body,
+            status,
+            priority: record.priority,
+            tags: [...record.tags],
+            assignee: null,
+            parent: null,
+            attention: 'none',
+            attentionNote: null,
+            links: record.links.map(link => ({ ...link, relation: 'related' as const, at: record.createdAt })),
+            claim: null,
+            external: null,
+            budgetMicros: null,
+            estimate: null,
+            dueOn: null,
+            rank: 0,
+            revision: 1,
+            createdBy: dshImportActor,
+            createdAt: record.createdAt,
+            updatedAt: Math.max(record.createdAt, record.lastActivityAt),
+          }
+          yield* store.put(written)
+          yield* store.addActivity({
+            id: WallClock.randomId(),
+            item: id,
+            at: now,
+            actor: dshImportActor,
+            kind: 'created',
+            text: `imported from dshfiles backlog #${record.ref} (${record.sourceId}), ${record.dshStatus} there`,
+            onBehalfOf: null,
+            reason: null,
+          })
+          yield* store.recordImport({ source: input.source, sourceKey: record.sourceId, item: id, at: now })
+          yield* PubSub.publish(changes, { _tag: 'Changed', id, revision: written.revision, removed: false })
+          imported += 1
+          items.push({ sourceId: record.sourceId, ref: record.ref, item: id, state: 'created' })
+        }
+
+        return { imported, skipped, items }
+      }),
+    )
+
   return {
     board,
     store,
@@ -1439,6 +1518,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     onReviewDecided: onReviewObserved,
     onMessage,
     reconcileRuns,
+    importBatch,
   }
 })
 
