@@ -116,7 +116,7 @@ publish with the same guarantee.
 
 A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `tooling/land-line/land-line.sh`) take main's
 side of a conflicted picture or capture stamp, a deletion included, and put every stamp that commit changed back to
-main's (`tooling/land-line/classify.sh` `capture`), so the group reads stale instead of trusted. After each push the
+main's (`tooling/land-line/classify.ts` `capture`), so the group reads stale instead of trusted. After each push the
 queue runs the `retake_main` command, `RETAKE_MAIN_WORKTREE=<a clone it owns> bash tooling/land-queue/retake-main.sh`:
 it retakes every group `node --run captures:check` calls stale on main and pushes the pictures and stamps as one
 fast-forward commit with no gate (only `capture` paths; anything else a retake wrote is named and discarded). The push

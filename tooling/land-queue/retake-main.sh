@@ -3,10 +3,10 @@
 # stamps as one follow-up commit, fast-forward only. landq.sh starts it after each push (`retake_main=` in landq.conf).
 #
 # Lines do not retake for main: a capture conflict takes main's side and drops the line's stamps
-# (tooling/land-line/classify.sh `capture`), and a line that changed a view without retaking lands with that group
+# (tooling/land-line/classify.ts `capture`), and a line that changed a view without retaking lands with that group
 # stale. This job is what makes both fresh again, so neither refuses a line.
 #
-# The commit is pushed without a gate, so it holds captures and stamps only (classify.sh `capture`): anything else a
+# The commit is pushed without a gate, so it holds captures and stamps only (classify.ts `capture`): anything else a
 # retake wrote is discarded and named. One run at a time; a push while it runs leaves a .pending mark and the loop takes
 # the newest main next. A push that loses the race to the queue retakes again on the new main.
 #
@@ -54,7 +54,7 @@ while [ -e "$ST/.pending" ]; do
   [ -n "$failed" ] && echo "retake-main: could not retake$failed (logs: $ST/retake-<group>.log); retried after ${BACKOFF}s"
   keep="" drop=""
   for f in $(git status --porcelain --untracked-files=all | cut -c4-); do
-    case $(bash tooling/land-line/classify.sh "$f") in capture) keep="$keep $f" ;; *) drop="$drop $f" ;; esac
+    case $(node tooling/land-line/classify.ts "$f") in capture) keep="$keep $f" ;; *) drop="$drop $f" ;; esac
   done
   [ -n "$drop" ] && echo "retake-main: not pushing files outside the captures:$drop"
   if [ -z "$keep" ]; then echo "$sha" >"$ST/last-sha"; continue; fi

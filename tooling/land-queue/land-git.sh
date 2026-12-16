@@ -775,20 +775,23 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     if [ "$n" = 0 ]; then echo "VERDICT agent-imp-$b NO_TIP agent-imp-$b (already on main)"; continue; fi
     ok=1
     git rebase -q --onto _lander origin/main "origin/$b" >/tmp/land-git-pick.log 2>&1 || ok=0
-    # Routine conflicts resolve exactly as land-line resolves them: tooling/land-line/classify.sh is the one list (take
+    # Routine conflicts resolve exactly as land-line resolves them: tooling/land-line/classify.ts is the one list (take
     # main's side, regenerate, take the line's side, word-level Markdown merge), so a plans/docs conflict where both sides
     # only added rows lands instead of stopping the queue. Anything classify calls unhandled stays a real conflict.
-    classify=$W/tooling/land-line/classify.sh
-    [ -f "$classify" ] || classify=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/classify.sh
-    [ -f "$classify" ] || classify=$(cd "$(dirname "${BASH_SOURCE[0]}")/../land-line" 2>/dev/null && pwd)/classify.sh
-    [ -f "$classify" ] || { echo "land-git: no classify.sh (looked in $W/tooling/land-line and beside $0); deploy it with land-git.sh" >&2; classify=/bin/false; }
+    classify=$W/tooling/land-line/classify.ts
+    [ -f "$classify" ] || classify=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/classify.ts
+    [ -f "$classify" ] || classify=$(cd "$(dirname "${BASH_SOURCE[0]}")/../land-line" 2>/dev/null && pwd)/classify.ts
+    [ -f "$classify" ] || { echo "land-git: no classify.ts (looked in $W/tooling/land-line and beside $0); deploy it with land-git.sh" >&2; classify=""; }
+    # classify.ts imports effect: a fresh gate worktree has no node_modules yet (the same retry merge_markdown makes).
+    [ "$classify" != "$W/tooling/land-line/classify.ts" ] || [ -d node_modules/effect ] || timeout 600 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1
+    classify_file() { [ -n "$classify" ] && node "$classify" "$1"; }
     while [ $ok = 0 ]; do
       u=$(git diff --name-only --diff-filter=U)
       [ -n "$u" ] || break
       handled=1 capture=0
       for f in $u; do
         case " $BUDGET_FILES " in *" $f "*) BUDGETS=1 ;; esac
-        case $(bash "$classify" "$f") in
+        case $(classify_file "$f") in
           main) take_main "$f" || handled=0 ;;
           capture) take_main "$f" && capture=1 || handled=0 ;;
           line) git checkout --theirs -- "$f" >/dev/null 2>&1 && git add -- "$f" || handled=0 ;;

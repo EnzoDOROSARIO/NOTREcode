@@ -55,6 +55,9 @@ tip() { jjr log -r "$TB" --no-graph -T 'commit_id.short(12)' 2>/dev/null; }
 first_conflict() { jjr log -r "main@origin::$(tip) & conflicts()" --reversed --no-graph -T 'commit_id.short(12)++"\n"' | head -1; }
 for r in $(jjr log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.short(12)++" "'); do jj rebase -s "$r" -d main@origin >/dev/null 2>&1; done
 
+# classify.ts imports effect: the landing workspace needs its dependencies installed before resolving (step 5 keeps
+# them fresh when the line changed the lockfile or manifest).
+[ -d node_modules/effect ] || pnpm install --offline --frozen-lockfile || exit 1
 # The budget files and pictures take main's side (budgets are set from the measured build below, and main retakes a stale
 # picture after the push); generated files take main's copy and are regenerated. A plan or doc both sides only added
 # to keeps both additions, and the flat stamps file merges key by key (resolve.sh). A CLI render-parity recording or a TUI
@@ -65,8 +68,8 @@ for _ in $(seq 1 12); do
   files=$(jjr resolve --list -r "$r" 2>/dev/null | awk '{print $1}'); [ -z "$files" ] && continue
   jj new "$r" >/dev/null 2>&1
   for f in $files; do
-    # One list for every resolver: classify.sh, shared with the lander (tooling/land-queue/land-git.sh).
-    case $(bash "$HERE/classify.sh" "$f") in
+    # One list for every resolver: classify.ts, shared with the lander (tooling/land-queue/land-git.sh).
+    case $(node "$HERE/classify.ts" "$f") in
       main | main-regen) jj restore --from main@origin "$f" >/dev/null 2>&1 ;;
       # Main's picture no longer matches the line's stamps: they go back to main's, the group reads stale, and main
       # retakes it after the push (tooling/land-queue/retake-main.sh).

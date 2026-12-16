@@ -69,7 +69,7 @@ Read the verdict before the code ([../SKILL.md](../SKILL.md) §8); these refusal
 
 1. **A generated file conflicts.** It comes from source: take main's copy, regenerate (`node --run regen` and the
    owning generator), re-add. Never hand-merge it, never put a generated hunk back. A modify/delete (main split a file
-   into a directory, or the reverse) is the same: take main's layout, regenerate. `tooling/land-line/classify.sh` is the
+   into a directory, or the reverse) is the same: take main's layout, regenerate. `tooling/land-line/classify.ts` is the
    one list of routine resolutions; anything it does not classify is a real conflict.
 2. **A size budget measured on a different host than the gate.** The lander is macOS and the test hosts Linux, so byte
    budgets differ. Keep ~100 B of headroom above the measurement, name the machine, and never edit the budget on the

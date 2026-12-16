@@ -14,18 +14,23 @@ git init -q --bare "$T/origin.git"
 git init -q -b main "$T/dev" && cd "$T/dev" || exit 1
 git remote add origin "$T/origin.git"
 mkdir -p "$S" apps/web/artifacts/generated tooling/land-line verification/features
-cp "$HERE/../land-line/classify.sh" tooling/land-line/classify.sh
+printf 'node_modules\n' >.gitignore
+cp "$HERE/../land-line/classify.ts" tooling/land-line/classify.ts
 printf 'old' >apps/web/artifacts/generated/panel-demo-desktop.webp
 echo old-hash >"$S/panel.demo.txt"
 echo '{}' >verification/features/generated.json
 git add -A && git commit -qm base && git push -q origin main
 git clone -q "$T/origin.git" "$T/wt"
+ln -s "$(cd "$HERE/../.." && pwd)/node_modules" "$T/wt/node_modules"
 # The fake toolchain: captures:check reads $T/stale (one group per line); a panel retake writes the picture, its stamp and
 # a non-capture file, and fails for the groups listed in $T/broken.
 mkdir -p "$T/bin"
+REAL_NODE=$(command -v node)
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
+  *tooling/land-line/classify.ts*)
+    exec "$REAL_NODE" "\$@" ;;
   "--run captures:check")
     if [ -s "$T/stale" ]; then while read -r g; do echo "✗ \$g: 1 capture(s), UI changed since"; done <"$T/stale"; exit 1; fi
     echo "✓ every committed capture matches its UI"; exit 0 ;;
