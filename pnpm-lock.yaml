@@ -5577,6 +5577,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5616,12 +5619,21 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@notrecode/web-testing':
+        specifier: workspace:*
+        version: link:../../../packages/web-testing
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.1.7

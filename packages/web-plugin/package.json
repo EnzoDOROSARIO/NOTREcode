@@ -87,6 +87,7 @@
     "./highlight": "./src/highlight.ts",
     "./inline-refs": "./src/inline-refs.ts",
     "./link-nodes": "./src/link-nodes.ts",
+    "./open-link": "./src/open-link.ts",
     "./operation-form": "./src/operation-form.ts",
     "./settings-form": "./src/settings-form.ts",
     "./settings-form/controls": "./src/settings-form/controls.ts",

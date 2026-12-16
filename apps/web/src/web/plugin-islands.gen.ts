@@ -70,6 +70,7 @@ export const pluginIslands = {
   '@notrecode/host-monitor/ui/status-cpu': () => import('@notrecode/host-monitor/ui/status-cpu'),
   '@notrecode/host-monitor/ui/status-disk': () => import('@notrecode/host-monitor/ui/status-disk'),
   '@notrecode/host-monitor/ui/status-memory': () => import('@notrecode/host-monitor/ui/status-memory'),
+  '@notrecode/host-open/ui/links': () => import('@notrecode/host-open/ui/links'),
   '@notrecode/host-open/ui/picker': () => import('@notrecode/host-open/ui/picker'),
   '@notrecode/inbox/ui/bell': () => import('@notrecode/inbox/ui/bell'),
   '@notrecode/inbox/ui/notifications': () => import('@notrecode/inbox/ui/notifications'),

@@ -47,11 +47,9 @@ describe('an address in the terminal', () => {
           await page.evaluate(`
             window.selected = ''
             window.opens = 0
-            const open = window.open.bind(window)
-            window.open = (...input) => {
-              window.opens += 1
-              return open(...input)
-            }
+            document.addEventListener('click', event => {
+              if (event.target instanceof HTMLAnchorElement) window.opens += 1
+            })
             emulator.attach(document.querySelector('#host'), {
               onData: () => {},
               onResize: () => {},
