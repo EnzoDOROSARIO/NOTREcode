@@ -2,7 +2,7 @@
 readme: plugins/compute-local/README.md
 ---
 
-Compute provider `local`: each machine is a directory on this machine and a fleet worker process, for tests and a single-machine setup. Off by default.
+Lets the harness start temporary workers on this computer, so jobs and tests can run here without a remote machine or a cloud account. Off by default.
 
 ## Use cases
 

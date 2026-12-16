@@ -3,7 +3,8 @@ import { SshComputeOptions } from './options.ts'
 /** The `compute-ssh` built-in entry, as data: provider `ssh`, fleet workers started on hosts you reach over ssh. */
 export const computeSshBuiltin = {
   id: 'compute-ssh',
-  description: 'Compute provider `ssh`: starts a fleet worker on a host you own over ssh, one directory per machine.',
+  description:
+    'Lets the harness start temporary workers on machines you already reach over SSH, so jobs and tests can use your own hardware without a cloud account.',
   enabledByDefault: false,
   profiles: ['server'] as const,
   config: SshComputeOptions,

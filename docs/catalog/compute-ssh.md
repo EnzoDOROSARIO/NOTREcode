@@ -2,7 +2,7 @@
 readme: plugins/compute-ssh/README.md
 ---
 
-Compute provider `ssh`: starts a fleet worker on a host you own over ssh, one directory per machine. Off by default.
+Lets the harness start temporary workers on machines you already reach over SSH, so jobs and tests can use your own hardware without a cloud account. Off by default.
 
 ## Use cases
 

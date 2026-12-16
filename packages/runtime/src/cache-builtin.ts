@@ -13,7 +13,7 @@ import { loadPlugin } from './plugin-loader.ts'
 export const cacheBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'cache',
-    description: 'A shared result cache on this installation: cache.get/put/delete/stats, served as Turborepo /v8/artifacts for the fleet.',
+    description: 'Lets your machines reuse a check or test result that already passed for the exact same code, so the same work is not run again.',
     enabledByDefault: false,
     config: CacheConfig,
     manifest: { tags: ['storage', 'remote'], area: 'data', name: 'Result cache', requires: { plugins: [] }, capabilities: { operations: ['cache.*'] } },

@@ -2,8 +2,7 @@
 readme: plugins/cache/README.md
 ---
 
-A shared result cache on this installation: the passes `tooling/cache` earns for a check or a test file, stored once and
-read by every machine on the fleet. Off by default.
+Lets your machines reuse a check or test result that already passed for the exact same code, so the same work is not run again. Off by default.
 
 ## Use cases
 
