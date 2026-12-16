@@ -140,6 +140,9 @@ const decodeTurnAgent = Schema.decodeUnknownOption(
   Schema.Struct({ agent: Schema.String, model: Schema.optionalKey(Schema.String), selectedModel: Schema.optionalKey(Schema.String) }),
 )
 
+/** The fleet worker a run's input was bound to (`execution.workerId`); a run bound nowhere decodes to none. */
+const decodeRunHost = Schema.decodeUnknownOption(Schema.Struct({ execution: Schema.optionalKey(Schema.Struct({ workerId: Schema.String })) }))
+
 const summary = (row: RunRow): RunSummary => {
   const view = RunLifecycle.read(row.snapshot)
   const base: SummaryFields = {
@@ -159,6 +162,8 @@ const summary = (row: RunRow): RunSummary => {
   if (view.stoppedBy !== null) base.stoppedBy = view.stoppedBy
   const turn = decodeTurnAgent(row.input)
   if (Option.isSome(turn)) base.agent = { id: turn.value.agent, model: turn.value.model ?? turn.value.selectedModel ?? null }
+  const bound = decodeRunHost(row.input)
+  if (Option.isSome(bound) && bound.value.execution !== undefined) base.host = bound.value.execution.workerId
   return base
 }
 

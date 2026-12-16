@@ -1,12 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { awaitEvent, runKind, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
+import { awaitEvent, runKind, runsGet, runsList, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
 import { messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
-import { Deferred, Effect, Schema, type Scope } from 'effect'
+import { Deferred, Effect, Ref, Schema, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { fixtureTools, scratch, session, settled } from './harness.ts'
 
@@ -254,6 +255,64 @@ describe('threads.facts', () => {
           assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 1 })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: dirs.workspace }), { attention: 1 })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '/no/such/project' }), { attention: 0 }, 'another project is not blocked')
+        }),
+      )
+    }),
+  )
+
+  // 2026-12-16: the browser read threads.facts for a full page every second; each row then read its runs one by one.
+  live('a page of rows reads runs in one bulk pass, never a few per row', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const counts = yield* Ref.make<{ runsList: number; fetched: ReadonlyArray<string> }>({ runsList: 0, fetched: [] })
+      const counter = definePlugin({
+        id: 'fixture-fact-reads',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsList).observe({
+            name: 'count-runs-list',
+            tap: event => (event._tag === 'Started' ? Ref.update(counts, current => ({ ...current, runsList: current.runsList + 1 })) : Effect.void),
+          }),
+          contribute(runsGet).observe({
+            name: 'count-runs-get',
+            tap: event =>
+              event._tag === 'Started' ? Ref.update(counts, current => ({ ...current, fetched: [...current.fetched, event.input.runId] })) : Effect.void,
+          }),
+        ]),
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          turns: Array.from({ length: 8 }, () => ({ text: ['ok'] })),
+          agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: [] }] },
+          plugins: [counter],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const withTurn = Effect.forEach([1, 2, 3, 4, 5, 6], n =>
+            Effect.gen(function* () {
+              const thread = yield* kernel.invoke(threadsCreate, { title: `turn ${n}` })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
+              const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
+              yield* settled(run.runId)
+
+              return { id: thread.id, runId: run.runId }
+            }),
+          )
+          const drafts = yield* Effect.forEach([1, 2, 3, 4, 5, 6], n => Effect.map(kernel.invoke(threadsCreate, { title: `draft ${n}` }), thread => thread.id))
+          const started = yield* withTurn
+          yield* Ref.set(counts, { runsList: 0, fetched: [] })
+          const { facts } = yield* kernel.invoke(threadsFacts, { threads: [...started.map(each => each.id), ...drafts] })
+          const read = yield* Ref.get(counts)
+          assert.lengthOf(facts, 12)
+          assert.isAtMost(read.runsList, 4, 'the page reads its runs in a fixed handful of bulk reads')
+          assert.deepStrictEqual(
+            // The last settled turn's finish notice still reads its own run in the background; the rows' reads are theirs.
+            read.fetched.filter(runId => started.slice(0, 5).some(each => each.runId === runId)),
+            [],
+            `a row names its worker from the summary: ${JSON.stringify({ fetched: read.fetched, turns: started.map(each => each.runId) })}`,
+          )
         }),
       )
     }),

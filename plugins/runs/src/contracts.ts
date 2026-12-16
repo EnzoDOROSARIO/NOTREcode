@@ -164,6 +164,8 @@ export const RunSummary = Schema.Struct({
    * thread on after a restart. Absent when the input names no agent; `model` null when it names none.
    */
   agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, model: Schema.NullOr(Schema.String) })),
+  /** The fleet worker its input was bound to (`execution.workerId`); absent when it ran here. */
+  host: Schema.optionalKey(Schema.String),
 })
 export type RunSummary = typeof RunSummary.Type
 
