@@ -1049,9 +1049,11 @@ const makeEngine = (options: {
       // generation a stranded run pinned lives only in the process that started it, so after a restart onto a new build
       // (the same plugins, a changed operation surface) it continues on this process's plugins, and with a pinned plugin
       // gone it fails below, saying how to run it again. Reporting the drift alone left the run `running` with no driver
-      // for good (2026-12-15 17:17, a handover from 479686af to 63fd1e25).
+      // for good (2026-12-15 17:17, a handover from 479686af to 63fd1e25). A kick checks too: claiming first applied the
+      // wake, then the drive refused the pin, and the run sat `running` with no driver (2026-12-16 02:36). A run pinned
+      // to this process's current generation cannot drift, so it skips the check.
       const drift =
-        request.event !== undefined && !request.rePin
+        !request.rePin && row.pin_identity !== (yield* kernel.generation).identity
           ? yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) }).pipe(
               Effect.as(Option.none<PlanDrift>()),
               Effect.catchTag('PlanDrift', drifted => Effect.succeed(Option.some(drifted))),

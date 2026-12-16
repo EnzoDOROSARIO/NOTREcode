@@ -35,6 +35,16 @@ const waitsPlugin = definePlugin({
         }),
     }),
     ...runKind({
+      kind: 'fixture.lineThenEvent',
+      description: 'Appends through fixture-lines, so the run depends on it, then waits for an event.',
+      input: Schema.Struct({ path: Schema.String, event: Schema.String }),
+      output: WaitOutcome,
+      run: input =>
+        activity('line:before', ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line: 'before', idempotencyKey }), {
+          output: AppendResult,
+        }).pipe(Effect.andThen(awaitEvent(input.event, { key: 'signal' }))),
+    }),
+    ...runKind({
       kind: 'fixture.event',
       description: 'Waits for an event, optionally with a timeout.',
       input: Schema.Struct({ event: Schema.String, timeoutMinutes: Schema.optionalKey(Schema.Number) }),
@@ -143,6 +153,53 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
       assert.deepInclude(delivered.run.output, { _tag: 'Received', by: 'local', data: { url: 'https://example.test' } })
     }).pipe(Effect.provide(platform)),
   )
+
+  // 2026-12-16 02:36: a `notre mcp serve` (no fleet, so another generation) delivered a warm session's background event to
+  // a run `notre serve` pinned. The wake moved it to `running`, the drive then refused the pin, and the run sat `running`
+  // with no lease for 8.5 h until a recovery failed it.
+  const deliveredElsewhere = [
+    {
+      name: 'continues on its plugins when none it depends on is gone',
+      start: () => ({ kind: 'fixture.event', input: { event: 'deploy.done' } }),
+      elsewhere: 'completed',
+    },
+    {
+      name: 'stays parked for a process that serves its pin when a plugin it depends on is gone',
+      start: (file: string) => ({ kind: 'fixture.lineThenEvent', input: { path: file, event: 'deploy.done' } }),
+      elsewhere: 'waiting',
+    },
+  ] as const
+  for (const delivery of deliveredElsewhere)
+    it.effect(`an event a process on other plugins delivers never strands the run: it ${delivery.name}`, () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        yield* restart({ db, plugins, use: session => session.kernel.invoke(runsStart, { ...delivery.start(file), runId: 'event-drift' }) })
+        const elsewhere = yield* restart({
+          db,
+          version: '2.0.0',
+          plugins,
+          use: session =>
+            Effect.gen(function* () {
+              yield* Effect.exit(session.kernel.invoke(runsSignal, { event: 'deploy.done', data: 'early' }))
+
+              return yield* session.kernel.invoke(runsGet, { runId: 'event-drift' })
+            }),
+        })
+        assert.strictEqual(elsewhere.state, delivery.elsewhere)
+
+        const pinned = yield* restart({
+          db,
+          plugins,
+          use: session =>
+            Effect.gen(function* () {
+              yield* session.kernel.invoke(runsSignal, { event: 'deploy.done', data: 'late' })
+
+              return yield* session.kernel.invoke(runsGet, { runId: 'event-drift' })
+            }),
+        })
+        assert.strictEqual(pinned.state, 'completed', 'the run is never left running with no driver')
+      }).pipe(Effect.provide(platform)),
+    )
 
   it.effect('an event wait with a timeout ends TimedOut when nothing arrives', () =>
     Effect.gen(function* () {
