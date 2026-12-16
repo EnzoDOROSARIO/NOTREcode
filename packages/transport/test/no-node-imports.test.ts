@@ -39,6 +39,8 @@ const adapters = [
   // process group a cancelled login must kill, not this file's.
   "plugins/ai-accounts/test/interactive-login-cancel.test.ts: from 'node:child_process",
   "plugins/ai-accounts/test/interactive-login-cancel.test.ts: from 'node:fs",
+  // The fake language server the pool test writes logs each start and stop: the import is that child's, not the test's.
+  "plugins/code-intel/test/server-pool.system.test.ts: from 'node:fs",
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
   "plugins/codemode/src/sandbox-runner.ts: from 'node:module",
   "plugins/codemode/src/sandbox-runner.ts: from 'node:vm",
@@ -148,6 +150,9 @@ const processReaders = [
   // `tooling/test-remote/worker.sh` spawns this child once per shard to build the argv vitest runs under, before any Effect
   // runtime exists: it reads the found tool paths from argv, prints the words NUL-separated and the shard report's note on stderr.
   'tooling/test-remote/worker.ts',
+  // `worker.sh` pipes the unpacked pnpm workspace state through this child once per shard, before any Effect runtime
+  // exists: it reads the checkout root from argv, the state from stdin, and writes the re-rooted state to stdout.
+  'tooling/test-remote/workspace-state.ts',
   // `node tooling/land-queue/static-diff-main.ts` is the gate's M3 static decision, run by path from the gated tree: its argv
   // names the step, the base and the state folder, and Effect has no service that reads a process's own arguments.
   'tooling/land-queue/static-diff-main.ts',
