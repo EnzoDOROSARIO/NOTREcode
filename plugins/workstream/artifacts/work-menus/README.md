@@ -12,5 +12,5 @@ window.
 | `phone-01-header-menu.png` | 390×844, touch | light  | same                                                                          | the header's `…`                                               | Refresh, 44 px                     |
 | `phone-02-lane-menu.png`   | 390×844, touch | light  | same                                                                          | Board, the Queued lane's `…`                                   | whole inside the window, 44 px     |
 
-All from `NOTRECODE_SCREENSHOTS=1 ./node_modules/.bin/vitest run --project system apps/web/test/work-menus.system.test.ts`
+All from `NOTRECODE_SCREENSHOTS=1 ./node_modules/.bin/vitest run --project system plugins/workstream/test/work-menus.system.test.ts`
 (scripted model, no tokens), 2026-12-13, `main@origin` 7d6a515d plus this change.

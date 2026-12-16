@@ -2,13 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { jj } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, type Viewport, waitStep } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * The Workstreams panel's `…` menus on the real dev app, at 1280 and 390 px: a row's at the foot of the scrolled list, a
  * group's, a board lane's next to the lane the window's edge cuts, and the phone header's. Each opens whole inside the
  * window and drawn on top: they hung off their buttons in place, so the list's scroller and the lanes cut them.
- * Screenshots under `apps/web/artifacts/work-menus/` with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/workstream/artifacts/work-menus/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -147,7 +147,7 @@ const session = () =>
     const project = path.join(scratch, 'project')
     yield* fs.makeDirectory(project, { recursive: true })
     yield* seedRepository(project, root)
-    const opened = yield* openSession('[]', { devArgs: ['--project', project] })
+    const opened = yield* openSession('[]', { devArgs: ['--project', project], artifacts: path.join(root, 'plugins', 'workstream', 'artifacts') })
     if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(opened.paths.artifacts, 'work-menus'), { recursive: true })
     return opened
   })
