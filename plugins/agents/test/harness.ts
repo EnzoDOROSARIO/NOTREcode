@@ -8,7 +8,7 @@ import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { HttpClient } from 'effect/http'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, local, type Runtime, distributionBuiltins } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices, distributionBuiltins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
@@ -49,7 +49,14 @@ export const scratch = Effect.gen(function* () {
  * agent loop built from its own configuration, as a release boots it, so an agent the directory saves reaches the loop.
  */
 export const session = <A, E>(
-  options: { readonly home: string; readonly turns: ReadonlyArray<ScriptedStep>; readonly agents?: AgentsOptions; readonly accounts?: AiAccountsOptions },
+  options: {
+    readonly home: string
+    readonly turns: ReadonlyArray<ScriptedStep>
+    readonly agents?: AgentsOptions
+    readonly accounts?: AiAccountsOptions
+    /** Plugins beside the profile's, such as a CLI harness fixture with its own model catalog. */
+    readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  },
   use: Effect.Effect<A, E, Kernel | Runtime>,
 ) => {
   const extra = [
@@ -88,7 +95,12 @@ export const session = <A, E>(
     agents === undefined
       ? builtinPlugins
       : builtinPlugins.map(entry => (entry.id === 'agents' ? builtin({ ...agentsBuiltin, load: async () => [agentsPlugin(agents)] }) : entry))
-  const runtime = local({ project: null, pluginLoad: 'off', builtins: () => withConfigBuiltin([...entries, ...extra, ...accountsEntry]), plugins: [] })
+  const runtime = local({
+    project: null,
+    pluginLoad: 'off',
+    builtins: () => withConfigBuiltin([...entries, ...extra, ...accountsEntry]),
+    plugins: options.plugins ?? [],
+  })
   const environment = Layer.mergeAll(
     NodeServices.layer,
     ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home, HOME: options.home } })),

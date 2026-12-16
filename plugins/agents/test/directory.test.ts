@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
 import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsThreads, type AgentDraft } from '@notrecode/agents/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
@@ -21,6 +23,32 @@ const reviewer: AgentDraft = {
   enabled: true,
 }
 
+/** A CLI harness as its runtime plugin lists it: an external agent whose own catalog is `fixcli/sol-1`. */
+const cliHarness = definePlugin({
+  id: 'fixture-harness-fixcli',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(agentsList).finalize({
+      name: 'fixcli',
+      map: (agents, input) => {
+        const row = {
+          id: 'fixcli',
+          description: 'A fixture CLI harness.',
+          model: null,
+          systemPrompt: '',
+          tools: [],
+          approvalMode: 'inherit' as const,
+          maxSteps: 50,
+          isDefault: false,
+          external: true,
+        }
+        const modelChoices = [{ id: 'fixcli/sol-1', source: 'configured' as const, accounts: [], available: true }]
+        return Effect.succeed([...agents, input.includeModels === true ? { ...row, modelChoices } : row])
+      },
+    }),
+  ]),
+})
+
 describe('the agent directory', () => {
   it.live(
     'saves, edits, turns off and removes an agent through agent-loop.agents, and records each step in its history',
@@ -28,7 +56,7 @@ describe('the agent directory', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* session(
-          { home: dirs.home, turns: [] },
+          { home: dirs.home, turns: [], plugins: [cliHarness] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             // Owner 2026-12-15: there is no agent without a model, so a native agent saved with none is refused.
@@ -70,15 +98,21 @@ describe('the agent directory', () => {
             )
             const cleared = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', account: null, fallbacks: [] } })
             assert.deepStrictEqual(cleared.changed, ['account', 'fallbacks'])
-            // Its harness: an external CLI runtime runs it, and null brings it back to the native loop.
-            const onCodex = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', harness: 'codex' } })
-            assert.deepStrictEqual(onCodex.changed, ['harness'])
+            // Its harness: an external CLI runtime runs it, on a model of that CLI's own catalog (owner 2026-12-16, option
+            // b: never the CLI's own default), and null brings it back to the native loop.
+            const foreign = yield* Effect.flip(kernel.invoke(agentsSave, { agent: { handle: 'reviewer', harness: 'fixcli' } }))
+            assert.deepInclude(foreign, { _tag: 'HarnessModelRequired', harness: 'fixcli', model: 'scripted/default' })
+            const missing = yield* Effect.flip(kernel.invoke(agentsSave, { agent: { handle: 'reviewer', harness: 'fixcli', model: null } }))
+            assert.deepInclude(missing, { _tag: 'HarnessModelRequired', harness: 'fixcli', model: null })
+            assert.include(missing._tag === 'HarnessModelRequired' ? missing.hint : '', 'fixcli/sol-1')
+            const onCli = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', harness: 'fixcli', model: 'fixcli/sol-1' } })
+            assert.deepStrictEqual(onCli.changed, ['model', 'harness'])
             assert.deepInclude(
               (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
-              { harness: 'codex' },
+              { harness: 'fixcli', model: 'fixcli/sol-1' },
             )
-            const native = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', harness: null } })
-            assert.deepStrictEqual(native.changed, ['harness'])
+            const native = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', harness: null, model: 'scripted/default' } })
+            assert.deepStrictEqual(native.changed, ['model', 'harness'])
             assert.deepInclude(
               (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
               { harness: null },
@@ -113,8 +147,8 @@ describe('the agent directory', () => {
               [
                 ['removed', ''],
                 ['disabled', ''],
-                ['edited', 'harness'],
-                ['edited', 'harness'],
+                ['edited', 'model, harness'],
+                ['edited', 'model, harness'],
                 ['edited', 'account, fallbacks'],
                 ['edited', 'account, fallbacks'],
                 ['edited', 'instructions, model'],

@@ -17,6 +17,7 @@ import {
   agentsThreads,
   AgentUnknown,
   builtInHandle,
+  HarnessModelRequired,
 } from './contracts.ts'
 import type { AgentsOptions } from './options.ts'
 import type { DirectoryStore } from './store.ts'
@@ -220,6 +221,47 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
         return yield* new AgentDirectoryFailure({ message: `the agent was saved, but ${result.live.failed.message}`, hint: result.live.failed.hint })
     })
 
+  /** A harness's own model ids, as its catalog was recorded, else as one read of it finds them. */
+  const harnessChoices = Effect.fn('harness choices')(function* (harness: string) {
+    const kernel = yield* Kernel
+    const listed = (readModels: boolean) =>
+      kernel.invoke(agentsList, { includeModels: true, readModels }).pipe(
+        Effect.map(agents => agents.find(entry => entry.id === harness)?.modelChoices?.map(choice => choice.id) ?? []),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      )
+    const recorded = yield* listed(false)
+
+    return recorded.length > 0 ? recorded : yield* listed(true)
+  })
+
+  /**
+   * Owner 2026-12-16 (option b): an agent a harness runs names a model of that harness's own catalog, or its turns would
+   * run the CLI's own default. A missing model, or one the catalog does not list, refuses the save.
+   */
+  const harnessModel = Effect.fn('harness model')(function* (input: {
+    readonly handle: string
+    readonly harness: string
+    readonly model: Schema.Json | undefined
+  }) {
+    const model = typeof input.model === 'string' ? input.model : null
+    const choices = yield* harnessChoices(input.harness)
+    const own = `${input.harness}/`
+    const bare = model?.startsWith(own) === true ? model.slice(own.length) : model
+    if (model !== null && choices.some(choice => choice === model || choice === bare || choice === `${own}${bare ?? ''}`)) return
+    const offered =
+      choices.length === 0 ? `agents.list { includeModels: true } shows what ${input.harness} offers` : `it offers ${choices.slice(0, 5).join(', ')}`
+    return yield* new HarnessModelRequired({
+      handle: input.handle,
+      harness: input.harness,
+      model,
+      message:
+        model === null
+          ? `@${input.handle} runs on ${input.harness} and names no model, so its turns would run the CLI's own default`
+          : `@${input.handle} runs on ${input.harness}, whose catalog does not list ${model}`,
+      hint: `Pick one of ${input.harness}'s models in @${input.handle}'s model picker (Agents), or save it with --agent.model <id>: ${offered}.`,
+    })
+  })
+
   const save = Effect.fn('agent save')(function* (input: typeof agentsSave.input.Type) {
     const agent: AgentDraft = input.from === undefined ? input.agent : { ...(yield* fromTemplate(input.from)), ...input.agent }
     yield* Effect.annotateCurrentSpan({ handle: agent.handle, create: input.create === true, template: input.from ?? '' })
@@ -245,6 +287,8 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
         message: `@${agent.handle} names no model, and an agent the native loop runs needs one`,
         hint: `Name one with --agent.model <provider/model> (\`notre models list\` shows the ids), or a harness that runs it.`,
       })
+    const harness = after['harness']
+    if (typeof harness === 'string') yield* harnessModel({ handle: agent.handle, harness, model: after['model'] })
     const definition = ownsModel ? withModel(after, undefined) : after
     const next = stored.some(entry => entry['id'] === agent.handle)
       ? stored.map(entry => (entry['id'] === agent.handle ? definition : entry))

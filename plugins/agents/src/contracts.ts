@@ -155,6 +155,18 @@ export class AgentModelRequired extends Schema.TaggedError<AgentModelRequired>()
   hint: Schema.String,
 }) {}
 
+/**
+ * An agent an external harness (a CLI such as codex) runs, saved with no model or one that harness's own catalog does
+ * not list: its turns would fall back to the CLI's own default, so the save is refused (owner 2026-12-16, option b).
+ */
+export class HarnessModelRequired extends Schema.TaggedError<HarnessModelRequired>()('HarnessModelRequired', {
+  handle: Schema.String,
+  harness: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The configuration or the history store could not be read or written; `hint` says what to check. */
 export class AgentDirectoryFailure extends Schema.TaggedError<AgentDirectoryFailure>()('AgentDirectoryFailure', {
   message: Schema.String,
@@ -179,7 +191,7 @@ export const agentsSave = defineOperation({
     ),
   }),
   output: Schema.Struct({ handle: Schema.String, created: Schema.Boolean, changed: Schema.Array(Schema.String) }),
-  error: Schema.Union([AgentUnknown, AgentHandleTaken, AgentModelRequired, AgentTemplateFailure, AgentDirectoryFailure]),
+  error: Schema.Union([AgentUnknown, AgentHandleTaken, AgentModelRequired, HarnessModelRequired, AgentTemplateFailure, AgentDirectoryFailure]),
 })
 
 /** One template route as this install sees it: `ready` routes become the agent's model and fallbacks, in order. */

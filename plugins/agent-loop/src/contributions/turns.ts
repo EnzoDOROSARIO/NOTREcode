@@ -7,7 +7,7 @@ import { messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
   AgentLoopFailure,
-  type AgentModelMissing,
+  AgentModelMissing,
   AgentRunNotFound,
   agentRun,
   agentsList,
@@ -378,8 +378,18 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     // The agent the caller named when it is not the thread's: the thread's own from now on (sticky, like a model).
     const switchedAgent = input.agent !== undefined && role !== undefined && input.agent !== threadAgent && !ownsNothing(input.agent) ? input.agent : undefined
     if (named !== undefined && harness !== undefined) {
+      // Owner 2026-12-16 (option b): the turn runs on the model the call names, else the thread's route when that harness
+      // serves it, else the agent's own; with none it is refused, never run on the CLI's own default.
+      const own = settings.agents.find(entry => entry.id === named)?.model
+      const served = input.route !== undefined || input.model !== undefined || asked?.model.startsWith(`${harness}/`) === true
+      if (!served && own === undefined)
+        return yield* new AgentModelMissing({
+          agent: named,
+          hint: `@${named} runs on ${harness} and names no model of its own, so the turn was not run on the CLI's default. Pick one of ${harness}'s models in @${named}'s model picker (Agents), or name one: agent.run { model: "${harness}/<model>" }.`,
+        })
       if (switchedAgent !== undefined) yield* keepAgent(input.threadId, switchedAgent)
-      return yield* kernel.invoke(agentRun, { ...request, agent: harness, profile: named })
+      const turn = served || own === undefined ? request : { ...input, model: own }
+      return yield* kernel.invoke(agentRun, { ...turn, agent: harness, profile: named })
     }
     // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
     // running it here under a login nobody checked.

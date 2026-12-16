@@ -475,12 +475,29 @@ export const doctorPlugin = definePlugin({
           Effect.map(view => Option.getOrElse(Schema.decodeUnknownOption(SavedAgents)(view.settings[0]?.value), () => [])),
           Effect.orElseSucceed(() => []),
         )
-        const modelless = saved.filter(agent => agent.id !== 'default' && (agent.model ?? '') === '' && (agent.harness ?? null) === null)
-        if (modelless.length === 0) return answers
+        const unmodelled = saved.filter(agent => agent.id !== 'default' && (agent.model ?? '') === '')
+        const modelless = unmodelled.filter(agent => (agent.harness ?? null) === null)
+        // Owner 2026-12-16 (option b): an agent a CLI harness runs needs a model of that harness's catalog too; with none
+        // its turns are refused rather than run on the CLI's own default.
+        const onHarness = unmodelled.filter(agent => (agent.harness ?? null) !== null)
+        if (modelless.length === 0 && onHarness.length === 0) return answers
+        const named = [
+          ...(modelless.length === 0
+            ? []
+            : [
+                `${modelless.map(agent => `@${agent.id}`).join(', ')} ${modelless.length === 1 ? 'has' : 'have'} no model: a turn that names ${modelless.length === 1 ? 'it' : 'one'} is refused`,
+              ]),
+          ...(onHarness.length === 0
+            ? []
+            : [
+                `${onHarness.map(agent => `@${agent.id} (${agent.harness ?? ''})`).join(', ')} ${onHarness.length === 1 ? 'runs' : 'run'} on a CLI harness with no model of its own: a turn that names ${onHarness.length === 1 ? 'it' : 'one'} is refused instead of running the CLI's default`,
+              ]),
+        ]
+        const first = modelless[0] ?? onHarness[0]
         return warn(
           'model',
-          `${modelless.map(agent => `@${agent.id}`).join(', ')} ${modelless.length === 1 ? 'has' : 'have'} no model: a turn that names ${modelless.length === 1 ? 'it' : 'one'} is refused`,
-          `Give each a model: notre agents save --agent.handle ${modelless[0]?.id ?? '<handle>'} --agent.model <provider/model> (\`notre models list\` shows the ids).`,
+          named.join('; '),
+          `Give each a model: notre agents save --agent.handle ${first?.id ?? '<handle>'} --agent.model <id> (\`notre models list\` shows the native ids; an agent on a harness takes one its harness lists, in its model picker under Agents).`,
         )
       }
 

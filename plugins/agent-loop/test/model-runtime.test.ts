@@ -201,4 +201,30 @@ describe('a model id picks its runtime', () => {
       { defaultAgent: 'default', models: { codex: ['shared-model'], 'claude-code': ['shared-model'] } },
     ),
   )
+
+  // Owner 2026-12-16 (option b): an agent a CLI harness runs never runs that CLI's own default model.
+  live("an agent on a CLI harness runs its own model, not the thread's native route; with none the turn is refused", () =>
+    withRuntimes(
+      calls =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'a native thread' })
+          const route = { model: 'scripted/default', account: null, effort: null }
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+          const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread.id, agent: 'bare', wait: false }))
+          assert.deepInclude(refused, { _tag: 'AgentModelMissing', agent: 'bare' })
+          assert.include(refused._tag === 'AgentModelMissing' ? refused.hint : '', "@bare's model picker")
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'tuned', wait: false })
+          assert.deepStrictEqual(yield* Ref.get(calls), ['codex codex/gpt-6.1-sol as tuned'], 'the CLI runs the agent’s model, and nothing ran for @bare')
+        }),
+      {
+        agentLoop: {
+          agents: [
+            { id: 'bare', harness: 'codex' },
+            { id: 'tuned', harness: 'codex', model: 'codex/gpt-6.1-sol' },
+          ],
+        },
+      },
+    ),
+  )
 })

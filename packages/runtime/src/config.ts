@@ -642,7 +642,8 @@ const foldDefaultModel: LoopFold = config => {
 
 /**
  * Every saved agent the native loop runs gets a model: one saved before a model was required runs on
- * `modellessAgentModel`. A harness's agent runs on its CLI's own model, and `default`'s model is Use for new threads.
+ * `modellessAgentModel`. A harness's agent needs a model of its own harness's catalog, which no default here can pick:
+ * `notre doctor` names one with none, and its turns are refused until it has one. `default`'s model is Use for new threads.
  */
 const modellessAgent = (entry: Schema.Json) => {
   const agent = recordAt(entry)

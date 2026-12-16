@@ -572,11 +572,17 @@ describe('installation.doctor', () => {
   )
 
   it.live(
-    'the model check names a saved native agent with no model, since a turn that names it is refused',
+    'the model check names a saved agent with no model, native or on a CLI harness, since a turn that names it is refused',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const agents = [{ id: 'default' }, { id: 'reviewer' }, { id: 'coder', model: 'scripted/default' }, { id: 'cli', harness: 'codex' }]
+        const agents = [
+          { id: 'default' },
+          { id: 'reviewer' },
+          { id: 'coder', model: 'scripted/default' },
+          { id: 'cli', harness: 'codex' },
+          { id: 'tuned', harness: 'codex', model: 'codex/gpt-6.1-sol' },
+        ]
         yield* session({
           home: dirs.home,
           profile: {
@@ -592,7 +598,9 @@ describe('installation.doctor', () => {
             assert.strictEqual(model?.status, 'warn')
             assert.include(model?.summary ?? '', '@reviewer has no model')
             assert.notInclude(model?.summary ?? '', '@coder')
-            assert.notInclude(model?.summary ?? '', '@cli')
+            // Owner 2026-12-16 (option b): a harness agent with no model would run its CLI's own default, so it is named too.
+            assert.include(model?.summary ?? '', '@cli (codex) runs on a CLI harness with no model of its own')
+            assert.notInclude(model?.summary ?? '', '@tuned')
             assert.include(model?.hint ?? '', 'notre agents save --agent.handle reviewer --agent.model')
           }),
         })
