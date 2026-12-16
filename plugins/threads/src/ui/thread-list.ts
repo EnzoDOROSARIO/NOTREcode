@@ -3,7 +3,7 @@ import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Combobox, Menu, MenuTrigger } from '@effect/ui-kit'
+import { Button, Combobox, Menu, MenuTrigger, PreviewCard } from '@effect/ui-kit'
 import {
   Thread,
   ThreadSearchHit,
@@ -32,6 +32,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
+import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -43,6 +44,7 @@ import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
+import { RowUsage, rowCardLines } from './thread-row-card.ts'
 import { projectNames } from './project-names.ts'
 import { type ThreadSection, ThreadSections } from '../thread-sections.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -82,6 +84,8 @@ const Facts = Schema.Struct({
   empty: Schema.Boolean,
   host: Schema.String,
   waitingOn: Schema.String,
+  startedAt: Schema.NullOr(Schema.Number),
+  endedAt: Schema.NullOr(Schema.Number),
   model: Schema.String,
   account: Schema.String,
 })
@@ -130,6 +134,41 @@ const readHosts = (input: readonly [string, number]) =>
       })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedHosts({ hosts: {} })))),
   )
+
+/**
+ * One row card's usage (`usage.thread`), read lazily when that row's card opens (`[thread, factsVersion]`): the card's
+ * figures move when a turn ends, so a new facts version reads them again. A refused or failed read says unknown.
+ */
+const readRowUsage = (input: readonly [string, number]) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      const thread = input[0]
+      const answer = yield* KernelClient.use(client => client.invokeById('usage.thread', { threadId: thread }, { readOnly: true }))
+      const usage = yield* Schema.decodeUnknownEffect(RowUsage)(answer)
+      return ThreadListMessage.LoadedRowUsage({ thread, usage })
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedRowUsage({ thread: input[0], usage: null })))),
+  )
+
+/** Whether this device has a pointer that hovers (`(hover: hover) and (pointer: fine)`), emitted at once and on change. */
+const hoverCapable = Stream.callback<ThreadListMessage>(queue =>
+  Effect.gen(function* () {
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        if (typeof matchMedia !== 'function') {
+          Queue.offerUnsafe(queue, ThreadListMessage.HoverCapable({ yes: false }))
+          return () => {}
+        }
+        const media = matchMedia('(hover: hover) and (pointer: fine)')
+        const emit = () => Queue.offerUnsafe(queue, ThreadListMessage.HoverCapable({ yes: media.matches }))
+        emit()
+        media.addEventListener('change', emit)
+        return () => media.removeEventListener('change', emit)
+      }),
+      unsubscribe => Effect.sync(unsubscribe),
+    )
+    return yield* Effect.never
+  }),
+)
 
 /** The threads the shell has open, the active one first: an empty one is a row, not a draft (`threads.counts`' `open`). */
 const openThreads = (shell: { readonly activeThreadId: string; readonly openThreadIds: ReadonlyArray<string> }) =>
@@ -255,6 +294,18 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   LoadedCounts: { counts: Schema.NullOr(Counts) },
   /** `web.servers` answered: each paired server's link, by name. */
   LoadedHosts: { hosts: Schema.Record(Schema.String, HostLink) },
+  /** The list learned whether this device has a hovering fine pointer (`(hover: hover) and (pointer: fine)`). */
+  HoverCapable: { yes: Schema.Boolean },
+  /** The pointer or keyboard focus rested on a row. */
+  PointedRow: { thread: Schema.String },
+  /** The pointer or keyboard focus left a row. */
+  LeftRow: { thread: Schema.String },
+  /** The row rested long enough for its hover card to open. */
+  RestedOnRow: { thread: Schema.String },
+  /** The row's hover card closes after a short linger once the pointer left. */
+  ClosedRowCard: {},
+  /** `usage.thread` answered for the row's card (`null` unknown). */
+  LoadedRowUsage: { thread: Schema.String, usage: Schema.NullOr(RowUsage) },
   /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
   ToggledProjectMenu: { open: Schema.Boolean },
   TypedProjectQuery: { value: Schema.String },
@@ -1014,6 +1065,8 @@ const styles = {
     '&[data-active="true"]': { backgroundColor: 'bg-active' },
   }),
   rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
+  /** The row hover card: hidden on a touch or phone surface, and it fades in as the context column's peek does. */
+  rowCard: css.class({ animation: 'enter 120ms ease-out both', touch: { display: 'none' }, phone: { display: 'none' } }),
   // DSH's compact density: two lines in 40 px.
   select: css.class(selectBase, { paddingBlock: 0.25, paddingRight: 0.5 }),
   hitSelect: css.class(selectBase, {
@@ -1532,6 +1585,14 @@ const ThreadListDef = Html.component({
     counts: Schema.NullOr(Counts),
     /** Each paired server's link by name, while a row of one is on the page; `{}` otherwise. */
     hosts: Schema.Record(Schema.String, HostLink),
+    /** Whether this device has a hovering fine pointer: a phone or touch-only screen gets no row card. */
+    canHover: Schema.Boolean,
+    /** The row the pointer or keyboard focus rests on (`''` none). */
+    pointing: Schema.String,
+    /** The row whose hover card is open (`''` none). */
+    card: Schema.String,
+    /** Each row's usage, read once its card opened; absent while reading, `null` unknown. */
+    rowUsage: Schema.Record(Schema.String, Schema.NullOr(RowUsage)),
     filtersOpen: Schema.Boolean,
     /** The rows whose subagents are drawn under them. */
     expandedParents: Schema.Array(Schema.String),
@@ -1620,6 +1681,10 @@ const makeThreadList = (compact: boolean) =>
         knownVersion: 0,
         counts: null,
         hosts: {},
+        canHover: false,
+        pointing: '',
+        card: '',
+        rowUsage: {},
         filtersOpen: false,
         expandedParents: readListFolds().expandedParents,
         facts: {},
@@ -1676,6 +1741,20 @@ const makeThreadList = (compact: boolean) =>
         [[...new Set($.model.threads.map(thread => ThreadRow.hostOf(thread.id)).filter(host => host !== ''))].join(','), $.model.factsVersion] as const,
         readHosts,
       ),
+      $.model.compact ? false : Subscription.make('hover-capable', hoverCapable),
+      $.model.pointing !== '' && $.model.card === ''
+        ? Subscription.make('row-rest', $.model.pointing, threadId =>
+            Stream.fromEffect(Effect.sleep(Duration.millis(450)).pipe(Effect.as(ThreadListMessage.RestedOnRow({ thread: threadId })))),
+          )
+        : false,
+      $.model.pointing === '' && $.model.card !== ''
+        ? Subscription.make('row-linger', $.model.card, () =>
+            Stream.fromEffect(Effect.sleep(Duration.millis(150)).pipe(Effect.as(ThreadListMessage.ClosedRowCard()))),
+          )
+        : false,
+      $.model.card !== '' && ThreadRow.hostOf($.model.card) === ''
+        ? Subscription.make('row-usage', [$.model.card, $.model.factsVersion] as const, readRowUsage)
+        : false,
       // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
       // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's
       // new server), and what changed while the page was away is only in it. Upserts and removals apply to the rows in
@@ -1934,6 +2013,13 @@ const makeThreadList = (compact: boolean) =>
       },
       LoadedCounts: ($, { counts }) => $.evolve({ counts }),
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
+      HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
+      PointedRow: ($, { thread }) =>
+        !$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ pointing: thread, card: $.model.card === '' ? '' : thread }),
+      LeftRow: ($, { thread }) => ($.model.pointing === thread ? $.evolve({ pointing: '' }) : $.evolve({})),
+      RestedOnRow: ($, { thread }) => ($.model.pointing === thread ? $.evolve({ card: thread }) : $.evolve({})),
+      ClosedRowCard: $ => $.evolve({ card: '', pointing: '' }),
+      LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
       ResetList: $ => {
         ListUrl.write({ filter: 'all', sort: 'recent', group: 'state' }, 'push')
         const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', filtersOpen: false, selected: [] })
@@ -2576,6 +2662,69 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /**
+       * The row's hover card (owner 2026-12-15): the machine, model, account, turn, usage and project of the row the
+       * pointer or keyboard focus rested on, placed beside the sidebar by the kit's `PreviewCard`. The row itself is the
+       * anchor; opening and closing ride the model's pointing/card timers, so a passing pointer shows nothing.
+       */
+      const rowCard = () => {
+        const thread = model.threads.find(each => each.id === model.card)
+        if (thread === undefined) return null
+        const facts = model.facts[thread.id]
+        const lives = ThreadRow.hostOf(thread.id)
+        const machine = lives === '' ? (facts?.host ?? '') : lives
+        const lines = rowCardLines({
+          thread,
+          facts,
+          machine,
+          offline: offline(thread.id),
+          usage: model.rowUsage[thread.id],
+          remote: lives !== '',
+          now: model.now,
+        })
+        const open = !model.compact && model.menu === '' && model.renaming === null && !model.selecting
+        return PreviewCard(h, {
+          key: 'row-card',
+          props: {
+            open,
+            triggerId: `select-${model.card}`,
+            side: 'inline-end',
+            align: 'start',
+            sideOffset: 8,
+            collisionPadding: 8,
+            positionMethod: 'fixed',
+          },
+          onEmit: {
+            RequestedOpen: () => undefined,
+            RequestedClose: () => ThreadListMessage.ClosedRowCard(),
+            Settled: () => undefined,
+          },
+          view: card =>
+            h.div.attr('data-part', 'row-card-host').children(
+              card.portal(h.div)?.children(
+                card.positioner(h.div.class(hoverCard.positioner)).children(
+                  card
+                    .popup(h.div.class(classes(hoverCard.popup, styles.rowCard)))
+                    .attr('data-row-card', model.card)
+                    .children(
+                      h.div.class(hoverCard.head).children(...glyphOf(thread), h.span.class(classes(hoverCard.title, truncate)).children(thread.title)),
+                      ...lines.map(line =>
+                        h.div
+                          .class(hoverCard.fact)
+                          .attr('data-row-card-line', line.label)
+                          .children(
+                            h.span.class(hoverCard.factLabel).children(line.label),
+                            h.span.class(hoverCard.factValue).attr('data-tip', line.tip).children(h.span.class(truncate).children(line.value)),
+                          ),
+                      ),
+                      h.p.class(hoverCard.hint).children('F2 to rename'),
+                    ),
+                ),
+              ),
+            ),
+        })
+      }
+
+      /**
        * A row pressed with a mouse's or pen's primary button may become a drag into the layout. A finger keeps the list's
        * scroll and its long-press menu; the phone landing and selection mode keep the press to themselves.
        */
@@ -2633,8 +2782,9 @@ const makeThreadList = (compact: boolean) =>
             .ref(rowSelectRef(thread.id))
             .attr('tabindex', thread.id === rover ? '0' : '-1')
             .class(styles.select)
-            .attr('data-tip', 'F2 to rename')
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
+            .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: thread.id }) : undefined))
+            .on('blur', () => ThreadListMessage.LeftRow({ thread: thread.id }))
             .on('click', ({ pointerType }) =>
               // A click with no pointer is Enter or Space on the row: an explicit open, so the composer takes the caret.
               // A pointer click previews the thread (VS Code): the next single click replaces that tab's thread.
@@ -2712,6 +2862,8 @@ const makeThreadList = (compact: boolean) =>
           .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
+          .on('mouseenter', ThreadListMessage.PointedRow({ thread: thread.id }))
+          .on('mouseleave', ThreadListMessage.LeftRow({ thread: thread.id }))
           .on('keydown', ({ key }) => closesOnEscape(thread.id, key), { preventDefault: true })
           // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
           // the browser's own menu: the row has nothing more to offer there.
@@ -3310,6 +3462,7 @@ const makeThreadList = (compact: boolean) =>
       const headNamesProject = headItems.length > 0 && model.project !== ''
 
       const sections = sidebarSections()
+      const card = rowCard()
       const list = h.div
         .attr('id', 'thread-list')
         .class(sections.length === 0 ? styles.list : styles.listShrinks)
@@ -3355,6 +3508,7 @@ const makeThreadList = (compact: boolean) =>
           listView(),
           ...listSlot('threads.list-foot'),
           rowMenu(),
+          ...(card === null ? [] : [card]),
           ...toastView(),
         )
       return h.div

@@ -3,7 +3,7 @@ import type { Thread } from '../src/contracts.ts'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Menu, MenuEvents } from '@effect/ui-kit'
+import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Component, Subscription } from '@effect/ui'
 import { Effect, Option } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
@@ -64,6 +64,8 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   empty,
   host: '',
   waitingOn: '',
+  startedAt: null,
+  endedAt: null,
   model: '',
   account: '',
 })
@@ -455,6 +457,66 @@ describe('the thread list row names its model and account', () => {
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-account'))).toHaveText('opencode-go-mathias')
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'deepseek'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'b'), Locator.attr('data-part', 'row-model'))).toBeAbsent()
+    }),
+  )
+})
+
+describe('the row hover card', () => {
+  // Owner 2026-12-15: resting on a sidebar row shows a card with the machine, model, account, turn, usage and project;
+  // usage is read lazily once the card opens, and Escape closes it.
+  it.effect('scene: resting on a row opens its card with facts and lazily read usage, and Escape closes it', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
+      s.subscription(
+        Subscription.keyOf('facts', ['a', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            {
+              ...fact('a', false),
+              state: 'working',
+              startedAt: 5_000,
+              model: 'opencode-go/deepseek-v4.1-flash',
+              account: 'opencode-go-mathias',
+            },
+          ],
+        }),
+      )
+      s.fire(Locator.attr('data-thread', 'a'), 'mouseenter')
+      s.subscription(Subscription.keyOf('row-rest', 'a'), ThreadListMessage.RestedOnRow({ thread: 'a' }))
+      s.expect(Locator.attr('data-row-card', 'a')).toExist()
+      s.expect(Locator.attr('data-row-card-line', 'Model')).toHaveText(/deepseek-v4\.1-flash/u)
+      s.expect(Locator.attr('data-row-card-line', 'Account')).toHaveText(/opencode-go-mathias/u)
+      s.expect(Locator.attr('data-row-card-line', 'Turn')).toHaveText(/Running · 5s/u)
+      s.expect(Locator.attr('data-row-card-line', 'Usage')).toHaveText(/reading…/u)
+      s.subscription(
+        Subscription.keyOf('row-usage', ['a', 0]),
+        ThreadListMessage.LoadedRowUsage({ thread: 'a', usage: { turns: 2, steps: 5, tokens: 12_345, cacheHit: 81.4, costMicros: 420_000 } }),
+      )
+      s.expect(Locator.attr('data-row-card-line', 'Tokens')).toHaveText(/12K tok · cache 81%/u)
+      s.childEmit(PreviewCard, 'row-card', PreviewCardEvents.RequestedClose({ reason: 'escape-key' }))
+      s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a touch-only device never opens a row card', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3)])
+      s.fire(Locator.attr('data-thread', 'a'), 'mouseenter')
+      s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: the row the keyboard focuses opens its card too', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3)])
+      s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
+      s.focus(Locator.attr('id', 'select-a'))
+      s.subscription(Subscription.keyOf('row-rest', 'a'), ThreadListMessage.RestedOnRow({ thread: 'a' }))
+      s.expect(Locator.attr('data-row-card', 'a')).toExist()
+      s.blur(Locator.attr('id', 'select-a'))
+      s.subscription(Subscription.keyOf('row-linger', 'a'), ThreadListMessage.ClosedRowCard())
+      s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
     }),
   )
 })

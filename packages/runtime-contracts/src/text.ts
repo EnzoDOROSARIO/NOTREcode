@@ -4,6 +4,15 @@ const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const byteUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const
 
+const grouping = new Intl.NumberFormat('en-US')
+
+/** "1.2K", "3005M": dshfiles' compact token counts. */
+const compact = (count: number): string => {
+  if (count < 1_000) return String(count)
+  if (count < 1_000_000) return `${(count / 1_000).toFixed(count < 10_000 ? 1 : 0)}K`
+  return `${(count / 1_000_000).toFixed(count < 10_000_000 ? 1 : 0)}M`
+}
+
 const missing = (at: number | null | undefined): at is null | undefined => at === null || at === undefined || !Number.isFinite(at)
 
 const twoDigits = (value: number): string => String(value).padStart(2, '0')
@@ -166,6 +175,19 @@ export class TextKit {
    * length (`List threads, newest first.` → `List threads, newest first`). The tool catalogue's titles and the settings
    * form's chips both read it, so one rule names a tool everywhere it is picked.
    */
+  /** "1.2K tok", "3005M tok": dshfiles' compact token counts. */
+  static readonly tokens = (count: number): string => `${compact(count)} tok`
+
+  /** "≈$0.42", "≈$1,177": an estimate, so it says so; the popover keeps the cents. */
+  static readonly dollars = (options: { readonly micros: number; readonly cents: boolean }): string => {
+    const value = options.micros / 1_000_000
+    if (value === 0) return '$0'
+    if (value < 0.01) return '<$0.01'
+    const shown = options.cents || value < 100 ? value.toFixed(2) : String(Math.round(value))
+    const [whole = '0', fraction] = shown.split('.')
+    return `≈$${grouping.format(Number(whole))}${fraction === undefined ? '' : `.${fraction}`}`
+  }
+
   static readonly toolName = (text: string): string => {
     // Already a name (a free-typed client, `gemini-cli`): no sentence to cut, and the id itself is what it is.
     if (!/\s/u.test(text.trim())) return text.trim()

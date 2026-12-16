@@ -19,6 +19,7 @@
     "./anchored-panel": "./src/anchored-panel.ts",
     "./button-classes": "./src/button-classes.ts",
     "./header-chip": "./src/header-chip.ts",
+    "./hover-card": "./src/hover-card.ts",
     "./stack-card": "./src/stack-card.ts",
     "./text-shimmer": "./src/text-shimmer.ts",
     "./step-trail": "./src/step-trail.ts",

@@ -22,6 +22,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/client': 'the kernel connection',
     '@notrecode/web-plugin/module': 'module loading',
     '@notrecode/web-plugin/errors': 'error wording',
+    '@notrecode/web-plugin/hover-card': 'the hover card surface class tokens; the views that draw it are covered by their own entries',
     '@notrecode/web-plugin/plugin-needs': 'setup data',
     '@notrecode/web-plugin/chunk-load': 'chunk loading',
     '@notrecode/web-plugin/dialog': 'the page dialog service; the shell draws it as the Alert dialog entry',

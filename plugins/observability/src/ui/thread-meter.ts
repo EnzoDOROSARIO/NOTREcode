@@ -100,23 +100,6 @@ export class LoadTurns extends Command.Service<LoadTurns>()('thread-meter/LoadTu
 
 const grouping = new Intl.NumberFormat('en-US')
 
-/** "1.2K", "3005M": dshfiles' compact token counts. */
-const compact = (count: number): string => {
-  if (count < 1_000) return String(count)
-  if (count < 1_000_000) return `${(count / 1_000).toFixed(count < 10_000 ? 1 : 0)}K`
-  return `${(count / 1_000_000).toFixed(count < 10_000_000 ? 1 : 0)}M`
-}
-
-/** "≈$0.42", "≈$1,177": an estimate, so it says so; the popover keeps the cents. */
-const dollars = (micros: number, cents: boolean): string => {
-  const value = micros / 1_000_000
-  if (value === 0) return '$0'
-  if (value < 0.01) return '<$0.01'
-  const shown = cents || value < 100 ? value.toFixed(2) : String(Math.round(value))
-  const [whole = '0', fraction] = shown.split('.')
-  return `≈$${grouping.format(Number(whole))}${fraction === undefined ? '' : `.${fraction}`}`
-}
-
 const exact = (count: number) => `${grouping.format(count)} tok`
 
 const plural = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`
@@ -137,10 +120,10 @@ export const MeterReadings = {
           { text: plural(usage.steps, 'step'), phone: false },
         ],
   tokens: (usage: ThreadUsage): ReadonlyArray<Segment> => [
-    { text: `${compact(usage.tokens)} tok`, phone: true },
+    { text: TextKit.tokens(usage.tokens), phone: true },
     // A zero cache hit says nothing worth a place on the line (dshfiles b:gyk7); the popover still lists it.
     ...(usage.cacheHit === null || usage.cacheHit === 0 ? [] : [{ text: `Cache hit ${usage.cacheHit.toFixed(2)}%`, phone: false }]),
-    ...(usage.costMicros === 0 ? [] : [{ text: dollars(usage.costMicros, false), phone: true }]),
+    ...(usage.costMicros === 0 ? [] : [{ text: TextKit.dollars({ micros: usage.costMicros, cents: false }), phone: true }]),
   ],
   text: (segments: ReadonlyArray<Segment>) => segments.map(segment => segment.text).join(' · '),
   /** Thread statistics' rows, each only when something measured it (dshfiles drops a row at zero). */
@@ -161,7 +144,7 @@ export const MeterReadings = {
     ['Cached input', exact(usage.cachedInputTokens)],
     ...(usage.cacheWriteTokens === 0 ? [] : [['Cache write', exact(usage.cacheWriteTokens)] as const]),
     ['Output', exact(usage.outputTokens)],
-    ...(usage.costMicros === 0 ? [] : [['Cost', dollars(usage.costMicros, true)] as const]),
+    ...(usage.costMicros === 0 ? [] : [['Cost', TextKit.dollars({ micros: usage.costMicros, cents: true })] as const]),
   ],
 }
 

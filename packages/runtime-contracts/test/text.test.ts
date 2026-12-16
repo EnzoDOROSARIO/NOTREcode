@@ -79,6 +79,13 @@ describe('TextKit', () => {
     assert.strictEqual(TextKit.elapsed({ since: 9_000, now: 1_000 }), '0s')
   })
 
+  it('writes compact token counts and estimated dollars', () => {
+    assert.strictEqual(TextKit.tokens(999), '999 tok')
+    assert.strictEqual(TextKit.tokens(12_345), '12K tok')
+    assert.strictEqual(TextKit.dollars({ micros: 420_000, cents: false }), '≈$0.42')
+    assert.strictEqual(TextKit.dollars({ micros: 5_000, cents: true }), '<$0.01')
+  })
+
   it('clips to at most max characters, ending in an ellipsis', () => {
     assert.strictEqual(TextKit.clip({ text: 'hello', max: 5 }), 'hello')
     assert.strictEqual(TextKit.clip({ text: 'hello world', max: 6 }), 'hello…')

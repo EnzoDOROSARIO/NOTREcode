@@ -7,6 +7,7 @@ import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { uiContextCards } from '@notrecode/runtime-contracts/ui'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
@@ -631,17 +632,6 @@ const styles = {
     // Flush with the strip: a gap between the icon and the float would close it on the way across.
     right: '100%',
     zIndex: 20,
-    width: '300px',
-    maxHeight: '60vh',
-    overflowY: 'auto',
-    padding: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'palette',
-    textAlign: 'left',
     animation: 'enter 120ms ease-out 200ms both',
   }),
   // The edge the column is dragged by: a 12 px strip along its left border, inside the scroll so nothing clips it.
@@ -1329,7 +1319,7 @@ const stripIconView = (h: H, model: ContextColumnModel, card: Cards[number], opt
         ),
       peeking &&
         h.div
-          .class(styles.peek)
+          .class(classes(hoverCard.popup, styles.peek))
           .attr('data-part', 'context-peek')
           .attr('role', 'dialog')
           .attr('aria-label', card.title)
