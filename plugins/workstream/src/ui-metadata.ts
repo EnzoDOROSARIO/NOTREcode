@@ -14,6 +14,7 @@ export const workPanel = {
   plugin: 'workstream',
   id: 'workstream.work',
   title: 'Workstreams',
+  category: 'work',
   description: 'Every work item and ask across projects, by stage, with the landed changelog.',
   icon: 'listChecks',
   multiple: true,

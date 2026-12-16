@@ -303,7 +303,9 @@ const pureCalls = [
 // imported and 39 876 B with the check inlined (cachyos); ~100 B over that for the lander's next host.
 // 39 980 → 40 470 on 2026-12-17: main@origin itself measured 40 365 B gz on the lander (gate 1514 main rerun), so every
 // gate went red on a budget main already exceeded; ~100 B over that for the lander's next host.
-export const layoutBudgets = { eagerGzipBytes: 40_470 } as const
+// 40 470 → 40 570 on 2026-12-17 for a phone's More sheet: a host that draws its own phone navigation turns the switcher
+// off (`phoneSwitcher`), and the layout's own lazy chunks stay loaded across a plugin reload; the PR measured +100 B gz on its base.
+export const layoutBudgets = { eagerGzipBytes: 40_570 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

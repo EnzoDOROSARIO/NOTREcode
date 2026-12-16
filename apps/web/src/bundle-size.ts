@@ -7,7 +7,11 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  * lazy child, not a raised number. To raise one: measure with `node apps/web/src/bundle-size.ts`, try lazy loading and
  * trimming first, then raise with the measured before/after numbers and the reason in the change description.
  */
-export const webBudgets = { entryGzipBytes: 87_800, initialGzipBytes: 396_800 } as const
+// Entry 87 800 → 88 700, initial 396 800 → 397 850 on 2026-12-17 for the phone's bottom bar (`shell/phone-nav.ts`), its
+// round New button, the More sheet that draws the status items and the layout's views as cards grouped by job, a long
+// press that opens a row's own menu (research/mobile-nav-2026-12-15.md), the touch tooltip's Copy → Copied, the gestures'
+// wiring and the phone's approval answers side by side: the PR raised both by 900 / 1 050 B gz on its base.
+export const webBudgets = { entryGzipBytes: 88_700, initialGzipBytes: 397_850 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

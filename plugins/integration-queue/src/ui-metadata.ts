@@ -17,6 +17,7 @@ export const queuePanel: UiContribution = {
   plugin: 'integration-queue',
   id: 'integration-queue',
   title: 'Landing queue',
+  category: 'code',
   description: 'Thread landings and the fleet landing queue, filtered by source.',
   icon: 'merge',
   keywords: 'fleet queue landings merge queue',
