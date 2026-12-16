@@ -337,6 +337,37 @@ describe('runs.handover: a draining server hands its runs over at the next step'
       })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.live('an explicit resume continues a kind that declares repinOnDrift when a plugin it depends on is gone', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin, repinningPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(
+              session.kernel.invoke(runsStart, { kind: 'fixture.repinning', input: { path: file, lines: ['A', 'B', 'C'] }, runId: 'run-1' }),
+            )
+            yield* held.reached
+            yield* session.kernel.invoke(runsHandover, {})
+            yield* held.release
+            assert.strictEqual((yield* Fiber.join(started)).state, 'running')
+          }),
+      })
+      yield* restart({
+        db,
+        plugins: [repinningPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const resumed = yield* session.kernel.invoke(runsResume, { runId: 'run-1' })
+            assert.strictEqual(resumed.state, 'completed')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'])
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 })
 
 const fixtureStamp = defineOperation({

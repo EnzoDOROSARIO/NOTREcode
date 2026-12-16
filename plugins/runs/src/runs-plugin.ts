@@ -123,6 +123,8 @@ const removedDependencies = (row: RunRow, removed: ReadonlyArray<string>) => {
   return removed.filter(key => dependsOn.includes(pluginIdOf(key)))
 }
 
+type DriftDecision = { readonly _tag: 'Continue' | 'Repin' | 'Stop'; readonly removed: ReadonlyArray<string> }
+
 /** What a new run of `kind` depends on before it drives: the plugins its body's plan runs on. Null when unknown. */
 const kindDependencies = (kernel: KernelShape, kind: string) =>
   Effect.flatMap(Effect.service(CurrentInvocation), invocation =>
@@ -979,6 +981,20 @@ const makeEngine = (options: {
     })
 
   /**
+   * The one rule for a run whose pinned plugins changed, for recovery and an explicit resume or retry alike. Removed
+   * plugins it never depended on are ignored (`Continue`); a removed dependency stops it (`Stop`: recovery fails it, an
+   * explicit call refuses with PlanDrift), unless its kind declares `repinOnDrift` (`Repin`).
+   */
+  const driftDecision = (row: RunRow, drift: PlanDrift) =>
+    Effect.gen(function* () {
+      const removed = removedDependencies(row, drift.removed)
+      if (removed.length === 0) return { _tag: 'Continue', removed } satisfies DriftDecision
+      const repins = yield* repinsOnDrift(row.kind)
+
+      return { _tag: repins ? 'Repin' : 'Stop', removed } satisfies DriftDecision
+    })
+
+  /**
    * Keeps the claim's lease live while this process drives; stops once a newer claim superseded it. A beat that fails
    * (another process held SQLite's write lock past the busy timeout) is retried at the next one: ending here let the
    * lease lapse under a live drive, and the next recovery took the run from it.
@@ -1028,8 +1044,8 @@ const makeEngine = (options: {
         row.lease_until > (yield* Clock.currentTimeMillis)
       )
         return { _tag: 'Leased', owner: row.owner, until: row.lease_until } satisfies Advanced
-      // An explicit resume or retry fails before it changes anything when a plugin the run depends on is gone; one that
-      // only lost plugins it never called continues on the current plugins, as recovery does. Recovery cannot ask anyone: the
+      // A drifted pin goes through `driftDecision`, the same for every caller. An explicit resume or retry it stops fails
+      // before it changes anything; recovery cannot ask anyone: the
       // generation a stranded run pinned lives only in the process that started it, so after a restart onto a new build
       // (the same plugins, a changed operation surface) it continues on this process's plugins, and with a pinned plugin
       // gone it fails below, saying how to run it again. Reporting the drift alone left the run `running` with no driver
@@ -1038,13 +1054,12 @@ const makeEngine = (options: {
         request.event !== undefined && !request.rePin
           ? yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) }).pipe(
               Effect.as(Option.none<PlanDrift>()),
-              Effect.catchTag('PlanDrift', drifted =>
-                request.redrive === true || removedDependencies(row, drifted.removed).length === 0
-                  ? Effect.succeed(Option.some(drifted))
-                  : Effect.fail(drifted),
-              ),
+              Effect.catchTag('PlanDrift', drifted => Effect.succeed(Option.some(drifted))),
             )
           : Option.none<PlanDrift>()
+      const decision = Option.isSome(drift) ? Option.some(yield* driftDecision(row, drift.value)) : Option.none<DriftDecision>()
+      const lostDependencies = Option.isSome(decision) && decision.value._tag === 'Stop' ? decision.value.removed : []
+      if (lostDependencies.length > 0 && request.redrive !== true && Option.isSome(drift)) return yield* Effect.fail(drift.value)
       const rePin = request.rePin || Option.isSome(drift)
       const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: request.respectLease === true })
       if (Option.isNone(claimed)) return { _tag: 'Leased', owner: row.owner ?? 'unknown', until: row.lease_until ?? 0 } satisfies Advanced
@@ -1065,20 +1080,17 @@ const makeEngine = (options: {
           return advanced(summary(yielded))
         }
       }
-      // Only a removed plugin the run depends on stops it: turning off an unrelated one must not fail it.
-      const pluginsGone = Option.isSome(drift) ? removedDependencies(row, drift.value.removed) : []
-      const repinsItself = pluginsGone.length > 0 && (yield* repinsOnDrift(row.kind))
-      if (pluginsGone.length > 0 && !repinsItself) {
+      if (lostDependencies.length > 0) {
         if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
-        yield* cursor.transition({ type: 'fail', reason: pluginsGoneReason({ runId, removed: pluginsGone }) })
+        yield* cursor.transition({ type: 'fail', reason: pluginsGoneReason({ runId, removed: lostDependencies }) })
         const stopped = yield* load(runId)
         yield* afterSettled(stopped, epoch, pinOf(row))
         yield* settlePin(stopped)
         return { _tag: 'Capped', run: summary(stopped) } satisfies Advanced
       }
-      if (repinsItself)
+      if (Option.isSome(decision) && decision.value._tag === 'Repin')
         yield* Effect.logInfo(`run ${runId} re-pinned on this server's plugins: its kind ${row.kind} declares repinOnDrift`).pipe(
-          Effect.annotateLogs({ event: 'runs.recover.repinned', runId, kind: row.kind, removed: pluginsGone.join(', ') }),
+          Effect.annotateLogs({ event: 'runs.recover.repinned', runId, kind: row.kind, removed: decision.value.removed.join(', ') }),
         )
       else if (Option.isSome(drift)) yield* Effect.logInfo(`run ${runId} continues on this server's plugins: the generation it pinned is not loaded here`)
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the

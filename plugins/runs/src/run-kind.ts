@@ -66,10 +66,10 @@ export const runKind = <I, O, E>(definition: {
    */
   readonly ownerOnly?: boolean
   /**
-   * Recovery after a restart continues a stranded run of this kind on the current plugins even when a plugin it depends
-   * on is gone (its kind's plugin, or one its steps called), instead of failing it with the `runs retry --re-pin`
-   * command. A plugin it never called does not stop it either way. Declare it only for a kind whose body does not
-   * depend on the code it started on, such as a wait for an event the current plugins still deliver.
+   * Recovery after a restart, and an explicit resume or retry, continue a run of this kind on the current plugins even
+   * when a plugin it depends on is gone (its kind's plugin, or one its steps called), instead of failing it with the
+   * `runs retry --re-pin` command. A plugin it never called does not stop it either way. Declare it only for a kind
+   * whose body does not depend on the code it started on, such as a wait for an event the current plugins still deliver.
    */
   readonly repinOnDrift?: boolean
   /** Default run timeout; `runs.start { timeoutMillis }` overrides it. A run past it is cancelled. */
