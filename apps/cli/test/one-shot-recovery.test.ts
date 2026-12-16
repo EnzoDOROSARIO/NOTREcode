@@ -1,11 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { human } from '@notrecode/kernel-test/invocation'
 import { runKind, runsGet, runsStart } from '@notrecode/runs'
-import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Stdio, Stream, Terminal } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Stdio, Stream, SubscriptionRef, Terminal } from 'effect'
 import { stdioOutput } from '../src/output.ts'
 import { type CliRequirements, withCliRuntime } from '../src/runtime.ts'
+import { makeProjectRuntimes } from '../src/shared-server/projects.ts'
+import { makeSessionRegistry } from '../src/shared-server/sessions.ts'
 
 /** What `start.ts` provides a command, over a fresh home and project. */
 const environment = (dirs: { readonly home: string; readonly project: string }) =>
@@ -50,6 +54,45 @@ const live = (name: string, test: (dirs: { readonly home: string; readonly proje
     60_000,
   )
 
+const runId = 'one-shot-read-run'
+const state = (kernel: KernelShape) => Effect.map(kernel.invoke(runsGet, { runId }), run => run.state)
+
+/** A run kind that parks forever on `parkOn` (so it can strand `running`), or finishes at once when driven again. */
+const fixture = (parkOn?: Deferred.Deferred<void>) =>
+  definePlugin({
+    id: 'fixture-strand',
+    version: '1.0.0',
+    setup: Effect.succeed(
+      runKind({
+        kind: 'fixture.strand',
+        description: 'A real run that can strand before it returns.',
+        input: Schema.Struct({}),
+        output: Schema.String,
+        run: () => (parkOn === undefined ? Effect.succeed('recovered') : Deferred.succeed(parkOn, undefined).pipe(Effect.andThen(Effect.never))),
+      }),
+    ),
+  })
+
+/** Strands the run, then marks the home held by a live `notre serve` (this test process). */
+const strandBehindLiveServer = (dirs: { readonly home: string }) =>
+  Effect.gen(function* () {
+    const reached = yield* Deferred.make<void>()
+    yield* withCliRuntime(
+      ({ kernel }) =>
+        Effect.gen(function* () {
+          const driving = yield* Effect.forkChild(kernel.invoke(runsStart, { runId, kind: 'fixture.strand', input: {} }))
+          yield* Deferred.await(reached)
+          yield* Fiber.interrupt(driving)
+          assert.strictEqual(yield* state(kernel), 'running')
+        }),
+      { capabilities: ['ai-accounts'], pluginLoad: 'off', recoverRuns: false, plugins: [fixture(reached)] },
+    )
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(path.join(dirs.home, 'servers'), { recursive: true })
+    yield* fs.writeFileString(path.join(dirs.home, 'servers', 'serve.lock'), JSON.stringify({ pid: process.pid }))
+  })
+
 /**
  * A one-shot `notre` command boots the runs plugin with boot recovery on by default. Behind a live `notre serve` that
  * adopted every stranded run, that recovery claims the run, drives it in the query's own process, and dies with the
@@ -65,45 +108,46 @@ const surfaces = [
 describe.each(surfaces)('$name behind a live server', surface => {
   live('runs no boot recovery and leaves a stranded run to the server that holds the home', dirs =>
     Effect.gen(function* () {
-      const reached = yield* Deferred.make<void>()
-      const fixture = (park: boolean) =>
-        definePlugin({
-          id: 'fixture-strand',
-          version: '1.0.0',
-          setup: Effect.succeed(
-            runKind({
-              kind: 'fixture.strand',
-              description: 'A real run that can strand before it returns.',
-              input: Schema.Struct({}),
-              output: Schema.String,
-              run: () => (park ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never)) : Effect.succeed('recovered')),
-            }),
-          ),
-        })
-      const runId = 'one-shot-read-run'
-      const state = (kernel: KernelShape) => Effect.map(kernel.invoke(runsGet, { runId }), run => run.state)
-      yield* withCliRuntime(
-        ({ kernel }) =>
-          Effect.gen(function* () {
-            const driving = yield* Effect.forkChild(kernel.invoke(runsStart, { runId, kind: 'fixture.strand', input: {} }))
-            yield* Deferred.await(reached)
-            yield* Fiber.interrupt(driving)
-            assert.strictEqual(yield* state(kernel), 'running')
-          }),
-        { capabilities: ['ai-accounts'], pluginLoad: 'off', recoverRuns: false, plugins: [fixture(true)] },
-      )
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      yield* fs.makeDirectory(path.join(dirs.home, 'servers'), { recursive: true })
-      yield* fs.writeFileString(path.join(dirs.home, 'servers', 'serve.lock'), JSON.stringify({ pid: process.pid }))
+      yield* strandBehindLiveServer(dirs)
       yield* withCliRuntime(
         ({ kernel, runtime }) =>
           Effect.gen(function* () {
             assert.strictEqual(yield* state(kernel), 'running', 'this process adopted and drove the stranded run')
             assert.isTrue(Option.isNone(yield* runtime.recovery), 'this process ran boot recovery behind a live server')
           }),
-        { capabilities: ['ai-accounts'], pluginLoad: surface.pluginLoad, plugins: [fixture(false)] },
+        { capabilities: ['ai-accounts'], pluginLoad: surface.pluginLoad, plugins: [fixture()] },
       )
+    }),
+  )
+})
+
+/**
+ * The shared-server daemon boots each project's runtime with the installation's plugin config, but it is not `notre
+ * serve`: its kernel lacks serve's server-only built-ins (fleet). Recovering behind a live server, it would claim serve's
+ * stranded runs and fail each with "stopped at a restart: fleet@1.0.0 is no longer loaded", as `notre mcp serve` did
+ * (2026-12-16 11:11).
+ */
+describe('the shared-server daemon behind a live server', () => {
+  live('boots a project without recovering the runs of the home the server holds', dirs =>
+    Effect.gen(function* () {
+      yield* strandBehindLiveServer(dirs)
+      const runtimes = yield* makeProjectRuntimes({
+        pid: 4242,
+        build: 'test-build',
+        token: 'scratch-token',
+        maxProjects: 1,
+        projectIdleMs: 60_000,
+        graceMs: 1_000,
+        draining: yield* SubscriptionRef.make(false),
+        sessions: yield* makeSessionRegistry,
+        home: dirs.home,
+        scriptedModelFile: undefined,
+        drain: Effect.void,
+      })
+      const handle = yield* runtimes.acquire(dirs.project)
+      assert.isTrue(Option.isNone(yield* handle.runtime.recovery), 'the daemon ran boot recovery behind a live server')
+      assert.strictEqual(yield* state(handle.kernel).pipe(withInvocation(human('local', { scope: { project: dirs.project } }))), 'running')
+      yield* runtimes.release(handle)
     }),
   )
 })

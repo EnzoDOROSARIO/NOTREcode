@@ -1,4 +1,3 @@
-import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Notices } from '@notrecode/kernel/notices'
 import { type Plugin } from '@notrecode/kernel/plugin'
@@ -199,14 +198,9 @@ export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
   const keep = options.secrets === true ? keptForSecrets : []
   // A one-shot command behind a live server must not recover the server's runs: it would adopt them in a process that
   // is about to exit. A home no server holds keeps recovering, as before.
-  const liveServerHoldsHome = Effect.gen(function* () {
-    const home = yield* Effect.option(installationHome)
-    if (Option.isNone(home)) return false
-    const holder = yield* served.holder(home.value)
-    if (Option.isNone(holder)) return false
-    const host = yield* Host
-    return yield* host.isAlive(holder.value)
-  }).pipe(Effect.orElseSucceed(() => false))
+  const liveServerHoldsHome = Effect.flatMap(Effect.option(installationHome), home =>
+    Option.isSome(home) ? served.heldLive(home.value) : Effect.succeed(false),
+  )
   const coreOptions = {
     project,
     recoverRuns: !(yield* liveServerHoldsHome),
@@ -325,14 +319,9 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
   // (2026-12-15 11:47), and the `notre mcp serve` each Claude Code turn starts re-armed the server's warm-session wakes,
   // drove them beside the server's live turns and failed them when its turn ended (thread 77c9093f, 21:26).
   const takesOverServer = options.mode === 'server'
-  const liveServerHoldsHome = Effect.gen(function* () {
-    const home = yield* Effect.option(installationHome)
-    if (Option.isNone(home)) return false
-    const holder = yield* served.holder(home.value)
-    if (Option.isNone(holder)) return false
-    const host = yield* Host
-    return yield* host.isAlive(holder.value)
-  }).pipe(Effect.orElseSucceed(() => false))
+  const liveServerHoldsHome = Effect.flatMap(Effect.option(installationHome), home =>
+    Option.isSome(home) ? served.heldLive(home.value) : Effect.succeed(false),
+  )
   const recoversRuns = options.recoverRuns ?? (scopedRead ? false : takesOverServer ? true : !(yield* liveServerHoldsHome))
   const baseOptions = {
     project,

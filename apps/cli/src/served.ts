@@ -291,6 +291,18 @@ const holder = Effect.fn('served lock holder')(function* (home: string) {
   )
 })
 
+/**
+ * Whether a live `notre serve` holds `home`: its lock names a pid that still runs. Only that server recovers the home's
+ * runs; any other process that boots a kernel over it would adopt them on its own plugin set.
+ */
+const heldLive = (home: string) =>
+  Effect.gen(function* () {
+    const pid = yield* holder(home)
+    if (Option.isNone(pid)) return false
+    const host = yield* Host
+    return yield* host.isAlive(pid.value)
+  }).pipe(Effect.orElseSucceed(() => false))
+
 const lockFile = Effect.fn('lock file')(function* (home: string) {
   const path = yield* Path.Path
 
@@ -449,6 +461,7 @@ export const served = {
   whereRequestsWait,
   claim,
   holder,
+  heldLive,
   returnLock,
   reclaim,
 }

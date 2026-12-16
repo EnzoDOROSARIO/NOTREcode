@@ -23,6 +23,7 @@ import {
   Terminal,
 } from 'effect'
 import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
+import { served } from '../served.ts'
 import { loadScriptedModel } from '@notrecode/runtime/scripted'
 import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
 import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
@@ -302,6 +303,8 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
         project,
         pluginLoad: 'config',
         mode: 'local',
+        // The daemon is not `notre serve`: behind a live one it would adopt that server's runs on its own plugin set.
+        recoverRuns: !(yield* served.heldLive(options.home)),
         // The project's own kernel answers `shell.environment` per thread (the tools plugin reads the sessions this boot
         // provides below): the daemon serves many terminals at once.
         plugins: [plugin],
