@@ -155,3 +155,4 @@ Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-va
 1. Delegate independent, bounded parts to subagents when that improves coverage or speed. Give each a disjoint directory. Integrate and verify their results yourself.
 2. After an interruption, inspect the workspace and transcript before resuming. Re-dispatch only work that actually stopped, with non-overlapping scope.
 3. Agents often share one working copy. Never kill processes by pattern (`pkill -f`, `killall`): stop only the PIDs you started, and bind dev servers to an ephemeral port (`--port 0`).
+4. Delegate execution work with NOTREcode's `agent_delegate` on the `executor` agent (Flash), not Opus subagents; use a Claude subagent only when the task needs one.
