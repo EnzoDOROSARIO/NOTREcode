@@ -5,12 +5,15 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { migrate } from '@notrecode/storage'
 import { threadsPlugin } from '@notrecode/threads'
 import { type MessagePart, messagesList, messagesSend, threadsArchive, threadsCreate, threadsPurge, threadsRename } from '@notrecode/threads/contracts'
 import { Clock, Deferred, Duration, Effect, Fiber, FileSystem, Logger, Path, Ref, Schedule } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { sessionsEnable, sessionsImport, sessionsImportRecent, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
 import type { ImportTurn } from '../src/formats.ts'
 import { makeLanes, rankSessions, SessionFormats, sessionsPlugin } from '../src/index.ts'
+import { migrations as sessionsMigrations } from '../src/store.ts'
 import { claudeSubagentTranscript, claudeTranscript, codexRollout, dshSession, piSession, writeClaudeSession, writeFixtureHome } from './fixtures.ts'
 
 /** A turn's shape as a short string: role, then its parts with their call ids. */
@@ -530,5 +533,51 @@ describe('session archive', () => {
       assert.deepStrictEqual(yield* Ref.get(order), ['query', 'batch'])
       assert.isFalse(yield* lanes.indexing)
     }),
+  )
+
+  it.effect('drops a source the archive no longer knows on migration, so the source list still decodes', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'sessions-stale-source-' })
+      const home = path.join(root, 'home')
+      yield* fs.makeDirectory(home, { recursive: true })
+      const filename = path.join(root, 'notre.db')
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        // A database from an earlier version: the first two migrations, a source id this archive no longer knows, and its derived rows.
+        yield* migrate({ plugin: 'sessions', migrations: sessionsMigrations.slice(0, 2) })
+        yield* sql`CREATE VIRTUAL TABLE sessions_fts USING fts5(key UNINDEXED, seq UNINDEXED, text)`
+        yield* sql`INSERT INTO sessions_sources (source, enabled, last_indexed_at) VALUES ('oldapp', 1, 100), ('dsh', 1, 200)`
+        yield* sql`INSERT INTO sessions_index (key, source, path, fingerprint, title, cwd, started_at, updated_at, messages, indexed_at) VALUES
+          ('oldapp:t1', 'oldapp', 'oldapp:t1', 'f', 'Old thread', NULL, NULL, 1, 0, 1),
+          ('dsh:s1', 'dsh', '/tmp/s1.json', 'f', 'DSH session', NULL, NULL, 2, 3, 2)`
+        yield* sql`INSERT INTO sessions_chunks (key, seq, role, text) VALUES ('oldapp:t1', 1, 'user', 'old text'), ('dsh:s1', 1, 'user', 'kept text')`
+        yield* sql`INSERT INTO sessions_fts (key, seq, text) VALUES ('oldapp:t1', 1, 'old text'), ('dsh:s1', 1, 'kept text')`
+        yield* migrate({ plugin: 'sessions', migrations: sessionsMigrations })
+        const kernel = yield* makeKernelWithBus([threadsPlugin, sessionsPlugin({ home })])
+        const sources = yield* kernel.invoke(sessionsSources, {}).pipe(withInvocation(alice))
+        assert.notInclude(
+          sources.sources.map(source => source.source),
+          'oldapp',
+        )
+        assert.deepInclude(sources.sources.find(source => source.source === 'dsh') ?? {}, { enabled: true, sessions: 1 })
+        const indexed = yield* sql<{ key: string }>`SELECT key FROM sessions_index ORDER BY key`
+        assert.deepStrictEqual(
+          indexed.map(row => row.key),
+          ['dsh:s1'],
+        )
+        const chunks = yield* sql<{ key: string }>`SELECT DISTINCT key FROM sessions_chunks`
+        assert.deepStrictEqual(
+          chunks.map(row => row.key),
+          ['dsh:s1'],
+        )
+        const fts = yield* sql<{ key: string }>`SELECT DISTINCT key FROM sessions_fts`
+        assert.deepStrictEqual(
+          fts.map(row => row.key),
+          ['dsh:s1'],
+        )
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

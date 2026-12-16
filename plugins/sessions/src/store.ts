@@ -39,6 +39,24 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE TABLE sessions_imports (key TEXT PRIMARY KEY, thread TEXT NOT NULL, imported_at INTEGER NOT NULL)`),
     ),
   },
+  {
+    id: '003-sessions-known-sources',
+    // A database from an earlier version of the archive can hold a source id the current list no longer knows: decoding
+    // the source list failed on the unknown value. Derived rows of a source this archive no longer knows go.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.gen(function* () {
+          const unknown = sql`SELECT key FROM sessions_index WHERE source NOT IN ('claude', 'codex', 'opencode', 'pi', 'dsh', 'notrecode')`
+          yield* sql`DELETE FROM sessions_chunks WHERE key IN (${unknown})`
+          // The FTS table is created on setup after migrations: a fresh database has none to delete from yet.
+          const fts = yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions_fts' LIMIT 1`
+          if (fts.length > 0) yield* sql`DELETE FROM sessions_fts WHERE key IN (${unknown})`
+          yield* sql`DELETE FROM sessions_index WHERE source NOT IN ('claude', 'codex', 'opencode', 'pi', 'dsh', 'notrecode')`
+          yield* sql`DELETE FROM sessions_sources WHERE source NOT IN ('claude', 'codex', 'opencode', 'pi', 'dsh', 'notrecode')`
+        }),
+      ),
+    ),
+  },
 ]
 
 /** Longest text kept per message in the index: enough to find a session; `sessions.show` reads the whole raw file. */
