@@ -26,7 +26,7 @@
     "preflight": "node tooling/preflight/main.ts",
     "fmt": "oxfmt packages plugins apps verification poc tooling plans deploy README.md AGENTS.md --config .oxfmtrc.json",
     "fmt:check": "oxfmt --check packages plugins apps verification poc tooling plans deploy README.md AGENTS.md --config .oxfmtrc.json",
-    "test": "vitest run --project unit --project system",
+    "test": "node tooling/test-select/main.ts --run --budget 120",
     "test:unit": "vitest run --project unit",
     "test:system": "vitest run --project system",
     "test:record": "vitest run --project unit --experimental.recordDependencies",

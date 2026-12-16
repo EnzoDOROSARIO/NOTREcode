@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
 import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
+import { FullRunGuard } from './tooling/vitest/full-run-guard.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
@@ -61,6 +62,8 @@ process.env['NOTRECODE_ACCEPTANCE_RUN'] = acceptanceRun
  * it) records `unavailable` rather than an invented zero.
  */
 const failureLoadReport = process.env['NOTRECODE_TEST_LOAD_REPORT'] === '0' ? [] : [new FailureLoadReporter()]
+
+FullRunGuard.assertAllowed({ argv: process.argv, ci: Boolean(process.env['CI']) })
 
 export default defineConfig({
   // Vitest's results cache and the per-test-file record `tooling/test-select` answers from live here. Inside
