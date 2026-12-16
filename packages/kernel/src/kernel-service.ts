@@ -139,6 +139,14 @@ export interface KernelShape {
 
 export class Kernel extends Context.Service<Kernel, KernelShape>()('notrecode/Kernel') {}
 
+/**
+ * Called with the plan of every call this fiber makes, nested calls included, before it runs. The runs engine sets it
+ * while it drives a body, to learn which plugins the run depends on. Unset (the default), a call pays one context read.
+ */
+export const PlanObserver = Context.Reference<((plan: PlanExplanation) => void) | undefined>('notrecode/PlanObserver', {
+  defaultValue: () => undefined,
+})
+
 export class KernelNotReady extends Schema.TaggedError<KernelNotReady>()('KernelNotReady', { message: Schema.String, hint: Schema.String }) {}
 
 export interface KernelHandleShape {

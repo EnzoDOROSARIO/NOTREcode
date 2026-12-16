@@ -1,8 +1,9 @@
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { type InvokeError, OperationDenied, type PlanDrift } from '@notrecode/kernel/errors'
+import type { PlanExplanation } from '@notrecode/kernel/explain'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef, PlanObserver } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Deferred, Duration, Effect, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
@@ -102,6 +103,34 @@ type SummaryFields = { -readonly [Key in keyof RunSummary]: RunSummary[Key] }
 type StartInput = { -readonly [Key in keyof typeof runsStart.input.Type]: (typeof runsStart.input.Type)[Key] }
 
 const pinOf = (row: RunRow): PinRef => ({ identity: row.pin_identity, plugins: row.pin_plugins })
+
+/**
+ * The plugins a plan runs on. Observers sit off the result path, and a pinned call is admitted by the current
+ * generation's guards, so neither makes a run depend on the plugin that contributed it.
+ */
+const pluginsOf = (plan: PlanExplanation) => plan.steps.filter(step => step.phase !== 'observe' && step.phase !== 'admit').map(step => step.plugin)
+
+/** `sessions@0.1.0` → `sessions`: a pin names plugins with their version, a run's dependencies by id. */
+const pluginIdOf = (key: string) => {
+  const at = key.lastIndexOf('@')
+  return at > 0 ? key.slice(0, at) : key
+}
+
+/** The removed plugins a run depends on; every one of them when the run never recorded its dependencies. */
+const removedDependencies = (row: RunRow, removed: ReadonlyArray<string>) => {
+  const dependsOn = row.depends_on
+  if (dependsOn === null) return removed
+  return removed.filter(key => dependsOn.includes(pluginIdOf(key)))
+}
+
+/** What a new run of `kind` depends on before it drives: the plugins its body's plan runs on. Null when unknown. */
+const kindDependencies = (kernel: KernelShape, kind: string) =>
+  Effect.flatMap(Effect.service(CurrentInvocation), invocation =>
+    kernel.explain(runsBody, invocation, { runId: '', kind, input: null }).pipe(
+      Effect.map(plan => [...new Set(pluginsOf(plan))].sort()),
+      Effect.orElseSucceed(() => null),
+    ),
+  )
 
 /** The agent fields a turn run's input carries; a run of any other kind decodes to none. */
 const decodeTurnAgent = Schema.decodeUnknownOption(
@@ -675,6 +704,33 @@ const makeEngine = (options: {
     return { view, transition, drain, scope }
   }
 
+  /**
+   * Collects the plugins a forward drive calls into, and stores them before each activity commits, so every committed
+   * step's plugins are on the row by the time recovery reads it. A run that never recorded any (from before the column)
+   * keeps none: what its earlier steps called is unknown, so recovery keeps counting every plugin it pinned.
+   */
+  const trackDependencies = (row: RunRow) => {
+    if (row.depends_on === null) return undefined
+    const plugins = new Set(row.depends_on)
+    let stored = plugins.size
+    return {
+      observe: (plan: PlanExplanation) => {
+        for (const plugin of pluginsOf(plan)) plugins.add(plugin)
+      },
+      record: Effect.suspend(() => {
+        const size = plugins.size
+        if (size === stored) return Effect.void
+        return journal.recordDependencies({ runId: row.run_id, plugins: [...plugins].sort() }).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              stored = size
+            }),
+          ),
+        )
+      }),
+    }
+  }
+
   /** Runs on the run's pin (the kernel refused with PlanDrift otherwise); every nested call inherits the pin. */
   const drive = (input: typeof runsDrive.input.Type) =>
     Effect.gen(function* () {
@@ -683,8 +739,19 @@ const makeEngine = (options: {
       const cursor = makeCursor(row, input.epoch, kernel)
       if (input.mode === 'compensate') return yield* runCompensations(row, input.epoch, cursor)
       const fail = (reason: string) => Effect.as(cursor.transition({ type: 'fail', reason }), Option.none<typeof Schema.Json.Type>())
+      const dependencies = trackDependencies(row)
+      const scope = cursor.scope()
+      const tracked: RunScopeShape =
+        dependencies === undefined
+          ? scope
+          : {
+              ...scope,
+              commit: (name, idempotencyKey, result, compensable) =>
+                Effect.andThen(dependencies.record, scope.commit(name, idempotencyKey, result, compensable)),
+            }
       const body = kernel.invoke(runsBody, { runId: row.run_id, kind: row.kind, input: row.input }).pipe(
-        Effect.provideService(CurrentRunScope, cursor.scope()),
+        Effect.provideService(CurrentRunScope, tracked),
+        Effect.provideService(PlanObserver, dependencies?.observe),
         Effect.map(Option.some),
         Effect.catchTags({
           RunSuspended: () => Effect.succeedNone,
@@ -696,6 +763,11 @@ const makeEngine = (options: {
           InvalidInput: error => fail(`${error._tag}: ${error.message}`),
         }),
         Effect.map(result => ({ _tag: 'Body' as const, result })),
+        Effect.ensuring(
+          dependencies === undefined
+            ? Effect.void
+            : Effect.catch(dependencies.record, error => Effect.logWarning(`run ${row.run_id} could not record the plugins it depends on`, error)),
+        ),
       )
       // A hung activity without a timeout of its own still ends: the race interrupts the body at the deadline.
       const deadline = row.deadline_at
@@ -863,6 +935,7 @@ const makeEngine = (options: {
               parentRunId: spec.parent.run_id,
               timeoutMillis,
               project: spec.parent.project,
+              dependsOn: yield* kindDependencies(kernel, spec.kind),
             })
             if (created) yield* journal.appendEvent(spec.childRunId, lifecycleEvent(initial.view))
             if (created) yield* recordStart(spec.childRunId)
@@ -987,7 +1060,8 @@ const makeEngine = (options: {
           return advanced(summary(yielded))
         }
       }
-      const pluginsGone = Option.isSome(drift) && drift.value.removed.length > 0 ? drift.value.removed : []
+      // Only a removed plugin the run depends on stops it: turning off an unrelated one must not fail it.
+      const pluginsGone = Option.isSome(drift) ? removedDependencies(row, drift.value.removed) : []
       const repinsItself = pluginsGone.length > 0 && (yield* repinsOnDrift(row.kind))
       if (pluginsGone.length > 0 && !repinsItself) {
         if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
@@ -1727,6 +1801,7 @@ const makeEngine = (options: {
             timeoutMillis,
             project,
             exclusiveKey: input.exclusiveKey,
+            dependsOn: yield* kindDependencies(kernel, input.kind),
           }
           if (input.parentRunId !== undefined) spec.parentRunId = input.parentRunId
           const created = yield* journal.createRun(spec)

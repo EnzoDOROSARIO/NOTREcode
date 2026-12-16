@@ -19,6 +19,7 @@ import {
   type EncodedStream,
   type KernelShape,
   type PinRef,
+  PlanObserver,
   type ReloadOptions,
 } from './kernel-service.ts'
 import { CurrentPin } from './pin.ts'
@@ -658,8 +659,14 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
   const idempotency = makeIdempotency(Option.getOrElse(yield* Effect.serviceOption(IdempotencyStore), makeMemoryIdempotencyStore))
   const kernel: KernelShape = {
     invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: InvokeOptions): Effect.Effect<O, E | InvokeError> => {
-      const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
+      const execute = (
+        generation: Generation,
+        plan: CompiledPlan | ResolutionError,
+        pin: PinRef | undefined,
+        context: Context.Context<never>,
+      ): Effect.Effect<O, E | InvokeError> => {
         if (plan instanceof ResolutionError) return Effect.fail(plan)
+        Context.get(context, PlanObserver)?.(plan.explanation)
         const run: Effect.Effect<O, E | InvokeError, Kernel> = erase(plan.run(input))
         const provided = run.pipe(Effect.provideService(Kernel, kernel))
         return Effect.suspend(() => {
@@ -683,12 +690,12 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
         const pin = options?.pin ?? Context.get(context, CurrentPin)
         if (pin === undefined) {
           const plan = current.invariant.get(`${operation.id}##`)
-          if (plan) return execute(current, plan, undefined)
+          if (plan) return execute(current, plan, undefined, context)
         }
         const generation = generationFor(pin)
         if (generation instanceof PlanDrift) return Effect.fail(generation)
         if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
-        return execute(generation, resolve(generation, operation, Context.get(context, CurrentInvocation), input), pin)
+        return execute(generation, resolve(generation, operation, Context.get(context, CurrentInvocation), input), pin, context)
       })
       const key = operation.idempotencyKey?.(input)
       if (key === undefined) return dispatched
@@ -711,6 +718,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
             if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
             const plan = resolve(generation, operation, Context.get(context, CurrentInvocation), input)
             if (plan instanceof ResolutionError) return Effect.fail(plan)
+            Context.get(context, PlanObserver)?.(plan.explanation)
             const stream: Stream.Stream<O, E | InvokeError, Kernel> = erase(plan.run(input))
             const provided = stream.pipe(Stream.provideService(Kernel, kernel))
             const pinned = pin === undefined ? provided : Stream.provideService(provided, CurrentPin, pin)

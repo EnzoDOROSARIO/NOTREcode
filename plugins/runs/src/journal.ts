@@ -147,6 +147,12 @@ export const migrations: ReadonlyArray<Migration> = [
       'ALTER TABLE runs ADD COLUMN redrive_point INTEGER NOT NULL DEFAULT 0',
     ),
   },
+  {
+    // The plugin ids a run's drives called into; null for a run that has not recorded them, which recovery treats as
+    // depending on every plugin it pinned.
+    id: '012-run-dependencies',
+    run: statements('ALTER TABLE runs ADD COLUMN depends_on TEXT'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -180,6 +186,11 @@ const RunRow = Schema.Struct({
   redrive_point: Schema.Number,
   /** At most one queued or running run per key (`runs.start { exclusiveKey }`); null for most runs. */
   exclusive_key: Schema.NullOr(Schema.String),
+  /**
+   * The plugin ids whose contributions the run's drives ran (its kind's body, and every call its steps made). Null:
+   * not recorded, so a removed plugin it pinned counts as one it depends on.
+   */
+  depends_on: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.String))),
 })
 export type RunRow = typeof RunRow.Type
 
@@ -264,6 +275,8 @@ export interface NewRun {
   readonly timeoutMillis?: number | undefined
   /** At most one live run per key; the insert is ignored while another holds it. */
   readonly exclusiveKey?: string | undefined
+  /** The plugin ids the run depends on from the start (its kind's body); null or absent when unknown. */
+  readonly dependsOn?: ReadonlyArray<string> | null | undefined
 }
 
 export interface Snapshot {
@@ -336,9 +349,10 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
           const input = yield* encodeJson(run.input)
           const timeoutMillis = run.timeoutMillis ?? null
           const deadlineAt = run.timeoutMillis === undefined ? null : at + run.timeoutMillis
+          const dependsOn = run.dependsOn === undefined || run.dependsOn === null ? null : JSON.stringify(run.dependsOn)
           const rows =
-            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null})
+            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn})
               RETURNING run_id`
 
           return rows.length > 0
@@ -532,6 +546,10 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
               WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`,
         ),
       ).pipe(Effect.flatMap(fenced(options.runId, options.epoch))),
+
+    /** Unfenced: a superseded drive adding plugins only widens what recovery treats as a dependency. */
+    recordDependencies: (options: { readonly runId: string; readonly plugins: ReadonlyArray<string> }) =>
+      query('recordDependencies')(sql`UPDATE runs SET depends_on = ${JSON.stringify(options.plugins)} WHERE run_id = ${options.runId}`.pipe(Effect.asVoid)),
 
     findActivity: (runId: string, name: string) =>
       query('findActivity')(

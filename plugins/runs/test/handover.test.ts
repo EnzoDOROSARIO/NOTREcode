@@ -338,3 +338,175 @@ describe('runs.handover: a draining server hands its runs over at the next step'
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
+
+const fixtureStamp = defineOperation({
+  id: 'fixture.stamp',
+  kind: 'mutation',
+  description: 'Stamps nothing; a step of fixture.owned calls it. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+})
+
+/** Plugin R: owns the operation one of the run's steps calls. */
+const stampPlugin = definePlugin({
+  id: 'stamp',
+  version: '1.0.0',
+  operations: [fixtureStamp],
+  setup: Effect.succeed([contribute(fixtureStamp).impl({ name: 'stamp', run: () => Effect.succeed({}) })]),
+})
+
+/** Plugin P: registers kind `fixture.owned`, which stamps once, then appends its lines. */
+const ownerPlugin = definePlugin({
+  id: 'owner',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'fixture.owned',
+      description: 'Stamps, then appends lines to a file.',
+      input: LinesInput,
+      output: Schema.Struct({}),
+      startOperation: null,
+      run: input =>
+        Effect.andThen(
+          activity('stamp', () => invoke(fixtureStamp, {}), { output: Schema.Struct({}) }),
+          Effect.forEach(
+            input.lines,
+            line =>
+              activity(`line:${line}`, ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line, idempotencyKey }), {
+                output: Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.String }),
+              }),
+            { discard: true },
+          ),
+        ).pipe(Effect.as({})),
+    }),
+  ),
+})
+
+/** Plugin Q: loaded beside the run, and nothing the run does calls it. */
+const unrelatedPlugin = definePlugin({
+  id: 'unrelated',
+  version: '1.0.0',
+  operations: [
+    defineOperation({ id: 'unrelated.ping', kind: 'query', description: 'Answers nothing. Read-only.', input: Schema.Struct({}), output: Schema.Struct({}) }),
+  ],
+  setup: Effect.succeed([]),
+})
+
+/**
+ * 2026-12-16: turning the builtin `sessions` plugin off failed 13 runs at the next handover, although none of them called
+ * it: recovery failed a run on any plugin it pinned that was gone. Only the plugins a run depends on count now.
+ */
+describe('runs.recover: a removed plugin fails only the runs that depend on it', () => {
+  /** Starts a `fixture.owned` run on `plugins` with the gate, and hands it over at line B. */
+  const handedOver = (plugins: ReadonlyArray<Plugin<never>>) =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin, ...plugins],
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(
+              session.kernel.invoke(runsStart, { kind: 'fixture.owned', input: { path: file, lines: ['A', 'B', 'C'] }, runId: 'run-1' }),
+            )
+            yield* held.reached
+            yield* session.kernel.invoke(runsHandover, {})
+            yield* held.release
+            assert.strictEqual((yield* Fiber.join(started)).state, 'running')
+          }),
+      })
+
+      return { db, file, gate: held.plugin }
+    })
+
+  it.live('a run continues when a pinned plugin it never called is removed', () =>
+    Effect.gen(function* () {
+      const { db, file, gate: held } = yield* handedOver([ownerPlugin, stampPlugin, unrelatedPlugin])
+      yield* restart({
+        db,
+        plugins: [held, ownerPlugin, stampPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const report = yield* session.kernel.invoke(runsRecover, {})
+            assert.deepStrictEqual(report.failed, [])
+            assert.deepStrictEqual(
+              report.resumed.map(run => [run.runId, run.state]),
+              [['run-1', 'completed']],
+            )
+            assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'])
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a run fails with the re-pin command when the plugin that registers its kind is removed', () =>
+    Effect.gen(function* () {
+      const { db, file, gate: held } = yield* handedOver([ownerPlugin, stampPlugin, unrelatedPlugin])
+      yield* restart({
+        db,
+        plugins: [held, stampPlugin, unrelatedPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const report = yield* session.kernel.invoke(runsRecover, {})
+            assert.deepStrictEqual(
+              report.failed.map(failure => failure.runId),
+              ['run-1'],
+            )
+            const run = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            assert.strictEqual(run.state, 'failed')
+            assert.include(run.reason ?? '', 'owner@1.0.0')
+            assert.include(run.reason ?? '', 'notre runs retry run-1 --re-pin')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B'])
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a run fails with the re-pin command when the plugin a journaled step called is removed', () =>
+    Effect.gen(function* () {
+      const { db, file, gate: held } = yield* handedOver([ownerPlugin, stampPlugin, unrelatedPlugin])
+      yield* restart({
+        db,
+        plugins: [held, ownerPlugin, unrelatedPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const report = yield* session.kernel.invoke(runsRecover, {})
+            assert.deepStrictEqual(
+              report.failed.map(failure => failure.runId),
+              ['run-1'],
+            )
+            const run = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            assert.strictEqual(run.state, 'failed')
+            assert.include(run.reason ?? '', 'stamp@1.0.0')
+            assert.notInclude(run.reason ?? '', 'unrelated@1.0.0')
+            assert.include(run.reason ?? '', 'notre runs retry run-1 --re-pin')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B'])
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a run from before dependencies were recorded still fails on any pinned plugin removed', () =>
+    Effect.gen(function* () {
+      const { db, file, gate: held } = yield* handedOver([ownerPlugin, stampPlugin, unrelatedPlugin])
+      const sql = SqlClient.SqlClient.pipe(Effect.provideContext(yield* Layer.build(SqlitePlatform.node({ filename: db }))))
+      yield* Effect.flatMap(sql, client => client`UPDATE runs SET depends_on = NULL WHERE run_id = 'run-1'`)
+      yield* restart({
+        db,
+        plugins: [held, ownerPlugin, stampPlugin],
+        use: session =>
+          Effect.gen(function* () {
+            const report = yield* session.kernel.invoke(runsRecover, {})
+            assert.deepStrictEqual(
+              report.failed.map(failure => failure.runId),
+              ['run-1'],
+            )
+            const run = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            assert.include(run.reason ?? '', 'unrelated@1.0.0')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B'])
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
