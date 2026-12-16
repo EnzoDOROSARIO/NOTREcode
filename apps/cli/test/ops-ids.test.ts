@@ -125,6 +125,7 @@ context.compact
 decisions.recent
 delegation.activity
 delegation.callSubagents
+delegation.childCounts
 delegation.report
 delegation.running
 delegation.settled
@@ -201,6 +202,7 @@ inbox.markSeen
 inbox.markUnread
 inbox.readCommitted
 inbox.snooze
+inbox.threadCounts
 inbox.unarchive
 inbox.watch
 installation.fetchUpdates
