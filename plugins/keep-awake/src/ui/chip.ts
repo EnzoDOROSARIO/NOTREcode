@@ -192,7 +192,8 @@ export const KeepAwakeChipNoDeps = KeepAwakeChipDef.make({
       const row = rowsOf($.model).find(candidate => candidate.key === value)
       return row === undefined ? closed : closed.emit(panelOf(row))
     },
-    Refreshed: $ => $.run(LoadStatus.make({ withTitles: $.model.open })),
+    // The titles are read when the menu opens and whenever its rows have none yet: a lifecycle refresh keeps the ones it has.
+    Refreshed: $ => $.run(LoadStatus.make({ withTitles: $.model.open && $.model.titles.length === 0 })),
   },
   subscriptions: () => [
     // The runs the page already watches: their lifecycle events are exactly when a hold starts or ends.
