@@ -232,6 +232,7 @@ const buildGeneration = Effect.fn('generation build')(function* (
   plugins: ReadonlyArray<Plugin<unknown>>,
   previous: GenerationInfo | undefined,
   settings: BuildSettings,
+  opened: Array<Scope.Closeable>,
 ) {
   const diagnostics: Array<string> = []
   // The issuer goes only to the setups of plugins the composition root trusts; an id loaded twice gets it in neither,
@@ -280,6 +281,7 @@ const buildGeneration = Effect.fn('generation build')(function* (
       plugin =>
         Effect.gen(function* () {
           const scope = yield* Scope.make()
+          opened.push(scope)
           const exit = yield* BootTrace.phase('plugin setup', Effect.exit(runSetup(plugin, scope)), plugin.id)
 
           return { plugin, scope, exit }
@@ -444,12 +446,23 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
   // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
   const reloadLock = yield* Semaphore.make(1)
   let nextId = 1
+  /**
+   * A build that does not finish (interrupted by a closing scope, or a defect) closes every setup scope it opened: a
+   * setup's forked fibers and timers would otherwise outlive it and keep the process alive.
+   */
   const build = (next: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, activated: Deferred.Deferred<KernelShape>) => {
     const id = nextId++
-    return buildGeneration(id, next, previous, {
-      ...settings,
-      services: Context.add(Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated) }), SetupGeneration, id),
-    })
+    const opened: Array<Scope.Closeable> = []
+    return buildGeneration(
+      id,
+      next,
+      previous,
+      {
+        ...settings,
+        services: Context.add(Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated) }), SetupGeneration, id),
+      },
+      opened,
+    ).pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : Effect.forEach(opened, scope => Scope.close(scope, Exit.void), { discard: true }))))
   }
   const first = yield* build(plugins, undefined, ready)
   if (first.errors.length > 0) {

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { contribute } from '../src/contribution.ts'
 import { makeKernel } from '../src/kernel.ts'
 import { KernelHandle, type KernelShape } from '../src/kernel-service.ts'
@@ -60,6 +60,43 @@ describe('refresh', () => {
         assert.include(now, threadsList.id)
         assert.include(now, 'remote.c')
         assert.notInclude(now, 'remote.a')
+      }),
+    ),
+  )
+
+  it.live('an interrupted rebuild closes the scopes of the setups it already ran, so nothing they started outlives it', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const setups = { holder: 0, blocker: 0 }
+        const closed: Array<number> = []
+        const holderReady = yield* Deferred.make<void>()
+        const holder = definePlugin({
+          id: 'holder',
+          version: '1.0.0',
+          setup: Effect.gen(function* () {
+            setups.holder += 1
+            const setup = setups.holder
+            yield* Effect.addFinalizer(() => Effect.sync(() => closed.push(setup)))
+            if (setup === 2) yield* Deferred.succeed(holderReady, undefined)
+
+            return []
+          }),
+        })
+        const blocker = definePlugin({
+          id: 'blocker',
+          version: '1.0.0',
+          setup: Effect.gen(function* () {
+            setups.blocker += 1
+            if (setups.blocker === 2) yield* Effect.never
+
+            return []
+          }),
+        })
+        const kernel = yield* makeKernel([holder, blocker])
+        const rebuild = yield* Effect.forkChild(kernel.refresh())
+        yield* Deferred.await(holderReady)
+        yield* Fiber.interrupt(rebuild)
+        assert.deepStrictEqual(closed, [2], 'the half-built generation closed; the serving one stays open')
       }),
     ),
   )
