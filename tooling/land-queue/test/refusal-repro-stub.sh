@@ -17,7 +17,7 @@ git init -q -b main "$T/work" && cd "$T/work" || exit 1
 mkdir -p apps/web/test && echo base >apps/web/test/a.test.ts && git add -A && git commit -qm base \
   && git remote add origin "$T/origin.git" && git push -q origin main
 base=$(git rev-parse HEAD)
-bash "$(dirname "$LG")/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$T/work" --wt "$T/x/wt" --main-wt "$T/x/main" \
+node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$T/work" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$T/gates" --gate-logs "$T/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf

@@ -18,19 +18,19 @@
 # reds.txt is written only once every shard has a summary. One run at a time; a main already checked is skipped unless
 # MAIN_SYSTEM_FORCE=1.
 #
-# Locations come from landq.conf (LANDQ_CONFIG; tooling/land-queue/setup-lander.sh --queue): fleet, repo, every `host`
+# Locations come from landq.conf (LANDQ_CONFIG; tooling/land-queue/setup-lander.ts --queue): fleet, repo, every `host`
 # line with a config= (a when=unreachable host is no lander), main_check_leads, main_check_notify, and the optional
 # main_system_workers (a test-workers.json for test:remote; else NOTRECODE_TEST_REMOTE_WORKERS from the environment).
 set -uo pipefail
 CONF=${LANDQ_CONFIG:-}
 fail() { echo "main-system: $1; known reds NOT refreshed. $2"; exit 78; }
-[ -f "$CONF" ] || fail "no landq.conf (LANDQ_CONFIG='$CONF')" "Write it with tooling/land-queue/setup-lander.sh --queue."
+[ -f "$CONF" ] || fail "no landq.conf (LANDQ_CONFIG='$CONF')" "Write it with node tooling/land-queue/setup-lander.ts --queue."
 conf_fleet="" conf_repo="" conf_main_check_leads="" conf_main_check_notify="" conf_main_system_workers=""
 while IFS= read -r line || [ -n "$line" ]; do
   case $line in fleet=* | repo=* | main_check_leads=* | main_check_notify=* | main_system_workers=*) eval "conf_$line" ;; esac
 done <"$CONF"
 FLEET=$conf_fleet R=$conf_repo LEADS=$conf_main_check_leads NOTIFY=$conf_main_check_notify WORKERS=$conf_main_system_workers
-SETUP="tooling/land-queue/setup-lander.sh --queue --config $CONF"
+SETUP="node tooling/land-queue/setup-lander.ts --queue --config $CONF"
 [ -d "$FLEET" ] || fail "no fleet folder ($CONF fleet=)" "Rewrite it: $SETUP --fleet <dir> …"
 git --git-dir="$R" rev-parse --git-dir >/dev/null 2>&1 || fail "repo '$R' is not a git dir ($CONF repo=)" "Rewrite it: $SETUP --repo <bare repo>"
 [ -z "$WORKERS" ] || [ -f "$WORKERS" ] || fail "main_system_workers '$WORKERS' is not a file" "Point it at a test-workers.json (tooling/test-remote/README.md)."

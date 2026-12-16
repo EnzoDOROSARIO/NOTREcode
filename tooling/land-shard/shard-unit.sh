@@ -36,7 +36,7 @@ TAG=lander; RECORD=0
 while [ $# -gt 0 ]; do case $1 in --tag) TAG=${2:?}; shift 2 ;; --record) RECORD=1; shift ;; *) echo "shard-unit: unknown $1" >&2; exit 64 ;; esac; done
 TRACE=0; [ "$RECORD" = 1 ] && TRACE=${SHARD_TRACE:-1}
 READS=node_modules/.vitest/reads
-# Locations come from the environment or the host's lander.conf (LANDER_CONFIG, written by setup-lander.sh); nothing is
+# Locations come from the environment or the host's lander.conf (LANDER_CONFIG, written by setup-lander.ts); nothing is
 # derived from a home directory. SHARD_HOSTS_FILE (LANDER_SHARD_HOSTS) and SHARD_DURATIONS (LANDER_TEST_MAP/results.json)
 # are required; SHARD_REMOTE_ROOT (LANDER_SHARD_REMOTE_ROOT, the folder on a remote host that takes the tree, relative to
 # its login directory or absolute) is required once a host is remote. SHARD_REMOTE_PATH is prepended to PATH there (else
@@ -55,7 +55,7 @@ REMOTE_TMP=${SHARD_REMOTE_TMP:-${LANDER_SHARD_REMOTE_TMP:-}}
 [ -n "$CONFIG_WHY" ] || [ -n "$DUR" ] || CONFIG_WHY="no SHARD_DURATIONS (LANDER_TEST_MAP)"
 [ -n "$CONFIG_WHY" ] || [ -n "$REMOTE_ROOT" ] || ! awk '$1 !~ /^#/ && NF && $2 != "local" {f=1} END{exit !f}' "$HOSTS_FILE" \
   || CONFIG_WHY="$HOSTS_FILE lists a remote host but there is no SHARD_REMOTE_ROOT (LANDER_SHARD_REMOTE_ROOT)"
-[ -z "$CONFIG_WHY" ] || CONFIG_WHY="missing config: $CONFIG_WHY; write this host's lander.conf with tooling/land-queue/setup-lander.sh and pass LANDER_CONFIG=<path>"
+[ -z "$CONFIG_WHY" ] || CONFIG_WHY="missing config: $CONFIG_WHY; write this host's lander.conf with node tooling/land-queue/setup-lander.ts and pass LANDER_CONFIG=<path>"
 TIMEOUT=${SHARD_TIMEOUT:-1500}
 MIN_CAP=${SHARD_MIN_CAPACITY:-8}
 CHUNK_SECONDS=${SHARD_CHUNK_SECONDS:-20}

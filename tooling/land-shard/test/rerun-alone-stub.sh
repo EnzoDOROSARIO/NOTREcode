@@ -86,7 +86,7 @@ host wsl-box wsl-box@wsl-box 2; host build-box me@build-box 1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare "$S/origin.git"; git init -q -b main "$S/w" && cd "$S/w" || exit 1
 touch a.test.ts b.test.ts && git add -A && git commit -qm base && git remote add origin "$S/origin.git" && git push -q origin main && git fetch -q origin
-bash "$(dirname "$LG")/setup-lander.sh" --config "$S/lander.conf" --clone "$S/w" --wt "$S/w" --main-wt "$S/main" --gates "$S/g" \
+node "$(dirname "$LG")/setup-lander.ts" --config "$S/lander.conf" --clone "$S/w" --wt "$S/w" --main-wt "$S/main" --gates "$S/g" \
   --gate-logs "$S/logs" --test-map "$S/map" --known-reds "$S/home/fleet/known-reds.txt" --flakes "$S/home/fleet/flakes.txt" \
   --gates-file "$S/gates.jsonl" --shard-hosts "$S/hosts.tsv" --shard-remote-root fleet/ci >/dev/null
 export LANDER_CONFIG=$S/lander.conf
@@ -104,13 +104,13 @@ out=$(triage_run $'local a.test.ts\nlocal b.test.ts\nbuild-box b.test.ts\nemi b.
 check "a test red on both rerun hosts keeps the gate red" 'echo "$out" | grep -qx "RC=1"'
 check "only that test is new red" '[ "$(cat "$S/g/tests.new")" = "b.test.ts > it works" ]'
 check "the refusal can name both rerun hosts" 'echo "$out" | grep -qx "WHERE=build-box,wsl-box"'
-# Without a config, both helpers stop as a host failure that names setup-lander.sh, never a guessed home folder.
+# Without a config, both helpers stop as a host failure that names setup-lander.ts, never a guessed home folder.
 out=$(env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$RA" "$S/tree" "$S/r9.log" a.test.ts); rc=$?
-check "rerun-alone without a hosts file: rc 75, names setup-lander.sh" '[ $rc = 75 ] && echo "$out" | grep -q "RERAN none (missing config: .*setup-lander.sh"'
+check "rerun-alone without a hosts file: rc 75, names setup-lander.ts" '[ $rc = 75 ] && echo "$out" | grep -q "RERAN none (missing config: .*setup-lander.ts"'
 out=$(env -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$RA" "$S/tree" "$S/r10.log" a.test.ts); rc=$?
 check "rerun-alone with a remote host and no remote root: rc 75" '[ $rc = 75 ] && echo "$out" | grep -q "no SHARD_REMOTE_ROOT"'
 env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$HERE/shard-unit.sh" "$S/tree" "$S/su" >/dev/null 2>&1; rc=$?
-check "shard-unit without a config: rc 75 and the note names setup-lander.sh" '[ $rc = 75 ] && grep -q "missing config: no SHARD_HOSTS_FILE.*setup-lander.sh" "$S/su/shards.note"'
+check "shard-unit without a config: rc 75 and the note names setup-lander.ts" '[ $rc = 75 ] && grep -q "missing config: no SHARD_HOSTS_FILE.*setup-lander.ts" "$S/su/shards.note"'
 [ "${STUB_DEBUG:-0}" = 1 ] && echo "$out"
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

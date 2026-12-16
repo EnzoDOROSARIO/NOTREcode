@@ -78,7 +78,7 @@ verdict or sat in its own wait.
    `$LANDQ_DIR/state/`: it pulls them after every batch and pushes the mirror to a failover host before its first batch,
    so a new lander starts from the last good test map. A host missing that state is healed from the mirror instead of
    blocking; one missing the clone or node+pnpm is skipped with the repair command named, and
-   `setup-lander.sh` writes the config that names its layout (see Configuration). A lander.conf without `LANDER_CACHE_ENV`
+   `setup-lander.ts` writes the config that names its layout (see Configuration). A lander.conf without `LANDER_CACHE_ENV`
    gates uncached (correct, slower); the cache file is never copied. A gate asks that cache, before it sizes anything, which
    files still need a run (`node tooling/cache/main.ts vitest --plan`): an unchanged test file is served by its own closure,
    and only what moved is sharded (2026-12-08: 270 of 286 gates had 0 cache hits before this).
@@ -128,16 +128,16 @@ re-gates once. `test/capture-conflict-stub.sh` and `test/retake-main.system.test
 
 ## Configuration
 
-Nothing is derived from a home directory: every location comes from two files `setup-lander.sh` writes from explicit
-flags, or from an explicit variable. A missing file or key is an error that names `setup-lander.sh`.
+Nothing is derived from a home directory: every location comes from two files `setup-lander.ts` writes from explicit
+flags, or from an explicit variable. A missing file or key is an error that names `setup-lander.ts`.
 
-1. **`lander.conf`, one per lander host** (`setup-lander.sh --config <path> --clone … --wt … --main-wt … --gates …
+1. **`lander.conf`, one per lander host** (`node tooling/land-queue/setup-lander.ts --config <path> --clone … --wt … --main-wt … --gates …
    --gate-logs … --test-map … --known-reds … --flakes … --gates-file … --shard-hosts …`, optional `--vitest-cache`,
    `--cache-env`, `--path`, `--shard-remote-root`, `--shard-remote-path`, `--shard-remote-tmp`). `land-git.sh`,
    `shard-unit.sh` and `rerun-alone.sh` read it through `LANDER_CONFIG`, which the queue passes on every run. Values
    are written shell-quoted, so a remote PATH like `$HOME/.nix-profile/bin` expands on the shard host. Without it,
    `land-git.sh` answers `HOST_FAILED missing-config: …` per line and the queue requeues the batch elsewhere.
-2. **`landq.conf`, on the queue host** (`setup-lander.sh --queue --config <path> --fleet … --state … --repo …`, optional
+2. **`landq.conf`, on the queue host** (`node tooling/land-queue/setup-lander.ts --queue --config <path> --fleet … --state … --repo …`, optional
    `--delete-landed`, `--main-check`, `--retake-main`, `--stats-cmd`, `--never`, `--origin`, and one `--host
    <name>[,ssh=<alias>][,config=<lander.conf there>][,cmd=<land-git command>]` per candidate, in failover order).
    `landq.sh` reads `LANDQ_CONFIG`, else `landq.conf` beside itself. The probe reports `missing-config` (no `config=`,
@@ -206,7 +206,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_REQUIRE_PUSH`           | `1`: also prove `git push --dry-run` on a candidate (not needed under C)                       |
 
 `landq.sh` is a launcher for `plugins/integration-queue/src/landing-ledger-main.ts` (the plugin README, "The landing
-queue CLI"); landq.conf's `checkout=` key (`setup-lander.sh --queue --checkout <dir>`, or `LANDQ_CHECKOUT`) names the
+queue CLI"); landq.conf's `checkout=` key (`node tooling/land-queue/setup-lander.ts --queue --checkout <dir>`, or `LANDQ_CHECKOUT`) names the
 main checkout it runs from. The `plugins/integration-queue/test/fleet-*.test.ts` files cover what `test/landq-stub.sh`
 used to: states, requeue caps, cancel, stale and unreachable owners, the heartbeat, budgets, lanes, lander failover and
 the queue-host push of a verified commit (token, stale holder refused, main moved). `test/land-git-verify-stub.sh` checks that
@@ -227,8 +227,8 @@ returns the same two fields for the refused entry.
 The lander is any host with a clone (its own ssh alias to GitHub), Node 24 and pnpm. Configs first, then scripts:
 
 ```sh
-ssh <host> 'bash -s -- --config <conf> --clone <dir> …' <tooling/land-queue/setup-lander.sh   # its lander.conf
-tooling/land-queue/setup-lander.sh --queue --config <dir of landq.sh>/landq.conf … --host <host>,config=<conf>,cmd='bash <bin>/land-git.sh'
+scp tooling/land-queue/setup-lander.ts <host>:/tmp/setup-lander.ts && ssh <host> 'node /tmp/setup-lander.ts --config <conf> --clone <dir> …'   # its lander.conf
+node tooling/land-queue/setup-lander.ts --queue --config <dir of landq.sh>/landq.conf … --host <host>,config=<conf>,cmd='bash <bin>/land-git.sh'
 landq.sh landers                                                                               # can-land <host>
 scp tooling/land-queue/land-git.sh <host>:<bin>/land-git.sh.new && ssh <host> 'cp <bin>/land-git.sh <bin>/land-git.sh.bak-<tag>; mv <bin>/land-git.sh.new <bin>/land-git.sh'
 ```
@@ -256,13 +256,13 @@ known reds. Exit 0 every line ready, 1 a refusal, 2 no idle lander or config. Qu
 
 ## Delete branch on merge
 
-When a batch is pushed, the queue host runs `delete-landed.ts origin <line>…` from `$LANDQ_DIR/git` (the repo it pushed
+When a batch is pushed, the queue host runs `node delete-landed.ts origin <line>…` from `$LANDQ_DIR/git` (the repo it pushed
 from): each landed line's branch and its `autofix-<line>`, `agent-imp-<line>` and `relay-autofix-<line>` companions are
 deleted on origin, like GitHub's "delete branch on merge" (owner, 2026-12-07). A refused line keeps its branches.
 Branches origin no longer has are skipped, `main` never goes, and a failure is logged in
 `$NOTRECODE_FLEET_DIR/delete-landed.log` without touching the verdict. `test/delete-landed.system.test.ts` drives it
 against a scratch bare origin; deploy the script beside `landq.sh`. With `delete_landed_jj=<jj checkout>` in landq.conf
-(`setup-lander.sh --queue --delete-landed-jj <dir>`, or `LANDQ_DELETE_LANDED_JJ`), the same names' local bookmarks in that
+(`node tooling/land-queue/setup-lander.ts --queue --delete-landed-jj <dir>`, or `LANDQ_DELETE_LANDED_JJ`), the same names' local bookmarks in that
 checkout are forgotten once origin no longer has them (`FORGOT …` in the log); unset, local bookmarks are left alone.
 
 ## Gate records

@@ -12,7 +12,7 @@
 # A Linux lander cannot check the macOS-only TUI frames (the caffeinate snapshots under apps/tui/test/__screens__): its
 # verdicts carry `frames=mac-only`, one word, so a Mac session knows the refresh is still owed.
 set -uo pipefail
-# Every path comes from the host's lander.conf (written by tooling/land-queue/setup-lander.sh), named by LANDER_CONFIG:
+# Every path comes from the host's lander.conf (written by tooling/land-queue/setup-lander.ts), named by LANDER_CONFIG:
 # the queue passes it on every run. Nothing is derived from a home directory; a missing file or key is a host failure
 # that names the fix, never a guess. LAND_W / LAND_G still override the worktree and gate folder (gate replay, stubs).
 LANDER_KEYS="LANDER_CLONE LANDER_WT LANDER_MAIN_WT LANDER_GATES LANDER_GATE_LOGS LANDER_TEST_MAP LANDER_KNOWN_REDS LANDER_FLAKES LANDER_GATES_FILE LANDER_SHARD_HOSTS"
@@ -25,11 +25,11 @@ config_error() { # config_error <why> <branch>...: a host that cannot run the ga
   host_failure "missing-config: $1" "${@:2}"
 }
 CONFIG_WHY=""
-if [ -z "${LANDER_CONFIG:-}" ]; then CONFIG_WHY="LANDER_CONFIG is not set: write this host's lander.conf with tooling/land-queue/setup-lander.sh and pass LANDER_CONFIG=<path>"
-elif [ ! -f "$LANDER_CONFIG" ]; then CONFIG_WHY="$LANDER_CONFIG does not exist: write it with tooling/land-queue/setup-lander.sh"
+if [ -z "${LANDER_CONFIG:-}" ]; then CONFIG_WHY="LANDER_CONFIG is not set: write this host's lander.conf with tooling/land-queue/setup-lander.ts and pass LANDER_CONFIG=<path>"
+elif [ ! -f "$LANDER_CONFIG" ]; then CONFIG_WHY="$LANDER_CONFIG does not exist: write it with tooling/land-queue/setup-lander.ts"
 else
   . "$LANDER_CONFIG"
-  for k in $LANDER_KEYS; do [ -n "${!k:-}" ] || { CONFIG_WHY="$LANDER_CONFIG has no $k: rerun tooling/land-queue/setup-lander.sh"; break; }; done
+  for k in $LANDER_KEYS; do [ -n "${!k:-}" ] || { CONFIG_WHY="$LANDER_CONFIG has no $k: rerun tooling/land-queue/setup-lander.ts"; break; }; done
 fi
 if [ -n "$CONFIG_WHY" ]; then config_error "$CONFIG_WHY" "$@"; return 78 2>/dev/null || exit 78; fi
 # Retried landings reuse signed gate results from the R2 result cache (2026-12-04); no LANDER_CACHE_ENV = no cache.

@@ -17,7 +17,7 @@ if [ -z "$CONF" ]; then
   for c in "$HERE/landq.conf" "$HERE/../landq.conf"; do [ -f "$c" ] && { CONF=$c; break; }; done
 fi
 [ -n "$CONF" ] && [ -f "$CONF" ] || {
-  echo "precheck: no queue config (looked for landq.conf beside $HERE): write it with tooling/land-queue/setup-lander.sh --queue" >&2
+  echo "precheck: no queue config (looked for landq.conf beside $HERE): write it with node tooling/land-queue/setup-lander.ts --queue" >&2
   exit 2
 }
 # The host lines, in the same shape landq.sh reads: `host <name>[,ssh=<alias>][,config=<lander.conf>][,when=…][,cmd=…]`.
@@ -36,7 +36,7 @@ while IFS= read -r line || [ -n "$line" ]; do
       NAMES+=("$name"); SSH+=("${sshh:-$name}"); CFG+=("$cfg"); CMD+=("$cmd") ;;
   esac
 done <"$CONF"
-[ ${#NAMES[@]} -gt 0 ] || { echo "precheck: $CONF has no host lines: add them with tooling/land-queue/setup-lander.sh --queue" >&2; exit 2; }
+[ ${#NAMES[@]} -gt 0 ] || { echo "precheck: $CONF has no host lines: add them with node tooling/land-queue/setup-lander.ts --queue" >&2; exit 2; }
 is_local() { [ "$1" = local ] || [ "$1" = "$(hostname -s)" ] || [ "$1" = "$(hostname)" ]; }
 rssh() { local h=$1; shift; if is_local "$h"; then bash -c "$*"; else ssh -n -o ConnectTimeout=8 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" "$*"; fi; }
 for i in "${!NAMES[@]}"; do

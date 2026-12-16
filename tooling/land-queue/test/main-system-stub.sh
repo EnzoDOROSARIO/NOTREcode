@@ -57,8 +57,8 @@ printf 'main 0000 2026-12-12 00:00:00\nchecked *\n' >"$T/kr-l2"
 run() { (cd "$T" && PATH="$T/bin:$PATH" LANDQ_CONFIG=${1-$T/landq.conf} bash "$MS" >"$T/out" 2>&1; echo $? >"$T/rc"); }
 
 run ""
-check "no landq.conf: exit 78 naming setup-lander" '[ "$(cat "$T/rc")" = 78 ] && grep -q "setup-lander.sh --queue" "$T/out"'
-bash "$SETUPDIR/setup-lander.sh" --queue --config "$T/landq.conf" --fleet "$T/fleet" --state "$T/state" --repo "$T/push.git" \
+check "no landq.conf: exit 78 naming setup-lander" '[ "$(cat "$T/rc")" = 78 ] && grep -q "setup-lander.ts --queue" "$T/out"'
+node "$SETUPDIR/setup-lander.ts" --queue --config "$T/landq.conf" --fleet "$T/fleet" --state "$T/state" --repo "$T/push.git" \
   --checkout "$T/src" \
   --main-check-leads lead-session --main-check-notify "$T/notify.log" \
   --host "l1,ssh=a1,config=$T/l1.conf" --host "l2,config=$T/l2.conf" --host "l3,config=$T/l3.conf,when=unreachable" >/dev/null

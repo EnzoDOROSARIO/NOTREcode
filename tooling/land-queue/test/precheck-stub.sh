@@ -55,7 +55,7 @@ reset; touch "$T/busy-lander-a" "$T/busy-lander-b"; run green
 check "no idle lander: exit 2 naming landq.sh status" '[ "$rc" = 2 ] && cat "$T/err" | grep -q "landq.sh status"'
 check "a never-land host is never probed" '! grep -qx spare "$T/probed"'
 reset; LANDQ_CONFIG=$T/absent.conf run green
-check "no config: exit 2 naming setup-lander.sh" '[ "$rc" = 2 ] && cat "$T/err" | grep -q "setup-lander.sh"'
+check "no config: exit 2 naming setup-lander.ts" '[ "$rc" = 2 ] && cat "$T/err" | grep -q "setup-lander.ts"'
 reset; run
 check "no branch: exit 2 naming the argument" '[ "$rc" = 2 ] && cat "$T/err" | grep -q "precheck.sh <branch>"'
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; echo "$out"; echo "--- err"; cat "$T/err"; }

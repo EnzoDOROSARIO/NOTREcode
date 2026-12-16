@@ -79,7 +79,7 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
       () =>
         new LedgerUnconfigured({
           message: `landq: ${conf} does not exist`,
-          hint: 'Write it with tooling/land-queue/setup-lander.sh --queue --config <file> --fleet <dir> --host <name>,config=…,cmd=…',
+          hint: 'Write it with node tooling/land-queue/setup-lander.ts --queue --config <file> --fleet <dir> --host <name>,config=…,cmd=…',
         }),
     ),
   )
@@ -88,7 +88,10 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
   configEnvironmentNames.forEach((name, index) => Option.map(found[index] ?? Option.none(), value => env.set(name, value)))
   const decoded = QueueConfigRules.decode(conf, text, name => Option.fromNullishOr(env.get(name)))
   if (QueueConfigRules.problem(decoded)) {
-    return yield* new LedgerUnconfigured({ message: decoded.message, hint: 'Run tooling/land-queue/setup-lander.sh --queue with the step the message names.' })
+    return yield* new LedgerUnconfigured({
+      message: decoded.message,
+      hint: 'Run node tooling/land-queue/setup-lander.ts --queue with the step the message names.',
+    })
   }
 
   return decoded
@@ -291,8 +294,10 @@ const program = Effect.gen(function* () {
 
   if (command === 'stats') {
     if (Option.isNone(config.statsCommand)) {
-      yield* Console.log(`landq: no stats_cmd in ${config.conf} (setup-lander.sh --queue --stats-cmd <command>); the mirror is ${config.directory}/gates.jsonl`)
-      return yield* new LedgerRefused({ hint: 'Add a stats_cmd with setup-lander.sh --queue --stats-cmd <command>.' })
+      yield* Console.log(
+        `landq: no stats_cmd in ${config.conf} (node tooling/land-queue/setup-lander.ts --queue --stats-cmd <command>); the mirror is ${config.directory}/gates.jsonl`,
+      )
+      return yield* new LedgerRefused({ hint: 'Add a stats_cmd with node tooling/land-queue/setup-lander.ts --queue --stats-cmd <command>.' })
     }
     const answer = yield* capture('bash', ['-c', `${config.statsCommand.value} ${rest.join(' ')}`])
     yield* Console.log(answer.ok ? answer.output : `landq: stats_cmd failed (${config.statsCommand.value}); the mirror is ${config.directory}/gates.jsonl`)

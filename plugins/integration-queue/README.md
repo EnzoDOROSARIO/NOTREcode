@@ -193,7 +193,7 @@ I fix", and the full check output stays in the thread and `notre checks get <id>
 `tooling/land-queue/landq.sh` is a launcher: it finds landq.conf (`LANDQ_CONFIG`, default beside it) and the main
 checkout its `checkout=` key names (or `LANDQ_CHECKOUT`), then runs
 `node plugins/integration-queue/src/landing-ledger-main.ts --conf <landq.conf> <command>`. The tool reads landq.conf
-(`src/landing-config.ts`: the keys and host lines `setup-lander.sh --queue` writes, then each `LANDQ_*` override) and
+(`src/landing-config.ts`: the keys and host lines `node tooling/land-queue/setup-lander.ts --queue` writes, then each `LANDQ_*` override) and
 binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read and auto-deploy, lander choice, lanes,
 hooks, mirror). Every `host` line is a candidate, in order; there is no last resort.
 

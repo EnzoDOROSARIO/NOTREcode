@@ -25,7 +25,7 @@ RECORD=$(git rev-parse HEAD)
 # added a file the tree guard f-guard.test.ts reads without its own source moving (2026-12-13: core-commands.test.ts).
 printf 'landed\n' >>f-touched.test.ts && printf 'new\n' >command.ts && git add -A && git commit -qm 'a landing touched one test' && git push -q origin main
 MAIN=$(git rev-parse HEAD); git update-ref refs/remotes/origin/main "$MAIN"
-bash "$SETUPDIR/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf

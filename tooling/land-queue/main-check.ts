@@ -12,7 +12,7 @@ import { QueueConfRules } from './conf.ts'
  * with the red tests and the landings since the last green run. One run at a time; a push while it runs leaves a
  * `.pending` mark and the loop takes the newest main next.
  *
- * Every location comes from landq.conf (`LANDQ_CONFIG`, which `landq.sh` passes; `setup-lander.sh --queue`):
+ * Every location comes from landq.conf (`LANDQ_CONFIG`, which `landq.sh` passes; `setup-lander.ts --queue`):
  *   fleet, repo                the queue host's folder (state goes to `<fleet>/main-check`) and the bare repo it pushes from
  *   the first `host` line      the lander (ssh=<alias> or its name) and its lander.conf (config=)
  *   main_check_wt              the lander-side worktree main-check owns (never the lander's _lander or _lander-main)
@@ -104,7 +104,7 @@ const program = Effect.gen(function* () {
   if (Option.isNone(text)) {
     return yield* fail(
       `no landq.conf (LANDQ_CONFIG='${conf}')`,
-      'Write it with tooling/land-queue/setup-lander.sh --queue and start main-check through landq.sh.',
+      'Write it with node tooling/land-queue/setup-lander.ts --queue and start main-check through landq.sh.',
     )
   }
   const parsed = QueueConfRules.parse(text.value)
@@ -121,7 +121,7 @@ const program = Effect.gen(function* () {
   const landerHost = firstHost === undefined ? undefined : QueueConfRules.host(firstHost)
   const lander = landerHost === undefined || landerHost.ssh === '' ? '' : landerHost.ssh
   const landerConf = landerHost?.config ?? ''
-  const setup = `tooling/land-queue/setup-lander.sh --queue --config ${conf}`
+  const setup = `node tooling/land-queue/setup-lander.ts --queue --config ${conf}`
 
   if (fleet === '' || !(yield* fs.exists(fleet).pipe(Effect.orElseSucceed(() => false)))) {
     return yield* fail(`no fleet folder (${conf} fleet=)`, `Rewrite it: ${setup} --fleet <dir> …`)
@@ -440,7 +440,7 @@ const program = Effect.gen(function* () {
       if (knownInstalled.code === 0) {
         yield* fs.writeFileString(path.join(outDir, 'known-reds.txt'), knownNext)
       } else {
-        yield* Console.log(`main-check: no LANDER_KNOWN_REDS in ${lander}:${landerConf} (tooling/land-queue/setup-lander.sh); known reds not installed`)
+        yield* Console.log(`main-check: no LANDER_KNOWN_REDS in ${lander}:${landerConf} (tooling/land-queue/setup-lander.ts); known reds not installed`)
       }
 
       yield* publishDiagnostics(sha)

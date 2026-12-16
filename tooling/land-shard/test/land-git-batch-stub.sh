@@ -33,7 +33,7 @@ for b in a b; do
   git commit -qam "build: size budgets for $b"; git push -q origin "$b"
 done
 mkdir -p "$S/elsewhere" && git clone -q "$S/origin.git" "$S/elsewhere/clone"
-bash "$(dirname "$LG")/setup-lander.sh" --config "$S/lander.conf" --clone "$S/elsewhere/clone" --wt "$S/wt" --main-wt "$S/elsewhere/main" \
+node "$(dirname "$LG")/setup-lander.ts" --config "$S/lander.conf" --clone "$S/elsewhere/clone" --wt "$S/wt" --main-wt "$S/elsewhere/main" \
   --gates "$S/elsewhere/gates" --gate-logs "$S/elsewhere/logs" --test-map "$S/elsewhere/map" --known-reds "$S/elsewhere/kr.txt" \
   --flakes "$S/elsewhere/flakes.txt" --gates-file "$S/elsewhere/gates.jsonl" --shard-hosts "$S/elsewhere/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$S/lander.conf

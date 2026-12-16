@@ -8,14 +8,14 @@ import { PostMergeRules } from '../src/post-merge.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 
 /**
- * The thin launcher (integration-queue-step2): `landq.conf` decoded as setup-lander.sh writes it, the queue host's steps
+ * The thin launcher (integration-queue-step2): `landq.conf` decoded as setup-lander.ts writes it, the queue host's steps
  * that need no lander (legacy intake, a choice with every lander down), and `tooling/land-queue/landq.sh` itself, which
  * only finds the TypeScript tool. These are the checks of the retired `test/landq-stub.sh` that the module tests do not
  * already cover.
  */
 
 const conf = [
-  '# landq.conf — written by setup-lander.sh',
+  '# landq.conf — written by setup-lander.ts',
   'fleet=/srv/fleet',
   'state=/srv/fleet/landq/state',
   'repo=/srv/fleet/landq/git',
@@ -130,7 +130,7 @@ describe('fleet launcher config', () => {
 
   it('names the setup step when the fleet folder or every candidate is missing', () => {
     const noFleet = decode('host m1,config=/c,cmd=bash /l.sh')
-    assert.isTrue(QueueConfigRules.problem(noFleet) && noFleet.message.includes('setup-lander.sh --queue'))
+    assert.isTrue(QueueConfigRules.problem(noFleet) && noFleet.message.includes('setup-lander.ts --queue'))
     const noHost = decode('fleet=/srv/fleet')
     assert.isTrue(QueueConfigRules.problem(noHost) && noHost.message.includes('no lander candidates'))
   })
@@ -231,7 +231,7 @@ describe('fleet launcher', () => {
           const file = path.join(fleet, 'landq.conf')
           const missing = yield* launch({ LANDQ_CONFIG: file }, ['status'])
           assert.deepStrictEqual(missing.code, 78)
-          assert.include(missing.err, 'setup-lander.sh --queue')
+          assert.include(missing.err, 'setup-lander.ts --queue')
           yield* fs.writeFileString(file, `fleet=${fleet}\nhost m1,config=/m1/lander.conf,cmd=bash /m1/land-git.sh\n`)
           const noCheckout = yield* launch({ LANDQ_CONFIG: file }, ['status'])
           assert.deepStrictEqual(noCheckout.code, 78)

@@ -80,9 +80,10 @@ export class ProbeRules {
   /** The reason a person can act on: what to write, install or deploy, as the shell words it. */
   static explain(why: string, host: LanderHost, conf: string) {
     if (why.startsWith('missing-config'))
-      return `${why} (write ${host.config === '' ? 'its lander.conf' : host.config} on ${host.name} with tooling/land-queue/setup-lander.sh, and name it in ${conf}: host ${host.name},config=…,cmd=…)`
+      return `${why} (write ${host.config === '' ? 'its lander.conf' : host.config} on ${host.name} with node tooling/land-queue/setup-lander.ts, and name it in ${conf}: host ${host.name},config=…,cmd=…)`
     if (why.startsWith('no-clone')) return `no-clone (the clone LANDER_CLONE names in ${host.config} is missing on ${host.name})`
-    if (why.startsWith('no-node-pnpm')) return `no-node-pnpm (install node+pnpm on ${host.name}, or set its LANDER_PATH with setup-lander.sh --path)`
+    if (why.startsWith('no-node-pnpm'))
+      return `no-node-pnpm (install node+pnpm on ${host.name}, or set its LANDER_PATH with node tooling/land-queue/setup-lander.ts --path)`
     if (why.startsWith('missing-scripts:tooling')) return `${why} (deploy main: the gate runs its helpers from the gated tree)`
     if (why.startsWith('missing-scripts')) return `${why} (copy the land command's script to ${host.name})`
     return why

@@ -29,7 +29,7 @@ case "\$*" in *vitest*) printf ' × |system| %s > %s (1 test | 1 failed) 9ms\\n 
 exit 0
 EOF
 chmod +x "$T/bin/"*
-bash "$SETUPDIR/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/wt" --main-wt "$T/mainwt" \
+node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/wt" --main-wt "$T/mainwt" \
   --gates "$T/x/gates" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf

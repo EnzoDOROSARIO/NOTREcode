@@ -41,7 +41,7 @@ mkdir -p apps/web/artifacts/generated && printf 'main-webp' >apps/web/artifacts/
 printf 'export const c = 1\n' >plugins/demo/src/ui/other.ts
 git add -A && git commit -qm "test(web): retake scene:demo, panels as WebP" && git push -q origin main
 git clone -q "$T/origin.git" "$T/clone"
-bash "$(dirname "$LG")/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$T/clone" --wt "$T/x/wt" --main-wt "$T/x/main" \
+node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$T/clone" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$T/gates" --gate-logs "$T/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf

@@ -35,7 +35,7 @@ DIR=${RERUN_DIR:-${REMOTE_ROOT:+$REMOTE_ROOT/rerun-alone}}
 [ -n "$CONFIG_WHY" ] || [ -n "$DIR" ] || ! awk '$1 !~ /^#/ && NF && $2 != "local" {f=1} END{exit !f}' "$HOSTS_FILE" \
   || CONFIG_WHY="$HOSTS_FILE lists a remote host but there is no SHARD_REMOTE_ROOT (LANDER_SHARD_REMOTE_ROOT)"
 if [ -n "$CONFIG_WHY" ]; then
-  why="missing config: $CONFIG_WHY; write this host's lander.conf with tooling/land-queue/setup-lander.sh and pass LANDER_CONFIG=<path>"
+  why="missing config: $CONFIG_WHY; write this host's lander.conf with node tooling/land-queue/setup-lander.ts and pass LANDER_CONFIG=<path>"
   echo "rerun-alone: $why" >"$OUT"; echo "RERAN none ($why)"; exit 75
 fi
 TRIES=${RERUN_TRIES:-2}

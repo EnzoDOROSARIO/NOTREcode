@@ -44,11 +44,11 @@ const formatAge = (seconds: number): string => {
   return hours > 0 ? `${String(hours)}h ${String(minutes)}m` : `${String(minutes)}m`
 }
 
-/** What `setup-lander.sh` records as LANDER_CLONE, for a shell that already has the lander's own config. */
+/** What `setup-lander.ts` records as LANDER_CLONE, for a shell that already has the lander's own config. */
 const cloneFromLanderConfig = (contents: string): string => (/^LANDER_CLONE=(.*)$/mu.exec(contents)?.[1] ?? '').trim().replace(/^['"]|['"]$/gu, '')
 
 const noClone = (): string =>
-  'no lander clone to read: set NOTRECODE_LANDER_CLONE to the clone a gate runs in, or LANDER_CONFIG to the lander.conf `tooling/land-queue/setup-lander.sh` writes (its LANDER_CLONE)'
+  'no lander clone to read: set NOTRECODE_LANDER_CLONE to the clone a gate runs in, or LANDER_CONFIG to the lander.conf `tooling/land-queue/setup-lander.ts` writes (its LANDER_CLONE)'
 
 export const landerOrphans: Check = {
   id: 'lander/orphans',
@@ -63,7 +63,7 @@ export const landerOrphans: Check = {
   run: context =>
     Effect.gen(function* () {
       // The clone the rule reads, never a path baked into this repository: `NOTRECODE_LANDER_CLONE`, else the lander's own
-      // `LANDER_CLONE` (`lander.conf`, which `tooling/land-queue/setup-lander.sh` writes), else the setup is named below.
+      // `LANDER_CLONE` (`lander.conf`, which `tooling/land-queue/setup-lander.ts` writes), else the setup is named below.
       const explicit = (context.env['NOTRECODE_LANDER_CLONE'] ?? context.env['LANDER_CLONE'] ?? '').trim()
       const config = context.env['LANDER_CONFIG'] ?? ''
       const fs = yield* FileSystem.FileSystem

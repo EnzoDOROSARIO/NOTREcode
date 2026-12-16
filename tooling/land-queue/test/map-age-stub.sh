@@ -15,7 +15,7 @@ printf 'base\n' >README && git add -A && git commit -qm 'recorded run'
 RECORD=$(git rev-parse HEAD)
 for i in $(seq 1 3); do printf '%s\n' "$i" >>README && git commit -qam "landing $i"; done
 git update-ref refs/remotes/origin/main "$(git rev-parse HEAD)"
-bash "$SETUPDIR/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$T/x/gates" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf

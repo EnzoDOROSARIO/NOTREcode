@@ -42,7 +42,7 @@ check "the verdict clause reads untested then the test lock" 'echo "$line" | gre
 nomap=$(node "$VN" --base "$base" --selected "$T/selected.files" --reads "$T/absent.json" --line)
 check "no read trace says unknown, never zero" 'echo "$nomap" | grep -q "untested unknown (no read trace in the test map)"'
 # The lander side: a refusal and a READY line both carry the clause, before the repro.
-bash "$V/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$T/w" --wt "$T/x/wt" --main-wt "$T/x/main" \
+node "$V/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$T/w" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$T/gates" --gate-logs "$T/logs" --test-map "$T/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf

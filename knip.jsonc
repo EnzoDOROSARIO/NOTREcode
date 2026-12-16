@@ -60,6 +60,8 @@
         "tooling/land-queue/orphan-sweep.ts",
         // `node tooling/land-queue/delete-landed.ts` is the queue's post-push branch and bookmark cleanup, run by path.
         "tooling/land-queue/delete-landed.ts",
+        // `node tooling/land-queue/setup-lander.ts` writes both fleet config files, run by path.
+        "tooling/land-queue/setup-lander.ts",
         "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",

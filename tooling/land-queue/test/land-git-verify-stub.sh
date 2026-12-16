@@ -12,8 +12,8 @@ git init -q --bare "$T/origin.git"
 git init -q -b main "$T/work" && cd "$T/work" || exit 1
 echo base >a.txt && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 base=$(git rev-parse HEAD)
-# Every path from a lander.conf whose dirs live outside any home (setup-lander.sh writes it).
-bash "$(dirname "$LG")/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$T/work" --wt "$T/x/wt" --main-wt "$T/x/main" \
+# Every path from a lander.conf whose dirs live outside any home (setup-lander.ts writes it).
+node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$T/work" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$T/gates" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
@@ -30,7 +30,7 @@ check "no verdict claims a push" '! echo "$out" | grep -q PUSHED'
 check "origin did not move: the lander never pushed" '[ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$base" ]'
 check "the known reds go where the config says" '[ -s "$T/x/known-reds.txt" ] && ! [ -e "$T/fleet" ]'
 miss=$(LANDER_CONFIG=$T/absent.conf bash "$LG" one two 2>/dev/null); rc=$?
-check "no lander.conf: a host failure per line naming setup-lander.sh, nothing staged" '[ $rc = 78 ] && [ "$(echo "$miss" | grep -c "HOST_FAILED missing-config: .*setup-lander.sh")" = 2 ]'
+check "no lander.conf: a host failure per line naming setup-lander.ts, nothing staged" '[ $rc = 78 ] && [ "$(echo "$miss" | grep -c "HOST_FAILED missing-config: .*setup-lander.ts")" = 2 ]'
 grep -v LANDER_FLAKES "$T/conf/lander.conf" >"$T/conf/partial.conf"
 miss=$(LANDER_CONFIG=$T/conf/partial.conf bash "$LG" one 2>/dev/null)
 check "a config without a required key names the key" 'echo "$miss" | grep -q "HOST_FAILED missing-config: .*has no LANDER_FLAKES"'

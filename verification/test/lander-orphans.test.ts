@@ -66,7 +66,7 @@ describe('lander/orphans', () => {
         { LANDER_CONFIG: '{conf}', NOTRECODE_ORPHAN_PS_FILE: '{ps}' },
         {
           ...table(`  901     1 02:00:00 /usr/bin/node ${root}/apps/web/src/dev.ts --port 0`),
-          conf: `# written by tooling/land-queue/setup-lander.sh\nLANDER_CLONE=${root}\nLANDER_WT=/elsewhere\n`,
+          conf: `# written by tooling/land-queue/setup-lander.ts\nLANDER_CLONE=${root}\nLANDER_WT=/elsewhere\n`,
         },
       )
       assert.strictEqual(result.status, 'failed')
@@ -79,7 +79,7 @@ describe('lander/orphans', () => {
       const result = yield* runCheck({})
       assert.strictEqual(result.status, 'skipped')
       assert.match(result.detail, /NOTRECODE_LANDER_CLONE/u)
-      assert.match(result.detail, /setup-lander\.sh/u)
+      assert.match(result.detail, /setup-lander\.ts/u)
     }),
   )
 })

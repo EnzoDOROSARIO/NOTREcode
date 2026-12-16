@@ -20,7 +20,7 @@ mkdir -p tooling/test-select tooling/cache
 printf "if (arg === '--budget') {}\n" >tooling/test-select/main.ts
 printf 'the tree guard\n' >tooling-guard.test.ts
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
-bash "$SETUPDIR/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf

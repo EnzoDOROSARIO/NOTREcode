@@ -1,7 +1,7 @@
 import { Array, Option } from 'effect'
 
 /**
- * The landing queue's settings (integration-queue-step2, the thin launcher): `landq.conf` as `setup-lander.sh --queue`
+ * The landing queue's settings (integration-queue-step2, the thin launcher): `landq.conf` as `setup-lander.ts --queue`
  * writes it (`key=<printf %q value>` lines and ordered `host <name>[,ssh=…][,config=…][,cmd=…]` lines), then the
  * `LANDQ_*` variables that override a key or a limit for one run. Every location comes from the file or a variable;
  * nothing is derived from a home directory.
@@ -312,7 +312,7 @@ export class QueueConfigRules {
     const fleet = value('NOTRECODE_FLEET_DIR', 'fleet')
     if (Option.isNone(fleet)) {
       return {
-        message: `landq: no fleet folder: write ${conf} with tooling/land-queue/setup-lander.sh --queue --config ${conf} --fleet <dir> … (or set NOTRECODE_FLEET_DIR)`,
+        message: `landq: no fleet folder: write ${conf} with node tooling/land-queue/setup-lander.ts --queue --config ${conf} --fleet <dir> … (or set NOTRECODE_FLEET_DIR)`,
       }
     }
     const landerConfig = Option.getOrElse(env('LANDQ_LANDER_CONFIG'), () => '')
@@ -326,7 +326,7 @@ export class QueueConfigRules {
     const landers = Option.match(named, { onNone: () => [...hosts.keys()], onSome: words })
     for (const host of landers) if (!hosts.has(host)) hosts.set(host, { name: host, ssh: host, config: landerConfig, command: landCommand })
     if (Array.isReadonlyArrayEmpty(landers)) {
-      return { message: `landq: no lander candidates: add --host lines to ${conf} with tooling/land-queue/setup-lander.sh --queue` }
+      return { message: `landq: no lander candidates: add --host lines to ${conf} with node tooling/land-queue/setup-lander.ts --queue` }
     }
     const directory = Option.getOrElse(value('LANDQ_DIR'), () => `${fleet.value}/landq`)
     const repo = Option.getOrElse(value('LANDQ_REPO', 'repo'), () => `${directory}/git`)

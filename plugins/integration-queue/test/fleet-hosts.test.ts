@@ -68,7 +68,7 @@ describe('fleet hosts', () => {
         assert.deepStrictEqual(
           yield* key.hosts.probe(host, false),
           Option.some(
-            'missing-config:LANDER_WT (write /conf/lander.conf on host-a with tooling/land-queue/setup-lander.sh, and name it in /fleet/landq.conf: host host-a,config=…,cmd=…)',
+            'missing-config:LANDER_WT (write /conf/lander.conf on host-a with node tooling/land-queue/setup-lander.ts, and name it in /fleet/landq.conf: host host-a,config=…,cmd=…)',
           ),
         )
         const silent = yield* fixture({ ok: false, output: '' })

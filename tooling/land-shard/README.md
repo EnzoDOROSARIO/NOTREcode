@@ -13,7 +13,7 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
 
 ## How it splits
 
-1. **Hosts** come from `$SHARD_HOSTS_FILE` (or `LANDER_SHARD_HOSTS` of the `LANDER_CONFIG` file `setup-lander.sh` writes; no default), one per line:
+1. **Hosts** come from `$SHARD_HOSTS_FILE` (or `LANDER_SHARD_HOSTS` of the `LANDER_CONFIG` file `setup-lander.ts` writes; no default), one per line:
    `<name> <ssh-target|local> <port> <cores> <max-workers> <speed>`. Each is probed first (load, free memory):
    `workers = min(max, cores − load1, free GB / 1.5)`; under two it is skipped, and an unreachable host is skipped. The
    lander itself (`local`) always keeps two workers, because the other gates run beside its shard. When the hosts left

@@ -13,20 +13,20 @@
 #   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)
 #
 # Everything the queue does lives in that TypeScript tool (the plugin README, "The landing queue CLI"); this file only
-# finds it. LANDQ_CONFIG names landq.conf (default: beside this script, written by tooling/land-queue/setup-lander.sh
+# finds it. LANDQ_CONFIG names landq.conf (default: beside this script, written by tooling/land-queue/setup-lander.ts
 # --queue); its `checkout=` key, or LANDQ_CHECKOUT, is a main checkout with its dependencies installed. `run` execs node,
 # so the consumer lock names node's pid.
 set -uo pipefail
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")
 CONF=${LANDQ_CONFIG:-$(dirname "$self")/landq.conf}
-[ -f "$CONF" ] || { echo "landq: no $CONF: write it with tooling/land-queue/setup-lander.sh --queue --config $CONF --checkout <main checkout> …" >&2; exit 78; }
+[ -f "$CONF" ] || { echo "landq: no $CONF: write it with node tooling/land-queue/setup-lander.ts --queue --config $CONF --checkout <main checkout> …" >&2; exit 78; }
 checkout=${LANDQ_CHECKOUT:-}
 if [ -z "$checkout" ]; then
   line=$(grep -m1 '^checkout=' "$CONF") && eval "conf_$line" && checkout=${conf_checkout:-}
 fi
 main=${checkout:+$checkout/plugins/integration-queue/src/landing-ledger-main.ts}
 [ -n "$main" ] && [ -f "$main" ] || {
-  echo "landq: no main checkout (${checkout:-unset}): add one with tooling/land-queue/setup-lander.sh --queue --config $CONF --checkout <dir> … (or set LANDQ_CHECKOUT)" >&2
+  echo "landq: no main checkout (${checkout:-unset}): add one with node tooling/land-queue/setup-lander.ts --queue --config $CONF --checkout <dir> … (or set LANDQ_CHECKOUT)" >&2
   exit 78
 }
 export LANDQ_CONFIG=$CONF LANDQ_LAUNCHER=$self
