@@ -5,6 +5,7 @@ import type { AnyOperation } from '@notrecode/kernel/operation'
 import {
   Authenticate,
   type Authenticated,
+  browserWebSocketOptions,
   type ConnectionRegistry,
   makeNodeHttpServer,
   makeTransportApp,
@@ -336,8 +337,8 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Effect.gen(function* () {
       const scope = yield* Scope.make()
       const bound = yield* Effect.gen(function* () {
-        // Without client tracking the lazily created WebSocketServer closes at once; the transport binds it on upgrade.
-        const server = yield* makeNodeHttpServer({ port: config.server.port, host: config.server.host, websocket: { clientTracking: false } })
+        // The transport binds the WebSocketServer on upgrade; the options turn on permessage-deflate for browsers.
+        const server = yield* makeNodeHttpServer({ port: config.server.port, host: config.server.host, websocket: browserWebSocketOptions })
         yield* server.serve(app)
 
         const url = HttpServer.formatAddress(server.address)

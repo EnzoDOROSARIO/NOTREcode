@@ -1,7 +1,7 @@
 import { readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { Host, type HostShape, testOwnerLoss, titleProcess } from '@notrecode/host'
 import { runtimePaths } from '@notrecode/runtime'
-import { makeNodeHttpServer } from '@notrecode/transport'
+import { browserWebSocketOptions, makeNodeHttpServer } from '@notrecode/transport'
 import { SecureRandom } from 'effect/crypto'
 import { PlatformError } from 'effect'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, References, Schema, Stream, SubscriptionRef, type Scope } from 'effect'
@@ -299,7 +299,7 @@ export const runDaemon = Effect.fn('daemon run')(function* (options: RunDaemonOp
     scriptedModelFile: options.env['NOTRECODE_SCRIPTED_MODEL'],
     drain,
   })
-  const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
+  const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: browserWebSocketOptions })
   // The daemon answers `server.info`, `server.drain`, `server.reload` and `server.unload` itself, so a command with no
   // project of its own (`notre server status|stop|restart|reload|unload`) never boots a runtime to reach them.
   const daemonInfo: Effect.Effect<ServerInfo> = Effect.gen(function* () {

@@ -15,6 +15,17 @@ export interface RunningServer {
 }
 
 /**
+ * The `ws` options every browser-facing Node listener passes: no client tracking (the connection registry owns it) and
+ * `permessage-deflate` negotiated on the upgrade, so a browser's large JSON frames travel compressed with no client
+ * change. Frames under 1 KiB stay text: below that the codec costs more than it saves. Every browser already offers
+ * the extension; a client that does not negotiate it keeps receiving plain text.
+ */
+export const browserWebSocketOptions = {
+  clientTracking: false,
+  perMessageDeflate: { threshold: 1024 },
+} satisfies NonNullable<NodeHttpServer.Options['websocket']>
+
+/**
  * A Node `HttpServer` listening per `options`; closing the scope stops it. The platform module is imported on demand: it
  * imports the fetch client as a namespace for its test layer, so a static import here would put the fetch client in every
  * chunk that shares one with this file -- the CLI profile chunk included, which then loads it to bind nothing.
@@ -80,7 +91,7 @@ export const serve = Effect.fn('transport serve')(function* (
   const app = yield* makeTransportApp(options)
   // Without client tracking the lazily created WebSocketServer closes at once; with it, its release (registered at the first
   // upgrade, so it runs before the serve finalizer that closes upgraded sockets) waits for open connections forever.
-  const server = yield* makeNodeHttpServer({ port: options.port ?? 0, host: options.host ?? '127.0.0.1', websocket: { clientTracking: false } })
+  const server = yield* makeNodeHttpServer({ port: options.port ?? 0, host: options.host ?? '127.0.0.1', websocket: browserWebSocketOptions })
   yield* server.serve(app)
 
   const url = HttpServer.formatAddress(server.address)
