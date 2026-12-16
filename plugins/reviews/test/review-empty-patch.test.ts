@@ -130,8 +130,8 @@ const diffAction = (output: Schema.Json) => {
 const clean = (text: string) =>
   text
     .replace(/[0-9a-f]{8,}(?:-[0-9a-f]{2,})*/gu, '<id>')
-    // Independent context items can arrive in either order; the Review proof does not depend on their completion order.
-    .replace(/([^\n]*│ Changes ·[^\n]*\n)([^\n]*│ Where ·[^\n]*\n)/gu, '$2$1')
+    // Independent context items can arrive in either order; the frame keeps the column's own order, Changes above Where.
+    .replace(/([^\n]*│ Where ·[^\n]*\n)([^\n]*│ Changes ·[^\n]*\n)/gu, '$2$1')
 
 /** A frame's text with its borders and wrapping folded, for a sentence the pager wraps across rows. */
 const oneLine = (text: string) => text.replace(/[│┌┐└┘─]/gu, ' ').replace(/\s+/gu, ' ')
