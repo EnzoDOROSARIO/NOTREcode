@@ -54,7 +54,7 @@ const menuEntries = (page: Page) =>
 describe('web: message parts, the image menu and the busy tab', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'one bubble with a tidy row of thumbnails, a right click menu on a thumbnail and in the gallery, and a ring on a working tab’s icon',
+      'one bubble with a tidy row of thumbnails, a right click menu on a thumbnail and in the gallery, and a spinner in a working tab',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
