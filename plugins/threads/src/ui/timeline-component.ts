@@ -2188,7 +2188,15 @@ export const Timeline = TimelineDef.make({
         Part: item => {
           const drawn = slotItems(h, {
             slot: `timeline.part:${item.kind}`,
-            params: { threadId: facts.threadId, messageId: item.messageId, at: String(item.at), data: JSON.stringify(item.data) },
+            params: {
+              threadId: facts.threadId,
+              messageId: item.messageId,
+              at: String(item.at),
+              data: JSON.stringify(item.data),
+              ...(item.parts === undefined
+                ? {}
+                : { parts: JSON.stringify(item.parts.map(part => ({ messageId: part.messageId, at: part.at, data: JSON.stringify(part.data) }))) }),
+            },
             key: item.key,
             onEmit: openedPanel,
           })
