@@ -36,7 +36,9 @@ export const hostMonitorBuiltin = {
     tags: ['ui', 'integrations'] as const,
     area: 'general' as const,
     name: 'Host monitor',
-    capabilities: { operations: ['host.metrics', 'host.processes', 'host.targets', 'host.kill', 'peers.host.*', 'harness.processes'] },
+    capabilities: {
+      operations: ['host.metrics', 'host.processes', 'host.targets', 'host.kill', 'host.limits', 'host.endSurplus', 'peers.host.*', 'harness.processes'],
+    },
     permissions: ['process'] as const,
   },
   load: async (config: HostMonitorConfig) => {

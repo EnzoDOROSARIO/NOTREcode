@@ -5,7 +5,7 @@ import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-fie
 import { Effect } from 'effect'
 import type { HostMetrics, HostProcess, HostTarget } from '../src/contracts.ts'
 import { hostPanel } from '../src/ui-metadata.ts'
-import HostIsland, { EndProcess, Host, HostMessage, HostNoDeps, hostUrl, LoadHost, LoadTargets } from '../src/ui/host.ts'
+import HostIsland, { EndProcess, EndSurplus, Host, HostMessage, HostNoDeps, hostUrl, LoadHost, LoadTargets } from '../src/ui/host.ts'
 
 const gib = 1024 ** 3
 
@@ -60,7 +60,16 @@ const server = process({
 })
 const zed = process({ pid: 501, name: 'zed', cpuPercent: 4.2 })
 
-const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'notrecode' })
+const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'notrecode', limits: [] })
+const tsrs = (pid: number) =>
+  process({ pid, name: 'tsrs', command: '/opt/bin/tsrs --lsp', owner: { kind: 'child', label: 'tsrs', thread: null }, killable: true })
+const loadedSurplus = HostMessage.Loaded({
+  metrics,
+  processes: [claude, server, zed],
+  matched: 3,
+  scope: 'notrecode',
+  limits: [{ command: 'tsrs', max: 1, running: 3, surplus: [tsrs(951), tsrs(952)] }],
+})
 
 const studio = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
 const targets: ReadonlyArray<HostTarget> = [
@@ -141,10 +150,10 @@ describe('Host panel', () => {
         .resolve(LoadHost, loaded)
         .click(Locator.attr('data-host-scope', 'all'))
         .expectExact(LoadHost.make({ host: null, scope: 'all', sort: 'memory', query: '' }))
-        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'all' }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'all', limits: [] }))
         .click(Locator.attr('data-owner-row', 'dev'))
         .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'memory', query: 'dev' }))
-        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [], matched: 0, scope: 'notrecode' }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [], matched: 0, scope: 'notrecode', limits: [] }))
         .expect(Locator.attr('data-host-empty', ''))
         .toHaveText('No process matches “dev”')
     }),
@@ -162,7 +171,7 @@ describe('Host panel', () => {
         .toHaveText(/th_web/)
         .click(Locator.attr('data-thread-row', 'th_api'))
         .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: 'th_api' }))
-        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude], matched: 1, scope: 'notrecode' }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude], matched: 1, scope: 'notrecode', limits: [] }))
     }),
   )
 
@@ -232,6 +241,27 @@ describe('Host panel', () => {
         .expectNone()
         .expect(Locator.attr('data-host-unreadable', 'build-box'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: surplus over a spawn limit shows a notice and one-click End surplus ends it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostNoDeps, {})
+      s.resolve(hostUrl.reading, hostUrl.defaults)
+        .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets: [targets[0] ?? { _tag: 'Local', name: 'This machine' }] }))
+        .expectExact(LoadHost.make({ host: null, scope: null, sort: 'cpu', query: '' }))
+        .resolve(LoadHost, loadedSurplus)
+        .expect(Locator.attr('data-surplus-notice', 'tsrs'))
+        .toHaveText('3 tsrs running · limit 1')
+        .expect(Locator.attr('data-surplus-end', 'tsrs'))
+        .toHaveText('End 2 surplus')
+        .click(Locator.attr('data-surplus-end', 'tsrs'))
+        .expectExact(EndSurplus.make({ command: 'tsrs' }))
+        .resolve(EndSurplus, HostMessage.EndedSurplus({ ended: 2, skipped: 0 }))
+        .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: '' }))
+        .expect(Locator.attr('id', 'host-notice'))
+        .toHaveText('Ended 2 surplus processes.')
+        .resolve(LoadHost, loadedSurplus)
     }),
   )
 

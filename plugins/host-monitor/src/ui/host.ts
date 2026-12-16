@@ -12,10 +12,13 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import {
   HostMetrics,
+  HostLimitStatus,
   type HostOwner,
   HostProcess,
   type HostSample,
+  hostEndSurplus,
   hostKill,
+  hostLimits,
   hostMetrics,
   hostProcesses,
   type OwnerKind,
@@ -62,7 +65,7 @@ export const HostMessage = UiSchema.TaggedEnum({
   TargetsLoaded: { targets: Schema.Array(HostTarget) },
   PickedHost: { value: Schema.String },
   Retried: {},
-  Loaded: { metrics: HostMetrics, processes: Schema.Array(HostProcess), matched: Schema.Int, scope: ProcessScope },
+  Loaded: { metrics: HostMetrics, processes: Schema.Array(HostProcess), matched: Schema.Int, scope: ProcessScope, limits: Schema.Array(HostLimitStatus) },
   Failed: { message: Schema.String },
   PickedScope: { value: Schema.String },
   PickedSort: { value: ProcessSort },
@@ -74,6 +77,9 @@ export const HostMessage = UiSchema.TaggedEnum({
   ConfirmedEnd: { pid: Schema.Int },
   Ended: { pid: Schema.Int, name: Schema.String },
   EndRefused: { message: Schema.String },
+  ClickedEndSurplus: { command: Schema.String },
+  EndedSurplus: { ended: Schema.Int, skipped: Schema.Int },
+  SurplusRefused: { message: Schema.String },
 })
 type HostMessage = typeof HostMessage.Type
 
@@ -90,11 +96,17 @@ const processesAsk = (input: ViewInput) => {
 
 /** One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment. */
 const read = (client: KernelClient['Service'], input: ViewInput) =>
-  Effect.all([client.invoke(hostMetrics, input.host === null ? {} : { host: input.host }), client.invoke(hostProcesses, processesAsk(input))], {
-    concurrency: 'unbounded',
-  }).pipe(
+  Effect.all(
+    [
+      client.invoke(hostMetrics, input.host === null ? {} : { host: input.host }),
+      client.invoke(hostProcesses, processesAsk(input)),
+      input.host === null ? client.invoke(hostLimits, {}) : Effect.succeed({ limits: [] }),
+    ],
+    { concurrency: 'unbounded' },
+  ).pipe(
     Effect.match({
-      onSuccess: ([metrics, listed]) => HostMessage.Loaded({ metrics, processes: listed.processes, matched: listed.matched, scope: listed.scope }),
+      onSuccess: ([metrics, listed, limits]) =>
+        HostMessage.Loaded({ metrics, processes: listed.processes, matched: listed.matched, scope: listed.scope, limits: limits.limits }),
       onFailure: error => HostMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -150,6 +162,26 @@ export class EndProcess extends Command.Service<EndProcess>()('host-monitor/EndP
   )
 }
 
+/** `host.endSurplus`: ends the surplus of one spawn limit; the server re-reads ownership and refuses what it does not own. */
+export class EndSurplus extends Command.Service<EndSurplus>()('host-monitor/EndSurplus', {
+  args: { command: Schema.String },
+  success: HostMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ command }: { readonly command: string }) =>
+        client.invoke(hostEndSurplus, { command, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: ended => HostMessage.EndedSurplus({ ended: ended.ended.length, skipped: ended.skipped.length }),
+            onFailure: error => HostMessage.SurplusRefused({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 const HostModel = Schema.Struct({
   /** The machine read, as `hostUrl` keys it. */
   target: Schema.String,
@@ -157,6 +189,8 @@ const HostModel = Schema.Struct({
   targets: Schema.NullOr(Schema.Array(HostTarget)),
   metrics: Schema.NullOr(HostMetrics),
   processes: Schema.Array(HostProcess),
+  /** Configured spawn limits against this machine; empty when none are configured or another machine is read. */
+  limits: Schema.Array(HostLimitStatus),
   matched: Schema.Int,
   error: Schema.String,
   notice: Schema.String,
@@ -397,6 +431,34 @@ const styles = {
   /** A thread row is named by its title alone: no owner chip column. */
   threadRow: css.class({ gridTemplateColumns: 'minmax(0, 1fr) 64px 80px 40px', phone: { gridTemplateColumns: 'minmax(0, 1fr) 56px 72px' } }),
   summary: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
+  surplus: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'warning-subtle',
+    color: 'warning-ink',
+    overflow: 'hidden',
+  }),
+  surplusRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 1,
+    minHeight: '36px',
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    fontSize: 'sm',
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    phone: { minHeight: '44px', paddingInline: 1.25 },
+  }),
+  surplusText: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
 }
 
 /** At most this many history points: one bar each, two seconds apart. */
@@ -710,6 +772,37 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
     )
 })
 
+const surplusView = HostDef.fragment((h, model: HostModel) => {
+  const surplus = model.target === '' ? model.limits.filter(status => status.surplus.length > 0) : []
+  if (surplus.length === 0) return null
+  return h.ul
+    .attr('data-host-surplus', '')
+    .class(styles.surplus)
+    .children(
+      ...surplus.map(status => {
+        const killable = status.surplus.filter(row => row.killable).length
+        return h.li
+          .key(status.command)
+          .attr('data-surplus-limit', status.command)
+          .class(styles.surplusRow)
+          .children(
+            h.span
+              .attr('data-surplus-notice', status.command)
+              .class(styles.surplusText)
+              .children(`${status.running} ${status.command} running · limit ${status.max}`),
+            h.button
+              .attr('type', 'button')
+              .attr('data-surplus-end', status.command)
+              .attr('aria-label', `End ${killable} surplus ${status.command}`)
+              .class(buttonClasses.dangerGhost)
+              .disabled(model.busy || killable === 0)
+              .on('click', () => HostMessage.ClickedEndSurplus({ command: status.command }))
+              .children(`End ${killable} surplus`),
+          )
+      }),
+    )
+})
+
 const processesView = HostDef.fragment((h, model: HostModel) =>
   h.section
     .attr('data-host-processes', '')
@@ -827,6 +920,7 @@ export const HostNoDeps = HostDef.make({
       targets: null,
       metrics: null,
       processes: [],
+      limits: [],
       matched: 0,
       error: '',
       notice: '',
@@ -844,19 +938,19 @@ export const HostNoDeps = HostDef.make({
     // The opening read and every Back or Forward: a machine already shown (or already refused) is not read twice.
     ReadUrl: ($, { host }) => {
       if (host === $.model.target && ($.model.metrics !== null || $.model.error !== '')) return $
-      const next = $.evolve({ target: host, metrics: null, processes: [], matched: 0, error: '', confirming: 0 })
+      const next = $.evolve({ target: host, metrics: null, processes: [], limits: [], matched: 0, error: '', confirming: 0 })
       return host.startsWith('worker:') ? next : next.run(ask({ ...$.model, target: host }))
     },
     TargetsLoaded: ($, { targets }) => $.evolve({ targets }),
     PickedHost: ($, { value }) => {
       if (value === $.model.target) return $
-      const next = $.evolve({ target: value, metrics: null, processes: [], matched: 0, error: '', notice: '', confirming: 0 }).run(
+      const next = $.evolve({ target: value, metrics: null, processes: [], limits: [], matched: 0, error: '', notice: '', confirming: 0 }).run(
         hostUrl.save({ host: value }, 'push'),
       )
       return value.startsWith('worker:') ? next : next.run(ask({ ...$.model, target: value }))
     },
     Retried: $ => $.evolve({ error: '' }).run(ask($.model)),
-    Loaded: ($, { metrics, processes, matched, scope }) => $.evolve({ metrics, processes, matched, scope, error: '' }),
+    Loaded: ($, { metrics, processes, matched, scope, limits }) => $.evolve({ metrics, processes, limits, matched, scope, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     PickedScope: ($, { value }) => {
       const scope = value === 'notrecode' ? 'notrecode' : 'all'
@@ -871,6 +965,16 @@ export const HostNoDeps = HostDef.make({
     ConfirmedEnd: ($, { pid }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(EndProcess.make({ pid }))),
     Ended: ($, { pid, name }) => $.evolve({ busy: false, confirming: 0, notice: `Ended ${name} (${pid}).` }).run(ask($.model)),
     EndRefused: ($, { message }) => $.evolve({ busy: false, confirming: 0, notice: message }),
+    ClickedEndSurplus: ($, { command }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: '' }).run(EndSurplus.make({ command }))),
+    EndedSurplus: ($, { ended, skipped }) =>
+      $.evolve({
+        busy: false,
+        notice:
+          ended === 0
+            ? `No surplus process could be ended${skipped === 0 ? '' : ` (${skipped} left alone)`}.`
+            : `Ended ${ended} surplus ${ended === 1 ? 'process' : 'processes'}${skipped === 0 ? '' : `, ${skipped} left alone`}.`,
+      }).run(ask($.model)),
+    SurplusRefused: ($, { message }) => $.evolve({ busy: false, notice: message }),
   },
   subscriptions: ({ model }) => [
     Subscription.make('hostUrl', hostUrl.changes.pipe(Stream.map(values => HostMessage.ReadUrl(values)))),
@@ -927,6 +1031,7 @@ export const HostNoDeps = HostDef.make({
               ? PanelParts.loading(h, { label: `Reading ${name}`, rows: 4, marker: 'data-host-loading' })
               : []
             : [
+                surplusView(h, model),
                 tilesView(h, model.metrics),
                 model.metrics.unavailable.length === 0
                   ? null
@@ -942,6 +1047,6 @@ export const HostNoDeps = HostDef.make({
   },
 })
 
-export const Host = HostNoDeps.pipe(Component.provide([LoadHost.layer, LoadTargets.layer, EndProcess.layer], { local: true }))
+export const Host = HostNoDeps.pipe(Component.provide([LoadHost.layer, LoadTargets.layer, EndProcess.layer, EndSurplus.layer], { local: true }))
 
 export default { component: Host, events: IslandEvents } satisfies IslandModule

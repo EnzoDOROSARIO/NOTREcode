@@ -99,6 +99,15 @@ export const HostProcess = Schema.Struct({
 })
 export type HostProcess = typeof HostProcess.Type
 
+/** One configured spawn limit against this machine's attributed processes. `surplus` holds the older processes past `max`. */
+export const HostLimitStatus = Schema.Struct({
+  command: Schema.String,
+  max: Schema.Int,
+  running: Schema.Int,
+  surplus: Schema.Array(HostProcess),
+})
+export type HostLimitStatus = typeof HostLimitStatus.Type
+
 export const ProcessSort = Schema.Literals(['cpu', 'memory', 'time', 'name', 'pid'])
 export type ProcessSort = typeof ProcessSort.Type
 export const ProcessScope = Schema.Literals(['notrecode', 'all'])
@@ -143,6 +152,13 @@ export class KillRefused extends Schema.TaggedError<KillRefused>()('KillRefused'
   hint: Schema.String,
 }) {}
 
+/** Ending the surplus of a spawn limit was refused or had nothing to end. */
+export class SurplusRefused extends Schema.TaggedError<SurplusRefused>()('SurplusRefused', {
+  reason: Schema.Literals(['not-a-person', 'nothing', 'failed']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export const hostMetrics = defineOperation({
   id: 'host.metrics',
   kind: 'query',
@@ -175,6 +191,32 @@ export const hostKill = defineOperation({
   }),
   output: Schema.Struct({ pid: Schema.Int, name: Schema.String, owner: HostOwner }),
   error: KillRefused,
+})
+
+export const hostLimits = defineOperation({
+  id: 'host.limits',
+  kind: 'query',
+  description:
+    'The configured per-command spawn limits (processes plugin `limits`) against the processes attributed to notrecode on this machine: how many run, and the older surplus past `max`. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ limits: Schema.Array(HostLimitStatus) }),
+  error: HostMonitorFailure,
+})
+
+export const hostEndSurplus = defineOperation({
+  id: 'host.endSurplus',
+  kind: 'mutation',
+  description:
+    'Ends every process past a configured spawn limit on this machine (SIGTERM), re-reading ownership first: never the server, the supervisor, or a process notrecode did not start. One `command` limits it to that limit; omitted, every limit with surplus. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the user asked.',
+  input: Schema.Struct({
+    command: Schema.optionalKey(Schema.String).annotate({ description: 'The limit command to clean up, as `host.limits` names it; every limit when omitted.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: ending processes cannot be undone.' }),
+  }),
+  output: Schema.Struct({
+    ended: Schema.Array(Schema.Struct({ pid: Schema.Int, name: Schema.String })),
+    skipped: Schema.Array(Schema.Struct({ pid: Schema.Int, name: Schema.String, reason: Schema.Literals(['not-owned', 'protected', 'failed']) })),
+  }),
+  error: SurplusRefused,
 })
 
 /**

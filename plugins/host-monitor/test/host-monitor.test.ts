@@ -6,10 +6,11 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Exit, Ref, Schema } from 'effect'
+import { processesPlugin } from '@notrecode/processes'
+import { Effect, Exit, FileSystem, Ref, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { KillRefused } from '../src/contracts.ts'
-import { hostKill, hostMetrics, hostProcesses, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
+import { KillRefused, SurplusRefused } from '../src/contracts.ts'
+import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
 
 /** The pid of this test's process: the "server" the plugin attributes to, since it runs the kernel here. */
 const selfPid = globalThis.process.pid
@@ -194,6 +195,51 @@ describe('host-monitor', () => {
       assert.deepStrictEqual(
         allowed.map(entry => entry.operation),
         ['peers.host.metrics', 'peers.host.processes'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('detects surplus processes over a configured limit and ends them in one confirmed call, person only', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'host-limits-home-' })
+      const kernel = yield* makeKernel(
+        [makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), processesPlugin({ home, limits: [{ command: 'sleep', max: 1 }] })],
+        {},
+      )
+      const first = yield* ChildProcess.make('sleep', ['30'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+      const second = yield* ChildProcess.make('sleep', ['30'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+      const firstPid = Number(first.pid)
+      const secondPid = Number(second.pid)
+      const expectedSurplus = Math.max(firstPid, secondPid)
+      const cleanup = Effect.forEach([firstPid, secondPid], pid => kernel.invoke(hostKill, { pid, confirm: true }).pipe(Effect.ignore), {
+        discard: true,
+      })
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const { limits } = yield* kernel.invoke(hostLimits, {})
+          const sleep = limits.find(limit => limit.command === 'sleep')
+          assert.isDefined(sleep)
+          if (sleep === undefined) return
+          assert.strictEqual(sleep.max, 1)
+          assert.strictEqual(sleep.running, 2)
+          assert.deepStrictEqual(
+            sleep.surplus.map(row => row.pid),
+            [expectedSurplus],
+          )
+
+          const agentError = yield* kernel.invoke(hostEndSurplus, { command: 'sleep', confirm: true }).pipe(asAgent, Effect.flip)
+          assert.isTrue(agentError instanceof SurplusRefused)
+          if (agentError instanceof SurplusRefused) assert.strictEqual(agentError.reason, 'not-a-person')
+
+          const ended = yield* kernel.invoke(hostEndSurplus, { command: 'sleep', confirm: true })
+          assert.deepStrictEqual(ended.ended, [{ pid: expectedSurplus, name: 'sleep' }])
+          assert.lengthOf(ended.skipped, 0)
+          const again = yield* kernel.invoke(hostEndSurplus, { command: 'sleep', confirm: true }).pipe(Effect.flip)
+          assert.isTrue(again instanceof SurplusRefused)
+          if (again instanceof SurplusRefused) assert.strictEqual(again.reason, 'nothing')
+        }),
+        cleanup,
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

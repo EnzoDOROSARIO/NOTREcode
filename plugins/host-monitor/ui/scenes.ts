@@ -76,6 +76,27 @@ const processes = {
   },
 }
 
+const noLimits = { operation: 'host.limits', reply: { ok: true as const, output: { limits: [] } } }
+const surplusLimits = {
+  operation: 'host.limits',
+  reply: {
+    ok: true as const,
+    output: {
+      limits: [
+        {
+          command: 'tsrs',
+          max: 1,
+          running: 3,
+          surplus: [
+            row(951, 'tsrs', 2.1, 0.4 * gib, { kind: 'child', label: 'tsrs', thread: null }),
+            row(952, 'tsrs', 1.9, 0.4 * gib, { kind: 'child', label: 'tsrs', thread: null }),
+          ],
+        },
+      ],
+    },
+  },
+}
+
 export default defineScenes({
   plugin: 'host-monitor',
   scenes: [
@@ -88,6 +109,7 @@ export default defineScenes({
         targets,
         { operation: 'host.metrics', reply: { ok: true, output: { ...metrics.output, notrecode: [], threads: [] } } },
         { operation: 'host.processes', reply: { ok: true, output: { at: 1765999910000, scope: 'notrecode', matched: 0, processes: [] } } },
+        noLimits,
       ],
     },
     { id: 'host-monitor-loading', label: 'Reading this machine', state: 'loading', viewport: 'desktop', fixtures: [] },
@@ -96,21 +118,21 @@ export default defineScenes({
       label: 'The machine could not be read',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [targets, { operation: 'host.metrics', reply: { ok: false, error: 'HostMonitorFailure: ps could not be started' } }],
+      fixtures: [targets, { operation: 'host.metrics', reply: { ok: false, error: 'HostMonitorFailure: ps could not be started' } }, noLimits],
     },
     {
       id: 'host-monitor-populated',
       label: 'A busy Mac: a claude turn, the server, a test run and a supervised dev server',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }],
+      fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }, surplusLimits],
     },
     {
       id: 'host-monitor-phone',
       label: 'The machine on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }],
+      fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }, surplusLimits],
     },
   ],
 })

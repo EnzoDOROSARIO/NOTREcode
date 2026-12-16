@@ -1,5 +1,7 @@
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { Host } from '@notrecode/host'
+import { processesLimits } from '@notrecode/processes/contracts'
+import type { ResolvedCommandLimit } from '@notrecode/processes/limits'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -14,7 +16,9 @@ import {
   type HostProcess,
   type HostProcesses,
   type HostProcessesInput,
+  hostEndSurplus,
   hostKill,
+  hostLimits,
   hostMetrics,
   hostProcesses,
   type HostTarget,
@@ -23,7 +27,9 @@ import {
   peersHostMetrics,
   peersHostProcesses,
   type ProcessScope,
+  SurplusRefused,
 } from './contracts.ts'
+import { surplusOf } from './limits.ts'
 import { processRows, makeSampler, type Reading } from './sampler.ts'
 import { hostMonitorUi } from './ui-metadata.ts'
 
@@ -105,7 +111,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
   definePlugin({
     id: 'host-monitor',
     version: '0.1.0',
-    operations: [hostMetrics, hostProcesses, hostTargets, hostKill, peersHostMetrics, peersHostProcesses, harnessProcesses],
+    operations: [hostMetrics, hostProcesses, hostTargets, hostKill, hostLimits, hostEndSurplus, peersHostMetrics, peersHostProcesses, harnessProcesses],
     setup: Effect.gen(function* () {
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -178,7 +184,30 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         })
 
       const refuse = (pid: number, reason: KillRefused['reason'], message: string, hint: string) => new KillRefused({ pid, reason, message, hint })
+      const surplusRefuse = (reason: SurplusRefused['reason'], message: string, hint: string) => new SurplusRefused({ reason, message, hint })
       const defaultScope = options.processScope ?? 'notrecode'
+
+      // Read through the processes plugin when it is loaded; nothing when it is not (the guard is off).
+      const configuredLimits: Effect.Effect<ReadonlyArray<ResolvedCommandLimit>> = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const answer = yield* kernel.invoke(processesLimits, {}).pipe(Effect.option)
+        return Option.isSome(answer) ? answer.value.limits : []
+      })
+
+      /** SIGTERM one process; a structured failure so kill and end-surplus can each phrase their own refusal. */
+      const killProcess = (row: HostProcess): Effect.Effect<void, { readonly message: string; readonly hint: string }> =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* spawner
+              .spawn(ChildProcess.make('kill', ['-s', 'TERM', String(row.pid)], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
+              .pipe(Effect.mapError(error => ({ message: `kill could not run: ${error.message}`, hint: 'Check that `kill` answers in a shell here.' })))
+            const code = yield* handle.exitCode.pipe(
+              Effect.mapError(error => ({ message: `kill could not run: ${error.message}`, hint: 'Check that `kill` answers in a shell here.' })),
+            )
+            if (Number(code) !== 0)
+              yield* Effect.fail({ message: `${row.name} (${row.pid}) could not be signalled`, hint: 'It may have ended already, or it runs as another user.' })
+          }),
+        )
 
       // Each thread's title through the threads plugin when it is loaded, so a row reads as the conversation, not its id.
       const titled = (metrics: HostMetrics) =>
@@ -295,23 +324,62 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   'Stop NOTREcode with `notre server stop`, or the supervisor with `notre processes shutdown --confirm`.',
                 )
               const owner = row.owner
-              yield* spawner.spawn(ChildProcess.make('kill', ['-s', 'TERM', String(input.pid)], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })).pipe(
-                Effect.flatMap(handle => handle.exitCode),
-                Effect.scoped,
-                Effect.filterOrFail(
-                  code => Number(code) === 0,
-                  () =>
-                    refuse(input.pid, 'failed', `${row.name} (${input.pid}) could not be signalled`, 'It may have ended already, or it runs as another user.'),
-                ),
-                Effect.mapError(error =>
-                  error instanceof KillRefused
-                    ? error
-                    : refuse(input.pid, 'failed', `kill could not run: ${error.message}`, 'Check that `kill` answers in a shell here.'),
-                ),
-              )
+              yield* killProcess(row).pipe(Effect.mapError(failure => refuse(input.pid, 'failed', failure.message, failure.hint)))
 
               return { pid: input.pid, name: row.name, owner }
             }).pipe(Effect.withSpan('host kill', { attributes: { pid: input.pid } })),
+        }),
+        contribute(hostLimits).impl({
+          name: 'limits',
+          run: () =>
+            Effect.gen(function* () {
+              const reading = yield* sampler.current
+              const limits = yield* configuredLimits
+
+              return { limits: surplusOf({ rows: processRows(reading), limits }) }
+            }),
+        }),
+        contribute(hostEndSurplus).impl({
+          name: 'terminate-surplus',
+          run: input =>
+            Effect.gen(function* () {
+              const caller = (yield* CurrentInvocation).participant
+              if (caller.kind !== 'human')
+                return yield* surplusRefuse(
+                  'not-a-person',
+                  `${caller.kind} ${caller.id} may not end processes`,
+                  'Ask the person at this machine to end them from the Host panel or `notre host end-surplus --yes`.',
+                )
+              const reading = yield* sampler.fresh
+              const limits = yield* configuredLimits
+              const statuses = surplusOf({ rows: processRows(reading), limits }).filter(
+                status => input.command === undefined || status.command === input.command,
+              )
+              const surplus = statuses.flatMap(status => status.surplus)
+              if (surplus.length === 0)
+                return yield* surplusRefuse(
+                  'nothing',
+                  input.command === undefined ? 'no process is over a configured spawn limit now' : `no ${input.command} process is over its spawn limit now`,
+                  'Run `notre host limits` to see the configured limits and running counts.',
+                )
+              const outcomes = yield* Effect.forEach(
+                surplus,
+                row =>
+                  Effect.gen(function* () {
+                    if (row.owner === null) return { _tag: 'Skipped' as const, pid: row.pid, name: row.name, reason: 'not-owned' as const }
+                    if (!row.killable) return { _tag: 'Skipped' as const, pid: row.pid, name: row.name, reason: 'protected' as const }
+                    return yield* killProcess(row).pipe(
+                      Effect.as({ _tag: 'Ended' as const, pid: row.pid, name: row.name }),
+                      Effect.catch(() => Effect.succeed({ _tag: 'Skipped' as const, pid: row.pid, name: row.name, reason: 'failed' as const })),
+                    )
+                  }),
+                { concurrency: 1 },
+              )
+              return {
+                ended: outcomes.flatMap(outcome => (outcome._tag === 'Ended' ? [{ pid: outcome.pid, name: outcome.name }] : [])),
+                skipped: outcomes.flatMap(outcome => (outcome._tag === 'Skipped' ? [{ pid: outcome.pid, name: outcome.name, reason: outcome.reason }] : [])),
+              }
+            }).pipe(Effect.withSpan('host end surplus')),
         }),
         // A paired installation may read this machine through `peers.call`: the two readings, covered by a `host` grant.
         // Federation is another plugin, selected by id, so this one loads without it.

@@ -16,6 +16,8 @@ temperatures, disk I/O and per-process network need per-platform tools the sampl
 | `host.processes`       | query    | Every process with CPU (htop's delta of CPU time over the interval), memory, CPU time and its owner; `scope: notrecode`, `sort`, `query`, `limit`.                                             |
 | `host.targets`         | query    | The machines the two readings can read: this one, each paired host it holds a grant for, and each fleet worker with why it cannot be read.                                                     |
 | `host.kill`            | mutation | SIGTERM to one process notrecode owns, checked again against a fresh reading; never the server or the supervisor. Person-only, `confirm: true`. Not offered for a paired host.                 |
+| `host.limits`          | query    | The processes plugin's per-command limits against this machine's attributed processes: running count and the older `surplus` past `max`. Read-only.                                            |
+| `host.endSurplus`      | mutation | SIGTERM to the killable surplus past one limit (or every limit), re-reading ownership first; person-only, `confirm: true`.                                                                     |
 | `peers.host.metrics`   | query    | Internal: answers `host.metrics` for this machine to a peer holding a `host` grant.                                                                                                            |
 | `peers.host.processes` | query    | Internal: the same for `host.processes`.                                                                                                                                                       |
 
@@ -36,6 +38,14 @@ supervisor (`supervisor`) and each process it records with its thread (`supervis
 `notre` titles (`notre`), and, anywhere under them, harness CLIs (`harness`: claude, codex, opencode) and test runners
 (`test`: vitest, playwright, jest). A plain child of the server is `child`. Everything else is the person's own and has no
 owner. A harness CLI's thread is unknown (null) until the runtime that starts it records one.
+
+## Surplus over a spawn limit
+
+`host.limits` reads the `limits` configured on the processes plugin and counts the processes attributed to notrecode:
+anything a person started themselves has no owner and is not counted. Processes are ordered by pid, the oldest stay up
+to `max`, the newer ones are `surplus`. The Host panel shows a notice per limit with one-click End surplus, and
+`host.endSurplus` re-reads the machine before ending only the killable ones (never the server, the supervisor or a
+process notrecode did not start); it is person-only and requires `confirm: true`.
 
 ## Sampling
 

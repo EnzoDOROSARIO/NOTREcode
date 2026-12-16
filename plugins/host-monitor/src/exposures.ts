@@ -85,6 +85,34 @@ export const hostMonitorExposureEntries = [
     cli: { path: ['host', 'kill'], positional: ['pid'] },
     render: { _tag: 'Text', lines: ['ended {name} ({pid}), started by {owner.label}'] },
   },
+  {
+    _tag: 'Tool',
+    operation: 'host.limits',
+    title: 'Processes over their spawn limits',
+    readOnly: true,
+    cli: { path: ['host', 'limits'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'limits', lines: ['{command|pad:16} max {max}  running {running}'], empty: 'no per-command spawn limits configured (processes plugin limits)' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'host.endSurplus',
+    title: 'End surplus processes over a spawn limit',
+    readOnly: false,
+    destructive: true,
+    cli: { path: ['host', 'end-surplus'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'ended', lines: ['ended {name} ({pid})'] },
+        { each: 'skipped', lines: ['skipped {name} ({pid}): {reason}'] },
+      ],
+    },
+  },
   { _tag: 'Internal', operation: 'peers.host.metrics', reason: 'peer seam: a paired installation answers host.metrics for its own machine' },
   { _tag: 'Internal', operation: 'peers.host.processes', reason: 'peer seam: a paired installation answers host.processes for its own machine' },
   // The runtime composition seam the dashboard attributes a claude or codex process to its thread with: each agent

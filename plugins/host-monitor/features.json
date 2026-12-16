@@ -145,6 +145,32 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "limits",
+      "title": "Surplus processes over a spawn limit are flagged and ended in one click",
+      "summary": "`host.limits` compares the configured per-command spawn limits with the processes attributed to notrecode and lists each limit's running count and older surplus; the Host panel shows a notice with one-click End surplus, and `host.endSurplus` ends the killable surplus after re-reading ownership, person only with `confirm: true`.",
+      "surfaces": ["agent"],
+      "operations": ["host.limits", "host.endSurplus"],
+      "settings": ["processes.limits"],
+      "vision": ["4.19"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/limits.test.ts",
+          "test": "counts only attributed processes, keeps the oldest pid and marks the newer ones as surplus"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/host-monitor.test.ts",
+          "test": "detects surplus processes over a configured limit and ends them in one confirmed call, person only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/ui.effect.test.ts",
+          "test": "scene: surplus over a spawn limit shows a notice and one-click End surplus ends it"
+        }
+      ]
     }
   ]
 }
