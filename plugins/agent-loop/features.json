@@ -219,7 +219,7 @@
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/agent-of-thread.test.ts",
-          "test": "names the agent a thread's next turn runs, identity only: the default, then the thread's own agent"
+          "test": "names the agent a thread's next turn runs, identity only: the loop's own, then the thread's own agent"
         },
         {
           "kind": "unit",
