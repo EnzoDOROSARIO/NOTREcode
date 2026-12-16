@@ -38,6 +38,11 @@ export const OnboardingCheck = Schema.Struct({
   path: Schema.optionalKey(Schema.String),
   /** Done when the value equals one of these. Omitted: done when the value is present (not null, false, 0, "", [] or {}). */
   anyOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+  /**
+   * true: the check reads data only a person may see. A caller that is not a person gets the step as todo without the
+   * check invoked, so setup, doctor and service reads never trigger a person-only operation automatically.
+   */
+  personOnly: Schema.optionalKey(Schema.Boolean),
 })
 export type OnboardingCheck = typeof OnboardingCheck.Type
 

@@ -1,3 +1,4 @@
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
 import { Context, Effect, Option, Schema } from 'effect'
@@ -349,8 +350,12 @@ const evaluateStep = Effect.fn('evaluate step')(function* (
       hint: `${step.check.operation} is not loaded: enable the plugin that serves it (notre plugins list), then check again.`,
     } satisfies OnboardingStepStatus
   const kernel = yield* Kernel
-  const output = yield* Effect.result(kernel.invokeEncoded(step.check.operation, step.check.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
-  const json = output._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(Schema.Json)(output.success)
+  const person = (yield* CurrentInvocation).participant.kind === 'human'
+  const output =
+    step.check.personOnly === true && !person
+      ? undefined
+      : yield* Effect.result(kernel.invokeEncoded(step.check.operation, step.check.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
+  const json = output === undefined || output._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(Schema.Json)(output.success)
   // Read once, off the decoded check output: the value `isDone` judges is the one the done row explains.
   const checkedValue = Option.map(json, value => OnboardingEvaluation.valueAt(value, step.check.path))
   /** Whether the other check a step names settles it (a signed-in subscription makes the API-key step unnecessary). */

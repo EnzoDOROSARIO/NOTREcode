@@ -23,7 +23,7 @@ export const aiAccountsBuiltin = {
         title: 'Bring your accounts over from DSH',
         hint: 'Each DSH account becomes a notrecode account on the same official CLI home or secret: nothing is copied and nothing signs in again. No DSH on this machine? Skip this step.',
         // Done when the preview has no account left to attach: an imported row reads as held, not as one to import.
-        check: { operation: 'accounts.importFrom', input: { source: 'dsh' }, path: 'counts.home', anyOf: [0] },
+        check: { operation: 'accounts.importFrom', input: { source: 'dsh' }, path: 'counts.home', anyOf: [0], personOnly: true },
         action: { operation: 'accounts.importFrom', input: { source: 'dsh', apply: true }, label: 'Import from DSH' },
         command: 'notre accounts import-from dsh --apply',
         optional: true,
