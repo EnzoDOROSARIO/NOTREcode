@@ -63,6 +63,12 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
                                            The remote web page is used as is when it serves the app; otherwise the repo's
                                            web app is served locally against that transport. The token is read from
                                            $NOTRECODE_SECRET_<ALIAS> and never printed
+  record --dir <dir> [--minutes <n>] [--thread-tabs <n>] [--switch-every <seconds>] [--out <dir>]
+                                           record the open session for N minutes (default 1) with its thread list,
+                                           Host panel and N thread tabs (default 3): Playwright's redacted HAR and
+                                           DevTools WebSocket frames become <out>/traffic.json, network.har,
+                                           summary.md and summary.json (default verification/results/traffic/<time>)
+  record --url <web-url> …                 the same recording against a page another \`notre serve\` serves
   down --dir <dir> [--dry-run]             stop its process group, delete the scratch dir, prove nothing is left
   map --check [--registry <ops.json>]      fail when the feature map and the operation registry drift (every built-in on:
                                            \`notre ops --json\` + \`tools.list {scope: all}\`; --registry reads a saved listing,
@@ -107,6 +113,11 @@ const valued = new Set([
   '--lease-minutes',
   '--tmp',
   '--project',
+  '--minutes',
+  '--seconds',
+  '--thread-tabs',
+  '--switch-every',
+  '--out',
 ])
 const switched = new Set(['--json', '--dry-run', '--check', '--fix', '--update', '--help', '--no-cache'])
 
@@ -203,10 +214,10 @@ export const parse = Effect.fn('src parse')(function* (args: ReadonlyArray<strin
         message: `${command} only applies to a local scratch instance, so it refuses --url`,
         hint: 'Pass --url to `smoke` or `shot` to drive a remote `notre serve`; up, down, doctor, notre and map own the local instance (drop --url for it).',
       })
-    if (command !== 'smoke' && command !== 'shot')
+    if (command !== 'smoke' && command !== 'shot' && command !== 'record')
       return yield* new UsageError({
         message: `${command} has no remote mode, so it refuses --url`,
-        hint: 'Pass --url to `smoke` or `shot`; every other command owns a local scratch instance.',
+        hint: 'Pass --url to `smoke`, `shot` or `record`; every other command owns a local scratch instance.',
       })
   }
   if (token !== undefined && url === undefined)

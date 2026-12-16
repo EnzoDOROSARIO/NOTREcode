@@ -11,6 +11,7 @@ import type { PageConnection } from './page-meta.ts'
 import { Registry } from './registry.ts'
 import { Remote, type RemoteTarget } from './remote.ts'
 import { parse, type Parsed, splitFeature, UsageError, usage } from './usage.ts'
+import { printRecordedTraffic, recordTraffic } from '../traffic/capture.ts'
 
 const dirOf = Effect.fn('dir of')(function* (parsed: Parsed) {
   const given = parsed.flags.get('--dir') ?? (yield* (yield* Host).env)['NOTRECODE_VERIFY_DIR']
@@ -677,6 +678,35 @@ const program = Effect.gen(function* () {
       if (parsed.flags.get('--url') !== undefined) return yield* remoteShot(parsed)
       const state = yield* usedState(parsed)
       return yield* capture(parsed, { url: state.url, evidence: state.evidence, log: state.log })
+    }
+    case 'record': {
+      const secondsFlag = parsed.flags.get('--seconds')
+      const minutesFlag = parsed.flags.get('--minutes')
+      const seconds = secondsFlag === undefined ? Number(minutesFlag ?? '1') * 60 : Number(secondsFlag)
+      if (!Number.isFinite(seconds) || seconds <= 0)
+        return yield* new UsageError({ message: `--minutes/--seconds must be a positive number of seconds`, hint: usage })
+      const threadTabs = Number(parsed.flags.get('--thread-tabs') ?? '3')
+      if (!Number.isInteger(threadTabs) || threadTabs < 0)
+        return yield* new UsageError({ message: '--thread-tabs must be a whole number of 0 or more', hint: usage })
+      const switchFlag = parsed.flags.get('--switch-every')
+      const switchEveryMs = switchFlag === undefined ? undefined : Math.round(Number(switchFlag) * 1000)
+      if (switchEveryMs !== undefined && (!Number.isFinite(switchEveryMs) || switchEveryMs <= 0))
+        return yield* new UsageError({ message: '--switch-every must be a positive number of seconds', hint: usage })
+      const urlFlag = parsed.flags.get('--url')
+      const state = urlFlag === undefined ? yield* usedState(parsed) : undefined
+      const url = urlFlag ?? state?.url
+      if (url === undefined) return yield* new UsageError({ message: 'which page? pass --dir or --url', hint: usage })
+      const path = yield* Path.Path
+      const layout = yield* Scratch.layout
+      const stamp = new Date()
+        .toISOString()
+        .replaceAll(':', '-')
+        .replace(/\.\d+Z$/u, 'Z')
+      const out = parsed.flags.get('--out') ?? path.join(path.dirname(layout.results), 'traffic', stamp)
+      const recorded = yield* recordTraffic({ url, seconds, threadTabs, out, switchEveryMs })
+      if (json) yield* Console.log(JSON.stringify({ out: recorded.out, files: recorded.files, analysis: recorded.analysis }))
+      else yield* printRecordedTraffic(recorded)
+      return
     }
     case 'down': {
       const dir = yield* dirOf(parsed)
