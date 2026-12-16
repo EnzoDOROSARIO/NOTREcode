@@ -15,7 +15,7 @@ the lead's bypass; see [the integration-queue README](../../plugins/integration-
 | File           | What it owns                                                                                                                                                                                                                                                                                                    |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.ts`      | the run: inventory the workspace, enroll each configured worker, queue the planned shards (and typecheck/preflight job), stream every attempt, merge one report, write the partial state, exit with the first failure                                                                                           |
-| `bootstrap.ts` | the script ssh runs on a worker: it unpacks the fleet worker bundle and stops that worker when the sender's stdin closes                                                                                                                                                                                        |
+| `bootstrap.ts` | the script ssh runs on a worker: it unpacks the fleet worker bundle, points the worker at the host's shared blob cache (`$XDG_CACHE_HOME/notrecode/test-remote/blobs`) and stops that worker when the sender's stdin closes                                                                                     |
 | `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`, `--allow-local`), and where it runs when no worker answers: refuses by default naming the workers tried; local opt-in runs only a unit batch or typecheck, `system`/`acceptance`/`preflight` never                                |
 | `worker.ts`    | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and each worker's join timeout (60 s default, `joinTimeoutSeconds` in the file, `NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS` overrides); no machine is named in the repository |
 | `shards.ts`    | the split (`--shard=i/n`), the line prefixer and the merged report shape                                                                                                                                                                                                                                        |
@@ -39,6 +39,15 @@ remotes travel with it, and `.git/info/exclude` names `node_modules` so the inst
 in a workspace whose `.gitignore` does not. The cost is one `git add` of the snapshot (22 s for 13.8k files on the
 2026-12-14 host), paid once per shard. A machine without `git`, or a workspace that could not be committed, says so on
 stderr and still runs the shard: the report carries the line, and only the VCS-reading tests are affected.
+
+## Repeat syncs send only new content
+
+`bootstrap.ts` gives the one-shot worker the host's shared content-addressed blob cache
+(`$XDG_CACHE_HOME/notrecode/test-remote/blobs`, entries untouched for 14 days dropped at startup) instead of a fresh
+cache under the run's temporary home. A later run's `Prepare` names only the hashes the host still lacks, so unchanged
+files cost a manifest check and a local materialize instead of another transfer of the whole workspace. The worker writes
+each new blob through a temporary neighbour and renames it into place, and does not prune a shared cache, so concurrent
+runs on one host can reuse it safely.
 
 ## A shard's wall clock
 

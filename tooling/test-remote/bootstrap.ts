@@ -26,11 +26,16 @@ export const bootstrap = (input: { readonly port: string; readonly workerId: str
     'runs="$HOME/.notrecode-test-remote/runs"',
     'mkdir -p -- "$runs"',
     `find "$runs" -mindepth 1 -maxdepth 1 -type d -name 'run.????????' -mmin +720 -exec rm -rf -- {} +`,
+    // The blob cache outlives one run: a repeat sync sends only the content hashes this host does not hold yet. It
+    // lives under the cache directory worker.sh already owns, and entries nobody touched for 14 days are dropped.
+    'blobs="${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote/blobs"',
+    'mkdir -p -- "$blobs"',
+    'find "$blobs" -mindepth 1 -maxdepth 1 -type f -mmin +20160 -delete 2>/dev/null || true',
     'home=$(mktemp -d "$runs/run.XXXXXXXX")',
     `case "$home" in "$runs"/run.????????) trap 'rm -rf -- "$home"' EXIT;; *) exit 1;; esac`,
     'head -c "$bytes" > "$home/worker.mjs"',
     'exec 3<&0',
-    `node "$home/worker.mjs" --url ws://127.0.0.1:${input.port} --id ${input.workerId} --labels heavy-tests --tools node,pnpm --slots 2 --one-shot --home "$home" </dev/null 3<&- &`,
+    `node "$home/worker.mjs" --url ws://127.0.0.1:${input.port} --id ${input.workerId} --labels heavy-tests --tools node,pnpm --slots 2 --one-shot --home "$home" --blob-cache "$blobs" </dev/null 3<&- &`,
     'worker=$!',
     '{ while IFS= read -r -u 3 _; do :; done; kill -TERM "$worker" 2>/dev/null || true; } &',
     'sender=$!',

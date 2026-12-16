@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Clock, Effect, type FileSystem, Option, type Path, Schema, Stream } from 'effect'
+import { Clock, Effect, type FileSystem, Option, type Path, Schema, Semaphore, Stream } from 'effect'
 
 /**
  * What one execution epoch of a worker owns, and what the next epoch may remove.
@@ -187,6 +187,8 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
       ),
     )
   const epoch = `${deps.worker}:${previous}`
+  /** One ledger writer at a time: concurrent acquires would race on the shared temporary file and drop each other's rows. */
+  const lock = Semaphore.makeUnsafe(1)
 
   /** A missing ledger is an empty one; a ledger that cannot be read is a failure, never an empty ledger. */
   const readLedger = Effect.gen(function* () {
@@ -334,51 +336,61 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
       })
 
   const acquire = (input: CleanupAcquire) =>
-    Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis
-      const id = `${input.kind}:${input.key}`
-      const resolved = input.path === undefined || input.path === null ? null : deps.path.resolve(input.path)
-      const marker = resolved === null ? null : markerFileFor(id)
-      if (resolved !== null && marker !== null) {
-        yield* deps.fs
-          .makeDirectory(markerDirectory, { recursive: true })
-          .pipe(
-            Effect.mapError(error => failure(`could not create ${markerDirectory}: ${error.message}`, 'Check that the worker home is writable, then retry.')),
-          )
-        yield* deps.fs
-          .writeFileString(marker, markerContent(id, resolved))
-          .pipe(
-            Effect.mapError(error => failure(`could not write the marker for ${id}: ${error.message}`, 'Check that the worker home is writable, then retry.')),
-          )
-      }
-      const entry: CleanupEntry = {
-        id,
-        kind: input.kind,
-        worker: input.worker ?? deps.worker,
-        epoch: input.epoch ?? epoch,
-        title: input.title,
-        pid: input.pid ?? null,
-        command: input.command ?? null,
-        path: resolved,
-        marker,
-        acquiredAt: now,
-      }
-      const current = yield* readLedger
-      yield* writeLedger([entry, ...current.filter(existing => existing.id !== id)])
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const id = `${input.kind}:${input.key}`
+          const resolved = input.path === undefined || input.path === null ? null : deps.path.resolve(input.path)
+          const marker = resolved === null ? null : markerFileFor(id)
+          if (resolved !== null && marker !== null) {
+            yield* deps.fs
+              .makeDirectory(markerDirectory, { recursive: true })
+              .pipe(
+                Effect.mapError(error =>
+                  failure(`could not create ${markerDirectory}: ${error.message}`, 'Check that the worker home is writable, then retry.'),
+                ),
+              )
+            yield* deps.fs
+              .writeFileString(marker, markerContent(id, resolved))
+              .pipe(
+                Effect.mapError(error =>
+                  failure(`could not write the marker for ${id}: ${error.message}`, 'Check that the worker home is writable, then retry.'),
+                ),
+              )
+          }
+          const entry: CleanupEntry = {
+            id,
+            kind: input.kind,
+            worker: input.worker ?? deps.worker,
+            epoch: input.epoch ?? epoch,
+            title: input.title,
+            pid: input.pid ?? null,
+            command: input.command ?? null,
+            path: resolved,
+            marker,
+            acquiredAt: now,
+          }
+          const current = yield* readLedger
+          yield* writeLedger([entry, ...current.filter(existing => existing.id !== id)])
 
-      return entry
-    }).pipe(Effect.withSpan('fleet move cleanup acquire'))
+          return entry
+        }),
+      )
+      .pipe(Effect.withSpan('fleet move cleanup acquire'))
 
   const release = (id: string) =>
-    Effect.gen(function* () {
-      const current = yield* readLedger
-      const existing = current.find(entry => entry.id === id)
-      if (existing === undefined) return { id, released: false }
-      yield* writeLedger(current.filter(entry => entry.id !== id))
-      if (existing.marker !== null) yield* deps.fs.remove(existing.marker, { force: true }).pipe(Effect.ignore)
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* readLedger
+        const existing = current.find(entry => entry.id === id)
+        if (existing === undefined) return { id, released: false }
+        yield* writeLedger(current.filter(entry => entry.id !== id))
+        if (existing.marker !== null) yield* deps.fs.remove(existing.marker, { force: true }).pipe(Effect.ignore)
 
-      return { id, released: true }
-    })
+        return { id, released: true }
+      }),
+    )
 
   const reconcile = (input: ReconcileInput = {}) =>
     Effect.gen(function* () {

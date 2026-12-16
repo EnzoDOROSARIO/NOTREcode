@@ -28,6 +28,8 @@ export interface JoinWorkerInput {
   readonly home?: string | undefined
   /** Test processes and concurrent shards this worker runs. Default 1. */
   readonly slots?: number | undefined
+  /** Shared content-addressed blob cache kept across sessions; default `<home>/blobs`, pruned with the worker's home. */
+  readonly blobCache?: string | undefined
   /** Advertised tools; the planner only assigns work requiring one of them. Default `['node']`. */
   readonly tools?: ReadonlyArray<string> | undefined
   /** Advertised labels (`gpu`, `region=eu`); `fleet.run { labels }` places only on a worker carrying all of them. */
@@ -155,6 +157,7 @@ const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, option
           workerId: input.workerId,
           homeDirectory: home,
           slots: input.slots,
+          ...(input.blobCache === undefined ? {} : { blobCacheDirectory: input.blobCache }),
           tools: input.tools,
           labels: input.labels,
           execPath: input.execPath,
@@ -314,6 +317,7 @@ export const joinInputOf = (config: {
   readonly token: string | undefined
   readonly id: string
   readonly home: Option.Option<string>
+  readonly blobCache?: Option.Option<string> | undefined
   readonly slots: number
   readonly cacheMaxBytes: Option.Option<number>
   readonly cacheMaxRuns: Option.Option<number>
@@ -327,6 +331,7 @@ export const joinInputOf = (config: {
   token: config.token,
   workerId: config.id,
   home: Option.getOrUndefined(config.home),
+  blobCache: Option.getOrUndefined(config.blobCache ?? Option.none()),
   slots: config.slots,
   cacheMaxBytes: Option.getOrUndefined(config.cacheMaxBytes),
   cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
@@ -345,6 +350,9 @@ const join = Command.make(
     id: Flag.String('id').pipe(Flag.withDescription('Worker id, unique per coordinator.')),
     home: Flag.optional(Flag.String('home')).pipe(
       Flag.withDescription('Directory for the blob cache and materialized snapshots (default: <notrecode home>/workers/<id>).'),
+    ),
+    blobCache: Flag.optional(Flag.String('blob-cache')).pipe(
+      Flag.withDescription('Shared content-addressed blob cache kept across sessions (default: <home>/blobs, pruned with the home).'),
     ),
     slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
     tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default node).')),

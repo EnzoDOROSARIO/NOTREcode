@@ -109,4 +109,67 @@ describe('fleet blob batches', () => {
       ),
     deadline,
   )
+
+  it.live(
+    'a worker sharing a blob cache with an earlier session sends no bytes again and materializes from the cache',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const root = yield* makeWideWorkspace()
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const setup = yield* Layer.build(Layer.merge(Workspace.layer('/blob-batches-installation'), ShellJobs.layer))
+          const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(setup))
+          const enrollment = yield* kernel.invoke(fleetEnroll, {})
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-shared-blobs-' })
+          const blobCacheDirectory = path.join(home, 'shared-blobs')
+          const seen = yield* Ref.make<ReadonlyArray<SeenBatch>>([])
+          const start = (workerId: string) =>
+            Effect.forkScoped(
+              Effect.scoped(
+                runWorker({
+                  url: enrollment.url,
+                  token: enrollment.token,
+                  workerId,
+                  homeDirectory: path.join(home, `home-${workerId}`),
+                  blobCacheDirectory,
+                  slots: 1,
+                  onMessage: message =>
+                    message._tag === 'Blobs'
+                      ? Ref.update(seen, batches => [
+                          ...batches,
+                          { bytes: message.blobs.reduce((total, blob) => total + blob.content.byteLength, 0), last: message.final !== false },
+                        ])
+                      : Effect.void,
+                }),
+              ),
+            )
+          yield* start('worker-1')
+          yield* coordinator.awaitWorkers(1)
+          const first = yield* kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote', workerId: 'worker-1' })
+          assert.strictEqual(first.result.stdout.trim(), String(fileCount))
+          const cold = yield* Ref.get(seen)
+          assert.isAbove(
+            cold.reduce((total, batch) => total + batch.bytes, 0),
+            0,
+            'the first session sends the workspace once',
+          )
+          const cached = yield* fs.readDirectory(blobCacheDirectory)
+          assert.isAtLeast(cached.length, fileCount)
+
+          yield* start('worker-2')
+          yield* coordinator.awaitWorkers(2)
+          const second = yield* kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote', workerId: 'worker-2' })
+          assert.strictEqual(second.result.stdout.trim(), String(fileCount), 'the second session materializes every file from the shared cache')
+          const warm = (yield* Ref.get(seen)).slice(cold.length)
+          assert.deepStrictEqual(
+            warm.filter(batch => batch.bytes > 0),
+            [],
+            'the second session sends no blob bytes',
+          )
+        }),
+      ),
+    deadline,
+  )
 })

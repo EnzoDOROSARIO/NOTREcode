@@ -29,7 +29,7 @@ const listStored = Effect.fn('stored list')(function* (directory: string) {
   const path = yield* Path.Path
   const names = yield* fs.readDirectory(directory)
   return yield* Effect.forEach(
-    names,
+    names.filter(name => !name.startsWith('.')),
     name =>
       Effect.map(fs.stat(path.join(directory, name)), (info): Stored => ({
         name,
@@ -55,6 +55,11 @@ export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* 
   readonly limits: WorkerCacheLimits
   /** Snapshot ids this pass must not remove: a run in it has not ended. Never removed, whatever their age. */
   readonly keep?: ReadonlySet<string> | undefined
+  /**
+   * Whether this pass may remove blobs. A cache shared across workers (`blobCacheDirectory`) is caller-owned: another
+   * worker may be materializing from any of its blobs right now, so the workers keep only their own run directories.
+   */
+  readonly pruneBlobs?: boolean | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -64,9 +69,10 @@ export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* 
   const staleRuns = runs.slice(options.limits.maxRuns).filter(run => !keep.has(run.name))
   yield* Effect.forEach(staleRuns, run => fs.remove(path.join(options.runDirectory, run.name), { recursive: true }), { discard: true })
 
-  const blobs = (yield* listStored(options.blobDirectory)).toSorted((left, right) => right.mtime - left.mtime || left.name.localeCompare(right.name))
+  const blobs: ReadonlyArray<Stored> = options.pruneBlobs === false ? [] : yield* listStored(options.blobDirectory)
+  const orderedBlobs = blobs.toSorted((left, right) => right.mtime - left.mtime || left.name.localeCompare(right.name))
   let kept = 0
-  const staleBlobs = blobs.filter(blob => {
+  const staleBlobs = orderedBlobs.filter(blob => {
     if (kept + blob.size > options.limits.maxBytes) return true
     kept += blob.size
     return false

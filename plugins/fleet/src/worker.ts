@@ -87,6 +87,12 @@ export interface WorkerOptions {
   readonly workerId: string
   /** Blob cache and per-snapshot run directories live here; never shared with the coordinator. */
   readonly homeDirectory: string
+  /**
+   * Content-addressed blobs kept across sessions, when the caller owns a shared cache (test:remote's per-host cache).
+   * Unset keeps them in `<homeDirectory>/blobs` and prunes them with the run directories. A shared cache is not pruned
+   * here: another session on this machine may be materializing from it.
+   */
+  readonly blobCacheDirectory?: string | undefined
   readonly slots?: number | undefined
   /** Tools this worker advertises; the planner only assigns shards to a worker advertising the required tool. */
   readonly tools?: ReadonlyArray<string> | undefined
@@ -149,7 +155,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const path = yield* Path.Path
   const digest = yield* Digest.Digest
   const host = yield* Host
-  const blobDirectory = path.join(options.homeDirectory, 'blobs')
+  const blobCacheDirectory = options.blobCacheDirectory
+  const sharedBlobCache = blobCacheDirectory !== undefined
+  const blobDirectory = blobCacheDirectory === undefined ? path.join(options.homeDirectory, 'blobs') : path.resolve(blobCacheDirectory)
   const runDirectory = path.join(options.homeDirectory, 'runs')
   /** Manifest entries and `cwd` are caller-controlled: resolve them and refuse anything that lands outside the root. */
   const resolveInside = (root: string, relative: string) => {
@@ -172,8 +180,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     maxBytes: options.cache?.maxBytes ?? defaultWorkerCacheLimits.maxBytes,
     maxRuns: options.cache?.maxRuns ?? defaultWorkerCacheLimits.maxRuns,
   }
-  yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: cacheLimits }).pipe(Effect.mapError(toWorkerError))
-  const cached = new Set(yield* fs.readDirectory(blobDirectory).pipe(Effect.mapError(toWorkerError)))
+  yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: cacheLimits, pruneBlobs: !sharedBlobCache }).pipe(Effect.mapError(toWorkerError))
+  const cached = new Set((yield* fs.readDirectory(blobDirectory).pipe(Effect.mapError(toWorkerError))).filter(name => !name.startsWith('.')))
   const manifests = new Map<string, ReadonlyArray<FileEntry>>()
   /** Snapshots between `Prepare` and the final `Blobs`: a cache pass must not delete a blob one of them is about to need. */
   const syncing = new Set<string>()
@@ -430,12 +438,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       // The record goes with the directory it proved: a reap has nothing left to look for, and the ledger stays bounded.
       yield* cleanup.release(`root:runs/${snapshotId}`).pipe(Effect.mapError(toWorkerError))
       materialized.delete(snapshotId)
+      cleanupPending.delete(snapshotId)
     })
   /** Deletes an idle snapshot now, or after the last running shard ends (the coordinator released it mid-shard). */
   const requestCleanup = (snapshotId: string): Effect.Effect<void, WorkerError> =>
     Effect.gen(function* () {
       if (options.keepRunDirectories === true) return
-      if ((activeRuns.get(snapshotId) ?? 0) > 0) {
+      // A sync is still writing this snapshot's shared directory, or a run holds it: the last one to finish cleans it.
+      if ((activeRuns.get(snapshotId) ?? 0) > 0 || syncing.has(snapshotId)) {
         cleanupPending.add(snapshotId)
         return
       }
@@ -487,6 +497,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       runDirectory,
       limits: cacheLimits,
       keep: new Set([...activeRuns.keys(), ...materialized]),
+      pruneBlobs: !sharedBlobCache,
     }).pipe(Effect.mapError(toWorkerError))
     // The worker's cache is the truth: a hash it removed is not cached here, so a later `Need` asks for it again.
     for (const hash of pass.removedBlobs) cached.delete(hash)
@@ -696,10 +707,22 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           })
           const first = hashed.find(entry => entry.hash !== entry.blob.hash)
           if (first !== undefined) return yield* new WorkerError({ message: `blob ${first.blob.hash} does not match its hash` })
-          yield* Effect.forEach(message.blobs, blob => fs.writeFile(path.join(blobDirectory, blob.hash), blob.content).pipe(Effect.mapError(toWorkerError)), {
-            concurrency: 16,
-            discard: true,
-          })
+          yield* Effect.forEach(
+            message.blobs,
+            blob => {
+              const target = path.join(blobDirectory, blob.hash)
+              // Atomic rename: a concurrent session reading the same content-addressed blob never sees a partial write.
+              const pending = path.join(blobDirectory, `.${blob.hash}.${message.requestId}.tmp`)
+              return fs
+                .writeFile(pending, blob.content)
+                .pipe(
+                  Effect.andThen(fs.rename(pending, target)),
+                  Effect.ensuring(fs.remove(pending, { force: true }).pipe(Effect.ignore)),
+                  Effect.mapError(toWorkerError),
+                )
+            },
+            { concurrency: 16, discard: true },
+          )
           for (const blob of message.blobs) cached.add(blob.hash)
           // A batch that is not the last one stores its blobs and answers at once: materializing there would keep this
           // daemon busy — and silent — for the whole sync, while the coordinator waits on the same reply.
@@ -712,8 +735,10 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         }).pipe(
           // Only the final batch ends a sync, and a failed one ends it too: the coordinator reads `Failed`, no `Ready`.
           Effect.ensuring(
-            Effect.sync(() => {
-              if (message.final !== false) syncing.delete(message.snapshotId)
+            Effect.suspend(() => {
+              if (message.final === false) return Effect.void
+              syncing.delete(message.snapshotId)
+              return cleanupPending.has(message.snapshotId) ? requestCleanup(message.snapshotId).pipe(Effect.ignore) : Effect.void
             }),
           ),
         ),

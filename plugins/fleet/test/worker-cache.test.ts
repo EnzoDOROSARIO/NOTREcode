@@ -80,4 +80,26 @@ describe('worker cache retention', () => {
       assert.deepStrictEqual((yield* fs.readDirectory(runDirectory)).toSorted(), ['snapshot-2'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live('a shared blob cache is not pruned while the runs this worker owns still are', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const blobDirectory = path.join(root, 'shared-blobs')
+      const runDirectory = path.join(root, 'runs')
+      yield* fs.makeDirectory(blobDirectory, { recursive: true })
+      yield* fs.writeFileString(path.join(blobDirectory, 'blob-1'), 'x'.repeat(10))
+      yield* fs.makeDirectory(path.join(runDirectory, 'snapshot-1'), { recursive: true })
+      const report = yield* pruneWorkerCache({
+        blobDirectory,
+        runDirectory,
+        limits: { maxBytes: 0, maxRuns: 0 },
+        pruneBlobs: false,
+      })
+      assert.deepStrictEqual(report.removedBlobs, [])
+      assert.deepStrictEqual(yield* fs.readDirectory(blobDirectory), ['blob-1'])
+      assert.deepStrictEqual(yield* fs.readDirectory(runDirectory), [])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })
