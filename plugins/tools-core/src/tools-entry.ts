@@ -9,7 +9,7 @@ import { type ApprovalsOptions, approvalsPlugin } from './approvals.ts'
 import type { ToolsConfig } from './builtin.ts'
 import { anyPathOperations, ApprovalMode, approvalOperations, shellMutations, toolOperations } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
-import { toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
+import { processEnvironment, toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
 import { ShellJobs } from './shell.ts'
 import { Workspace } from './workspace.ts'
 
@@ -42,8 +42,9 @@ export const toolsPlugins = (config: ToolsConfig) => {
     operations: [...toolOperations, ...anyPathOperations],
     setup: Effect.gen(function* () {
       const project = Option.getOrNull(yield* Effect.serviceOption(RuntimeLocations))?.project ?? null
-      // No project, nothing to resolve in: the operations stay declared and the agent's tool list leaves them out.
-      if (project === null) return []
+      // No project, nothing to resolve in: the file and shell tools stay off (their operations stay declared and the
+      // agent's tool list leaves them out), but the environment an external CLI agent starts from still exists.
+      if (project === null) return [processEnvironment()]
       const participant = Option.getOrNull(yield* Effect.serviceOption(RuntimeDefaults))?.participant
       const settings: ToolsCoreOptions = {
         readRoots: config.readRoots,

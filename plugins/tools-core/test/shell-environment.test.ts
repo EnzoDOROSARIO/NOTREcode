@@ -1,10 +1,13 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option } from 'effect'
 import { shellEnvironment, shellRun } from '../src/contracts.ts'
+import { toolsPlugins } from '../src/tools-entry.ts'
 import { agentIn, workspace } from './harness.ts'
 
 /**
@@ -53,6 +56,14 @@ const terminalEnvironment = (threads: Readonly<Record<string, Readonly<Record<st
   })
 
 describe.concurrent('shell.environment', () => {
+  it.live('the tools entry keeps shell.environment without a project, so an external CLI agent still starts', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(toolsPlugins({})).pipe(Effect.provide(NodeServices.layer))
+      const environment = yield* kernel.invoke(shellEnvironment, {})
+      assert.isString(environment.env.PATH)
+    }),
+  )
+
   it.live(
     'shell.run starts from the environment the operation reports, before secrets are removed',
     () =>

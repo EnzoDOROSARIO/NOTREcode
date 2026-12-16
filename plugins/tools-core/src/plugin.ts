@@ -59,6 +59,22 @@ export interface ToolsCoreOptions {
   readonly home?: string | undefined
 }
 
+/**
+ * This process's environment as `shell.environment`: the default a project runtime uses, and the only tool contribution
+ * a runtime without a project keeps, so an external CLI agent still has the environment it starts from.
+ */
+export const processEnvironment = () =>
+  contribute(shellEnvironment).impl({
+    name: 'process-environment',
+    strength: 'default',
+    run: () =>
+      Effect.gen(function* () {
+        const env = yield* (yield* Host).env
+
+        return { env: Record.filter(env, (value): value is string => value !== undefined) }
+      }),
+  })
+
 /** `~` and `~/…` against the user's home; anything not absolute afterwards is dropped, never resolved against a cwd. */
 const expandedRoots = (roots: ReadonlyArray<string>, home: string | undefined) =>
   roots.flatMap(root => {
@@ -124,16 +140,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const sandbox: ResolvedSandbox = resolveSandbox(options.sandbox)
       const sandboxed = yield* sandboxContributions({ resolve, sandbox })
       // This process's environment is the fallback: a shared server replaces it per thread with the attached terminal's.
-      const environment = contribute(shellEnvironment).impl({
-        name: 'process-environment',
-        strength: 'default',
-        run: () =>
-          Effect.gen(function* () {
-            const env = yield* (yield* Host).env
-
-            return { env: Record.filter(env, (value): value is string => value !== undefined) }
-          }),
-      })
+      const environment = processEnvironment()
       // A kernel the shared server booted reads its sessions: the terminal a thread is bound to answers instead of this
       // process's environment. Every other kernel (a one-shot command, the dev app, a test) has no shared server, so the
       // process environment is the only answer and nothing is added.
