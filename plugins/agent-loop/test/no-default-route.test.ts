@@ -15,13 +15,24 @@ import { scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
 
-/** A keyed provider (it needs an account) whose own list is `hosted/current`: what it no longer lists is retired. */
+/** A provider whose list is complete (`hosted/current`): what it no longer lists is retired. */
 const hosted = defineProvider({
   id: 'hosted',
   version: '1.0.0',
   needsAccount: true,
+  completeList: true,
   catalog: [{ name: 'current' }],
   languageModel: () => Effect.die('the hosted fixture is never called'),
+})
+
+/** An aggregator-like provider whose own list (`partial/current`) may leave models out: nothing it omits is retired. */
+const partial = defineProvider({
+  id: 'partial',
+  version: '1.0.0',
+  needsAccount: true,
+  catalog: [{ name: 'current' }],
+  listModels: () => Effect.succeed([{ name: 'current' }]),
+  languageModel: () => Effect.die('the partial fixture is never called'),
 })
 
 /** A plan round, a trigger or a notice: not a person starting the thread. */
@@ -227,7 +238,7 @@ describe('no turn starts on a default', () => {
     }),
   )
 
-  live('a remembered route whose model its keyed provider no longer lists is refused, unless a fallback chain starts with it', () =>
+  live("a remembered route whose model its provider's complete list no longer names is refused, unless a fallback chain starts with it", () =>
     Effect.gen(function* () {
       const booted = yield* boot({}, 1)
       yield* session(
@@ -242,6 +253,23 @@ describe('no turn starts on a default', () => {
           yield* kernel.invokeEncoded('models.fallbacks.set', { chains: [[retired, model]] })
           const covered = yield* kernel.invoke(agentRun, { threadId: thread }).pipe(withInvocation(automation))
           assert.isTrue(covered.started, 'the configured chain decides instead')
+        }),
+      )
+    }),
+  )
+
+  live('a remembered route an incomplete list leaves out still runs: the provider answers for it, not a refusal', () =>
+    Effect.gen(function* () {
+      const booted = yield* boot({}, 1)
+      yield* session(
+        { ...booted, plugins: [partial] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* prompted
+          const unlisted = 'partial/other'
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { model: unlisted, account: null, effort: null }, scope: 'thread', thread })
+          const ran = yield* kernel.invoke(agentRun, { threadId: thread }).pipe(withInvocation(automation))
+          assert.isTrue(ran.started, 'the turn starts; whatever the provider answers comes back as its own error')
         }),
       )
     }),

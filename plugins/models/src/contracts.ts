@@ -321,6 +321,8 @@ export const ModelInfo = Schema.Struct({
    * provider's own row, `catalog` for one the bundled catalog added. Absent for a model billed by the token.
    */
   plan: Schema.optionalKey(Schema.Literals(['curated', 'catalog'])),
+  /** Set when its provider's list names every model it serves: a model missing from it is gone, not merely unlisted. */
+  completeList: Schema.optionalKey(Schema.Boolean),
 })
 export type ModelInfo = typeof ModelInfo.Type
 

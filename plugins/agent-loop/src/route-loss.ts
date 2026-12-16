@@ -6,7 +6,7 @@ import type { RouteLoss, ThreadModelRoute } from './contracts.ts'
 
 /**
  * Why a remembered route can no longer run here: the account it names is not among its provider's payers any more, or
- * its keyed provider lists models and not this one. Only evidence refuses: a read that fails (no models plugin, a provider
+ * its provider's complete list does not name this one. Only evidence refuses: a read that fails (no models plugin, a provider
  * that lists nothing) leaves the route usable, and its call fails or answers as it would have.
  */
 export const routeLoss = Effect.fn('route loss')(function* (route: ThreadModelRoute) {
@@ -16,11 +16,11 @@ export const routeLoss = Effect.fn('route loss')(function* (route: ThreadModelRo
     const payers = yield* Effect.option(kernel.invoke(modelsPayers, { provider }))
     if (Option.isSome(payers) && !payers.value.some(payer => payer.id === route.account)) return Option.some<RouteLoss>('account-removed')
   }
-  // A provider that needs no key (a local server, the scripted one) serves names it never lists, so only a keyed one's
-  // own list, as the picker reads it, says a model is gone.
+  // Only a list its provider marks complete says a model is gone: an aggregator, a local or OpenAI-compatible server and
+  // the scripted provider serve names they never list, so their remembered route runs and their own error comes back.
   const listed = yield* Effect.option(kernel.invoke(modelsList, { provider, read: true }))
-  const keyed = Option.getOrElse(listed, () => []).filter(model => model.keyVariable !== undefined)
-  if (keyed.length > 0 && !keyed.some(model => model.id === route.model)) return Option.some<RouteLoss>('model-retired')
+  const complete = Option.getOrElse(listed, () => []).filter(model => model.completeList === true)
+  if (complete.length > 0 && !complete.some(model => model.id === route.model)) return Option.some<RouteLoss>('model-retired')
 
   return Option.none<RouteLoss>()
 })

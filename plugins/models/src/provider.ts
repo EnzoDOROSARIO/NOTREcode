@@ -53,6 +53,11 @@ export interface ProviderSpec<R> {
   readonly needsAccount: boolean
   /** The variable its key is conventionally read from; `<ID>_API_KEY` when left out. */
   readonly keyVariable?: string
+  /**
+   * Its list (`catalog`, or its own list as read) names every model it serves, so a model missing from it is gone.
+   * Default false: an aggregator, a local or OpenAI-compatible server, or a kept catalog may leave models out.
+   */
+  readonly completeList?: boolean
   /** Vision for models the catalog does not list (every Claude model reads images). Default false. */
   readonly vision?: boolean
   readonly languageModel: (call: ProviderCall) => Effect.Effect<LanguageModel.LanguageModel, never, R>
@@ -479,7 +484,8 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
           price: priceOf(id) ?? null,
           vision: settings.vision?.[id] ?? entry.vision ?? spec.vision === true,
         }
-        return keyVariable === null ? model : { ...model, keyVariable }
+        const listed = spec.completeList === true ? { ...model, completeList: true } : model
+        return keyVariable === null ? listed : { ...listed, keyVariable }
       }
 
       /** The provider's own list as last read, with the time; empty until a read answers with at least one model. */
