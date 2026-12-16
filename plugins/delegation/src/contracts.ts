@@ -68,6 +68,16 @@ export const agentChildren = defineOperation({
   error: DelegationError,
 })
 
+/** How many subagents each of these threads delegated to: one grouped read for a whole page of thread rows. */
+export const delegationChildCounts = defineOperation({
+  id: 'delegation.childCounts',
+  kind: 'query',
+  description: 'Internal to `threads.facts`: how many subagents each of these threads delegated to, in one grouped read. Not exposed. Read-only.',
+  input: Schema.Struct({ threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
+  output: Schema.Struct({ counts: Schema.Array(Schema.Struct({ thread: Schema.String, count: Schema.Number })) }),
+  error: DelegationError,
+})
+
 /** What one subagent still working is doing now: the composer stack's subagent row (owner round 6, r6-img4/5). */
 export const ChildActivity = Schema.Struct({
   threadId: Schema.String,
@@ -344,6 +354,7 @@ export const delegationSettled = defineOperation({
 export const operations = [
   agentDelegate,
   agentChildren,
+  delegationChildCounts,
   delegationActivity,
   delegationTurnChildren,
   delegationRunning,

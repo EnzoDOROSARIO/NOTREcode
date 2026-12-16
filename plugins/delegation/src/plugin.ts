@@ -27,6 +27,7 @@ import {
   type ChildActivity,
   type ChildStatus,
   delegationActivity,
+  delegationChildCounts,
   DelegationFailure,
   DelegationRefused,
   delegationReport,
@@ -239,6 +240,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.flatMap(sql`SELECT * FROM delegations WHERE parent_run = ${runId} ORDER BY created_at, child_thread`, decodeRows).pipe(
           Effect.mapError(storage('read delegations')),
         )
+
+      /** How many children each of these threads delegated to, in one grouped read. */
+      const childCounts = (parents: ReadonlyArray<string>) =>
+        parents.length === 0
+          ? Effect.succeed(new Map<string, number>())
+          : sql<{ readonly parent_thread: string; readonly count: number }>`
+              SELECT parent_thread, COUNT(*) AS count FROM delegations WHERE ${sql.in('parent_thread', parents)} GROUP BY parent_thread`.pipe(
+              Effect.mapError(storage('read delegations')),
+              Effect.map(rows => new Map(rows.map(row => [row.parent_thread, row.count] as const))),
+            )
 
       /** The calling agent turn: an agent's tool call carries its run id as the correlation id. */
       const callerRun = Effect.gen(function* () {
@@ -1041,6 +1052,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationActivity).impl({ name: 'threads', run: activity }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
+        contribute(delegationChildCounts).impl({
+          name: 'threads',
+          run: input => Effect.map(childCounts(input.threads), counts => ({ counts: [...counts].map(([thread, count]) => ({ thread, count })) })),
+        }),
         contribute(delegationSettled).impl({
           name: 'threads',
           run: settledSteps({ children: threadId => children({ threadId }), pollEvery: '500 millis' }),

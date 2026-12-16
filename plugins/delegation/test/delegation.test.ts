@@ -284,6 +284,51 @@ describe('coordinator and subagents', () => {
     15_000,
   )
 
+  // 2026-12-16: every thread row ran agent.children, which read each child's run and messages for a count alone.
+  it.live(
+    'a parent row counts its subagents from one grouped read, never agent.children per row',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-facts-' })
+        const calls = yield* Ref.make(0)
+        const counter = definePlugin({
+          id: 'fixture-delegation-reads',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(agentChildren).observe({
+              name: 'count-agent-children',
+              tap: event => (event._tag === 'Started' ? Ref.update(calls, count => count + 1) : Effect.void),
+            }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples and the pears, in parallel.' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            yield* Queue.take(fires).pipe(Effect.repeat({ until: each => each.outcome === 'fired' }))
+            yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.author.kind === 'agent' && textOf(message).startsWith('Summary:')),
+              Stream.runHead,
+            )
+
+            yield* Ref.set(calls, 0)
+            const [row] = (yield* kernel.invoke(threadsFacts, { threads: [thread.id] })).facts
+            assert.strictEqual(row?.subagents, 2, 'the row counts the two children it delegated to')
+            assert.strictEqual(yield* Ref.get(calls), 0, 'one grouped count answers the page, never agent.children per row')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [counter],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
   it.live(
     'delegation.settled names the subagents, then the turn their report wakes, and ends once the tree is quiet',
     () =>
