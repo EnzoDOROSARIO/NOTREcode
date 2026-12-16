@@ -1,11 +1,11 @@
 # land-shard
 
-`shard-unit.sh` runs the whole `unit` Vitest project of one checkout split across the fleet hosts in parallel, and
+`shard-unit.ts` runs the whole `unit` Vitest project of one checkout split across the fleet hosts in parallel, and
 merges the answer. The lander's FULL lane (a line the test selector refuses) and `main-check.ts` (the full run after
 every push, which refreshes main's known reds and the selector's map) both use it.
 
 ```sh
-shard-unit.sh <tree> <out-dir> [--tag <name>] [--record]
+node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--record]
 ```
 
 Why: on 2026-12-07 almost every line fell back to the whole unit project, which ran on cachyos alone: 13–23 min per
@@ -20,7 +20,7 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    offer fewer than `SHARD_MIN_CAPACITY` (8) workers, the reachable skipped ones are taken back at two workers.
    `SHARD_EXCLUDE=<regex>` leaves hosts out; `SHARD_RESERVE=<regex>` keeps them in reserve, used only when the others'
    capacity is under `SHARD_MIN_CAPACITY` (main-check reserves the lander, so a run with emi down and cachyos loaded still
-   completes; `test/reserve-stub.sh [<shard-unit.sh>]`).
+   completes; `test/reserve-stub.sh [<shard-unit.ts>]`).
 2. **One shared queue, longest first (2026-12-07).** `vitest list --filesOnly --project unit` names the files; each
    file's duration comes from `$SHARD_DURATIONS` (Vitest's `results.json` of the last full run, in reference-host
    milliseconds; an unknown file counts as 3 s). The plan packs the files longest first into chunks of about
@@ -81,12 +81,12 @@ the previous version beside it as `<script>.bak-shard`.
 
 | Script          | Change (2026-12-07)                                                                                                    |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `land-git.sh`   | The FULL lane runs `shard-unit.sh "$W" "$G/shards" --tag lander` instead of rsync + one `vitest run` on cachyos; the   |
+| `land-git.sh`   | The FULL lane runs `shard-unit.ts "$W" "$G/shards" --tag lander` instead of rsync + one `vitest run` on cachyos; the   |
 |                 | shard note joins `SELECTNOTE`, so the VERDICT prints per-shard times; rc 75 writes `tests.host` (HOST_FAILED).         |
 |                 | A batch whose stacked lines both moved a size budget (a budget-file conflict, or two members touching one) takes the   |
 |                 | incoming side, then runs `set-budgets.ts` once on the integrated tree and commits `build: size budgets for the landing |
 |                 | batch …`with the`Budget-Raise:` trailers.                                                                              |
-| `main-check.ts` | Runs on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.sh --record` instead of on cachyos      |
+| `main-check.ts` | Runs on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.ts --record` instead of on cachyos      |
 |                 | alone; keeps the merged map and copies the merged durations to `~/fleet/test-map/results.json` for the next plan.      |
 
 The same change made a conflict in the research index, the scene index, a `*.gen.json`, a `generated/` file or a capture

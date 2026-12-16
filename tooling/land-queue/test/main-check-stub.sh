@@ -30,16 +30,15 @@ mkdir -p "$out"
 printf 'lint\t<ws>/tooling/static-check.ts\tno-unused-vars\tVariable x is declared but never used.\n' >"${diag:-$out/static-diagnostics}"
 echo "static: typecheck 0 0s lint 1 0s fmt 0 0s regen 0 0s map 0 0s features 0 0s 1 finding(s)"
 SH
-cat >"$T/src/tooling/land-shard/shard-unit.sh" <<'SH'
-#!/usr/bin/env bash
-set -eu
-O=$2
-mkdir -p "$O"
-printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n' >"$O/tests.log"
-printf 'shard 1 done\n' >"$O/shards.note"
-printf '{}' >"$O/dependencies.json"
-printf '{}' >"$O/results.json"
-SH
+cat >"$T/src/tooling/land-shard/shard-unit.ts" <<'JS'
+import fs from 'node:fs'
+const out = process.argv[3]
+fs.mkdirSync(out, { recursive: true })
+fs.writeFileSync(out + '/tests.log', ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n')
+fs.writeFileSync(out + '/shards.note', 'shard 1 done\n')
+fs.writeFileSync(out + '/dependencies.json', '{}')
+fs.writeFileSync(out + '/results.json', '{}')
+JS
 git -C "$T/src" add -A && git -C "$T/src" commit -q -m one && git -C "$T/src" push -q "$T/origin.git" main
 MAIN=$(git -C "$T/src" rev-parse HEAD)
 git init -q --bare "$T/push.git" && git -C "$T/push.git" remote add origin "$T/origin.git"

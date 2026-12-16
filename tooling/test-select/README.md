@@ -75,7 +75,7 @@ The owner's rules of 2026-12-07, in `plugins/project-checks/src/lockfile-impact.
 ## Read traces, package consumers and the fallback
 
 The record lists imports; main-check's recording run also traces what each unit file reads, lists and probes
-(`NOTRECODE_TRACE_READS=1` loads `tooling/vitest/trace-reads.ts`; `tooling/land-shard/shard-unit.sh --record` merges the
+(`NOTRECODE_TRACE_READS=1` loads `tooling/vitest/trace-reads.ts`; `tooling/land-shard/shard-unit.ts --record` merges the
 per-file traces into `node_modules/.vitest/reads.json`, which the lander restores beside the record). With a trace beside
 the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
 

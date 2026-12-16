@@ -7,7 +7,7 @@
 # <out-log> only when it failed on every try. A host that answers without vitest's summary (unreachable, install
 # failure, OOM) does not count as a try.
 #
-# Hosts: $SHARD_HOSTS_FILE (no default: the lander.conf names it), shard-unit.sh's table:
+# Hosts: $SHARD_HOSTS_FILE (no default: the lander.conf names it), shard-unit.ts's table:
 #   <name> <ssh-target|local> <port> <cores> <max-workers> <speed>
 # ranked by load1 / cores, skipping unreachable hosts and those under 2 GB free. Remote hosts get <tree> by rsync
 # (no node_modules, .git or build output) into $SHARD_REMOTE_ROOT/rerun-alone and install from its lockfile.
@@ -18,7 +18,7 @@
 set -uo pipefail
 TREE=${1:?usage: rerun-alone.sh <tree> <out-log> <file>...}; OUT=${2:?out-log}; shift 2
 [ $# -gt 0 ] || { echo "RERAN none (no file to rerun)"; : >"$OUT"; exit 0; }
-# Locations come from the environment or the host's lander.conf (LANDER_CONFIG), the same keys as shard-unit.sh:
+# Locations come from the environment or the host's lander.conf (LANDER_CONFIG), the same keys as shard-unit.ts:
 # SHARD_HOSTS_FILE (required), SHARD_REMOTE_ROOT (required once a host is remote; the tree goes to <root>/rerun-alone
 # unless RERUN_DIR names another folder), SHARD_REMOTE_PATH and SHARD_REMOTE_TMP (optional). Nothing comes from a home.
 CONFIG_WHY=""

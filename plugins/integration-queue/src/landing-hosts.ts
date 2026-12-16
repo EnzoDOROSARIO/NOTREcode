@@ -24,7 +24,7 @@ const envKeys = [
 /** The gate helpers a lander runs from main's tree: a main without them cannot gate there. */
 const helpers = [
   'tooling/land-queue/gates-main.ts',
-  'tooling/land-shard/shard-unit.sh',
+  'tooling/land-shard/shard-unit.ts',
   'tooling/land-shard/rerun-alone.sh',
   'tooling/land-line/set-budgets.ts',
 ]

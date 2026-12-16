@@ -87,11 +87,17 @@ mkdir -p "$T/sbin" "$T/work/tooling/land-shard" "$T/x/map"; real_node=$(command 
 printf '#!/usr/bin/env bash\ncase "$1" in tooling/test-select/main.ts) echo %s ;; *) exec %s "$@" ;; esac\n' \
   "'{\"_tag\":\"Selected\",\"files\":[\"a.test.ts\"],\"added\":[\"tree-guards\"]}'" "$real_node" >"$T/sbin/node"; chmod +x "$T/sbin/node"
 printf '{"projects":{"unit":{"files":{"a.test.ts":{"duration":9000000}}}}}' >"$T/x/map/results.json"
-printf 'cp "%s/gates/select.note" "%s/note-during-shards"\nmkdir -p "$2"; echo 0 >"$2/rc"\n' "$T" "$T" >"$T/work/tooling/land-shard/shard-unit.sh"
+cat >"$T/work/tooling/land-shard/shard-unit.ts" <<EOF
+import fs from 'node:fs'
+fs.copyFileSync("$T/gates/select.note", "$T/note-during-shards")
+const out = process.argv[3]
+fs.mkdirSync(out, { recursive: true })
+fs.writeFileSync(out + "/rc", "0\\n")
+EOF
 LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
 check "a sharded selection says FULL in select.note before its shards start" 'grep -q "FULL" "$T/note-during-shards"'
 # LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs a bounded list here, on
-# LANDER_MAX_WORKERS workers, never the whole unit project and never shard-unit.sh (owner target, 2026-12-13).
+# LANDER_MAX_WORKERS workers, never the whole unit project and never shard-unit.ts (owner target, 2026-12-13).
 mkdir -p "$T/nbin"; real_node=$(command -v node)
 printf '#!/usr/bin/env bash\ncase "$1" in tooling/test-select/main.ts) echo %s ;; *) exec %s "$@" ;; esac\n' \
   "'{\"_tag\":\"Full\",\"reason\":\"toolchain\",\"paths\":[\"pnpm-lock.yaml\"]}'" "$real_node" >"$T/nbin/node"

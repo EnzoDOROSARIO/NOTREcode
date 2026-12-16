@@ -7,7 +7,7 @@ import { QueueConfRules } from './conf.ts'
 /**
  * `node tooling/land-queue/main-check.ts`: the full unit project on main, off the landing path. `landq.sh` starts it
  * in the background after every push. It runs the whole `unit` project on main's tip, sharded over the fleet hosts from
- * the lander's own main-check worktree with `shard-unit.sh --record`, installs the result as the lander's test map
+ * the lander's own main-check worktree with `shard-unit.ts --record`, installs the result as the lander's test map
  * (`dependencies.json`, `reads.json`, `results.json`, `sha`) and main's known reds, and on a NEW red messages the leads
  * with the red tests and the landings since the last green run. One run at a time; a push while it runs leaves a
  * `.pending` mark and the loop takes the newest main next.
@@ -196,7 +196,7 @@ const program = Effect.gen(function* () {
         `mkdir -p "$O"`,
         `rm -f "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/reads.json"`,
         `pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,
-        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} bash tooling/land-shard/shard-unit.sh "$W" "$O" --tag main-check --record >"$O.out" 2>&1`,
+        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record >"$O.out" 2>&1`,
         `urc=$?`,
         `echo rc=$urc >"$O/remote.rc"`,
         `case $urc in`,

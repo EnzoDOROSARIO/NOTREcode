@@ -85,8 +85,8 @@ describe('fleet hosts', () => {
   it('reads the land script from the command and explains what to deploy', () => {
     assert.strictEqual(ProbeRules.script('LANDER_X=1 bash /fleet/bin/land-git.sh'), '/fleet/bin/land-git.sh')
     assert.strictEqual(
-      ProbeRules.explain('missing-scripts:tooling/land-shard/shard-unit.sh', host, 'c'),
-      'missing-scripts:tooling/land-shard/shard-unit.sh (deploy main: the gate runs its helpers from the gated tree)',
+      ProbeRules.explain('missing-scripts:tooling/land-shard/shard-unit.ts', host, 'c'),
+      'missing-scripts:tooling/land-shard/shard-unit.ts (deploy main: the gate runs its helpers from the gated tree)',
     )
     assert.strictEqual(ProbeRules.explain('no-origin-main', host, 'c'), 'no-origin-main')
   })
@@ -119,7 +119,7 @@ describe('fleet hosts', () => {
         yield* sh(root, ['git', 'init', '-q', '-b', 'main', work])
         for (const file of [
           'tooling/land-queue/gates-main.ts',
-          'tooling/land-shard/shard-unit.sh',
+          'tooling/land-shard/shard-unit.ts',
           'tooling/land-shard/rerun-alone.sh',
           'tooling/land-line/set-budgets.ts',
         ]) {

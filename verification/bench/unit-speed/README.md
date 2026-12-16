@@ -3,7 +3,7 @@
 Owner-approved program (2026-12-07), four fixes in this order, each one measured before and after on the same revision
 and host, with a shadow run (old and new on the same tree, no failure the old one caught may be missed) and numbers in
 its commit body and here. A fix under 5 % wall time is reported and skipped. The fleet scripts live on the lander
-(`m1-perso:~/fleet/bin`); `tooling/land-shard/shard-unit.sh` here is their source.
+(`m1-perso:~/fleet/bin`); `tooling/land-shard/shard-unit.ts` here is their source.
 
 The measured runs use one checkout (`TREE`), one durations file (`$SHARD_DURATIONS`, Vitest's `results.json` of the last
 full run), and a hosts file. Nothing here runs on the owner's Mac: the tree ships by `rsync` and the tests run on the
@@ -44,7 +44,7 @@ is the per-gate tail: about 10 s at p50 and half a minute at p90, times the line
 
 ## Fix 1: one shared work queue across the shard hosts, longest file first
 
-[`tooling/land-shard/shard-unit.sh`](../../../../tooling/land-shard/shard-unit.sh) (this folder is its record):
+[`tooling/land-shard/shard-unit.ts`](../../../../tooling/land-shard/shard-unit.ts) (this folder is its record):
 
 1. The plan packs the files, longest first, into chunks of about 20 reference seconds. A chunk is only the claim unit.
 2. Each host ships the tree once, then claims its share of the next round under one `mkdir` lock: about 1/3 of the

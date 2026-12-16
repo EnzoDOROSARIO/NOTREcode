@@ -2,7 +2,7 @@
 # cache-plan-stub.sh [<land-git.sh>]: a refused-selection gate with no cache plan runs a bounded list here, never the
 # whole project (owner target, 2026-12-13). The per-file cache plan leaves `misses` empty when the gated tree cannot answer
 # `--plan` (no `missFiles` in tooling/cache/cache.ts, or a cache env this host lacks); before 2026-12-08 the gate then
-# handed shard-unit.sh a `$G/selected.files` it never wrote and every such gate refused in 45 s as "shard plan failed"
+# handed shard-unit.ts a `$G/selected.files` it never wrote and every such gate refused in 45 s as "shard plan failed"
 # (l-mute-quarantine 03:53, l-main-quarantine-styles and l-main-lander-tmpdir 05:54-06:04). Now the fallback takes the
 # project's own list, bounds it with budget_full (≤LAND_FULL_BUDGET recorded seconds, ≤LAND_FULL_MAX files), runs it
 # unsharded here, and notes the rest as untested for main-check. Pass a path to check an older lander.
@@ -56,19 +56,23 @@ case "\$1 \$2" in
     esac ;;
 esac
 EOF
-# The stub shard: real shard-unit.sh dies at its plan when SHARD_FILES names a file that is not there (rc 75, the
+# The stub shard: real shard-unit.ts dies at its plan when SHARD_FILES names a file that is not there (rc 75, the
 # fleet's "shard plan failed"); a readable list is the answer the fixed lander must hand it.
-cat >"$W/tooling/land-shard/shard-unit.sh" <<EOF
-#!/usr/bin/env bash
-out=\$2; mkdir -p "\$out"
-printf '%s\n' "\${SHARD_FILES-<unset>}" >"$T/shard-arg"
-if [ -n "\${SHARD_FILES:-}" ]; then
-  if [ -r "\$SHARD_FILES" ]; then cp "\$SHARD_FILES" "$T/shard-list"; else printf 'shard plan failed\n' >"\$out/shards.note"; exit 75; fi
-else : >"$T/shard-list"; fi
-printf 'unit ran %s file(s)\n' "\$(grep -c . "$T/shard-list")" >"\$out/tests.log"
-printf 'stub 2w %sf i0s 1s\n' "\$(grep -c . "$T/shard-list")" >"\$out/shards.note"
+cat >"$W/tooling/land-shard/shard-unit.ts" <<EOF
+import fs from 'node:fs'
+const [out] = process.argv.slice(3)
+fs.mkdirSync(out, { recursive: true })
+fs.writeFileSync("$T/shard-arg", (process.env.SHARD_FILES ?? '<unset>') + "\\n")
+const files = process.env.SHARD_FILES
+if (files) {
+  if (fs.existsSync(files)) fs.copyFileSync(files, "$T/shard-list")
+  else { fs.writeFileSync(out + "/shards.note", "shard plan failed\\n"); process.exit(75) }
+} else fs.writeFileSync("$T/shard-list", "")
+const lines = fs.readFileSync("$T/shard-list", "utf8").split("\\n").filter(line => line.length > 0).length
+fs.writeFileSync(out + "/tests.log", "unit ran " + lines + " file(s)\\n")
+fs.writeFileSync(out + "/shards.note", "stub 2w " + lines + "f i0s 1s\\n")
 EOF
-chmod +x "$T/bin/"* "$W/tooling/land-shard/shard-unit.sh"
+chmod +x "$T/bin/"*
 run_gate() { # run_gate → GATERV, GATENOTE; PLANNED_BODY replaces the stub's `planned` (default: no cache plan)
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G PLANNED_BODY="${PLANNED_BODY:-:}" bash -c '
     . "$1"

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# queue-stub.sh [<shard-unit.sh>]: drives the real shard-unit.sh against a fake fleet (stub `ssh`, `rsync`, `pnpm` and
+# queue-stub.sh [<shard-unit.ts>]: drives the real shard-unit.ts against a fake fleet (stub `ssh`, `rsync`, `pnpm` and
 # `timeout`, so no test runs at all). The queue, not a per-host file list, hands out the chunks: every file runs once, the
 # longest file's chunk is named first, a host whose run leaves no Vitest summary stops claiming and another host runs its
 # chunk, a red file leaves the run at 1, an empty selection runs nothing, and a selected list is queued the same way.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-SU=$(cd "$(dirname "${1:-$HERE/shard-unit.sh}")" && pwd)/$(basename "${1:-$HERE/shard-unit.sh}")
+SU=$(cd "$(dirname "${1:-$HERE/shard-unit.ts}")" && pwd)/$(basename "${1:-$HERE/shard-unit.ts}")
 S=$(mktemp -d "${TMPDIR:-/tmp}/shard-queue.XXXXXX"); trap 'if [ "${STUB_DEBUG:-0}" = 1 ]; then echo "kept $S" >&2; else rm -rf "$S"; fi' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
@@ -63,7 +63,7 @@ EOF
 chmod +x "$S/bin/"*
 : >"$S/rules"
 runs() { awk 'NF > 1 { for (i = 2; i <= NF; i++) print $i }' "$S/calls"; }
-run() { : >"$S/calls"; bash "$SU" "$S/tree" "$1" 2>"$1.err"; echo $? >"$1.rc"; }
+run() { : >"$S/calls"; node "$SU" "$S/tree" "$1" 2>"$1.err"; echo $? >"$1.rc"; }
 
 # 1. Green fleet: every file once, the longest chunk named first, one log section per host.
 out=$S/run1; run "$out"
@@ -92,10 +92,10 @@ check "every chunk finished" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" = 6 ]'
 
 # 4. The lander's selected list is queued the same way; an empty list runs nothing.
 printf 'a.test.ts\nc.test.ts\n' >"$S/selected.files"; : >"$S/calls"
-SHARD_FILES=$S/selected.files bash "$SU" "$S/tree" "$S/run4" >/dev/null 2>&1; rc4=$?
+SHARD_FILES=$S/selected.files node "$SU" "$S/tree" "$S/run4" >/dev/null 2>&1; rc4=$?
 check "selected: exit 0 and only its two files ran" '[ "$rc4" = 0 ] && [ "$(runs | sort -u | tr "\n" " ")" = "a.test.ts c.test.ts " ]'
 : >"$S/empty.files"
-SHARD_FILES=$S/empty.files bash "$SU" "$S/tree" "$S/run5" 2>/dev/null; rc5=$?
+SHARD_FILES=$S/empty.files node "$SU" "$S/tree" "$S/run5" 2>/dev/null; rc5=$?
 check "empty selection: exit 0 and nothing to run" '[ "$rc5" = 0 ] && grep -q "nothing to run" "$S/run5/shards.note"'
 
 echo "pass=$pass fail=$fail"

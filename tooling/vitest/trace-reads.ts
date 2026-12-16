@@ -17,7 +17,7 @@ import { afterAll } from 'vitest'
  * run pays for it. Each worker wraps `node:fs` once; a call is charged to the test file the worker is running
  * (`__vitest_worker__.filepath`, which Vitest sets before a file's setup, collection and run), so the reads a file makes
  * while importing count too. Each file's trace is written after its last hook, sorted, with checkout-relative paths, to
- * `node_modules/.vitest/reads/<file>.json`; `tooling/land-shard/shard-unit.sh` merges them into `reads.json` beside
+ * `node_modules/.vitest/reads/<file>.json`; `tooling/land-shard/shard-unit.ts` merges them into `reads.json` beside
  * Vitest's own record. What it cannot see: a child process's reads, a worker thread's, and the main process's (config
  * and global setup, which the selector already treats as the toolchain).
  */

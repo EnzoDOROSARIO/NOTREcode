@@ -36,6 +36,7 @@
     "tooling/gate-cache",
     "tooling/land-queue",
     "tooling/land-line",
+    "tooling/land-shard",
     "tooling/land",
     "tooling/our-free-model",
     "tooling/quarantine",

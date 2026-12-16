@@ -109,7 +109,7 @@ out=$(env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$RA" "
 check "rerun-alone without a hosts file: rc 75, names setup-lander.ts" '[ $rc = 75 ] && echo "$out" | grep -q "RERAN none (missing config: .*setup-lander.ts"'
 out=$(env -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$RA" "$S/tree" "$S/r10.log" a.test.ts); rc=$?
 check "rerun-alone with a remote host and no remote root: rc 75" '[ $rc = 75 ] && echo "$out" | grep -q "no SHARD_REMOTE_ROOT"'
-env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$HERE/shard-unit.sh" "$S/tree" "$S/su" >/dev/null 2>&1; rc=$?
+env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG node "$HERE/shard-unit.ts" "$S/tree" "$S/su" >/dev/null 2>&1; rc=$?
 check "shard-unit without a config: rc 75 and the note names setup-lander.ts" '[ $rc = 75 ] && grep -q "missing config: no SHARD_HOSTS_FILE.*setup-lander.ts" "$S/su/shards.note"'
 [ "${STUB_DEBUG:-0}" = 1 ] && echo "$out"
 echo "pass=$pass fail=$fail"

@@ -64,6 +64,9 @@
         "tooling/land-queue/setup-lander.ts",
         // `node tooling/preflight/precheck.ts <branch>...` gates a line on an idle lander before it is queued.
         "tooling/preflight/precheck.ts",
+        // `node tooling/land-shard/shard-unit.ts` is the fleet sharder main-check and land-git run by path; its modules
+        // (`runner.ts`, `lander-config.ts`, `shard-plan.ts`, `shard-record.ts`) are reached through this entry.
+        "tooling/land-shard/shard-unit.ts",
         "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",

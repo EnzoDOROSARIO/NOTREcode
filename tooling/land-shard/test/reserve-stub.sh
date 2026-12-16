@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# reserve-stub.sh [<shard-unit.sh>]: SHARD_RESERVE against a fake fleet (stub `ssh`, `rsync`, `pnpm` and `timeout`, no
+# reserve-stub.sh [<shard-unit.ts>]: SHARD_RESERVE against a fake fleet (stub `ssh`, `rsync`, `pnpm` and `timeout`, no
 # test runs). main-check keeps the lander in reserve: with one shard host unreachable and the other under the minimum
 # capacity, the reserve takes its share and the run completes; with enough capacity elsewhere it runs nothing.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-SU=$(cd "$(dirname "${1:-$HERE/shard-unit.sh}")" && pwd)/$(basename "${1:-$HERE/shard-unit.sh}")
+SU=$(cd "$(dirname "${1:-$HERE/shard-unit.ts}")" && pwd)/$(basename "${1:-$HERE/shard-unit.ts}")
 S=$(mktemp -d "${TMPDIR:-/tmp}/shard-reserve.XXXXXX"); trap 'if [ "${STUB_DEBUG:-0}" = 1 ]; then echo "kept $S" >&2; else rm -rf "$S"; fi' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
@@ -63,13 +63,13 @@ EOF
 chmod +x "$S/bin/"*
 : >"$S/rules"
 runs() { awk 'NF > 1 { for (i = 2; i <= NF; i++) print $i }' "$S/calls"; }
-run() { : >"$S/calls"; bash "$SU" "$S/tree" "$1" 2>"$1.err"; echo $? >"$1.rc"; }
+run() { : >"$S/calls"; node "$SU" "$S/tree" "$1" 2>"$1.err"; echo $? >"$1.rc"; }
 
 mv "$S/hosts/wsl-box@wsl-box/load" "$S/wsl-box.load"
-out=$S/run1; : >"$S/calls"; SHARD_RESERVE=me bash "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+out=$S/run1; : >"$S/calls"; SHARD_RESERVE=me node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
 check "one shard host unreachable, still complete: exit 0, every file ran once" '[ "$rc" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 != 1" | wc -l)" = 0 ] && [ "$(runs | sort -u | wc -l)" = 6 ]'
 check "the reserve lander took its share, and the note says why" 'grep -q "^local " "$S/calls" && grep -q "me reserve taken" "$out/shards.note"'
-out=$S/run2; : >"$S/calls"; SHARD_RESERVE=me SHARD_MIN_CAPACITY=2 bash "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+out=$S/run2; : >"$S/calls"; SHARD_RESERVE=me SHARD_MIN_CAPACITY=2 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
 check "enough capacity elsewhere: the reserve runs nothing" '[ "$rc" = 0 ] && ! grep -q "^local " "$S/calls" && grep -q "me reserve;" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 6 ]'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

@@ -81,7 +81,7 @@ interface RecordedFiles {
 const FileTrace = Schema.Struct({ read: Schema.Array(Schema.String), listed: Schema.Array(Schema.String), probed: Schema.Array(Schema.String) })
 export type FileTrace = typeof FileTrace.Type
 
-/** `reads.json`, the merged trace main-check keeps beside Vitest's record (`tooling/land-shard/shard-unit.sh --record`). */
+/** `reads.json`, the merged trace main-check keeps beside Vitest's record (`tooling/land-shard/shard-unit.ts --record`). */
 const TraceFile = Schema.Struct({ version: Schema.Literal(1), files: Schema.Record(Schema.String, FileTrace) })
 
 /** One file of `node_modules/.vitest/reads/`, as a traced run writes it before the merge. */
