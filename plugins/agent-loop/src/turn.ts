@@ -328,6 +328,19 @@ const toolTitle = Effect.fn('tool title')(function* (operationId: string) {
  */
 const CallDirectory = Schema.Struct({ cwd: Schema.String })
 
+const JsonRecord = Schema.Record(Schema.String, Schema.Json)
+const isJsonObject = Schema.is(JsonRecord)
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+/** Stable JSON for comparing two tool inputs: object keys sorted, arrays in order. */
+const canonicalJson = (value: typeof Schema.Json.Type): string => {
+  if (isJsonArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (isJsonObject(value)) {
+    const entries = Object.entries(value).sort(([left], [right]) => left.localeCompare(right))
+    return `{${entries.map(([key, field]) => `${JSON.stringify(key)}:${canonicalJson(field)}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 /**
  * Where a parked call runs, for the approval card and the request digest (multiplayer M6): the call's own `cwd`
  * argument, else the thread's workspace root, else none (a plain chat, or no workspace plugin).
@@ -856,6 +869,12 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     let unknownToolStreak = 0
     let lastUnknownTool = ''
     const unknownToolLimit = deps.settings.loopGuard.unknownToolCalls
+    // Consecutive identical calls (same tool and input) to an offered tool: a different call resets the count.
+    let identicalStreak = 0
+    let lastCallSignature: string | undefined
+    let lastCallTool = ''
+    const identicalLimit = deps.settings.loopGuard.identicalCalls
+    const callSignature = (operationId: string, input: typeof Schema.Json.Type) => `${operationId}\u0000${canonicalJson(input)}`
     /**
      * The step's model call, waited out and tried again while a rate limit, an overload or a quota with a known reset
      * stops it (owner round 52; `model-retry.ts`). Each failed attempt is committed, and each wait is a durable
@@ -1051,6 +1070,18 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           unknownToolStreak += 1
           lastUnknownTool = call.toolName
         } else unknownToolStreak = 0
+        if (call.operationId === null) {
+          identicalStreak = 0
+          lastCallSignature = undefined
+        } else {
+          const signature = callSignature(call.operationId, call.input)
+          if (signature === lastCallSignature) identicalStreak += 1
+          else {
+            identicalStreak = 1
+            lastCallSignature = signature
+          }
+          lastCallTool = call.toolName
+        }
       }
       if (unknownToolLimit > 0 && unknownToolStreak >= unknownToolLimit) {
         const notice = `The model called ${lastUnknownTool}, a tool it was not offered, ${unknownToolStreak} times in a row. Parked the turn as resumable: call one of the offered tools, or find one with tools_search, then Continue.`
@@ -1073,6 +1104,28 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         })
         unknownToolStreak = 0
         lastUnknownTool = ''
+      }
+      if (identicalLimit > 0 && identicalStreak >= identicalLimit) {
+        const notice = `The model called ${lastCallTool} with the same input ${identicalStreak} times in a row. Parked the turn as resumable; Continue to keep working on its results, or Stop to cancel.`
+        yield* activity(
+          `step:${step}:identical-calls`,
+          ({ idempotencyKey }) =>
+            postOnce({
+              threadId: input.threadId,
+              parts: [{ _tag: 'Text', text: notice }],
+              key: idempotencyKey,
+              as: guard,
+            }).pipe(Effect.map(message => message.seq)),
+          { output: Seq },
+        )
+        yield* parkForContinue({
+          key: `step:${step}:identical-calls`,
+          label: 'Repeated identical calls',
+          detail: notice,
+          hint: 'Continue resumes the run on its results; Stop cancels this turn.',
+        })
+        identicalStreak = 0
+        lastCallSignature = undefined
       }
     }
   }).pipe(Effect.scoped)

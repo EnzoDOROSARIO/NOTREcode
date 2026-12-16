@@ -83,4 +83,78 @@ describe('loop guard', () => {
       }),
     30_000,
   )
+
+  live(
+    'six consecutive identical calls to an offered tool park the run as resumable, and continue resumes on its results',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        let modelCalls = 0
+        const repeated = () => {
+          modelCalls += 1
+          return modelCalls <= 6 ? { toolCalls: [{ name: 'fs_glob', params: { pattern: '*.md' } }] } : { text: ['done after continue'] }
+        }
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            turns: Array.from({ length: 7 }, () => repeated),
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('glob the same thing')
+            const started = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(started.state, 'waiting', JSON.stringify(started))
+            const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
+            assert.strictEqual(detail.state, 'waiting')
+            assert.strictEqual(detail.pendingWait?.reason?.label, 'Repeated identical calls')
+            assert.strictEqual(detail.pendingWait?.until, null, 'parked as resumable: nothing wakes it but a person')
+            const retryNow = detail.pendingWait?.reason?.retryNow ?? null
+            assert.isNotNull(retryNow)
+            assert.strictEqual(modelCalls, 6, 'the run parked after six identical calls, not more')
+            const notice = (yield* textsOf(threadId)).find(text => text.includes('fs_glob'))
+            assert.isDefined(notice, 'the notice names the tool')
+            assert.include(notice ?? '', 'same input')
+
+            yield* kernel.invoke(runsSignal, { runId: started.runId, event: retryNow ?? '' })
+            const done = yield* waitForState(started.runId, ['completed', 'failed', 'cancelled'])
+            assert.strictEqual(done.state, 'completed')
+            assert.strictEqual(modelCalls, 7, 'continuing resumed on the next step')
+            assert.include(yield* textsOf(threadId), 'done after continue')
+          }),
+        )
+      }),
+    30_000,
+  )
+
+  live(
+    'agent-loop.loopGuard.identicalCalls: 0 turns the identical-call guard off',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        let modelCalls = 0
+        const repeated = () => {
+          modelCalls += 1
+          return modelCalls <= 6 ? { toolCalls: [{ name: 'fs_glob', params: { pattern: '*.md' } }] } : { text: ['six identical calls went through'] }
+        }
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, loopGuard: { identicalCalls: 0 } },
+            turns: Array.from({ length: 7 }, () => repeated),
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('glob with the guard off')
+            const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(run.state, 'completed')
+            assert.strictEqual(modelCalls, 7)
+            assert.include(yield* textsOf(threadId), 'six identical calls went through')
+          }),
+        )
+      }),
+    30_000,
+  )
 })

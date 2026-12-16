@@ -314,6 +314,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     maxStopContinues,
     loopGuard: {
       unknownToolCalls: settings.loopGuard?.unknownToolCalls ?? 3,
+      identicalCalls: settings.loopGuard?.identicalCalls ?? 6,
     },
     modelRetry,
   }

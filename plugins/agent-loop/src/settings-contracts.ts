@@ -232,6 +232,10 @@ const LoopGuardSettings = Schema.Struct({
   unknownToolCalls: Schema.optionalKey(Count).annotate({
     description: 'Consecutive calls to tools the model was not offered before the run parks as resumable; 0 turns it off. Default 3.',
   }),
+  /** Consecutive identical calls (same tool and input) to an offered tool before the run parks as resumable; 0 turns it off. Default 6. */
+  identicalCalls: Schema.optionalKey(Count).annotate({
+    description: 'Consecutive identical calls (same tool and input) to an offered tool before the run parks as resumable; 0 turns it off. Default 6.',
+  }),
 })
 type LoopGuardSettings = typeof LoopGuardSettings.Type
 
@@ -243,7 +247,7 @@ export const AgentLoopSettings = Schema.Struct({
   }),
   /** Loop guards: park a run that keeps repeating itself instead of letting it spin. */
   loopGuard: Schema.optionalKey(LoopGuardSettings).annotate({
-    description: 'Loop guards: park a run as resumable after repeated unknown-tool calls; 0 turns it off. Default 3.',
+    description: 'Loop guards: park a run as resumable after repeated unknown-tool calls (default 3) or identical calls (default 6); 0 turns a guard off.',
   }),
   agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
   /**
