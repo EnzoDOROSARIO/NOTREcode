@@ -516,32 +516,22 @@ const read = (page: Page, selector: string, text: string) =>
 
 const detach = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'detached', timeout: settleFor }))
 
-/** One Settings section of the dialog already open: each island is its own section of the one dialog. A phone pushes the
- * chosen section past the full-screen list, so Back returns to the list before the next one is chosen. */
-const sectionTab = (page: Page, label: string) =>
-  Effect.promise(async () => {
-    const dialog = page.getByRole('dialog')
-    const back = dialog.locator('#settings-section-back')
-    if (await back.isVisible()) await back.click()
-    await dialog.getByRole('tab', { name: label, exact: true }).click()
-  })
-
-/** The actions the Skills section draws, measured at 44 px on a phone. */
+/** The actions the Skills panel draws, measured at 44 px on a phone. */
 const skillsActions = ['[data-action="find-importable"]', '[data-skill-open="tdd"]', '[data-skill-drawer="tdd"] [data-skill-action="remove"]']
 
-/** The Memory section's controls, measured at 44 px on a phone: the search field, the note field and its two actions. */
+/** The Memory panel's controls, measured at 44 px on a phone: the search field, the note field and its two actions. */
 const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [data-choice="project"]', '[data-memory-form] [data-action="add"]']
 
-/** The Instructions section's one control, measured at 44 px on a phone. */
+/** The Instructions panel's one control, measured at 44 px on a phone. */
 const instructionsActions = ['[data-action="reload"]']
 
 /** The Past sessions section's controls, measured at 44 px on a phone: the search field, a row and the import action. */
 const pastSessionsActions = ['#past-sessions-search', '[data-session-open="claude:fixture-1"]', '[data-session-action="import"]']
 
-describe('web: Skills, Memory and Instructions in Settings', () => {
+describe('web: the Skills, Memory and Instructions panels and the Settings sections beside them', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the Skills, Memory and Instructions sections on real data: import a skill, save and search a note, resolve AGENTS.md',
+      'draws the Skills, Memory, Instructions and Past sessions views on real data: import a skill, save and search a note, resolve AGENTS.md',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -662,9 +652,9 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             yield* clickSelector(page, '[data-view-tab="notes"]')
             yield* attach(page, '[data-memory-empty]')
 
-            // Instructions: `runtime.info`'s project, then `instructions.resolve` in it, outermost first. The dialog
-            // closed for the Memory panel, so this section opens the dialog again.
-            yield* openSection(page, viewport, 'Instructions')
+            // Instructions is its own panel: `runtime.info`'s project, then `instructions.resolve` in it, outermost first.
+            yield* openPanel({ page, kind: 'instructions' })
+            yield* attach(page, '#instructions-panel')
             yield* attach(page, '[data-instruction-list]')
             yield* read(page, '[data-instruction="1"]', 'global')
             yield* read(page, '[data-instruction="2"]', 'project')
@@ -681,7 +671,8 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
               yield* callOperation(page, 'sessions.enable', { source: 'claude', enabled: true })
               yield* callOperation(page, 'sessions.index', {})
             }
-            yield* sectionTab(page, 'Past sessions')
+            // Past sessions keeps its Settings section: open the dialog for it.
+            yield* openSection(page, viewport, 'Past sessions')
             yield* attach(page, '#past-sessions-empty')
             yield* shoot('past-sessions-01-empty')
             yield* fill(page, '#past-sessions-search', 'checkout')

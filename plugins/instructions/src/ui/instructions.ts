@@ -3,23 +3,24 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { InstructionDocument, InstructionEntry, instructionsList, instructionsResolve } from '../contracts.ts'
 import { Effect, Match, Schema } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
- * The Instructions section (`plans/work/ui-parity.md` §4.11): the AGENTS.md, CLAUDE.md and rule files that apply to this
+ * The Instructions panel (`plans/work/ui-parity.md` §4.11): the AGENTS.md, CLAUDE.md and rule files that apply to this
  * project, in the order they load, each with its scope, why it applied and its size. `instructions.list` also reports the
  * files that did not load, so an `@path` the trust gate refused shows its refusal and the one command that trusts it
  * instead of content the harness never read, and Enter reads a document the gate let in. The operations want the
  * directory to resolve, which only `runtime.info` reports, so the island reads that one field and decodes it here. An
- * Effect UI island (`effect-ui/island.ts`) opened as a Settings tab.
+ * Effect UI island (`effect-ui/island.ts`) opened as the Instructions panel.
  */
 
-/** The one field of `runtime.info` this section reads: the project the installation runs for, when there is one. */
+/** The one field of `runtime.info` this panel reads: the project the installation runs for, when there is one. */
 const RuntimeInfoProject = Schema.Struct({ project: Schema.NullOr(Schema.String) })
 
 export const InstructionsMessage = UiSchema.TaggedEnum({
@@ -340,9 +341,12 @@ export const InstructionsNoDeps = InstructionsDef.make({
     const none = model.project !== null && rows.length === 0 && model.error === ''
     return h.section
       .attr('id', 'instructions-panel')
+      .attr('data-panel-page', '')
+      .attr('aria-label', 'Instructions')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'Instructions' }),
         model.error === ''
           ? h.p.attr('id', 'instructions-error')
           : h.p.attrs({ id: 'instructions-error', role: 'alert' }).class(inlineError).children(model.error),

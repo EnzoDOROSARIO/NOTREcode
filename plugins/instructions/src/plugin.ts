@@ -4,7 +4,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { entries as catalogRows } from './exposures.ts'
-import { instructionsSettingsSection } from './ui-metadata.ts'
+import { instructionsPanel } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -146,7 +146,7 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
         settings.externalImports === 'trusted' ? Effect.flatMap(projectTrust(), trust => discover(input, trust)) : discover(input)
       return [
         whenLoaded(exposeTools({ name: 'instructions-catalog', defaults: true, entries: catalogRows })),
-        contributeUi({ plugin: 'instructions', entries: [instructionsSettingsSection] }),
+        contributeUi({ plugin: 'instructions', entries: [instructionsPanel] }),
         contribute(instructionsResolve).impl({
           name: 'files',
           run: input =>

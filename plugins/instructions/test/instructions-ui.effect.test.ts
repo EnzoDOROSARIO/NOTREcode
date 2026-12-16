@@ -5,7 +5,8 @@ import type { InstructionDocument } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import { InstructionsMessage, InstructionsNoDeps, LoadInfo } from '../src/ui/instructions.ts'
 import Island, { Instructions } from '../src/ui/instructions.ts'
-import { instructionsSettingsSection } from '../src/ui-metadata.ts'
+import { instructionsBuiltin } from '../src/builtin.ts'
+import * as instructionsUi from '../src/ui-metadata.ts'
 
 /**
  * Instructions (`plans/work/ui-parity.md` §4.11): the AGENTS.md, CLAUDE.md and rule files that apply to this project, in the
@@ -128,12 +129,30 @@ describe('Instructions on Effect UI', () => {
   )
 })
 
-describe('Settings › Instructions is the instructions plugin’s own Settings section', () => {
-  it('is listed by the plugin and drawn by its island', () => {
-    assert.deepInclude(instructionsSettingsSection, { plugin: 'instructions', id: 'instructions', group: 'harness' })
-    assert.deepStrictEqual(instructionsSettingsSection.source, { _tag: 'Island', module: '@notrecode/instructions/ui/instructions' })
+describe('the Instructions panel is the instructions plugin’s own panel, and Settings keeps only its configuration', () => {
+  it('is listed by the plugin as a rail panel drawn by its island, and contributes no Settings section of its own', () => {
+    assert.deepInclude(instructionsUi.instructionsPanel, { _tag: 'PanelKind', plugin: 'instructions', id: 'instructions', rail: true, opensIn: 'main' })
+    assert.deepStrictEqual(instructionsUi.instructionsPanel.source, { _tag: 'Island', module: '@notrecode/instructions/ui/instructions' })
+    assert.deepStrictEqual(Object.keys(instructionsUi), ['instructionsPanel'], 'the files list is no Settings section any more')
     assert.strictEqual(Island.component, Instructions)
   })
+
+  it('exposes the instruction options as the built-in config, so Settings › Instructions lists that form', () => {
+    assert.deepStrictEqual(Object.keys(instructionsBuiltin.config.fields), ['nativeRules', 'globalRules'])
+  })
+
+  it.effect('draws the shared panel page: the Instructions header above its files', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(InstructionsNoDeps, {})
+      s.resolve(LoadInfo, loaded([doc('/work/notrecode/AGENTS.md')]))
+        .expect(Locator.attr('data-panel-header', ''))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Instructions')))
+        .toExist()
+        .expect(Locator.attr('data-instruction-list', ''))
+        .toExist()
+    }),
+  )
 
   // Writing-plugins rule 7: the Settings dialog and a Settings tab are two instances; each keeps its own read.
   it.effect('two instances keep their own state: a failed read in one leaves the other’s answer alone', () =>
