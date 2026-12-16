@@ -20,6 +20,7 @@
     "@notrecode/backlog",
     "@notrecode/backup",
     "@notrecode/best-of",
+    "@notrecode/branch-map",
     "@notrecode/budgets",
     "@notrecode/cache",
     "@notrecode/carrier-iroh",
@@ -238,6 +239,9 @@
             "source": "notrecode:standard"
           },
           "host-monitor": {
+            "source": "notrecode:standard"
+          },
+          "branch-map": {
             "source": "notrecode:standard"
           },
           "advisor": {

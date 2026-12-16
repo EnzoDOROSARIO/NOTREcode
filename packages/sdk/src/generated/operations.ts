@@ -45,6 +45,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "artifacts.release",
   "artifacts.remove",
   "artifacts.reveal",
+  "branchMap.read",
   "catchUp.recap",
   "clients.disconnect",
   "clients.rename",
@@ -870,6 +871,7 @@ export interface ExposedOperations {
   readonly "artifacts.release": { readonly kind: "mutation"; readonly input: { readonly holder: string; readonly confirm: true }; readonly output: { readonly holder: string; readonly removed: number; readonly freedBytes: number } }
   readonly "artifacts.remove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly removed: Artifact } }
   readonly "artifacts.reveal": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly path: string } }
+  readonly "branchMap.read": { readonly kind: "query"; readonly input: { readonly root?: string; readonly thread?: string; readonly windowDays?: number }; readonly output: { readonly root: string; readonly trunk: string; readonly branches: ReadonlyArray<{ readonly id: string; readonly name: string; readonly kind: "bookmark" | "workspace"; readonly parent: string | null; readonly forkAt: number | "Infinity" | "-Infinity" | "NaN"; readonly tipAt: number | "Infinity" | "-Infinity" | "NaN"; readonly state: "question" | "conflict" | "landing" | "working" | "idle" | "landed"; readonly thread: { readonly id: string; readonly title: string } | null; readonly question: string | null; readonly revisions: ReadonlyArray<{ readonly changeId: string; readonly uniquePrefix: string; readonly commitId: string; readonly title: string; readonly at: number | "Infinity" | "-Infinity" | "NaN"; readonly conflict: boolean; readonly empty: boolean }> }>; readonly sources: ReadonlyArray<{ readonly source: "vcs" | "runs" | "questions" | "integrations"; readonly state: "ok" | "unavailable"; readonly message: string | null }>; readonly truncated: boolean; readonly windowDays: number; readonly readAt: number | "Infinity" | "-Infinity" | "NaN" } }
   readonly "catchUp.recap": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly after?: number }; readonly output: { readonly threadId: string; readonly after: number; readonly messages: number; readonly turns: number; readonly toolCalls: number; readonly changedFiles: ReadonlyArray<string>; readonly status: "done" | "failed" | "needs-you" | "running" | "unknown"; readonly runId: string | null; readonly subagentsRunning: number; readonly lastAnswer: string; readonly since: number | "Infinity" | "-Infinity" | "NaN" | null; readonly complete: boolean } }
   readonly "clients.disconnect": { readonly kind: "mutation"; readonly input: { readonly session: string }; readonly output: { readonly session: string; readonly disconnected: boolean } }
   readonly "clients.rename": { readonly kind: "mutation"; readonly input: { readonly name: string | null }; readonly output: { readonly session: string; readonly name: string | null; readonly kept: boolean } }

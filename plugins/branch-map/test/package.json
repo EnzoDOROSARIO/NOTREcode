@@ -1,0 +1,19 @@
+{
+  "name": "@notrecode/branch-map-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/branch-map": "workspace:*",
+    "@notrecode/integration-queue": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
+  }
+}

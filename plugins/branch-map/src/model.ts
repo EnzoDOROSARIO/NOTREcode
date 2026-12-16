@@ -1,0 +1,162 @@
+/* oxlint-disable antislop/no-export-bag -- the one graph-reading seam: the read operation derives branches and windows them, and the tests drive each step by name. */
+import { type Branch, type BranchRevision, type BranchState, liveStates } from './contracts.ts'
+
+/**
+ * From a jj revision graph to the map's branches, pure. A branch ends at a marker: a revision a local bookmark names or a
+ * workspace has checked out. It holds that revision and its first-parent ancestors down to main (an immutable revision)
+ * or to another branch, which it is then stacked on. A workspace's fresh working copy (empty, undescribed) is not work:
+ * the workspace marks its parent instead. Of two branches sharing an unmarked base, the shallower one claims it and the
+ * other stacks on that one.
+ */
+
+/** The fields of a `vcs.log` revision this derivation reads. */
+export interface GraphRevision {
+  readonly changeId: string
+  readonly uniquePrefix: string
+  readonly commitId: string
+  readonly description: string
+  readonly timestamp: number
+  readonly parents: ReadonlyArray<string>
+  readonly bookmarks: ReadonlyArray<{ readonly name: string; readonly remote: string | null }>
+  readonly workspaces: ReadonlyArray<{ readonly name: string; readonly label: string; readonly thread: string | null }>
+  readonly empty: boolean
+  readonly conflict: boolean
+  readonly immutable: boolean
+}
+
+/** What the other plugins said about each thread; a `null` source did not answer. */
+export interface ThreadFacts {
+  /** Threads with a run queued or in progress. */
+  readonly working: ReadonlySet<string> | null
+  /** Threads waiting on the person, with the open question's text. */
+  readonly waiting: ReadonlyMap<string, string> | null
+  /** Threads in the landing queue, and when a landed one settled. */
+  readonly landing: ReadonlyMap<string, { readonly status: 'queued' | 'landed'; readonly at: number }> | null
+}
+
+const trunkNames = new Set(['main', 'master', 'trunk'])
+
+interface Marker {
+  readonly commit: string
+  readonly bookmarks: ReadonlyArray<string>
+  readonly workspace: { readonly name: string; readonly label: string; readonly thread: string | null } | null
+}
+
+const isFresh = (revision: GraphRevision) => revision.empty && revision.description.trim() === ''
+
+const stateOf = (input: { readonly thread: string | null; readonly conflict: boolean; readonly tipAt: number; readonly facts: ThreadFacts }): BranchState => {
+  const thread = input.thread
+  if (thread !== null && input.facts.waiting?.has(thread) === true) return 'question'
+  if (input.conflict) return 'conflict'
+  const landing = thread === null ? undefined : input.facts.landing?.get(thread)
+  if (landing?.status === 'queued') return 'landing'
+  if (thread !== null && input.facts.working?.has(thread) === true) return 'working'
+  if (landing?.status === 'landed' && landing.at >= input.tipAt) return 'landed'
+  return 'idle'
+}
+
+export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphRevision>; readonly facts: ThreadFacts }): ReadonlyArray<Branch> => {
+  const work = new Map(input.revisions.filter(revision => !revision.immutable).map(revision => [revision.commitId, revision]))
+  const firstParent = (revision: GraphRevision) => {
+    const parent = revision.parents[0]
+    return parent === undefined ? undefined : work.get(parent)
+  }
+
+  const markers = new Map<string, { bookmarks: Array<string>; workspace: Marker['workspace'] }>()
+  const mark = (commit: string) => {
+    const found = markers.get(commit) ?? { bookmarks: [], workspace: null }
+    markers.set(commit, found)
+    return found
+  }
+  for (const revision of work.values()) {
+    const bookmarks = revision.bookmarks.filter(bookmark => bookmark.remote === null && !trunkNames.has(bookmark.name)).map(bookmark => bookmark.name)
+    if (bookmarks.length > 0) mark(revision.commitId).bookmarks.push(...bookmarks)
+    for (const workspace of revision.workspaces) {
+      // A workspace's fresh working copy is where the next edit goes, not work: it marks the revision under it, and
+      // marks nothing when that is main (a workspace with no work yet).
+      let at: GraphRevision | undefined = revision
+      while (at !== undefined && isFresh(at) && at.bookmarks.length === 0) at = firstParent(at)
+      if (at === undefined) continue
+      const marker = mark(at.commitId)
+      if (marker.workspace === null || (marker.workspace.thread === null && workspace.thread !== null)) marker.workspace = workspace
+    }
+  }
+
+  const depthOf = (commit: string) => {
+    let depth = 0
+    for (let at = work.get(commit); at !== undefined; at = firstParent(at)) depth++
+    return depth
+  }
+  const ordered = [...markers.keys()].sort((a, b) => depthOf(a) - depthOf(b) || a.localeCompare(b))
+
+  const owner = new Map<string, string>()
+  const chains = new Map<string, { readonly revisions: ReadonlyArray<GraphRevision>; readonly parent: string | null }>()
+  for (const tip of ordered) {
+    const revisions: Array<GraphRevision> = []
+    let parent: string | null = null
+    for (let at = work.get(tip); at !== undefined; at = firstParent(at)) {
+      const claimed = owner.get(at.commitId)
+      if (claimed !== undefined) {
+        parent = claimed
+        break
+      }
+      if (at.commitId !== tip && markers.has(at.commitId)) {
+        parent = at.commitId
+        break
+      }
+      if (isFresh(at) && at.commitId !== tip) continue
+      revisions.push(at)
+    }
+    for (const revision of revisions) owner.set(revision.commitId, tip)
+    chains.set(tip, { revisions, parent })
+  }
+
+  const idOf = (commit: string) => work.get(commit)?.changeId ?? commit
+  return ordered.flatMap(tip => {
+    const chain = chains.get(tip)
+    const marker = markers.get(tip)
+    const tipRevision = work.get(tip)
+    if (chain === undefined || marker === undefined || tipRevision === undefined || chain.revisions.length === 0) return []
+    const revisions: ReadonlyArray<BranchRevision> = chain.revisions.map(revision => ({
+      changeId: revision.changeId,
+      uniquePrefix: revision.uniquePrefix,
+      commitId: revision.commitId,
+      title: revision.description,
+      at: revision.timestamp,
+      conflict: revision.conflict,
+      empty: revision.empty,
+    }))
+    const times = revisions.map(revision => revision.at)
+    const tipAt = Math.max(...times)
+    const thread = marker.workspace?.thread ?? null
+    const conflict = revisions.some(revision => revision.conflict)
+    const name = marker.bookmarks[0] ?? marker.workspace?.label ?? marker.workspace?.name ?? tipRevision.changeId.slice(0, 8)
+    const question = thread === null ? null : (input.facts.waiting?.get(thread) ?? null)
+    return [
+      {
+        id: tipRevision.changeId,
+        name,
+        kind: marker.bookmarks.length > 0 ? 'bookmark' : 'workspace',
+        parent: chain.parent === null ? null : idOf(chain.parent),
+        forkAt: Math.min(...times),
+        tipAt,
+        state: stateOf({ thread, conflict, tipAt, facts: input.facts }),
+        thread: thread === null ? null : { id: thread, title: marker.workspace?.label ?? thread },
+        question,
+        revisions,
+      },
+    ]
+  })
+}
+
+/** Parked branches untouched since `since` leave the map; a live one stays, and so does every branch stacked on a kept one's path. */
+export const withinWindow = (branches: ReadonlyArray<Branch>, since: number): ReadonlyArray<Branch> => {
+  const byId = new Map(branches.map(branch => [branch.id, branch]))
+  const kept = new Set<string>()
+  for (const branch of branches) {
+    if (branch.tipAt < since && !liveStates.has(branch.state)) continue
+    for (let at: typeof branch | undefined = branch; at !== undefined && !kept.has(at.id); at = at.parent === null ? undefined : byId.get(at.parent))
+      kept.add(at.id)
+  }
+  return branches.filter(branch => kept.has(branch.id))
+}
