@@ -20,6 +20,7 @@ import { PageTheme } from '@notrecode/web-plugin/theme'
 import { BootFlags } from './url-state.ts'
 import { loadShellActions } from './views/palette.ts'
 import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
+import { ListKeys } from '@notrecode/web-plugin/list-keys'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 
@@ -35,6 +36,8 @@ PageTheme.apply(PageTheme.stored())
 
 const container = document.getElementById('app')
 if (container === null) throw new Error('the page has no #app element; restore index.html.')
+// One delegated keyboard listener gives every `[data-list]` / `[data-list-row]` list its roving focus.
+ListKeys.watch(document)
 
 /**
  * The ways in: the server's own build enters through the plugins' sign-in route (`PageRoute` `SignIn`: a login link, a
