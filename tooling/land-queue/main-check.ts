@@ -201,7 +201,7 @@ const program = Effect.gen(function* () {
         `echo rc=$urc >"$O/remote.rc"`,
         `case $urc in`,
         `  0 | 1) rm -rf "$O/static" "$O/static-diagnostics"`,
-        `    if [ -f tooling/land-queue/static-steps.ts ]; then node tooling/land-queue/static-steps.ts --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics"; else bash tooling/land-queue/static-steps.sh --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics"; fi >"$O/static.log" 2>&1 ;;`,
+        `    node tooling/land-queue/static-steps.ts --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics" >"$O/static.log" 2>&1 ;;`,
         `esac`,
       ].join('\n')
 

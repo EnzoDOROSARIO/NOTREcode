@@ -69,6 +69,9 @@
         "tooling/land-shard/shard-unit.ts",
         // `node tooling/land-shard/rerun-alone.ts` is the lander triage's alone rerun, launched by path from land-git.sh.
         "tooling/land-shard/rerun-alone.ts",
+        // `node tooling/land-queue/static-steps.ts` runs the six static steps on main-check's tree; main-check launches it
+        // by path from its worktree, and it imports the shared land-shard runner and config.
+        "tooling/land-queue/static-steps.ts",
         "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",

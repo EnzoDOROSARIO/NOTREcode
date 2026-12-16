@@ -15,21 +15,19 @@ git init -q -b main "$T/src"
 # The tree the lander worktree checks out: its own shard script and static-steps stand in for the real ones, so a run
 # reaches the six static steps, vitest's summary and the record paths without running a check.
 mkdir -p "$T/src/tooling/land-shard" "$T/src/tooling/land-queue"
-cat >"$T/src/tooling/land-queue/static-steps.sh" <<'SH'
-#!/usr/bin/env bash
-out=""; diag=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --out) out=${2:-}; shift 2 ;;
-    --diagnostics) diag=${2:-}; shift 2 ;;
-    --root) shift 2 ;;
-    *) shift ;;
-  esac
-done
-mkdir -p "$out"
-printf 'lint\t<ws>/tooling/static-check.ts\tno-unused-vars\tVariable x is declared but never used.\n' >"${diag:-$out/static-diagnostics}"
-echo "static: typecheck 0 0s lint 1 0s fmt 0 0s regen 0 0s map 0 0s features 0 0s 1 finding(s)"
-SH
+cat >"$T/src/tooling/land-queue/static-steps.ts" <<'JS'
+import fs from 'node:fs'
+const args = process.argv.slice(2)
+const flag = (name) => {
+  const at = args.indexOf(`--${name}`)
+  return at === -1 ? undefined : args[at + 1]
+}
+const out = flag('out') ?? ''
+const diagnostics = flag('diagnostics')
+fs.mkdirSync(out, { recursive: true })
+fs.writeFileSync(diagnostics ?? `${out}/static-diagnostics`, 'lint\t<ws>/tooling/static-check.ts\tno-unused-vars\tVariable x is declared but never used.\n')
+console.log('static: typecheck 0 0s lint 1 0s fmt 0 0s regen 0 0s map 0 0s features 0 0s 1 finding(s)')
+JS
 cat >"$T/src/tooling/land-shard/shard-unit.ts" <<'JS'
 import fs from 'node:fs'
 const out = process.argv[3]

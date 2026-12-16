@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# static-steps-stub.sh [<tooling/land-queue>]: static-steps.sh runs the gate's six static steps in parallel, keeps each
+# static-steps-stub.sh [<tooling/land-queue>]: static-steps.ts runs the gate's six static steps in parallel, keeps each
 # step's log and exit code apart, and lists the findings as the step-annotated rows a base-status record stores (M3).
 # A fake `node` answers the six commands on PATH; the real parser is covered by test/static-diff.test.ts. Against the
-# tree before this change there is no static-steps.sh and every case fails.
+# tree before this change there is no static-steps.ts and every case fails.
 set -u
 DQ=$(cd "$(dirname "$0")/.." && pwd)
-STEPS=$DQ/static-steps.sh
+STEPS=$DQ/static-steps.ts
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
@@ -35,7 +35,7 @@ esac
 exit 0
 EOF
 chmod +x "$T/bin/node"
-PATH="$T/bin:$PATH" LAND_STATIC_NICE=0 bash "$STEPS" --root "$T/root" --out "$T/out" --diagnostics "$T/diagnostics" >"$T/stdout" 2>"$T/stderr"
+PATH="$T/bin:$PATH" LAND_STATIC_NICE=0 "$REAL_NODE" "$STEPS" --root "$T/root" --out "$T/out" --diagnostics "$T/diagnostics" >"$T/stdout" 2>"$T/stderr"
 rc=$?
 check "the runner exits 0 even when a step is red: its rc is the step's own" '[ "$rc" = 0 ]'
 
@@ -60,7 +60,7 @@ exit 0
 EOF
 chmod +x "$T/bin/node"
 rm -rf "$T/out2"
-PATH="$T/bin:$PATH" bash "$STEPS" --root "$T/root" --out "$T/out2" >"$T/stdout2" 2>"$T/stderr2"
+PATH="$T/bin:$PATH" "$REAL_NODE" "$STEPS" --root "$T/root" --out "$T/out2" >"$T/stdout2" 2>"$T/stderr2"
 check "an unreadable step stores no finding and says which step is unknown" '[ ! -s "$T/out2/diagnostics" ] && grep -q "typecheck findings are unknown" "$T/stderr2"'
 
 echo "pass=$pass fail=$fail"

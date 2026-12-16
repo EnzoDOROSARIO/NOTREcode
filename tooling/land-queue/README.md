@@ -425,7 +425,7 @@ store, so it is `unknown`. The tested fixture set is `tooling/land-queue/test/fi
 step, then a base/line pair per falsifiable case), driven by `test/static-diff.test.ts`.
 
 **Who writes the record.** main-check runs the gate's own six commands on main after a complete run
-(`tooling/land-queue/static-steps.sh`, in parallel and below a gate's test steps), lists their findings with
+(`tooling/land-queue/static-steps.ts`, in parallel and below a gate's test steps), lists their findings with
 `static-diff-main.ts --findings` (one `step<TAB>path<TAB>rule<TAB>message` line each) and writes them three places: the
 queue state's record for the hold (`base-status-main.ts write --source main-check --diagnostics`, on the queue host) and
 the record beside every candidate lander's known reds (`<folder of LANDER_KNOWN_REDS>/base-status/<sha>.json`). The gate
