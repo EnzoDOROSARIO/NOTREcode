@@ -181,6 +181,37 @@
           "phone": "apps/web/artifacts/preview-phone.png"
         }
       ]
+    },
+    {
+      "id": "spawn-limits",
+      "title": "Per-command spawn limits stop duplicate processes piling up",
+      "summary": "Configure `limits` on the processes plugin (for example `tsrs` at most 1, `vitest` at most 1, `pnpm install` at most 1): a spawn past the limit is refused or queued up to `waitMs` with a clear notice naming the limit, how many run and how to recover, and the Host panel flags surplus processes found by attribution with one-click End surplus. `processes.limits` lists the active limits.",
+      "surfaces": ["agent"],
+      "operations": ["processes.limits", "processes.guardAcquire", "processes.guardRelease"],
+      "settings": ["processes.limits"],
+      "vision": ["4.19"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/spawn-limits.test.ts",
+          "test": "resolves defaults and matches a program path, a script path and leading words"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/spawn-limits.test.ts",
+          "test": "refuses a spawn over the limit with the limit, count and a way out, and releases the slot for the next one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/spawn-limits.test.ts",
+          "test": "queues a spawn up to waitMs, then refuses it when no slot frees up"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/spawn-limits.test.ts",
+          "test": "refuses processes.start before spawning a supervisor when the command is over its limit"
+        }
+      ]
     }
   ]
 }

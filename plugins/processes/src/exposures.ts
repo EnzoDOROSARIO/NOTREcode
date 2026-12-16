@@ -25,6 +25,29 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'processes.limits',
+    cli: { capabilities: ['tools', 'processes'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'limits',
+          lines: ['{command|pad:16} max {max}  {mode}[[  wait {waitMs} ms]]'],
+          empty: 'no per-command limits configured (plugins.builtin.processes.config.limits)',
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'processes.guardAcquire',
+    reason: 'spawn guard seam: shell, code-intel and supervised starts claim a slot through it; no tool',
+  },
+  { _tag: 'Internal', operation: 'processes.guardRelease', reason: 'spawn guard seam: releases a slot when the spawned process ends; no tool' },
+
+  {
+    _tag: 'Tool',
     operation: 'processes.probe',
     cli: { capabilities: ['tools', 'processes'], positional: ['url'] },
     render: { _tag: 'Text', lines: ['{verdict}  {url}', { status: '{detail}' }] },

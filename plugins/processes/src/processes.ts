@@ -9,6 +9,9 @@ import {
   processesFollow,
   processesInput,
   processesList,
+  processesGuardAcquire,
+  processesGuardRelease,
+  processesLimits,
   processesLogs,
   processesResize,
   processesRestart,
@@ -17,6 +20,7 @@ import {
   type ProcessLogEvent,
   type ProcessesError as ProcessesFailure,
   type processStatuses,
+  ProcessLimitReached,
   ProcessStartFailed,
   type RestartPolicy,
   type TerminalSize,
@@ -24,6 +28,8 @@ import {
 import { scanOsc } from '@notrecode/inbox/osc'
 import { leftoversDisown, leftoversOwn, ownerOf } from '@notrecode/leftovers'
 import type { Attention } from './attention.ts'
+import type { SpawnGuard } from './guard.ts'
+import type { GuardAcquireResult } from './limits.ts'
 import { readLogFrom, readLogTail } from './log.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { movableScratchContributions } from './movable-scratch.ts'
@@ -57,6 +63,8 @@ export interface ProcessDependencies {
   readonly attention?: Attention | undefined
   /** Where a moved process's declarations live: `<home>/processes/scratch`. */
   readonly scratchDirectory: string
+  /** The per-command spawn guard shared by supervised starts and the shell/LSP callers. */
+  readonly guard: SpawnGuard
 }
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length
@@ -74,6 +82,7 @@ export const processContributions = Effect.fn('process contributions')(function*
   followPollMs,
   attention,
   scratchDirectory,
+  guard,
 }: ProcessDependencies) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -158,6 +167,18 @@ export const processContributions = Effect.fn('process contributions')(function*
    * One start under the supervisor: the one path `processes.start` and a scratch restore share, so a restored
    * service is owned, tracked and logged exactly like the one it replaces.
    */
+  const limitReached = (decision: Extract<GuardAcquireResult, { readonly _tag: 'Refused' }>, request: { readonly name: string; readonly command: string }) =>
+    new ProcessLimitReached({
+      name: request.name,
+      command: request.command,
+      limit: decision.limit.command,
+      max: decision.limit.max,
+      running: decision.running,
+      reason: decision.reason,
+      message: decision.message,
+      hint: decision.hint,
+    })
+
   const startProcess = (request: {
     readonly name: string
     readonly command: string
@@ -171,6 +192,9 @@ export const processContributions = Effect.fn('process contributions')(function*
     Effect.gen(function* () {
       const restart: RestartPolicy = request.restart ?? { policy: 'never', maxRestarts: 3 }
       const env = { ...request.env, ...portEnvironment(request.ports) }
+      const decision = yield* guard.acquire({ command: request.command, processName: request.name })
+      if (decision._tag === 'Refused') return yield* limitReached(decision, request)
+      const releaseNew = decision._tag === 'Granted' && !decision.reused ? guard.release({ ticket: decision.ticket }).pipe(Effect.ignore) : Effect.void
       const started = yield* client
         .call({
           op: 'start',
@@ -201,6 +225,7 @@ export const processContributions = Effect.fn('process contributions')(function*
               return runs && ours ? existing : yield* refused
             }),
           ),
+          Effect.tapError(() => releaseNew),
         )
       if (attention !== undefined) yield* attention.track({ name: started.name, log: started.log })
       // Who asked for it: the ledger is what lists this process once that owner is gone (leftovers kind `owned`).
@@ -230,6 +255,7 @@ export const processContributions = Effect.fn('process contributions')(function*
       })
       // Nothing outlives its owner here any more: the record goes with the process it named.
       yield* invoke(leftoversDisown, { id: `owned:process/${name}` }).pipe(Effect.ignore)
+      yield* guard.release({ processName: name })
       if (attention !== undefined) yield* attention.forget(name)
 
       return stopped
@@ -335,14 +361,26 @@ export const processContributions = Effect.fn('process contributions')(function*
       name: 'supervisor',
       strength: 'default',
       run: input =>
-        client.call({
-          op: 'restart',
-          input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
-          output: Process,
-          timeoutMs: startTimeoutMs,
-          spawns: true,
+        Effect.gen(function* () {
+          const record = yield* get(input.name)
+          const decision = yield* guard.acquire({ command: record.command, processName: input.name })
+          if (decision._tag === 'Refused') return yield* limitReached(decision, { name: input.name, command: record.command })
+          const releaseNew = decision._tag === 'Granted' && !decision.reused ? guard.release({ ticket: decision.ticket }).pipe(Effect.ignore) : Effect.void
+          return yield* client
+            .call({
+              op: 'restart',
+              input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
+              output: Process,
+              timeoutMs: startTimeoutMs,
+              spawns: true,
+            })
+            .pipe(Effect.tapError(() => releaseNew))
         }),
     }),
+
+    contribute(processesLimits).impl({ name: 'limits', strength: 'default', run: () => Effect.succeed({ limits: guard.limits }) }),
+    contribute(processesGuardAcquire).impl({ name: 'guard', strength: 'default', run: input => guard.acquire(input) }),
+    contribute(processesGuardRelease).impl({ name: 'guard', strength: 'default', run: input => guard.release(input) }),
   ]
 
   // A process's own state, carried to another machine: declare it, park it, restore it (see movable-scratch.ts). It

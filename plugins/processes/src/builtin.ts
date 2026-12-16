@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { SpawnLimits } from './limits.ts'
 
 export const ProcessesConfig = Schema.Struct({
   requestTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))).annotate({
@@ -16,6 +17,10 @@ export const ProcessesConfig = Schema.Struct({
   }),
   notifyPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
     description: 'How often the supervisor reads the OSC notifications a process printed. Default 1 000 ms.',
+  }),
+  limits: Schema.optionalKey(Schema.Array(SpawnLimits.CommandLimit)).annotate({
+    description:
+      'Per-command limits for processes notrecode spawns or that its threads own, e.g. `[{ command: "tsrs", max: 1 }, { command: "vitest", max: 1 }]`. A spawn past the limit is refused (or queued up to `waitMs`) with a clear notice, and the Host panel flags surplus processes it finds.',
   }),
 })
 export type ProcessesConfig = typeof ProcessesConfig.Type

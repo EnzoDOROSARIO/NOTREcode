@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
+import { SpawnLimits } from './limits.ts'
 
 const mutates = 'Mutates running processes: runs only when the user asked for this change.'
 
@@ -112,6 +113,18 @@ export class ProcessRequestInvalid extends Schema.TaggedError<ProcessRequestInva
   hint: Schema.String,
 }) {}
 
+/** Starting this command would exceed a configured per-command limit: the surplus spawn is refused (or its queue wait ran out). */
+export class ProcessLimitReached extends Schema.TaggedError<ProcessLimitReached>()('ProcessLimitReached', {
+  name: Schema.String,
+  command: Schema.String,
+  limit: Schema.String,
+  max: Schema.Int,
+  running: Schema.Int,
+  reason: Schema.Literals(['limit', 'wait-timeout']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** Why a move refused to park, restore or restart a process: every reason names the one next step. */
 export const ScratchBlockReason = Schema.Literals([
   'undeclared',
@@ -160,6 +173,7 @@ export const ProcessesError = Schema.Union([
   SupervisorUnavailable,
   ScratchBlocked,
   ScratchStale,
+  ProcessLimitReached,
 ])
 export type ProcessesError = typeof ProcessesError.Type
 
@@ -509,6 +523,37 @@ export const processesScratchList = defineOperation({
   error: ProcessesError,
 })
 
+export const processesLimits = defineOperation({
+  id: 'processes.limits',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'The per-command spawn limits this installation enforces: how many matching processes may run, whether a spawn past the limit is refused or queued, and how long it waits. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ limits: Schema.Array(SpawnLimits.ResolvedCommandLimit) }),
+  error: ProcessesError,
+})
+
+export const processesGuardAcquire = defineOperation({
+  id: 'processes.guardAcquire',
+  kind: 'mutation',
+  description:
+    'Internal spawn-guard seam: claims one slot for a command line before it is spawned, refusing or waiting according to the configured per-command limit. Called by shell, code-intel and supervised starts; no agent tool.',
+  input: SpawnLimits.GuardAcquireInput,
+  output: SpawnLimits.GuardAcquireResult,
+  error: ProcessesError,
+})
+
+export const processesGuardRelease = defineOperation({
+  id: 'processes.guardRelease',
+  kind: 'mutation',
+  description:
+    'Internal spawn-guard seam: releases the slot a ticket (or a supervised process name) holds. Idempotent: an unknown ticket answers released: false.',
+  input: SpawnLimits.GuardReleaseInput,
+  output: Schema.Struct({ released: Schema.Boolean }),
+  error: ProcessesError,
+})
+
 export const processesStatusLines = defineOperation({
   id: 'processes.statusLines',
   kind: 'query',
@@ -535,6 +580,9 @@ export const processOperations = [
   processesScratchPark,
   processesScratchRestore,
   processesScratchList,
+  processesLimits,
+  processesGuardAcquire,
+  processesGuardRelease,
   processesStatusLines,
 ] as const
 

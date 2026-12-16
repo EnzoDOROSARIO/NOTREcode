@@ -5,6 +5,8 @@ import { Config, Effect, Option, Path, Schema } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'
 import { frameProbeClient, frameProbeContribution } from './frame-probe.ts'
+import { makeSpawnGuard } from './guard.ts'
+import type { CommandLimit } from './limits.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
 import { processStatusLines } from './status-lines.ts'
@@ -36,6 +38,8 @@ export interface ProcessesOptions {
   readonly terminalNotifications?: boolean | undefined
   /** How often the logs of started processes are read for those escapes. Default 1000 ms. */
   readonly notifyPollMs?: number | undefined
+  /** Per-command limits for processes notrecode spawns or that its threads own, e.g. `tsrs` at most 1. */
+  readonly limits?: ReadonlyArray<CommandLimit> | undefined
 }
 
 /** Setup cannot pick the directory the supervisor's state lives in: neither the option nor the environment named one. */
@@ -88,10 +92,11 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       // Attach on boot when a supervisor already runs (a restart or a hot reload); never spawn here, so loading the
       // plugin in a kernel that does no process work costs one file read and no process.
       yield* client.attach.pipe(Effect.ignore)
+      const guard = yield* makeSpawnGuard({ limits: options.limits ?? [], client })
       const probe = frameProbeContribution(yield* frameProbeClient)
       if (options.terminalNotifications === false)
         return [
-          ...(yield* processContributions({ client, home, followPollMs: options.followPollMs ?? 100, scratchDirectory })),
+          ...(yield* processContributions({ client, home, followPollMs: options.followPollMs ?? 100, scratchDirectory, guard })),
           probe,
           processUi,
           processStatusLines,
@@ -100,7 +105,7 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
 
       return [
-        ...(yield* processContributions({ client, home, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })),
+        ...(yield* processContributions({ client, home, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory, guard })),
         probe,
         processUi,
         processStatusLines,
