@@ -10,6 +10,7 @@ import { typecheckInputs } from './inputs.ts'
 import { checkersOverride, defaultCheckerCount } from './limits.ts'
 import { MachineLock } from './machine-lock.ts'
 import { packageScopes, resolvePackageTokens } from './packages.ts'
+import { TypecheckState } from './state.ts'
 
 /**
  * `node --run typecheck`: typecheck what a change can affect, with a bounded amount of memory, and skip the run when
@@ -42,6 +43,7 @@ const usage = [
   '  NOTRECODE_TYPECHECK_CHECKERS  tsrs checker threads, 1 to 32 (default: 4)',
   '  NOTRECODE_TYPECHECK_LOCK      off: skip the one-typecheck-per-machine wait (CI, a machine with memory to spare)',
   '  NOTRECODE_TYPECHECK_LOCK_DIR  where that lock lives (default: $XDG_CACHE_HOME/notrecode, then ~/.cache/notrecode)',
+  '  NOTRECODE_TYPECHECK_STATE_DIR where tsbuildinfo is cached across workspaces (default: $XDG_CACHE_HOME/notrecode/typecheck-state)',
 ].join('\n')
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
@@ -335,8 +337,17 @@ const program = Effect.gen(function* () {
   const scope = chosen.mode === 'all' ? 'all' : yield* scopeNameOf(chosen.include)
   const configPath = chosen.mode === 'all' ? 'tsconfig.json' : yield* writeScopedConfig({ root, include: chosen.include, ambient: config.include, name: scope })
   const buildInfo = path.join(store, `${scope}.tsbuildinfo`)
+  const stateDirectory = TypecheckState.directoryOf(env)
+  const cacheFile = stateDirectory === undefined ? undefined : path.join(stateDirectory, `${scope}.tsbuildinfo`)
+  const run = (extra: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      if (cacheFile !== undefined) yield* TypecheckState.restore({ workspaceFile: buildInfo, cacheFile })
+      const passed = yield* typecheck({ root, config: configPath, buildInfo, checkers, extra })
+      if (cacheFile !== undefined) yield* TypecheckState.save({ workspaceFile: buildInfo, cacheFile })
+      return passed
+    })
   if (options.extra.length > 0) {
-    yield* typecheck({ root, config: configPath, buildInfo, checkers, extra: options.extra })
+    yield* run(options.extra)
     return
   }
   const outcome = yield* GateCache.runCached({
@@ -346,7 +357,7 @@ const program = Effect.gen(function* () {
       globs: typecheckInputs(chosen.mode === 'all' ? config.include : chosen.include),
       noCache: options.noCache,
     },
-    run: typecheck({ root, config: configPath, buildInfo, checkers, extra: [] }),
+    run: run([]),
   })
   if (outcome.cached) yield* Console.log('typecheck: skipped, no input changed since the last green run (--no-cache runs it)')
 })
