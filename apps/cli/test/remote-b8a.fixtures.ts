@@ -53,8 +53,6 @@ export const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.F
           builtin: {
             federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
             reviews: { config: { mode: 'human' } },
-            // Use for new threads: a person's wake fills its thread's route from it, here and over --remote-url alike.
-            'agent-loop': { config: { modelRoute: { model: 'scripted/default', account: null, effort: null } } },
           },
         },
       }),
@@ -69,6 +67,9 @@ export const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.F
     const created = yield* notre(dirs, ['threads', 'new', 'wake the deploy'])
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.split('\n')[0] ?? ''
+    // The thread runs on its own route, so its wake is created; a thread with none is refused here and over --remote-url alike.
+    const routed = yield* notre(dirs, ['config', 'set', 'agent-loop.modelRoute', scriptedRoute, '--thread', thread])
+    assert.isTrue(routed.success, routed.output)
     const notified = yield* notify(dirs)
     assert.isTrue(notified.success, notified.output)
     const listed = Schema.decodeUnknownSync(InboxItems)((yield* notre(dirs, ['inbox', '--json'])).stdout)
@@ -76,6 +77,8 @@ export const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.F
     const inboxId = listed.items[0]?.id ?? '<none>'
     return { dirs, thread, review, inboxId }
   })
+
+const scriptedRoute = JSON.stringify({ model: 'scripted/default', account: null, effort: null })
 
 export const tokenEnv = { NOTRECODE_SECRET_ME: 'me-token' }
 

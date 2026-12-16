@@ -45,7 +45,16 @@ export const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.F
     yield* fs.writeFileString(path.join(dirs.project, '.agents', 'skills', 'parity-skill', 'notes.md'), 'Extra notes.\n')
     yield* fs.writeFileString(
       path.join(dirs.home, 'config.json'),
-      JSON.stringify({ approvals: { mode: 'auto-edit' }, plugins: { builtin: { reviews: { config: { mode: 'human' } } } } }),
+      JSON.stringify({
+        approvals: { mode: 'auto-edit' },
+        plugins: {
+          builtin: {
+            reviews: { config: { mode: 'human' } },
+            // Use for new threads: the thread the wake names takes its route from it, here and over --remote-url alike.
+            'agent-loop': { config: { modelRoute: { model: 'scripted/default', account: null, effort: null } } },
+          },
+        },
+      }),
     )
 
     // The gate first: a budget defined before it would hold the turn instead of the review plugin.

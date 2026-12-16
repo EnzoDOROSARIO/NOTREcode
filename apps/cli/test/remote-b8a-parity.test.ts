@@ -25,6 +25,10 @@ describe('B8a prints the same text locally and over --remote-url', () => {
         yield* check('b8a-sessions-enable', ['sessions', 'enable', 'claude'])
         yield* check('b8a-sessions-off', ['sessions', 'enable', 'claude', '--off'])
         yield* check('b8a-wake', ['wake', seeded.thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
+        // No route on this thread: the local CLI refuses the wake as the server does, never storing one the server would not run.
+        const unrouted = (yield* notre(dirs, ['threads', 'new', 'no route'])).stdout.split('\n')[0] ?? ''
+        const refused = yield* check('b8a-wake-unrouted', ['wake', unrouted, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
+        assert.isFalse(refused.local.success, refused.local.output)
 
         // Destructive or consuming: the local run grants/consumes, so a reset puts the state back for the remote one.
         yield* consumed({

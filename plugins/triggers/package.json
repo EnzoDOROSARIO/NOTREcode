@@ -64,7 +64,9 @@
         "operations": [
           "wake.me"
         ],
-        "capabilities": [],
+        "capabilities": [
+          "agent-loop"
+        ],
         "json": "{trigger, summary}",
         "replaces": [
           "wake.me"

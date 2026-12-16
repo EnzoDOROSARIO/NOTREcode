@@ -205,7 +205,16 @@ describe('the second wave of retired commands prints what the hand-written ones 
         ])
         yield* dirs.writeFile(
           `${dirs.home}/config.json`,
-          JSON.stringify({ approvals: { mode: 'auto-edit' }, plugins: { builtin: { reviews: { config: { mode: 'human' } } } } }),
+          JSON.stringify({
+            approvals: { mode: 'auto-edit' },
+            plugins: {
+              builtin: {
+                reviews: { config: { mode: 'human' } },
+                // Use for new threads: the thread the wake names takes its route from it, here and over --remote-url alike.
+                'agent-loop': { config: { modelRoute: { model: 'scripted/default', account: null, effort: null } } },
+              },
+            },
+          }),
         )
         const parity = yield* parityRecorder(dirs, env)
         const check = parity.check
