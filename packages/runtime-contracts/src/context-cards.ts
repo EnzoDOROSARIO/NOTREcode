@@ -47,6 +47,8 @@ const CardAction = Schema.Struct({
   places: Schema.optionalKey(Schema.Boolean),
   /** `true`: a quiet text button with no box, for a way into a fuller view rather than a verb on this card. */
   quiet: Schema.optionalKey(Schema.Boolean),
+  /** A fact's label: the action is that fact's own (Open in editor on the folder), an icon at the end of its row. */
+  beside: Schema.optionalKey(Schema.NonEmptyString),
 })
 type CardAction = typeof CardAction.Type
 
@@ -112,6 +114,8 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
         copy: Schema.optionalKey(Templates),
         /** The press of the value: a count opens the view that lists it. */
         open: Schema.optionalKey(Schema.Struct({ command: PageCommandId, input: JsonObject })),
+        /** Drawn only while this test holds (`ahead` to land, `equals: 0` once there is none). */
+        when: Schema.optionalKey(Check),
       }),
     ).check(Schema.isMaxLength(6)),
   ),
@@ -162,6 +166,8 @@ const ActionView = Schema.Struct({
   primary: Schema.Boolean,
   places: Schema.Boolean,
   quiet: Schema.Boolean,
+  /** The fact whose row draws it, when it is that fact's own; absent: the card's footer. */
+  beside: Schema.optionalKey(Schema.String),
 })
 
 /** One card as the column draws it: every template filled, every test decided. */
@@ -281,6 +287,7 @@ const actionViewOf = (action: CardAction, values: Schema.Json): typeof ActionVie
   primary: action.primary ?? false,
   places: action.places ?? true,
   quiet: action.quiet ?? false,
+  ...(action.beside === undefined ? {} : { beside: action.beside }),
 })
 
 /**
@@ -361,7 +368,7 @@ const view = (options: {
     deltaTip: card.delta?.tip === undefined || changed + alsoChanged === 0 ? null : filled(card.delta.tip, deltaValues, changed),
     deltaShort: card.delta?.short === undefined || changed + alsoChanged === 0 ? null : filled(card.delta.short, deltaValues, changed),
     facts: (card.facts ?? []).flatMap(fact => {
-      const value = filled(fact.value, answer, count)
+      const value = passes(fact.when, answer) ? filled(fact.value, answer, count) : null
       if (value === null) return []
       const open = fact.open === undefined ? null : { command: fact.open.command, input: inputOf(fact.open.input, { threadId: options.threadId }) }
       return [{ label: fact.label, value, icon: fact.icon ?? null, tip: filled(fact.tip, answer, count), copy: filled(fact.copy, answer, count), open }]

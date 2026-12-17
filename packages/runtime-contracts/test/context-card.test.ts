@@ -66,6 +66,44 @@ describe('ContextCard', () => {
     ])
   })
 
+  // Owner 2026-12-17 ("To land 0 into main" read as noise): a fact says what holds, and an action can be a fact's own.
+  it('draws a fact only while its test holds, and names the fact an action belongs to', () => {
+    const card = {
+      _tag: 'ContextCard',
+      plugin: 'workspace',
+      id: 'changes',
+      title: 'Changes',
+      query: { operation: 'workspaces.changes' },
+      summary: ['{ahead}'],
+      facts: [
+        { label: 'To land', value: ['{ahead|plural:revision|revisions} into {base}'], when: { field: 'ahead' } },
+        { label: 'To land', value: ['Up to date with {base}'], when: { field: 'ahead', equals: 0 } },
+        { label: 'Folder', value: ['{base}'] },
+      ],
+      actions: [
+        { id: 'open', title: 'Open in editor', command: 'page.hostopen.open', input: {}, beside: 'Folder' },
+        { id: 'land', title: 'Land', command: 'page.workspace.land', input: {} },
+      ],
+    } as const
+    assert.strictEqual(decode(card)._tag, 'Success')
+    const shown = (ahead: number) => ContextCards.view({ card, answer: { ahead, base: 'main' }, threadId: 't1', now: 0 })
+    assert.deepStrictEqual(
+      shown(0)?.facts.map(fact => fact.value),
+      ['Up to date with main', 'main'],
+    )
+    assert.deepStrictEqual(
+      shown(2)?.facts.map(fact => fact.value),
+      ['2 revisions into main', 'main'],
+    )
+    assert.deepStrictEqual(
+      shown(2)?.actions.map(action => [action.id, action.beside]),
+      [
+        ['open', 'Folder'],
+        ['land', undefined],
+      ],
+    )
+  })
+
   // r116 (council round 1): a count reads in the words that agree with it, and the work a row names is a link it presses.
   it('writes a count with the form that agrees with it, and fills a row link from the row', () => {
     const card = {
