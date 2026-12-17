@@ -935,7 +935,12 @@ class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', { args: { uri:
       return ({ uri, threadId }) =>
         attachmentIo.pipe(
           Effect.flatMap(io => io.loadImage(client, { uri, threadId, size: 'thumbnail' })),
-          Effect.map(dataUrl => ThreadViewMessage.LoadedThumb({ uri, dataUrl })),
+          // An empty answer (a stored picture with no bytes left) would read as "being read" forever.
+          Effect.map(dataUrl =>
+            dataUrl === ''
+              ? ThreadViewMessage.UnreadableImage({ uri, reason: 'the server no longer holds this picture' })
+              : ThreadViewMessage.LoadedThumb({ uri, dataUrl }),
+          ),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: describeError(error) }))),
         )
     }),
