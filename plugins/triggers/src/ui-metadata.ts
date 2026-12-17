@@ -86,13 +86,17 @@ export const threadAutomationsCard = {
   icon: 'clock',
   rank: 320,
   query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true } },
-  summary: ['{count|plural:automation|automations}'],
+  // The header's count is the number alone, as the other cards' (owner 2026-12-17: "Automations · 1 automation"); a phone's
+  // strip names the card before a bare count.
+  summary: ['{count}'],
+  // The prompt keeps the row's width and wraps to two lines, when it fires under it; Run now and Cancel are icons at its
+  // end (Raycast's accessories), so a long prompt never wraps beside two words.
   rows: {
     label: ['{title}'],
     detail: ['{nextText}', '{summary}'],
     actions: [
-      { id: 'run', title: 'Run now', command: 'page.triggers.run', input: { triggerId: '{id}' } },
-      { id: 'cancel', title: 'Cancel', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },
+      { id: 'run', title: 'Run now', icon: 'play', command: 'page.triggers.run', input: { triggerId: '{id}' } },
+      { id: 'cancel', title: 'Cancel', icon: 'close', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },
     ],
   },
 } satisfies UiContribution

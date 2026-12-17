@@ -44,24 +44,24 @@ describe('the Automations card', () => {
     })
     assert.strictEqual(view?.id, 'triggers.automations')
     assert.strictEqual(view?.title, 'Automations')
-    assert.strictEqual(view?.summary, '2 automations')
+    assert.strictEqual(view?.summary, '2')
     assert.deepStrictEqual(
-      view?.rows.map(row => [row.label, row.detail, row.actions?.map(action => [action.id, action.title, action.command, action.input])]),
+      view?.rows.map(row => [row.label, row.detail, row.actions?.map(action => [action.id, action.title, action.icon, action.command, action.input])]),
       [
         [
           'Check the deploy',
           'in 30m',
           [
-            ['run', 'Run now', 'page.triggers.run', { triggerId: 'w1' }],
-            ['cancel', 'Cancel', 'page.triggers.cancel', { triggerId: 'w1' }],
+            ['run', 'Run now', 'play', 'page.triggers.run', { triggerId: 'w1' }],
+            ['cancel', 'Cancel', 'close', 'page.triggers.cancel', { triggerId: 'w1' }],
           ],
         ],
         [
           'Weekday triage',
           'in 2h',
           [
-            ['run', 'Run now', 'page.triggers.run', { triggerId: 'w2' }],
-            ['cancel', 'Cancel', 'page.triggers.cancel', { triggerId: 'w2' }],
+            ['run', 'Run now', 'play', 'page.triggers.run', { triggerId: 'w2' }],
+            ['cancel', 'Cancel', 'close', 'page.triggers.cancel', { triggerId: 'w2' }],
           ],
         ],
       ],
