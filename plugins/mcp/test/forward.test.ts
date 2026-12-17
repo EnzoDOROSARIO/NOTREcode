@@ -148,7 +148,13 @@ describe('notre mcp serve forwarding to the running serve', () => {
         const app = yield* makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(Effect.provide(tokens))
         const handler = HttpEffect.toWebHandler(app)
         const input = { args: {}, flags: {}, usage: 'notre mcp serve' }
-        const quiet = { write: () => Effect.void, line: () => Effect.void, status: () => Effect.void, diagnostic: () => Effect.void }
+        const statuses: Array<string | undefined> = []
+        const quiet = {
+          write: () => Effect.void,
+          line: () => Effect.void,
+          status: (text?: string) => Effect.sync(() => statuses.push(text)),
+          diagnostic: () => Effect.void,
+        }
         const recorded = Option.some({ url: 'http://127.0.0.1:1', token: Redacted.make(ownerToken) })
         const prepared = (options: { readonly connection: typeof recorded; readonly fetch: typeof globalThis.fetch }) =>
           prepare(input).pipe(
@@ -162,12 +168,16 @@ describe('notre mcp serve forwarding to the running serve', () => {
 
         const live = yield* prepared({ connection: recorded, fetch: current })
         assert.strictEqual(live.boot, 'none')
+        assert.deepStrictEqual(statuses, [])
         const predates = yield* prepared({ connection: recorded, fetch: older })
         assert.notStrictEqual(predates.boot, 'none')
         assert.strictEqual(predates.value, undefined)
+        assert.strictEqual(statuses.length, 1)
+        assert.include(statuses[0], 'runs its own kernel')
         const alone = yield* prepared({ connection: Option.none(), fetch: current })
         assert.notStrictEqual(alone.boot, 'none')
         assert.strictEqual(alone.value, undefined)
+        assert.strictEqual(statuses.length, 1)
       }),
     ).pipe(Effect.provide(services())),
   )

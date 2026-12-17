@@ -110,6 +110,13 @@ export const serve = defineCliCommand({
       const live = yield* LiveServe
       const found = yield* live.connection
       const connection = Option.isSome(found) && (yield* servesMcp(found.value)) ? found : Option.none<ServeConnection>()
+      // Once per child: its every call then runs on this process's own kernel, beside the serve's.
+      if (Option.isSome(found) && Option.isNone(connection)) {
+        const output = yield* Output
+        yield* output.status(
+          `notre serve at ${found.value.url} answers no MCP here, so this client runs its own kernel; run notre serve restart to share the serve's.`,
+        )
+      }
 
       return Option.match(connection, {
         onNone: (): CliPreparation<Forwarding | undefined> => ({ pluginLoad: 'config', value: undefined }),
