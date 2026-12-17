@@ -117,3 +117,31 @@ palette when they declare a `palette` row (a thread command only while a thread 
   name the plugin; it cannot open bare.
 - `threads.holds` (`needs: ['threadId']`) and the thread views (`params: ['threadId']`) appear in both menus while a
   thread is focused and open on it; with no thread focused they stay out, as in Cmd+K, instead of opening blank.
+
+## Thread views: follow or pin, and the rails (2026-12-17)
+
+Owner report (1216b): the views of one thread (Annotations, Approval mode, Checkpoints, Files…) work only while a
+thread is focused, sit among the installation's views under From plugins, and Annotations drew nothing from the rail.
+Root cause: a view the rail `+` added carried no `threadId`, and the layout hosted its body with its params as they were.
+
+| Element                    | Best reference                                  | Decision                                                                 |
+| -------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------ |
+| Binding of a thread view   | VS Code Outline / Timeline follow; preview lock | No `threadId`: follows the focused thread. A `threadId`: pinned to it.   |
+| Where each opens           | VS Code side bar vs editor tabs                 | Rail `+` adds a follower; launcher, palette, header icon open pinned.    |
+| Switching the binding      | VS Code's Lock, JetBrains' pinned tabs          | Tab menu: Pin to this thread / Follow the focused thread (`tab.bind`).   |
+| Label                      | VS Code's locked preview title                  | A pinned tab reads `Annotations · <thread>`; a follower keeps its title. |
+| No thread focused          | VS Code's empty Outline                         | One line, No thread is focused.                                          |
+| Launcher grouping          | VS Code / JetBrains view menus                  | This thread, then Views, then From plugins.                              |
+| Context cards              | GitHub merge box, Figma pending comments        | Annotations (while drafts exist), Landing (while queued or landing).     |
+| Organize rail              | VS Code Customize Layout, JetBrains tool bars   | Both rails, each with its sidebar switch; drag within its own rail.      |
+| Removing from the rail `+` | VS Code activity-bar checklist, Arc unpin       | Back under Add to the rail; no Hidden section.                           |
+
+So the rail `+` now offers the thread views whether or not a thread is focused; the launcher still offers them only
+while one is (it opens them pinned).
+
+Ask-rephrased round 1 (Opus, Astra, Flash) agreed on the follow/pin model, the This thread group, cards only for
+state that needs action (questions, drafts, landing; goal and work link stay in the header), both rails in one
+organizer and removal as plain unchecking. Round 2 on the built default: Opus 7.5, Astra 8.5, Flash 7. Folded in: an
+open of a pinned view never reuses a follower. Left as follow-ups: keep the Landing card after a failed landing until
+dismissed (`integrations.list` keeps settled entries, so it needs a dismissal first), Move to the other rail on a
+row's menu, and refreshing the Annotations card on a draft change instead of the column's 30 s read.
