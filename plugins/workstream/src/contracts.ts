@@ -22,6 +22,11 @@ export const WorkstreamOptions = Schema.Struct({
       'Where a thread shows the work it moves: `banner` (the folded line above the composer), `card` (the context column), `both` or `none`. Default both.',
     default: 'both',
   }),
+  relayCapture: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(20))).annotate({
+    description:
+      'Senders whose `agents.send` mail relays the owner\'s words (an orchestrator over MCP): each bullet of such a mail is captured as an open ask and linked to the receiving thread. A sender id or a prefix ending in `:`. Default ["mcp:"]; [] turns it off.',
+    default: ['mcp:'],
+  }),
 })
 export type WorkstreamOptions = typeof WorkstreamOptions.Type
 

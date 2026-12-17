@@ -53,11 +53,12 @@ import { internalNodesOf, localEntitiesOf, workstreamNormalizers, workstreamOwne
 import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
 import { Intake } from './intake.ts'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
+import { agentsSend } from '@notrecode/agent-mail/contracts'
 import { Question, questionsBoard } from '@notrecode/agent-loop/questions'
 import { WorkstreamBoard } from './board.ts'
 import { type BoardFilter, WorkstreamFilters } from './filters.ts'
 import { type AskLine, AskState, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
-import { proposeCaptures } from './asks.ts'
+import { proposeCaptures, relayedAsksText } from './asks.ts'
 import { type FieldChange, WorkstreamHistory } from './history.ts'
 import { askRowsOf } from './question-rows.ts'
 import { waitingQuestionsOf } from './waiting-questions.ts'
@@ -404,6 +405,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WorkstreamOptions)(options)
       const roots = settings.roots ?? ['plans']
+      const relaySenders = settings.relayCapture ?? ['mcp:']
+      const relays = (sender: string) => relaySenders.some(each => (each.endsWith(':') ? sender.startsWith(each) : sender === each))
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'workstream', migrations: migrationsWithSyncState(migrations) })
       const store = makeLinkStore(sql)
@@ -1063,6 +1066,37 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
                 return { ...board, rows: board.rows.slice(0, input.limit ?? 100) }
               }).pipe(Effect.withSpan('questions board asks')),
+          }),
+        ),
+        /**
+         * An orchestrator relaying the owner's words (owner 2026-12-17: rules alone never captured them): each bullet
+         * of its mail becomes an open ask, a paraphrase of a live ask points at it with `dupe:`, and both are linked to
+         * the receiving thread, so its Workstream banner shows them and the owner declines a wrong one there.
+         */
+        whenLoaded(
+          contribute(agentsSend).observe({
+            name: 'relay-asks',
+            tap: event => {
+              if (event._tag !== 'Succeeded') return Effect.void
+              const mail = event.output
+              if (mail.thread === null || !relays(mail.from.id)) return Effect.void
+              const threadId = mail.thread
+              return Effect.gen(function* () {
+                const kernel = yield* Kernel
+                const captured = yield* kernel.invoke(workstreamAsksCapture, {
+                  messages: [{ seq: mail.createdAt, text: relayedAsksText(mail.body).slice(0, 5_000) }],
+                  apply: true,
+                })
+                const written = new Set(captured.written.map(each => each.id))
+                const nodes = Array.dedupe(
+                  captured.proposed.flatMap(proposal => (proposal.dupe !== null ? [proposal.dupe] : written.has(proposal.id) ? [proposal.id] : [])),
+                )
+                if (Array.isArrayNonEmpty(nodes)) yield* kernel.invoke(workstreamLink, { threadId, nodes })
+              }).pipe(
+                Effect.catchCause(cause => Effect.logWarning('workstream: relayed asks were not captured', cause)),
+                Effect.withSpan('workstream relay asks', { attributes: { mail: mail.id, thread: threadId } }),
+              )
+            },
           }),
         ),
         contribute(workstreamRecap).impl({

@@ -81,15 +81,27 @@ const normalize = (text: string) =>
 
 const bulletMark = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/u
 
-/** One bullet is one ask; a message without bullets gives one ask per sentence (never per clause). */
-const chunksOf = (text: string): ReadonlyArray<string> => {
-  const bullets = text
+const bulletsOf = (text: string): ReadonlyArray<string> =>
+  text
     .split(/\r?\n/u)
     .flatMap(line => {
       const match = bulletMark.exec(line)
       return match?.[1] === undefined ? [] : [match[1].trim()]
     })
     .filter(chunk => chunk.length > 0)
+
+/**
+ * What a relayed owner message proposes (owner 2026-12-17: per bullet, never per sentence): each bullet as one ask, or
+ * the whole message as one when it has none, as the bullet list `proposeCaptures` reads.
+ */
+export const relayedAsksText = (body: string): string => {
+  const bullets = bulletsOf(body)
+  return (bullets.length > 0 ? bullets : [body.replace(/\s+/gu, ' ').trim()]).map(bullet => `- ${bullet}`).join('\n')
+}
+
+/** One bullet is one ask; a message without bullets gives one ask per sentence (never per clause). */
+const chunksOf = (text: string): ReadonlyArray<string> => {
+  const bullets = bulletsOf(text)
   if (bullets.length > 0) return bullets
   return text
     .split(/(?<=[.!?])\s+|\r?\n+/u)

@@ -6,6 +6,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { threadWorkBanner, threadWorkEntries, workCard } from '../src/ui-metadata.ts'
 import threadWorkBannerIsland, {
+  DeclineAsk,
   LoadThreadWork,
   StartThreadWork,
   ThreadWorkBanner,
@@ -14,6 +15,7 @@ import threadWorkBannerIsland, {
 } from '../src/ui/thread-work-banner.ts'
 
 const part = Locator.attr('data-part', 'thread-work')
+const row = (id: string) => ({ key: `p:${id}`, project: 'p', id, proposed: false })
 
 const started = (threadId: string) =>
   Effect.gen(function* () {
@@ -60,9 +62,9 @@ describe('the thread work dock item', () => {
         LoadThreadWork,
         ThreadWorkBannerMessage.Loaded({
           rows: [
-            { key: 'p:ak000001', title: 'Board stages from Work-Done', stage: 'landed', stageText: 'Landed · needs your close' },
-            { key: 'p:ak000002', title: 'Questions without waiting', stage: 'built', stageText: 'Built · #2 to land' },
-            { key: 'p:ak000003', title: 'Workstream banner', stage: 'in-progress', stageText: 'In progress' },
+            { ...row('ak000001'), title: 'Board stages from Work-Done', stage: 'landed', stageText: 'Landed · needs your close' },
+            { ...row('ak000002'), title: 'Questions without waiting', stage: 'built', stageText: 'Built · #2 to land' },
+            { ...row('ak000003'), title: 'Workstream banner', stage: 'in-progress', stageText: 'In progress' },
           ],
         }),
       )
@@ -75,6 +77,29 @@ describe('the thread work dock item', () => {
       s.click(Locator.attr('data-thread-work-row', 'p:ak000002')).emitted(
         IslandEvents.OpenPanel({ kind: 'workstream.work', params: { thread: 't1', item: 'p:ak000002' } }),
       )
+    }),
+  )
+
+  it.effect('an ask captured from a relayed owner message, still open, is declined in one press and the rows reload', () =>
+    Effect.gen(function* () {
+      const s = yield* started('t1')
+      s.resolve(
+        LoadThreadWork,
+        ThreadWorkBannerMessage.Loaded({
+          rows: [
+            { ...row('ak000004'), title: 'Wrong split of a sentence', stage: 'queued', stageText: 'Queued', proposed: true },
+            { ...row('ak000005'), title: 'Workstream banner', stage: 'in-progress', stageText: 'In progress' },
+          ],
+        }),
+      )
+      s.click(Locator.attr('data-thread-work-action', 'toggle'))
+      s.expect(Locator.attr('data-thread-work-decline', 'p:ak000005')).toBeAbsent()
+      s.click(Locator.attr('data-thread-work-decline', 'p:ak000004'))
+      s.expectHas(DeclineAsk.make({ threadId: 't1', project: 'p', id: 'ak000004' })).resolve(
+        DeclineAsk,
+        ThreadWorkBannerMessage.Loaded({ rows: [{ ...row('ak000005'), title: 'Workstream banner', stage: 'in-progress', stageText: 'In progress' }] }),
+      )
+      s.expect(Locator.attr('data-thread-work-row', 'p:ak000004')).toBeAbsent()
     }),
   )
 
