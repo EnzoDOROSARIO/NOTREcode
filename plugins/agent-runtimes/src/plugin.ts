@@ -12,7 +12,7 @@ import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGe
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Clock, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -682,6 +682,45 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (pending === null || unread.length === 0) return
           yield* kernel.invoke(agentRun, { threadId: input.threadId, agent: definition.id })
         }).pipe(Effect.catchCause(cause => Effect.logWarning('a message posted while a turn settled did not start the next turn', { cause })))
+      /** Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it. */
+      const resumeThread = (latest: { readonly runId: string; readonly threadId: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
+          if (Option.isNone(turn)) return false
+          const messages = yield* ExternalThreadHistory.messages(latest.threadId)
+          const after = Math.max(ExternalThreadHistory.lastOwnSeq(messages, definition.id), turn.value.through)
+          if (ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id }) === null) return false
+          const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id })
+
+          return run.started
+        }).pipe(
+          Effect.catchCause(cause =>
+            Effect.as(Effect.logWarning('input a turn never read was not resumed after a handover', { threadId: latest.threadId, cause }), false),
+          ),
+        )
+      const bootedAt = yield* Clock.currentTimeMillis
+      /**
+       * A handed-off server refuses every `runs.start` while its own turns still settle (serve-handoff's drain gate), so the
+       * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the
+       * input waited until someone posted the next message. Each recovery pass reads the threads whose latest turn of this
+       * kind settled since this process booted and starts a turn where input is left that turn never read. `agent.run`
+       * claims per thread, so a racing message or a second pass joins that turn or finds nothing left to run.
+       */
+      const resumeUnread = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const latest = yield* kernel.invoke(runsList, { kind, latestPerThread: true, limit: 200 })
+        const settled = latest.flatMap(run =>
+          run.threadId !== null && run.updatedAt >= bootedAt && RunStates.isTerminal(run.state) ? [{ runId: run.runId, threadId: run.threadId }] : [],
+        )
+        if (settled.length === 0) return
+        const started = yield* Effect.forEach(settled, resumeThread, { concurrency: 4 })
+        yield* Effect.logInfo('resumed the input turns left unread across a handover', {
+          kind,
+          settled: settled.length,
+          started: started.filter(Boolean).length,
+        })
+      }).pipe(Effect.catchCause(cause => Effect.logWarning('the input turns left unread across a handover were not resumed', { cause })))
       const start = (input: typeof agentRun.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -896,6 +935,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         path,
         sweepSpools,
         rearmWakes,
+        resumeUnread,
         recoverWarmSessions: warmRecovery,
         isClaudeCode: options.protocol === claudeCodeProtocolId,
       }

@@ -80,6 +80,12 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
     name: `${sources.definition.id}-keeper-spools`,
     tap: event => (event._tag === 'Succeeded' ? Effect.andThen(sources.sweepSpools, sources.rearmWakes) : Effect.void),
   }),
+  // The successor's pass after the server it replaced exited (serve-handoff `recoverUnclaimed`) is the first moment
+  // nothing refuses a start any more; it opens the pass rather than ending it, because a pass rides adopted turns for hours.
+  contribute(runsRecover).observe({
+    name: `${sources.definition.id}-unread-input`,
+    tap: event => (event._tag === 'Started' ? sources.resumeUnread : Effect.void),
+  }),
   // The native interrupt expects an `agent.turn`; this one handles external turns without replacing it.
   contribute(agentInterrupt).around({
     name: sources.definition.id,

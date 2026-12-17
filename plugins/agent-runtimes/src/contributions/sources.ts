@@ -87,6 +87,8 @@ export interface RuntimeSources {
   readonly sweepSpools: Effect.Effect<void, never, Kernel>
   /** Re-arms the warm sessions a previous server was waiting on, at boot. */
   readonly rearmWakes: Effect.Effect<void, never, Kernel>
+  /** Starts the turns a handed-off server refused: input left unread on threads whose latest turn settled since boot. */
+  readonly resumeUnread: Effect.Effect<void, never, Kernel>
   /** The `agent.external.sessions.*` impls a warm Claude Code session reports its unposted turns through. */
   readonly recoverWarmSessions: ReadonlyArray<Contribution | EachContribution>
   /** Whether this runtime runs Claude Code, whose sessions stay warm between turns. */
