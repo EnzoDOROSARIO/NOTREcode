@@ -3,12 +3,22 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
 import { LaneRules, makeLandingLanes } from '../src/landing-lanes.ts'
 import { LedgerFormat } from '../src/landing-ledger.ts'
+import { TestClock } from 'effect/testing'
 
 /**
  * Dispatch, batch composition (integration-queue-step2 S8a): the batch `next_batch_filtered` prints, from a scratch
  * queue folder and a fake lander clone.
  */
-const settings = { batch: 8, batchSeconds: 900, scan: 16, heavyChanged: 150, heavySelected: 1000, fullPattern: '^package\\.json$', filesTtlSeconds: 600 }
+const settings = {
+  batch: 8,
+  batchSeconds: 900,
+  scan: 16,
+  heavyChanged: 150,
+  heavySelected: 1000,
+  fullPattern: '^package\\.json$',
+  filesTtlSeconds: 600,
+  downTtlSeconds: 300,
+}
 
 const fixture = (answers: {
   related?: ReadonlyArray<string>
@@ -22,6 +32,7 @@ const fixture = (answers: {
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-lanes-' })
     yield* fs.makeDirectory(path.join(directory, 'probe'))
+    yield* fs.makeDirectory(path.join(directory, 'down'))
     yield* fs.writeFileString(path.join(directory, 'probe', 'host-a'), '1|ok\n')
     yield* fs.writeFileString(path.join(directory, 'probe', 'host-a.env'), 'LANDER_CLONE=/clone\n')
     yield* fs.writeFileString(path.join(directory, 'probe', 'local'), '1|ok\n')
@@ -156,6 +167,21 @@ describe('fleet lanes', () => {
         const done = yield* lanes.landed({ queued: ['1484:l-hot-default', '1490:l-cache'], lander: none })
         assert.deepStrictEqual([...done], ['l-hot-default'])
         assert.strictEqual((yield* lanes.landed({ queued: [], lander: none })).size, 0)
+      }),
+    ),
+  )
+
+  it.effect('a down mark past LANDQ_DOWN_TTL no longer holds a lander out: its probe decides, so m1-perso is not skipped all day', () =>
+    run(
+      Effect.gen(function* () {
+        const { lanes, write, asked } = yield* fixture({ landed: 'a\n' })
+        yield* TestClock.adjust('10000 seconds')
+        yield* write('down/host-a', '9900 ssh 255\n')
+        assert.strictEqual((yield* lanes.landed({ queued: ['1:a'], lander: none })).size, 0)
+        assert.deepStrictEqual(asked, [])
+        yield* TestClock.adjust('1000 seconds')
+        assert.deepStrictEqual([...(yield* lanes.landed({ queued: ['2:a'], lander: none }))], ['a'])
+        assert.deepStrictEqual(asked, ['host-a'])
       }),
     ),
   )

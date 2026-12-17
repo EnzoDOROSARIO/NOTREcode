@@ -216,6 +216,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       heavySelected: config.limits.heavySelected,
       fullPattern: config.limits.fullPattern,
       filesTtlSeconds: config.limits.filesTtl,
+      downTtlSeconds: config.limits.downTtl,
     },
     transport: {
       run: (host, script) =>
