@@ -100,10 +100,15 @@ const BarMode = Schema.Literals(['known', 'all'])
 type BarMode = typeof BarMode.Type
 const barKey = 'ai-accounts.statusBar'
 const defaultBar: BarMode = 'known'
+/** `ai-accounts.statusBarOff`: whether the bar draws a chip for an account the person turned off. Its card stays. */
+const OffMode = Schema.Literals(['hide', 'show'])
+type OffMode = typeof OffMode.Type
+const offKey = 'ai-accounts.statusBarOff'
+const defaultOff: OffMode = 'hide'
 
 const Message = UiSchema.TaggedEnum({
   /** `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). */
-  Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs, edits: Schema.Number, bar: Schema.optionalKey(BarMode) },
+  Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs, edits: Schema.Number, bar: Schema.optionalKey(BarMode), off: Schema.optionalKey(OffMode) },
   Failed: {},
   Refreshed: {},
   /** A minute passed: the stale readings are re-read (`accounts.refresh` spends nothing on fresh ones). */
@@ -167,9 +172,9 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
     // The count and the thread's account are niceties: a server that cannot say leaves them out, not the quota.
     client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
     thread === '' ? Effect.succeed({ accounts: [] }) : client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
-    // Both settings in one read: `keys` answers one setting per key, in this order.
+    // Every setting in one read: `keys` answers one setting per key, in this order.
     client
-      .invokeById('config.get', { keys: [prefsKey, barKey] }, { readOnly: true })
+      .invokeById('config.get', { keys: [prefsKey, barKey, offKey] }, { readOnly: true })
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Configured)), Effect.option),
     Clock.currentTimeMillis,
   ]).pipe(
@@ -177,11 +182,13 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
       const valueOf = (index: number) => Option.flatMap(settings, found => Option.fromNullishOr(found.settings[index]?.value))
       const prefs = Option.getOrElse(Option.flatMap(valueOf(0), Schema.decodeUnknownOption(Prefs)), () => defaultPrefs)
       const bar = Option.getOrElse(Option.flatMap(valueOf(1), Schema.decodeUnknownOption(BarMode)), () => defaultBar)
+      const off = Option.getOrElse(Option.flatMap(valueOf(2), Schema.decodeUnknownOption(OffMode)), () => defaultOff)
       return Message.Loaded({
         now,
         thread,
         prefs,
         bar,
+        off,
         edits,
         chips: views.map(view => ({
           id: view.account.id,
@@ -956,6 +963,8 @@ const Model = Schema.Struct({
   rules: Schema.Array(AccountRule),
   /** `ai-accounts.statusBar`: `known` hides the accounts whose quota the bar cannot name, `all` draws every account. */
   bar: BarMode,
+  /** `ai-accounts.statusBarOff`: `hide` keeps the accounts turned off out of the bar, `show` draws them as "off". */
+  off: OffMode,
   /** How many chips the bar's one line takes (`FitChips`); `null` before its first measurement, which folds nothing. */
   fit: Schema.NullOr(Schema.Number),
   /** The "+N" chip's list of the accounts it holds is open. */
@@ -1106,14 +1115,23 @@ export const AccountStatusNoDeps = StatusDef.make({
       hiddenOpen: false,
       rules: [],
       bar: defaultBar,
+      off: defaultOff,
       fit: null,
       overflowOpen: false,
       barId: '',
     }).run(LoadAccounts.make({ edits: 0 }), LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
   update: {
     // A read that started before the page's last change answers with the preferences that change replaced.
-    Loaded: ($, { chips, now, thread, prefs, edits, bar }) =>
-      $.evolve({ chips, now, thread, prefs: edits === $.model.prefsEdits ? prefs : $.model.prefs, bar: bar ?? defaultBar, refreshing: false }),
+    Loaded: ($, { chips, now, thread, prefs, edits, bar, off }) =>
+      $.evolve({
+        chips,
+        now,
+        thread,
+        prefs: edits === $.model.prefsEdits ? prefs : $.model.prefs,
+        bar: bar ?? defaultBar,
+        off: off ?? defaultOff,
+        refreshing: false,
+      }),
     // The bar measured its own line: the chips past that count fold into "+N".
     Fitted: ($, { shown }) => $.evolve({ fit: shown }),
     ToggledOverflow: ($, { open }) => $.evolve({ overflowOpen: open }),
@@ -1182,7 +1200,7 @@ export const AccountStatusNoDeps = StatusDef.make({
     // writes, and the two settings the bar draws from.
     Subscription.make(
       'changes',
-      changeSignals({ watch: [accountsWatch.id], settings: key => key === prefsKey || key === barKey }).pipe(Stream.map(() => Message.Refreshed())),
+      changeSignals({ watch: [accountsWatch.id], settings: key => key === prefsKey || key === barKey || key === offKey }).pipe(Stream.map(() => Message.Refreshed())),
     ),
   ],
   view: (h, model) => {
@@ -1192,7 +1210,9 @@ export const AccountStatusNoDeps = StatusDef.make({
     if (ordered.length === 0) return h.span([])
     // `ai-accounts.statusBar`: an account whose quota the bar cannot name (nothing read yet, a CLI that reports no
     // usage, a reading whose windows all reset since) takes none of the few chip places the one line has.
-    const listed = model.bar === 'all' ? shown : shown.filter(each => QuotaSummary.hasKnownQuota(quotaOf(each), model.now))
+    const named = model.bar === 'all' ? shown : shown.filter(each => QuotaSummary.hasKnownQuota(quotaOf(each), model.now))
+    // `ai-accounts.statusBarOff`: a row of "CO off" chips names nothing that can run; the cards keep their switch.
+    const listed = model.off === 'show' ? named : named.filter(each => each.enabled)
     // The chips the bar's one line takes (`FitChips`); before its first measure nothing folds.
     const drawn = listed.slice(0, Math.min(model.fit ?? listed.length, listed.length))
     const folded = listed.slice(drawn.length)
