@@ -182,6 +182,11 @@ export const notrecodePreset = define.preset(
        */
       paneNarrow: '@container (inline-size < 28rem)',
       paneCompact: '@container (inline-size < 42rem)',
+      /**
+       * A pane too tight for a table's columns: each row folds into a stacked card (name, then its facts on one line), and
+       * the column header hides. Wider than `paneCompact`, because a table's fixed columns and a readable name need 52rem.
+       */
+      paneTable: '@container (inline-size < 52rem)',
       /** A thread pane too tight for the composer's whole row: the folder chip folds into ⋯, the model chip shortens. */
       paneTight: '@container (inline-size < 22rem)',
       /** A pointer that cannot hover: hover-revealed controls stay visible. */
