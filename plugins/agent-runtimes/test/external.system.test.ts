@@ -99,6 +99,30 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'mail to an idle claude-code thread starts the turn that answers it, resuming the CLI session',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('first task')
+          yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          // agents.send by id: this package does not depend on agent-mail, which the runtime loads as a built-in.
+          const sent = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.NullOr(Schema.String) }))(
+            yield* kernel.invokeEncoded('agents.send', { to: `thread:${threadId}`, body: 'a mailed task' }),
+          )
+          if (sent.runId === null) return yield* Effect.die('the mail started no turn')
+          const answered = yield* kernel.stream(runsWatch, { runId: sent.runId }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+            Stream.runHead,
+          )
+          assert.isTrue(answered._tag === 'Some')
+          assert.match(textOf(yield* messagesOf(threadId)), /prompt:Message [^]*a mailed task[^]*resume:sess-1/u)
+        }),
+      ),
+    spawns(2),
+  )
+
+  live(
     'a message sent while a claude-code turn runs is stored in the queue, not posted into the turn, and stays listed after the turn is stopped',
     () =>
       withSession('hang', () =>
