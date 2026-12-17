@@ -796,6 +796,7 @@ const holdsOf = (item: Leftover): string => {
     (item.commits ?? 0) === 0 ? null : TextKit.plural({ count: item.commits ?? 0, one: 'commit' }),
     (item.ignoredFiles ?? 0) === 0 ? null : TextKit.plural({ count: item.ignoredFiles ?? 0, one: 'ignored file' }),
     Reasons.of(item).includes('unreadable') ? 'not readable' : null,
+    item.gone === true ? 'checkout gone' : null,
   ].filter((part): part is string => part !== null)
   if (parts.length === 0) return 'nothing'
   const [first = '', ...rest] = parts
