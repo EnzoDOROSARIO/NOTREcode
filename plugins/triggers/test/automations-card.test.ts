@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ContextCards } from '../../../packages/runtime-contracts/src/context-cards.ts'
-import { UiContribution } from '../../../packages/runtime-contracts/src/ui.ts'
+import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { cancelTriggerCommand, remindCommand, runTriggerCommand, threadAutomationsCard } from '../src/ui-metadata.ts'
 
