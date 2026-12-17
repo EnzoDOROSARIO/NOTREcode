@@ -95,6 +95,25 @@ const readingPlace = (scroller: Element): ReadingPlace => {
   return { top, messageId: null, offset: 0 }
 }
 
+/** How many threads' reading places the page keeps; the least recently left goes first. */
+const rememberedThreads = 50
+
+/**
+ * Where the reader left each thread this page showed, so coming back (another thread in this panel, another page, a
+ * panel opened again) puts them back. A thread left at its newest message is forgotten: it lands on its unread line.
+ */
+const leftAt = new Map<string, ReadingPlace>()
+
+const rememberReading = (threadId: string, place: ReadingPlace) => {
+  leftAt.delete(threadId)
+  if (isFollowing(place)) return
+  leftAt.set(threadId, place)
+  for (const oldest of leftAt.keys()) {
+    if (leftAt.size <= rememberedThreads) break
+    leftAt.delete(oldest)
+  }
+}
+
 /** Puts the saved message back at its place in the pane; false while the timeline cannot show it yet. */
 const restoreReading = (scroller: Element, saved: ReadingPlace) => {
   if (isFollowing(saved) || saved.messageId === null) {
@@ -358,21 +377,24 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
 
 const FollowTail = Mount.makeStream(
   'FollowTail',
-  { args: { scroller: Schema.String, reading: Schema.NullOr(ReadingPlace) } },
-  (node: Element, { scroller, reading }) =>
+  { args: { scroller: Schema.String, threadId: Schema.String, reading: Schema.NullOr(ReadingPlace) } },
+  (node: Element, { scroller, threadId, reading }) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        // The scroller is kept across a thread switch: a fresh thread opens at its newest message (the reversed column's
-        // 0) instead of the previous thread's offset.
+        // The scroller is kept across a thread switch: a thread opens where its reader left it, else at its newest message
+        // (the reversed column's 0) instead of the previous thread's offset.
         const element = node.ownerDocument.getElementById(scroller)
         if (element === null) return Stream.empty
-        if (reading === null) element.scrollTop = 0
-        return yield* landOnSince(element, reading).pipe(
+        const saved = reading ?? leftAt.get(threadId) ?? null
+        if (saved === null) element.scrollTop = 0
+        return yield* landOnSince(element, saved).pipe(
           Effect.map(setup =>
             Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
-              Stream.filter(() => element.isConnected && !setup.restoring()),
+              // `node` is keyed by thread: once it left, the scroll belongs to the next thread, not to this one.
+              Stream.filter(() => element.isConnected && node.isConnected && !setup.restoring()),
               Stream.map(() => readingPlace(element)),
               Stream.changesWith((left, right) => left.top === right.top && left.messageId === right.messageId && left.offset === right.offset),
+              Stream.tap(place => Effect.sync(() => rememberReading(threadId, place))),
             ),
           ),
         )
@@ -1723,7 +1745,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .attr('data-part', 'follow-tail')
                         .style({ display: 'contents' })
                         .onMount(
-                          FollowTail({ scroller: scopedId('thread-scroll'), reading: model.reading }).pipe(
+                          FollowTail({ scroller: scopedId('thread-scroll'), threadId: model.threadView.threadId, reading: model.reading }).pipe(
                             Mount.map(place => inputs.wrap(ThreadPanelMessage.Scrolled({ threadId: model.threadView.threadId, place }))),
                           ),
                         ),
