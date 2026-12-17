@@ -127,3 +127,18 @@ like the Knip/Vitest caches; a mismatch only costs a cold check, never a false p
 
 Verified: installed `node_modules/tsrs` package and the upstream tag source; no tsrs or
 typecheck run on this Mac.
+
+## 6. `isolatedDeclarations`: `DEFERRED` (owner, 2026-12-17)
+
+Measured on cachyos (tsc 7.0.2, a scratch worktree at origin/main), TS9xxx errors inside each package:
+
+| package | TS9xxx errors | main codes |
+| --- | --- | --- |
+| kernel | 81 | 46 TS9021, 20 TS9010 |
+| runtime-contracts | 1151 | 905 TS9013 |
+| integration-queue | 422 | 177 TS9013, 71 TS9021, 69 TS9010 |
+
+Almost all of them are inferred types on exported Schema and Effect constants: about 1650 annotations for these three
+packages alone. A per-package `tsc` takes 0.5–1.1 s against 32 s for the whole repo, and an include subset gets that
+without the flag, so the gate selects per-package typecheck by include subsets (revision 2) instead. Revisit when a
+package is published with emitted `.d.ts`.
