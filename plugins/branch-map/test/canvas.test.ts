@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { type Branch, type BranchMapSnapshot, liveStates } from '../src/contracts.ts'
-import { clampCamera, frame, layoutBranches, orient, type Orientation, type Point } from '../src/layout.ts'
+import { labelRoomOf } from '../src/labels.ts'
+import { clampCamera, frame, layoutBranches, mapMargins, orient, type Orientation, type Point } from '../src/layout.ts'
 import { type Edge, encodeView, repoKey } from '../src/opening.ts'
 import { attachCanvas, type CanvasEvent, type CanvasInput } from '../src/ui/canvas.ts'
 
@@ -81,6 +82,10 @@ const layoutOf = (snapshot: BranchMapSnapshot) =>
   layoutBranches(
     snapshot.branches.map(each => ({ id: each.id, parent: each.parent, forkAt: each.forkAt, tipAt: each.tipAt, live: liveStates.has(each.state) })),
   )
+
+/** The margins the canvas keeps for this snapshot's names. */
+const marginsOf = (snapshot: BranchMapSnapshot, orientation: Orientation, viewport = { width, height }) =>
+  mapMargins({ orientation, viewport, labelRoom: labelRoomOf(snapshot.branches.map(each => each.name)) })
 
 const tipOf = (snapshot: BranchMapSnapshot, id: string): Point => {
   const segment = layoutOf(snapshot).segments.get(id)
@@ -281,7 +286,8 @@ describe('the branch map edge chips', () => {
   it('stops a wheel pan or zoom-out at the map instead of drifting into empty space', () => {
     const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
     const layout = layoutOf(snapshot)
-    const fitted = frame('landscape', { width, height }, layout.bounds)
+    const margins = marginsOf(snapshot, 'landscape')
+    const fitted = frame('landscape', { width, height }, layout.bounds, margins)
     withCanvas(inputFor(snapshot, 'landscape', fitted), ({ host, viewport, flush }) => {
       const transform = () => {
         const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
@@ -295,7 +301,7 @@ describe('the branch map edge chips', () => {
       const before = transform()
       wheel({ deltaX: 100_000 })
       const pannedLeft = transform()
-      const expected = clampCamera('landscape', { width, height }, layout.bounds, { ...before, x: before.x - 100_000 })
+      const expected = clampCamera('landscape', { width, height }, layout.bounds, { ...before, x: before.x - 100_000 }, margins)
       assert.closeTo(pannedLeft.x, expected.x, 1e-6, 'a pan stops at the map')
       assert.closeTo(pannedLeft.y, expected.y, 1e-6)
       assert.isAbove(pannedLeft.x, -width, 'a pan stops at the map')
@@ -384,12 +390,12 @@ describe('the branch map edge chips', () => {
       if (match === null) throw new Error('the world has no transform')
       const matrix = (match[1] ?? '').split(' ').map(Number)
       assert.strictEqual(matrix.length, 6)
-      const fitted = frame('landscape', { width, height }, layout.bounds)
+      const fitted = frame('landscape', { width, height }, layout.bounds, marginsOf(snapshot, 'landscape'))
       assert.closeTo(matrix[0] ?? 0, fitted.k, 1e-6, 'Fit zoom frames the whole canvas')
       assert.closeTo(matrix[4] ?? 0, fitted.x, 1e-6, 'Fit centre frames the whole canvas')
       assert.closeTo(matrix[5] ?? 0, fitted.y, 1e-6, 'Fit height frames the whole canvas')
-      const inset = frame('landscape', { width: width - 288, height: height - 72 }, layout.bounds)
-      assert.isTrue(Math.abs((matrix[0] ?? 0) - inset.k) > 1e-3, 'Fit must not use a gutter-inset viewport')
+      const inset = frame('landscape', { width: width - 288, height: height - 72 }, layout.bounds, marginsOf(snapshot, 'landscape'))
+      assert.isTrue(Math.abs((matrix[4] ?? 0) - inset.x) > 1e-3, 'Fit must not use a gutter-inset viewport')
     })
   })
 })

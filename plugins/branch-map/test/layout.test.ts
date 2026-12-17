@@ -2,11 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { placeLabels, segmentDistance, type Tip } from '../src/labels.ts'
 import {
   clampCamera,
+  fitCap,
   frame,
   joint,
   type Layout,
   type LayoutBranch,
   layoutBranches,
+  mapMargins,
   orient,
   type Point,
   ray,
@@ -199,6 +201,32 @@ describe('orientation', () => {
   })
 })
 
+describe('Fit and the pan limits', () => {
+  it('frames a lone short branch at its natural size instead of blowing it up', () => {
+    const lone = layoutBranches([branch('conflicted', null, 3, 2, true)])
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      const fitted = frame(orientation, { width: 1280, height: 720 }, lone.bounds)
+      assert.isAtMost(fitted.k, fitCap, orientation)
+      const [x, y] = toScreen(orientation, fitted, [(lone.bounds.left + lone.bounds.right) / 2, (lone.bounds.top + lone.bounds.bottom) / 2])
+      const margins = mapMargins({ orientation, viewport: { width: 1280, height: 720 }, labelRoom: 220 })
+      assert.closeTo(x, (margins.left + 1280 - margins.right) / 2, 1e-6, `${orientation} centred across`)
+      assert.closeTo(y, (margins.top + 720 - margins.bottom) / 2, 1e-6, `${orientation} centred along`)
+    }
+  })
+
+  it('keeps room for the names on both sides of a portrait phone map pushed to either edge', () => {
+    const layout = layoutBranches(morning)
+    const phone = { width: 390, height: 800 }
+    for (const x of [-1e5, 1e5]) {
+      const held = clampCamera('portrait', phone, layout.bounds, { k: 1, x, y: 0 })
+      const across = [toScreen('portrait', held, [0, layout.bounds.top])[0], toScreen('portrait', held, [0, layout.bounds.bottom])[0]]
+      const [low, high] = [Math.min(...across), Math.max(...across)]
+      if (x > 0) assert.isAtLeast(low, 120, 'the live names left of the leftmost tips still show')
+      else assert.isAtMost(high, phone.width - 120, 'the parked names right of the rightmost tips still show')
+    }
+  })
+})
+
 describe('clampCamera', () => {
   const layout = layoutBranches(morning)
   const viewport = { width: 1280, height: 720 }
@@ -228,8 +256,7 @@ describe('clampCamera', () => {
           const screen = corners.map(corner => toScreen(orientation, held, corner))
           const [x0, x1] = [Math.min(screen[0]![0], screen[1]![0]), Math.max(screen[0]![0], screen[1]![0])]
           const [y0, y1] = [Math.min(screen[0]![1], screen[1]![1]), Math.max(screen[0]![1], screen[1]![1])]
-          // Margins as Fit leaves them: 220 px at the now end (right in landscape, top in portrait), 40 px elsewhere.
-          const [left, right, top, bottom] = orientation === 'landscape' ? [40, 220, 40, 40] : [40, 40, 220, 40]
+          const { left, right, top, bottom } = mapMargins({ orientation, viewport, labelRoom: 220 })
           const label = `${orientation} k=${k} pushed ${x},${y}`
           const along = (low: number, high: number, start: number, end: number, size: number) =>
             high - low > size - start - end ? low <= start + 1e-6 && high >= size - end - 1e-6 : low >= start - 1e-6 && high <= size - end + 1e-6

@@ -1,6 +1,6 @@
 import { type Branch, type BranchMapSnapshot, liveStates, stateRank, type TrunkSync } from '../contracts.ts'
 import { dayMarks, xOnMain } from '../days.ts'
-import { type Obstacle, placeLabels, type Tip, unitVector } from '../labels.ts'
+import { labelRoomOf, type Obstacle, placeLabels, type Tip, textWidth, tipLabelWidth, unitVector } from '../labels.ts'
 import {
   type Camera,
   centerOn,
@@ -8,6 +8,7 @@ import {
   frame,
   type Layout,
   layoutBranches,
+  mapMargins,
   orient,
   type Orientation,
   type OrientationChoice,
@@ -86,7 +87,6 @@ const syncText = (sync: TrunkSync | null, input: { readonly named: boolean } = {
 }
 
 const syncPaint = `fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="600" font-variant-numeric="tabular-nums" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4"`
-const textWidth = (text: string, size: number) => text.length * size * 0.56
 
 const directions = new Map<string, Point>([
   ['ArrowRight', [1, 0]],
@@ -258,9 +258,12 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     return segment === undefined ? undefined : [(segment.x0 + segment.x1) / 2, (segment.y0 + segment.y1) / 2]
   }
 
-  const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds))
+  /** Room for the widest drawn name, so Fit and the pan limits never cut one off. */
+  let labelRoom = 0
+  const margins = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom })
+  const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds, margins()))
   /** Where a person's own move takes the camera: never past the whole map, never into empty space beside it. */
-  const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next))
+  const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins()))
 
   /** The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. */
   const place = () => {
@@ -644,7 +647,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
           last: index === unit.chain.length - 1,
           priority,
           state: branch.state,
-          width: textWidth(text, 12.5) + textWidth(ageText, 11) + 6,
+          width: tipLabelWidth({ name: text, age: ageText }),
         })
         meta.set(id, { branch, at, opacity, text, ageText })
       })
@@ -830,6 +833,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     branches = input.snapshot?.branches ?? []
     byId = new Map(branches.map(branch => [branch.id, branch]))
     layout = branches.length === 0 ? null : layoutBranches(branches.map(branch => ({ ...branch, live: liveStates.has(branch.state) })))
+    labelRoom = labelRoomOf(branches.map(branch => branch.name))
     if (focus !== '' && !byId.has(focus)) focus = ''
     buildWorld()
     renderTree()
