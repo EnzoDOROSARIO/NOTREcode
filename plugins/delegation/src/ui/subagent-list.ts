@@ -103,6 +103,32 @@ const styles = {
     phone: { width: '44px', minHeight: '44px' },
   }),
   goIcon: css.class({ width: '12px', height: '12px' }),
+  /**
+   * The narrow column's row (Zed's agent panel, Linear's sub-issue rows): the name keeps the first line whole up to its
+   * time, and what it does now, then its model, take the quiet second line, the model giving way first. On the context
+   * rows' 12 px mark column and 28 px text edge, so the cards line up.
+   */
+  stacked: css.class({
+    display: 'grid',
+    flex: 1,
+    gridTemplateColumns: '12px minmax(0, 1fr) auto 28px',
+    gridTemplateAreas: '"glyph heading time go" ". detail detail ."',
+    alignItems: 'center',
+    columnGap: 1,
+    rowGap: 0.25,
+    minWidth: 0,
+    minHeight: '28px',
+    paddingInline: 1,
+    paddingBlock: 0.5,
+    fontSize: 'sm',
+    touch: { minHeight: '44px' },
+    phone: { gridTemplateColumns: '12px minmax(0, 1fr) auto 44px' },
+  }),
+  stackedName: css.class({ gridArea: 'heading', minWidth: 0, color: 'fg', fontWeight: 'medium' }),
+  detail: css.class({ gridArea: 'detail', display: 'flex', alignItems: 'baseline', minWidth: 0, color: 'fg-subtle', fontSize: 'xs', '&:empty': { display: 'none' } }),
+  step: css.class({ flex: '0 1 auto', minWidth: '3rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', '&[data-state="failed"]': { color: 'danger-ink' } }),
+  stackedModel: css.class({ flex: '0 1000 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  sep: css.class({ flex: 'none', paddingInline: 0.5 }),
 }
 
 /** A running row says what it does now; a settled one its result, a failed one how it failed. */
@@ -115,14 +141,62 @@ const outcomeOf = (row: ThreadSubagent): string => {
 const elapsedOf = (row: ThreadSubagent, now: number): string =>
   SubagentLabels.elapsed(row.mark === 'running' ? row : { ...row, finishedAt: row.finishedAt ?? row.startedAt }, now)
 
+/** What a stacked row's second line leads with: the step it runs now (its dot already says it runs), else how it ended. */
+const stepOf = (row: ThreadSubagent): string => (row.mark === 'running' ? (row.current ?? '') : outcomeOf(row))
+
 /** One row: its glyph, name, live step or outcome, model, time, and the ↗ that opens it. */
 const SubagentRow = <Msg>(
   h: Html.H<Msg>,
-  options: { readonly row: ThreadSubagent; readonly now: number; readonly onOpen: (row: ThreadSubagent) => Msg | undefined },
+  options: {
+    readonly row: ThreadSubagent
+    readonly now: number
+    readonly onOpen: (row: ThreadSubagent) => Msg | undefined
+    readonly stacked: boolean
+  },
 ) => {
   const row = options.row
   const press = options.onOpen(row)
   const model = row.modelName ?? (row.model === null ? '' : SubagentLabels.shortModel(row.model))
+  const glyph =
+    row.mark === 'running'
+      ? h.span.class(styles.running).attr('data-part', 'subagent-glyph').attr('aria-hidden', 'true')
+      : h.span
+          .class(classes(row.mark === 'failed' ? iconMasks.alert : iconMasks.circleCheck, styles.glyph, row.mark === 'failed' ? styles.failed : styles.finished))
+          .attr('data-part', 'subagent-glyph')
+          .attr('aria-hidden', 'true')
+  const time = h.span.class(styles.time).attr('data-part', 'subagent-time').children(elapsedOf(row, options.now))
+  const open =
+    press === undefined
+      ? []
+      : h.button
+          .attr('type', 'button')
+          .class(styles.go)
+          .attr('data-part', 'subagent-open')
+          .attr('aria-label', `Open ${row.name}`)
+          .attr('data-tip', row.threadId === null ? 'Show its call' : 'Open its thread')
+          .on('click', press)
+          .children(h.span.class(classes(stackIcons.external, styles.goIcon)).attr('aria-hidden', 'true'))
+  const step = stepOf(row)
+  if (options.stacked)
+    return h.li
+      .key(row.id)
+      .class(styles.line)
+      .attr('data-part', 'subagent-row')
+      .attr('data-state', row.mark)
+      .attr('data-subagent', row.id)
+      .children(
+        h.div.class(styles.stacked).children(
+          glyph,
+          h.span.class(classes(styles.stackedName, truncate)).attr('data-part', 'subagent-name').attr('data-tip', row.name).attr('data-tip-when', 'cut').children(row.name),
+          time,
+          h.span.class(styles.detail).children(
+            step !== '' && h.span.class(styles.step).attr('data-part', 'subagent-outcome').attr('data-state', row.mark).attr('data-tip', step).attr('data-tip-when', 'cut').children(step),
+            step !== '' && model !== '' && h.span.class(styles.sep).attr('aria-hidden', 'true').children('·'),
+            model !== '' && h.span.class(styles.stackedModel).attr('data-part', 'subagent-model').attr('data-tip', model).attr('data-tip-when', 'cut').children(model),
+          ),
+          open,
+        ),
+      )
   return h.li
     .key(row.id)
     .class(styles.line)
@@ -131,14 +205,7 @@ const SubagentRow = <Msg>(
     .attr('data-subagent', row.id)
     .children(
       h.div.class(styles.row).children(
-        row.mark === 'running'
-          ? h.span.class(styles.running).attr('data-part', 'subagent-glyph').attr('aria-hidden', 'true')
-          : h.span
-              .class(
-                classes(row.mark === 'failed' ? iconMasks.alert : iconMasks.circleCheck, styles.glyph, row.mark === 'failed' ? styles.failed : styles.finished),
-              )
-              .attr('data-part', 'subagent-glyph')
-              .attr('aria-hidden', 'true'),
+        glyph,
         h.span
           .class(styles.heading)
           .children(
@@ -149,22 +216,13 @@ const SubagentRow = <Msg>(
           .class(styles.model)
           .attr('data-part', 'subagent-model')
           .children(model === '' ? [] : h.span.class(styles.modelName).children(model)),
-        h.span.class(styles.time).attr('data-part', 'subagent-time').children(elapsedOf(row, options.now)),
-        press === undefined
-          ? []
-          : h.button
-              .attr('type', 'button')
-              .class(styles.go)
-              .attr('data-part', 'subagent-open')
-              .attr('aria-label', `Open ${row.name}`)
-              .attr('data-tip', row.threadId === null ? 'Show its call' : 'Open its thread')
-              .on('click', press)
-              .children(h.span.class(classes(stackIcons.external, styles.goIcon)).attr('aria-hidden', 'true')),
+        time,
+        open,
       ),
     )
 }
 
-/** The list itself: one row per subagent, in the order given. */
+/** The list itself: one row per subagent, in the order given; `stacked` is the narrow column's two-line row. */
 export const SubagentList = <Msg>(
   h: Html.H<Msg>,
   options: {
@@ -172,10 +230,11 @@ export const SubagentList = <Msg>(
     readonly now: number
     readonly onOpen: (row: ThreadSubagent) => Msg | undefined
     readonly label?: string
+    readonly stacked?: boolean
   },
 ) =>
   h.ul
     .class(styles.list)
     .attr('data-part', 'subagent-list')
     .attr('aria-label', options.label ?? 'Subagents')
-    .children(...options.rows.map(row => SubagentRow(h, { row, now: options.now, onOpen: options.onOpen })))
+    .children(...options.rows.map(row => SubagentRow(h, { row, now: options.now, onOpen: options.onOpen, stacked: options.stacked === true })))

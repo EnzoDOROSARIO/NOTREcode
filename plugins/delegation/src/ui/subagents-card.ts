@@ -121,7 +121,7 @@ export const SubagentsCardNoDeps = Def.make({
       .attr('data-subagents-finished', String(model.finished))
       .children(
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
-        active.length > 0 && SubagentList(h, { rows: active, now: model.now, onOpen, label: 'Active subagents' }),
+        active.length > 0 && SubagentList(h, { rows: active, now: model.now, onOpen, label: 'Active subagents', stacked: true }),
         active.length === 0 &&
           model.finished > 0 &&
           h.p

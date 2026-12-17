@@ -65,14 +65,15 @@ describe('the Subagents card body', () => {
     }),
   )
 
-  it.effect('lists the active subagents with live step, model and elapsed time, and opens one in its thread', () =>
+  it.effect('lists the active subagents, the name whole on its line, the live step then the model under it, and opens one in its thread', () =>
     Effect.gen(function* () {
       const s = yield* loaded([row('a', { name: 'Split agent turns' }), row('b', { name: 'Settled', state: 'finished', mark: 'passed', result: 'done' })], 1)
       s.expect(Locator.attr('data-part', 'subagents-card')).toHaveAttribute('data-subagents-active', '1')
       s.expect(Locator.attr('data-part', 'subagents-card')).toHaveAttribute('data-subagents-finished', '1')
       s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(1)
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-name'))).toHaveText('Split agent turns')
-      s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-outcome'))).toHaveText('Running · Run pnpm test')
+      // The dot says it runs: the second line is the step alone, then the model (owner 2026-12-17: "Running · Ru…").
+      s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-outcome'))).toHaveText('Run pnpm test')
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-model'))).toHaveText('claude-opus-5-5')
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-time'))).toHaveText('9s')
       s.click(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-open'))).emitted(
