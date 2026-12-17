@@ -15,8 +15,8 @@ import { presentation } from '@notrecode/cli-plugin/presentation'
 import { titleProcess } from '@notrecode/host'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Config, Deferred, Effect, Layer, Option, Schema, Stdio, Stream } from 'effect'
-import { FetchHttpClient, HttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Config, Deferred, Effect, Layer, Option, Redacted, Schema, Stdio, Stream } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ToolCatalog } from '../catalog.ts'
 import { mcpServersAdd, mcpServersLogin, mcpServersLoginComplete, type ServerConfig, toolsIds } from '../contracts.ts'
 
@@ -70,6 +70,29 @@ const forward = Effect.fn('mcp serve forward')(function* (options: {
 }, Effect.provide(FetchHttpClient.layer))
 
 /**
+ * Whether the serve answers MCP on `/mcp` with this token. A serve that predates the endpoint or has it off
+ * (`mcp.http.enabled: false`) answers 404 or 405, one that refuses the token 401 or 403; the child then boots its own
+ * kernel instead of forwarding into a refusal. The probe carries no `initialize`, so it opens no session.
+ */
+const notServing = new Set([401, 403, 404, 405])
+
+const servesMcp = Effect.fn('mcp serve probe')(
+  function* (connection: ServeConnection) {
+    const client = yield* HttpClient.HttpClient
+    const response = yield* client.execute(
+      HttpClientRequest.post(`${connection.url}/mcp`).pipe(
+        HttpClientRequest.setHeaders({ authorization: `Bearer ${Redacted.value(connection.token)}`, accept: 'application/json, text/event-stream' }),
+        HttpClientRequest.bodyText('{}', 'application/json'),
+      ),
+    )
+
+    return response.status < 500 && !notServing.has(response.status)
+  },
+  Effect.orElseSucceed(() => false),
+  Effect.provide(FetchHttpClient.layer),
+)
+
+/**
  * `notre mcp serve`: the harness as an MCP server on stdin/stdout. When this home's `notre serve` answers, the command
  * boots nothing: it pipes its client to that server's MCP endpoint, whose kernel runs every call, so a turn's tool call
  * never drives a second copy of the thread here and a child older than the server runs the server's code. Otherwise
@@ -85,7 +108,8 @@ export const serve = defineCliCommand({
   prepare: () =>
     Effect.gen(function* () {
       const live = yield* LiveServe
-      const connection = yield* live.connection
+      const found = yield* live.connection
+      const connection = Option.isSome(found) && (yield* servesMcp(found.value)) ? found : Option.none<ServeConnection>()
 
       return Option.match(connection, {
         onNone: (): CliPreparation<Forwarding | undefined> => ({ pluginLoad: 'config', value: undefined }),

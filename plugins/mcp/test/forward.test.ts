@@ -9,7 +9,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { layerStaticTokens } from '@notrecode/transport'
 import { Effect, Option, Queue, Redacted, Schema, Sink, Stream } from 'effect'
-import { HttpClientRequest, HttpClientResponse, HttpEffect } from 'effect/http'
+import { FetchHttpClient, HttpClientRequest, HttpClientResponse, HttpEffect } from 'effect/http'
 import { serve } from '../src/cli/mcp.ts'
 import { type ForwardedCaller, forwardedCallerHeader, type ForwardPost, forwardStdio } from '../src/forward.ts'
 import { makeHttpApp, mcpPlugin } from '../src/index.ts'
@@ -136,22 +136,38 @@ const textOf = (line: typeof Line.Type) => {
 }
 
 describe('notre mcp serve forwarding to the running serve', () => {
-  it.effect('boots no kernel of its own when a serve answers, and one only when none does', () =>
-    Effect.gen(function* () {
-      const prepare = serve.prepare
-      assert.isDefined(prepare)
-      if (prepare === undefined) return
-      const input = { args: {}, flags: {}, usage: 'notre mcp serve' }
-      const quiet = { write: () => Effect.void, line: () => Effect.void, status: () => Effect.void, diagnostic: () => Effect.void }
-      const prepared = (connection: Option.Option<{ url: string; token: Redacted.Redacted<string> }>) =>
-        prepare(input).pipe(Effect.provideService(LiveServe, { connection: Effect.succeed(connection) }), Effect.provideService(Output, quiet), Effect.scoped)
+  it.live('boots no kernel of its own when a serve answers MCP, and one when none does or it predates the endpoint', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const prepare = serve.prepare
+        assert.isDefined(prepare)
+        if (prepare === undefined) return
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin])
+        const app = yield* makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(Effect.provide(tokens))
+        const handler = HttpEffect.toWebHandler(app)
+        const input = { args: {}, flags: {}, usage: 'notre mcp serve' }
+        const quiet = { write: () => Effect.void, line: () => Effect.void, status: () => Effect.void, diagnostic: () => Effect.void }
+        const recorded = Option.some({ url: 'http://127.0.0.1:1', token: Redacted.make(ownerToken) })
+        const prepared = (options: { readonly connection: typeof recorded; readonly fetch: typeof globalThis.fetch }) =>
+          prepare(input).pipe(
+            Effect.provideService(LiveServe, { connection: Effect.succeed(options.connection) }),
+            Effect.provideService(Output, quiet),
+            Effect.provideService(FetchHttpClient.Fetch, options.fetch),
+            Effect.scoped,
+          )
+        const current: typeof globalThis.fetch = (url, init) => handler(new Request(url, init))
+        const older: typeof globalThis.fetch = () => Promise.resolve(new Response('Not Found', { status: 404 }))
 
-      const live = yield* prepared(Option.some({ url: 'http://127.0.0.1:1', token: Redacted.make(ownerToken) }))
-      assert.strictEqual(live.boot, 'none')
-      const alone = yield* prepared(Option.none())
-      assert.notStrictEqual(alone.boot, 'none')
-      assert.strictEqual(alone.value, undefined)
-    }).pipe(Effect.provide(services())),
+        const live = yield* prepared({ connection: recorded, fetch: current })
+        assert.strictEqual(live.boot, 'none')
+        const predates = yield* prepared({ connection: recorded, fetch: older })
+        assert.notStrictEqual(predates.boot, 'none')
+        assert.strictEqual(predates.value, undefined)
+        const alone = yield* prepared({ connection: Option.none(), fetch: current })
+        assert.notStrictEqual(alone.boot, 'none')
+        assert.strictEqual(alone.value, undefined)
+      }),
+    ).pipe(Effect.provide(services())),
   )
 
   it.live('a child older than a restarted serve reopens its session there and runs the call on the new kernel', () =>
