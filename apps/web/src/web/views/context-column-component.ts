@@ -229,6 +229,25 @@ const MeasureRoom = Mount.makeStream('ContextColumnRoom', { args: {} }, (node: H
   ).pipe(Stream.changes),
 )
 
+const RoomMessage = UiSchema.TaggedEnum({ Measured: { widest: Schema.Number } })
+
+/** The measure as a part of its own, as the handle is: the column's scene owns no mount it would have to settle. */
+const ContextColumnRoom = Html.component({
+  name: 'ContextColumnRoom',
+  props: Schema.Struct({}),
+  model: Schema.Null,
+  message: RoomMessage,
+  events: RoomMessage,
+}).make({
+  init: $ => $.set(null),
+  update: { Measured: ($, { widest }) => $.emit(RoomMessage.Measured({ widest })) },
+  view: h =>
+    h.span
+      .attr('data-part', 'context-room')
+      .attr('aria-hidden', 'true')
+      .onMount(MeasureRoom({}).pipe(Mount.map(widest => RoomMessage.Measured({ widest })))),
+})
+
 const ticks = wallSeconds.pipe(Stream.map(now => ContextColumnMessage.Ticked({ now })))
 
 /** The new order: the ids already shown keep their place, new ones join in the answer's order (needs first). */
@@ -1548,8 +1567,8 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
       h.div
         .class(styles.edge)
         .attr('data-part', 'context-edge')
-        .onMount(MeasureRoom({}).pipe(Mount.map(widest => ContextColumnMessage.Roomed({ widest }))))
         .children(
+          ContextColumnRoom(h, { key: `context-room:${props.panel}`, props: {}, onEmit: event => ContextColumnMessage.Roomed({ widest: event.widest }) }),
           ColumnHandle(h, {
             key: `context-handle:${props.panel}`,
             props: {
