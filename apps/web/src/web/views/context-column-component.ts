@@ -218,6 +218,12 @@ const watched = (threadId: string) =>
     Stream.catch(() => Stream.empty),
   )
 
+/** A card the server had no time for is read again soon, quietly, instead of waiting for the next change or the 30 s tick. */
+const unreadRetry = Stream.tick('10 seconds').pipe(
+  Stream.drop(1),
+  Stream.map(() => ContextColumnMessage.Refresh()),
+)
+
 /** What another plugin changed without a tool call or a watch (a subagent's run, a check another page ran): every 30 s. */
 const every30s = Stream.tick('30 seconds').pipe(
   Stream.drop(1),
@@ -1869,6 +1875,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       $.props.part === 'column' ? Subscription.make('changes', $.props.threadId, changes) : false,
       $.props.part === 'column' ? Subscription.make('watched', $.props.threadId, watched) : false,
       $.props.part === 'column' ? Subscription.make('every', every30s) : false,
+      $.props.part === 'column' && $.model.cards.some(card => card.unread === true) ? Subscription.make('unread', unreadRetry) : false,
       $.props.part === 'column'
         ? Subscription.make('answering', $.props.answering, answering => Stream.make(ContextColumnMessage.AnsweringChanged({ answering })))
         : false,
@@ -1896,9 +1903,10 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     Loaded: ($, { threadId, cards }) => {
       // An answer for the thread the column showed before: the current one is read now.
       if (threadId !== $.props.threadId) return settled($, { ...$.model, stale: true })
-      cardChannels.of($.props.panel).publish(cards)
       const model = withCards($.model, cards)
-      rememberedCards.set(rememberedKey($.props), { since: $.props.since, cards, order: model.order })
+      // The kept views, not the raw answer: a strip or a re-mounted column must not get back a card the server had no time for.
+      cardChannels.of($.props.panel).publish(model.cards)
+      rememberedCards.set(rememberedKey($.props), { since: $.props.since, cards: model.cards, order: model.order })
       return settled($, model)
     },
     LoadFailed: ($, { threadId, message }) => settled($, { ...$.model, stale: $.model.stale || threadId !== $.props.threadId, failure: message }),

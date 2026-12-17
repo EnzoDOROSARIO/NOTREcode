@@ -541,7 +541,7 @@ describe('reading the context cards', () => {
 
   // Live clock: the budget is the input's, so the read answers within it instead of waiting on the hung card. Owner
   // 2026-12-16: a slow query keeps its card with a quiet marker, so the card set never changes with load.
-  it.live('keeps a card whose query never answers, marked Could not read now, so the card set stays the same', () =>
+  it.live('keeps a card whose query never answers, marked unread with no words, so the card set stays the same', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
       const read = yield* kernel.invoke(uiContextCards, { threadId: 't9', timeoutMillis: 50 })
@@ -551,7 +551,7 @@ describe('reading the context cards', () => {
           ['demo.plan', 'Step 2 of 3', false],
           ['demo.where', 't9', false],
           // Marked, so a client keeps the card's last view instead of a header that contradicts its own body.
-          ['demo-hang.hang', 'Could not read now', true],
+          ['demo-hang.hang', null, true],
         ],
       )
     }).pipe(Effect.scoped),

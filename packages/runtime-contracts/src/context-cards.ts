@@ -432,14 +432,17 @@ const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string, vi
   ]
 }
 
-/** What a card shows when its query runs past the read budget: it keeps its place in the column with a quiet marker. */
+/**
+ * What a card shows when its query runs past the read budget: its place in the column and its title, no words. A busy
+ * server is transient, so the card says nothing until a read answers (owner 2026-12-17: "Could not read now" read as broken).
+ */
 const unavailable = (card: ContextCard): ContextCardView => ({
   id: `${card.plugin}.${card.id}`,
   plugin: card.plugin,
   title: card.title,
   icon: card.icon ?? null,
   needs: null,
-  summary: 'Could not read now',
+  summary: null,
   unread: true,
   delta: null,
   deltaTip: null,
@@ -469,9 +472,9 @@ const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<ContextCard> => entr
  * card's query. A card whose query fails is left out: the column is never worth an error. A query that *dies* is left out
  * too — a thread without a workspace is a normal state (`workspace.root` refuses it with a recovery hint), and a decorative
  * column must never banner the screen it sits under. A card whose query runs past the budget keeps its place with the
- * quiet "Could not read now" line, so a slow query never makes the card set change from one read to the next.
+ * quiet `unread` marker, so a slow query never makes the card set change from one read to the next.
  */
-/** How long one card's query may take before the card says "Could not read now": a hung plugin never holds the column. */
+/** How long one card's query may take before the card is marked `unread`: a hung plugin never holds the column. */
 const defaultCardTimeoutMillis = 5_000
 
 const read = <E>(

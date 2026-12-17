@@ -241,6 +241,34 @@ describe('the context column', () => {
     }),
   )
 
+  // Owner 2026-12-17: Changes, Where, Workstream and Questions said "Could not read now" while the server was busy.
+  it.effect('a card the server had no time for shows no words and is read again soon, quietly', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([card('workspace.changes', { title: 'Changes', summary: null, unread: true })])
+      scene.expect(Locator.inside(Locator.attr('data-context-card', 'workspace.changes'), Locator.attr('data-part', 'context-card-summary'))).toBeAbsent()
+      assert.include([...scene.subscriptions], Subscription.keyOf('unread'))
+      scene.subscription(Subscription.keyOf('unread'), ContextColumnMessage.Refresh())
+      scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [] }))
+    }),
+  )
+
+  it.effect('a re-mounted column gets back the view a card last answered, not a later read that ran out of time', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([subagents])
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(
+        LoadCards,
+        ContextColumnMessage.Loaded({ threadId: 't1', cards: [card('delegation.subagents', { title: 'Subagents', summary: null, unread: true })] }),
+      )
+      const remembered = [...rememberedCards.values()].flatMap(entry => entry.cards)
+      assert.deepStrictEqual(
+        remembered.map(kept => [kept.id, kept.summary, kept.unread ?? false]),
+        [['delegation.subagents', subagents.summary, subagents.unread ?? false]],
+      )
+    }),
+  )
+
   it.effect('a card that ran out of time before it ever answered leaves its plugin-drawn body to speak for itself', () =>
     Effect.gen(function* () {
       const before = slotSource()
