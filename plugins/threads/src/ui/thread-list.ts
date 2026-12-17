@@ -145,6 +145,7 @@ const readRowUsage = (input: readonly [string, number]) =>
       const thread = input[0]
       const answer = yield* KernelClient.use(client => client.invokeById('usage.thread', { threadId: thread }, { readOnly: true }))
       const usage = yield* Schema.decodeUnknownEffect(RowUsage)(answer)
+
       return ThreadListMessage.LoadedRowUsage({ thread, usage })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedRowUsage({ thread: input[0], usage: null })))),
   )
@@ -154,11 +155,11 @@ const hoverCapable = Stream.callback<ThreadListMessage>(queue =>
   Effect.gen(function* () {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        if (typeof matchMedia !== 'function') {
+        const media = globalThis.matchMedia?.('(hover: hover) and (pointer: fine)')
+        if (media === undefined) {
           Queue.offerUnsafe(queue, ThreadListMessage.HoverCapable({ yes: false }))
           return () => {}
         }
-        const media = matchMedia('(hover: hover) and (pointer: fine)')
         const emit = () => Queue.offerUnsafe(queue, ThreadListMessage.HoverCapable({ yes: media.matches }))
         emit()
         media.addEventListener('change', emit)
