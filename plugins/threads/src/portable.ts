@@ -782,7 +782,7 @@ export const makePortableThreadsPlugin = (
             }),
         }),
         contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
-        contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: ThreadModels.report }),
+        contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: input => ThreadModels.report(store, input) }),
         contribute(threadsReplay).impl({ name: 'messages', strength: 'default', run: ReplayIndex.read }),
         replayApprovals,
         contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
