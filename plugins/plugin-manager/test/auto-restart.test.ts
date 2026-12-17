@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { autoRestartOnFor, followLand, restartsAfter, restartWhenIdle } from '../src/auto-restart.ts'
+import { autoRestartOnFor, followLand, type LandingReading, restartsAfter, watchLands, restartWhenIdle } from '../src/auto-restart.ts'
 import type { UpdateApplied } from '../src/contracts.ts'
 
 const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
@@ -100,6 +100,23 @@ describe('auto-restart on a land', () => {
       const restarts = yield* Ref.make(0)
       yield* followLand({ fetch: Effect.fail('offline'), apply: Effect.succeed(applied({})), restart: () => Ref.update(restarts, n => n + 1) })
       assert.strictEqual(yield* Ref.get(restarts), 0)
+    }),
+  )
+
+  // Owner 2026-12-17: a pushed verdict starts the update right away; the 3-minute fetch is only the fallback.
+  it.effect('a new pushed verdict starts the update, verdicts from before the server started never do', () =>
+    Effect.gen(function* () {
+      const ledger = yield* Ref.make<LandingReading>({ total: 4, rows: [{ verdict: 'pushed' }] })
+      const lands = yield* Ref.make(0)
+      yield* Effect.forkChild(watchLands({ history: Ref.get(ledger), onLand: Ref.update(lands, n => n + 1), every: '30 seconds' }))
+      yield* TestClock.adjust('30 seconds')
+      assert.strictEqual(yield* Ref.get(lands), 0)
+      yield* Ref.set(ledger, { total: 5, rows: [{ verdict: 'refused' }, { verdict: 'pushed' }] })
+      yield* TestClock.adjust('30 seconds')
+      assert.strictEqual(yield* Ref.get(lands), 0)
+      yield* Ref.set(ledger, { total: 7, rows: [{ verdict: 'cancelled' }, { verdict: 'pushed' }, { verdict: 'refused' }] })
+      yield* TestClock.adjust('30 seconds')
+      assert.strictEqual(yield* Ref.get(lands), 1)
     }),
   )
 })

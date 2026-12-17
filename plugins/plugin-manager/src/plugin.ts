@@ -5,10 +5,19 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
+import { Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
-import { type AutoRestart, type AutoRestartOn, autoRestartOnFor, followLand, restartsAfter, restartWhenIdle } from './auto-restart.ts'
+import {
+  type AutoRestart,
+  type AutoRestartOn,
+  autoRestartOnFor,
+  followLand,
+  LandingReading,
+  watchLands,
+  restartsAfter,
+  restartWhenIdle,
+} from './auto-restart.ts'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import * as Signature from 'effect/crypto/Signature'
@@ -554,16 +563,21 @@ export const makePluginManagerPlugin = (options: {
         })
       if (autoRestart !== 'off' && autoRestartOnFor({ configured: options.updates.autoRestartOn, branch: followedBranch, installed }) === 'land') {
         const handle = yield* KernelHandle
-        const look = followLand({ fetch: run(checkoutUpdate.fetch()), apply: run(checkoutUpdate.apply()), restart: scheduleRestart })
-        // Sleep first: a boot never pays for a fetch.
-        yield* Effect.forkScoped(
-          Effect.forever(
-            Effect.andThen(
-              Effect.sleep('3 minutes'),
-              Effect.flatMap(handle.ready, kernel => Effect.provideService(look, Kernel, kernel)),
-            ),
+        // One look at a time: a pushed verdict and the fallback fetch landing together must not update the checkout twice.
+        const oneLook = yield* Semaphore.make(1)
+        const look = Effect.flatMap(handle.ready, kernel =>
+          Effect.provideService(
+            oneLook.withPermits(1)(followLand({ fetch: run(checkoutUpdate.fetch()), apply: run(checkoutUpdate.apply()), restart: scheduleRestart })),
+            Kernel,
+            kernel,
           ),
         )
+        // Sleep first: a boot never pays for a fetch.
+        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep('3 minutes'), look)))
+        const landingHistory = Effect.flatMap(handle.ready, kernel =>
+          kernel.invokeEncoded('landing.history', { limit: 20 }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(LandingReading))),
+        )
+        yield* Effect.forkScoped(watchLands({ history: landingHistory, onLand: look, every: '30 seconds' }))
       }
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)

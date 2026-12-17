@@ -1,4 +1,4 @@
-import { Duration, Effect, Schedule, Schema } from 'effect'
+import { Duration, Effect, Option, Ref, Schedule, Schema } from 'effect'
 import type { UpdateApplied, UpdateStatus } from './contracts.ts'
 
 /**
@@ -45,6 +45,33 @@ export const followLand = Effect.fn('installation follow land')(function* <E, R>
     if (!landedOnBranch(status)) return
     yield* input.restart(yield* input.apply)
   }).pipe(Effect.catchCause(cause => Effect.logWarning('plugin-manager: looking for a land to update onto failed; the next look retries', cause)))
+})
+
+/** The fleet landing ledger as `landing.history` answers it: how many verdicts it holds and the newest ones, newest first. */
+export const LandingReading = Schema.Struct({ total: Schema.Int, rows: Schema.Array(Schema.Struct({ verdict: Schema.String })) })
+export type LandingReading = typeof LandingReading.Type
+
+/**
+ * Starts `onLand` as soon as the fleet landing ledger records a new `pushed` verdict (owner 2026-12-17: a push, not the
+ * 3-minute fetch, which stays as the fallback). The first reading is the baseline, so verdicts from before the server
+ * started never fire; a ledger that cannot be read (integration-queue off) is skipped until it can.
+ */
+export const watchLands = Effect.fn('installation watch lands')(function* <E, R1, R2>(input: {
+  readonly history: Effect.Effect<LandingReading, E, R1>
+  readonly onLand: Effect.Effect<void, never, R2>
+  readonly every: Duration.Input
+}) {
+  const seen = yield* Ref.make<number | null>(null)
+  const look = Effect.gen(function* () {
+    const reading = yield* Effect.option(input.history)
+    if (Option.isNone(reading)) return
+    const before = yield* Ref.getAndSet(seen, reading.value.total)
+    if (before === null) return
+    const fresh = reading.value.rows.slice(0, Math.max(0, reading.value.total - before))
+    if (fresh.some(row => row.verdict === 'pushed')) yield* input.onLand
+  })
+  yield* look
+  yield* Effect.forever(Effect.andThen(Effect.sleep(input.every), look))
 })
 
 /** An update that moved the checkout and ran every step is worth restarting for; a failed build is not. */
