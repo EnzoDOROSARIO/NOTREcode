@@ -2485,6 +2485,8 @@ const makeThreadList = (compact: boolean) =>
         childrenOf(threadId)
           .filter(child => !(inlineChildren && model.facts[child.id]?.state === 'working'))
           .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
+      /** Every subagent a row's chevron opens to: its running ones (the row's own list) and its loaded or counted threads. */
+      const childCount = (threadId: string) => Math.max(childrenOf(threadId).length, model.facts[threadId]?.subagents ?? 0)
 
       /** One project's list would repeat the same avatar on every row: it tells rows apart only across projects. */
       const spansProjects = new Set(model.threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))).size > 1
@@ -3255,7 +3257,7 @@ const makeThreadList = (compact: boolean) =>
                               .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
                           ]),
                     // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
-                    ...(nestedOf(thread.id).length === 0
+                    ...(childCount(thread.id) === 0
                       ? []
                       : [
                           h.button
@@ -3266,7 +3268,7 @@ const makeThreadList = (compact: boolean) =>
                             .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
                             .attr(
                               'aria-label',
-                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${nestedOf(thread.id).length} subagent threads of ${thread.title}`,
+                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childCount(thread.id)} subagent threads of ${thread.title}`,
                             )
                             .attr('data-tip', 'Subagents')
                             .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
@@ -3291,7 +3293,8 @@ const makeThreadList = (compact: boolean) =>
                     }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
                   ]),
             ),
-            ...(parent === undefined ? rowChildren(thread.id) : []),
+            // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all.
+            ...(parent === undefined && model.expandedParents.includes(thread.id) ? rowChildren(thread.id) : []),
           )
 
       const hitRow = (hit: ThreadSearchHit) =>
@@ -3692,12 +3695,12 @@ const makeThreadList = (compact: boolean) =>
         const children = nestedOf(thread.id)
         const expanded = model.expandedParents.includes(thread.id)
         if (key === 'ArrowRight') {
-          if (children.length === 0) return undefined
+          if (childCount(thread.id) === 0) return undefined
           if (!expanded) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
           const first = children[0]?.id
           return first !== undefined && order.includes(first) ? ThreadListMessage.MovedCursor({ threadId: first }) : undefined
         }
-        if (expanded && children.length > 0) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
+        if (expanded && childCount(thread.id) > 0) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
         const parent = model.facts[thread.id]?.parent ?? null
         return parent !== null && order.includes(parent) ? ThreadListMessage.MovedCursor({ threadId: parent }) : undefined
       }

@@ -12,6 +12,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
+import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import {
   ArchiveSelected,
   ExpireToast,
@@ -1396,11 +1397,20 @@ describe('the thread list keyboard walk', () => {
 describe("a thread's sub-threads in the list", () => {
   // Owner 2026-12-14: under a working thread each running subagent read twice, a line of its subagent list and a nested
   // thread row. The list's line stays (the owner's pick); a sub-thread nests only once it settled, so each reads once.
-  it.effect("lists a running sub-thread once, on its parent's subagent list, and nests the settled ones", () =>
+  // Owner 2026-12-17: that running list showed under a pinned row with its chevron closed. Closed draws no child at all.
+  it.effect("lists a running sub-thread once, on its parent's opened subagent list, and nests the settled ones", () =>
     Effect.gen(function* () {
       const before = pageRegistry.of()
       yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
       pageRegistry.provide({ ...before, hasItems: slot => slot === 'thread.row.children' })
+      const slotsBefore = slotSource()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(slotsBefore)))
+      pageSlots.provide({
+        ordered: slot => (slot === 'thread.row.children' ? [{ id: 'delegation.row' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
       const s = yield* loadedScene([thread('lead', 3), thread('sub-a', 2), thread('sub-b', 1)], { facts: 'pending' })
       s.subscription(
         Subscription.keyOf('facts', ['lead,sub-a,sub-b', 0]),
@@ -1412,10 +1422,15 @@ describe("a thread's sub-threads in the list", () => {
           ],
         }),
       )
-      s.expect(Locator.attr('aria-label', 'Show 1 subagent threads of lead')).toExist()
+      s.expect(Locator.attr('aria-label', 'Show 2 subagent threads of lead')).toExist()
+      s.expect(Locator.attr('data-slot-item', 'delegation.row')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
       s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-slot-item', 'delegation.row')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
 
