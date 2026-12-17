@@ -210,7 +210,8 @@ const MeasureRoom = Mount.makeStream('ContextColumnRoom', { args: {} }, (node: H
       while (!node.isConnected) yield* Effect.yieldNow
       const stage = node.closest('[data-part="thread-stage"]')
       if (!(stage instanceof HTMLElement)) return yield* Effect.never
-      const measure = () => Queue.offerUnsafe(queue, ContextColumnBounds.widest({ stage: stage.getBoundingClientRect().width, viewport: globalThis.innerWidth }))
+      const measure = () =>
+        Queue.offerUnsafe(queue, ContextColumnBounds.widest({ stage: stage.getBoundingClientRect().width, viewport: globalThis.innerWidth }))
       measure()
       const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
       yield* Effect.acquireRelease(

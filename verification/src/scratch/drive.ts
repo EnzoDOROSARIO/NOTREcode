@@ -350,7 +350,7 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
               ? `--press '${step.key}'`
               : step.kind === 'storage'
                 ? `--storage '${step.key}=${step.value}'`
-              : `--role '${step.role}:${step.name}'${where}`
+                : `--role '${step.role}:${step.name}'${where}`
     try {
       switch (step.kind) {
         case 'text':

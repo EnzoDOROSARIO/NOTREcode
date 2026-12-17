@@ -182,8 +182,7 @@ export const parse = Effect.fn('src parse')(function* (args: ReadonlyArray<strin
             hint: `Pass --storage '<key>=<value>', like --storage 'notrecode.context-column={"open":true,"folded":[],"width":560}': the first = separates the localStorage key from its value. ${usage}`,
           })
         steps.push({ kind: 'storage', key: split.value[0], value: split.value[1] })
-      }
-      else if (arg === '--config') configs.push(value)
+      } else if (arg === '--config') configs.push(value)
       else if (arg === '--select') {
         if (value.trim() === '')
           return yield* new UsageError({

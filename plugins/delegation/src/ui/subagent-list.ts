@@ -125,8 +125,23 @@ const styles = {
     phone: { gridTemplateColumns: '12px minmax(0, 1fr) auto 44px' },
   }),
   stackedName: css.class({ gridArea: 'heading', minWidth: 0, color: 'fg', fontWeight: 'medium' }),
-  detail: css.class({ gridArea: 'detail', display: 'flex', alignItems: 'baseline', minWidth: 0, color: 'fg-subtle', fontSize: 'xs', '&:empty': { display: 'none' } }),
-  step: css.class({ flex: '0 1 auto', minWidth: '3rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', '&[data-state="failed"]': { color: 'danger-ink' } }),
+  detail: css.class({
+    gridArea: 'detail',
+    display: 'flex',
+    alignItems: 'baseline',
+    minWidth: 0,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    '&:empty': { display: 'none' },
+  }),
+  step: css.class({
+    flex: '0 1 auto',
+    minWidth: '3rem',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    '&[data-state="failed"]': { color: 'danger-ink' },
+  }),
   stackedModel: css.class({ flex: '0 1000 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   sep: css.class({ flex: 'none', paddingInline: 0.5 }),
 }
@@ -161,7 +176,9 @@ const SubagentRow = <Msg>(
     row.mark === 'running'
       ? h.span.class(styles.running).attr('data-part', 'subagent-glyph').attr('aria-hidden', 'true')
       : h.span
-          .class(classes(row.mark === 'failed' ? iconMasks.alert : iconMasks.circleCheck, styles.glyph, row.mark === 'failed' ? styles.failed : styles.finished))
+          .class(
+            classes(row.mark === 'failed' ? iconMasks.alert : iconMasks.circleCheck, styles.glyph, row.mark === 'failed' ? styles.failed : styles.finished),
+          )
           .attr('data-part', 'subagent-glyph')
           .attr('aria-hidden', 'true')
   const time = h.span.class(styles.time).attr('data-part', 'subagent-time').children(elapsedOf(row, options.now))
@@ -185,17 +202,34 @@ const SubagentRow = <Msg>(
       .attr('data-state', row.mark)
       .attr('data-subagent', row.id)
       .children(
-        h.div.class(styles.stacked).children(
-          glyph,
-          h.span.class(classes(styles.stackedName, truncate)).attr('data-part', 'subagent-name').attr('data-tip', row.name).attr('data-tip-when', 'cut').children(row.name),
-          time,
-          h.span.class(styles.detail).children(
-            step !== '' && h.span.class(styles.step).attr('data-part', 'subagent-outcome').attr('data-state', row.mark).attr('data-tip', step).attr('data-tip-when', 'cut').children(step),
-            step !== '' && model !== '' && h.span.class(styles.sep).attr('aria-hidden', 'true').children('·'),
-            model !== '' && h.span.class(styles.stackedModel).attr('data-part', 'subagent-model').attr('data-tip', model).attr('data-tip-when', 'cut').children(model),
+        h.div
+          .class(styles.stacked)
+          .children(
+            glyph,
+            h.span
+              .class(classes(styles.stackedName, truncate))
+              .attr('data-part', 'subagent-name')
+              .attr('data-tip', row.name)
+              .attr('data-tip-when', 'cut')
+              .children(row.name),
+            time,
+            h.span
+              .class(styles.detail)
+              .children(
+                step !== '' &&
+                  h.span
+                    .class(styles.step)
+                    .attr('data-part', 'subagent-outcome')
+                    .attr('data-state', row.mark)
+                    .attr('data-tip', step)
+                    .attr('data-tip-when', 'cut')
+                    .children(step),
+                step !== '' && model !== '' && h.span.class(styles.sep).attr('aria-hidden', 'true').children('·'),
+                model !== '' &&
+                  h.span.class(styles.stackedModel).attr('data-part', 'subagent-model').attr('data-tip', model).attr('data-tip-when', 'cut').children(model),
+              ),
+            open,
           ),
-          open,
-        ),
       )
   return h.li
     .key(row.id)

@@ -389,7 +389,7 @@ it.effect("draws a row's own actions beside it, running the page command on that
 )
 
 // Owner 2026-12-17: a long prompt wrapped beside "Run now" and "Cancel"; an action with an icon is that icon, named by its tip.
-it.effect("draws a row action that has an icon as the icon alone, its title its name and tip", () =>
+it.effect('draws a row action that has an icon as the icon alone, its title its name and tip', () =>
   Effect.gen(function* () {
     const action = { primary: false, places: true, quiet: false } as const
     const automations = card('triggers.automations', {
@@ -428,11 +428,23 @@ it.effect('draws an action that names a fact on that fact’s row, and leaves th
       title: 'Where',
       facts: [{ label: 'Folder', value: 'ctx own workspace', icon: 'folder', tip: '/w/ctx', copy: '/w/ctx', open: null }],
       actions: [
-        { id: 'open', title: 'Open in editor', icon: null, command: 'page.hostopen.open', input: {}, primary: false, places: true, quiet: false, beside: 'Folder' },
+        {
+          id: 'open',
+          title: 'Open in editor',
+          icon: null,
+          command: 'page.hostopen.open',
+          input: {},
+          primary: false,
+          places: true,
+          quiet: false,
+          beside: 'Folder',
+        },
       ],
     })
     const scene = yield* loaded([where])
-    scene.expect(Locator.inside(Locator.attr('data-context-fact', 'Folder'), Locator.attr('data-context-action', 'open'))).toHaveAttribute('aria-label', 'Open in editor')
+    scene
+      .expect(Locator.inside(Locator.attr('data-context-fact', 'Folder'), Locator.attr('data-context-action', 'open')))
+      .toHaveAttribute('aria-label', 'Open in editor')
     scene.expect(Locator.attr('data-context-action')).toHaveCount(1)
     scene.click(Locator.attr('data-context-action', 'open')).emitted(ContextColumnEvents.Ran({ command: 'hostopen.open', input: {} }))
   }),
