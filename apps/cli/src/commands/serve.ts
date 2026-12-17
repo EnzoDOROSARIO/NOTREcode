@@ -31,7 +31,7 @@ import { ServeExit, type ServeExitArm } from '../serve-exit.ts'
 import { serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
 import { serviceUnit } from '../serve-unit.ts'
-import { buildKey, relationOf, sourceCheckout, type BuildRelation } from '../shared-server/build-id.ts'
+import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
 import { setupLink } from '../setup-link.ts'
 import { CliSettings } from '../settings.ts'
 import { whenStopped } from '../stop.ts'
@@ -402,7 +402,7 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
  */
 const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
   const opener = options.opener ?? browserOpen.open
-  const hot = hotEnabled({ flag: options.hot, source: sourceCheckout() })
+  const hot = hotEnabled({ flag: options.hot, source: globalThis.NOTRE_BUILD_ID === undefined })
   const profile = Option.getOrElse(
     yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none<string>())),
     () => options.profile,

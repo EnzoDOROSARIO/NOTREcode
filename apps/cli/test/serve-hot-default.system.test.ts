@@ -32,6 +32,7 @@ const scratchHome = (profile: boolean) =>
       yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
       yield* fs.writeFileString(path.join(home, 'profiles', 'fleet.json'), JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'fleet' }))
     }
+
     return { root, home, project }
   })
 
@@ -71,6 +72,7 @@ const serve = (options: { readonly home: string; readonly project: string; reado
     )
     const url = yield* Deferred.await(printed).pipe(Effect.timeoutOption('90 seconds'))
     if (Option.isNone(url)) return yield* Effect.die(new Error(`notre serve printed no address: ${yield* child.exitCode}`))
+
     return { child, url: url.value, env, script }
   })
 
@@ -78,6 +80,7 @@ const recordOf = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return decodeRecord(yield* fs.readFileString(path.join(home, 'servers', 'served.json')))
   })
 
@@ -103,6 +106,7 @@ const run = (options: {
       [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 
