@@ -278,6 +278,13 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       const attempts = settings.attemptsPerModel ?? 1
       const efforts = settings.reasoningEfforts ?? {}
       const retry = retrySettings(settings)
+      /**
+       * A rate limit or overload whose retry-after is longer than this route would ever wait: the account cannot pay in
+       * time (an OpenCode Go plan spent for days answers rate-limited with an 88 h retry-after), so it counts as refused.
+       */
+      const outlastsRetry = (error: unknown): error is ModelError =>
+        error instanceof ModelError && error.retryable && error.retryAfterMillis !== undefined && error.retryAfterMillis > retry.maxDelayMillis
+      const refuses = (error: unknown): error is ModelError => isAccountRefusal(error) || outlastsRetry(error)
       const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
       const http = yield* Effect.serviceOption(HttpClient.HttpClient)
       const catalog = yield* ModelCatalog.make({ url: settings.catalog?.url ?? ModelCatalog.defaultUrl, sql, http })
@@ -329,7 +336,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   Stream.tapError(error =>
                     Effect.sync(() => {
                       failure = { model, reason: error instanceof ModelError ? error.reason : String(error) }
-                      if (route.account !== null && isAccountRefusal(error)) refused.set(route.account, error)
+                      if (route.account !== null && refuses(error)) refused.set(route.account, error)
                     }),
                   ),
                 )
@@ -341,7 +348,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               const tries = (from: RouteAttemptPlan, to: RouteAttemptPlan) => (error: unknown) => {
                 // A step with no pinned account lets `models.account` pick on the call: after no account could pay (none
                 // configured or every one spent) that is worth it for another model, never for the one that just refused.
-                if (isAccountRefusal(error)) return to.account === null ? error.reason !== 'auth' && to.model !== from.model : !refused.has(to.account)
+                if (refuses(error)) return to.account === null ? error.reason !== 'auth' && to.model !== from.model : !refused.has(to.account)
                 if (!isRetryable(error)) return false
                 return to.account === from.account
               }
