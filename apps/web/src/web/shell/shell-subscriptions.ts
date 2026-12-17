@@ -3,7 +3,6 @@ import type { TransportClient } from '@notrecode/transport/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { kernelStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import { threadsList, threadsWatch } from '@notrecode/threads/contracts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
@@ -27,6 +26,7 @@ import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequen
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
+import { threadListChanges } from './thread-titles.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
 import { TabMenu } from './tab-menu.ts'
@@ -309,36 +309,6 @@ const urlChanges: Stream.Stream<ShellMessage> = Stream.merge(
   ),
 )
 
-/** The titles the shell still needs: the phone drawer, a tab's title, the palette's hints; a failed read keeps them. */
-const threadTitles = Stream.unwrap(
-  KernelClient.use(client =>
-    Effect.succeed(
-      client.stream(threadsWatch, {}).pipe(
-        Stream.mapEffect(() =>
-          client.invoke(threadsList, { limit: 200 }).pipe(
-            Effect.map(page => ShellMessage.ReceivedThreadTitles({ threads: page.threads.map(thread => ({ threadId: thread.id, title: thread.title })) })),
-            Effect.option,
-          ),
-        ),
-        Stream.flatMap(answered => Option.match(answered, { onNone: () => Stream.empty, onSome: message => Stream.make(message) })),
-        Stream.catch(() => Stream.empty),
-      ),
-    ),
-  ),
-)
-
-/** A thread that leaves the list (archived from any client or the CLI) closes its tabs. */
-const threadsLeaving = Stream.unwrap(
-  KernelClient.use(client =>
-    Effect.succeed(
-      client.stream(threadsWatch, {}).pipe(
-        Stream.flatMap(event => (event._tag === 'Removed' ? Stream.make(ShellMessage.ThreadLeftList({ threadId: event.thread })) : Stream.empty)),
-        Stream.catch(() => Stream.empty),
-      ),
-    ),
-  ),
-)
-
 const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /** A read now and after every settings change; a page without the config plugin reads nothing. */
@@ -553,10 +523,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           }),
         ),
       ),
-      Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
+      Subscription.make('thread-titles', connected, on => (on ? threadListChanges : Stream.empty)),
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('thread-pins', threadPinsChannel.changes.pipe(Stream.map(pins => ShellMessage.ReceivedThreadPins({ pins: { ...pins } })))),
-      Subscription.make('threads-leaving', connected, on => (on ? threadsLeaving : Stream.empty)),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
       Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),

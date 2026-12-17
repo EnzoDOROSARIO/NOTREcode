@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { type Thread, threadsList, threadsWatch } from '@notrecode/threads/contracts'
+import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
+import { connect } from '@notrecode/transport/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { Effect, Ref, Stream } from 'effect'
+import { threadListChanges } from '../src/web/shell/thread-titles.ts'
+
+/**
+ * Owner 2026-12-17: the page sent `threads.list {limit: 200}` (62.8 kB per answer) several times within seconds: the
+ * shell read the whole list again on every `threads.watch` event. The titles now come from the watch's own events.
+ */
+
+const thread = (id: string, title: string, updatedAt: number): Thread => ({
+  id,
+  title,
+  project: null,
+  createdBy: { id: 'alice', kind: 'human', installation: null },
+  createdAt: 1,
+  updatedAt,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+})
+
+const owner: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: {} }
+
+const start = Effect.gen(function* () {
+  const listed = yield* Ref.make(0)
+  const plugin = definePlugin({
+    id: 'thread-titles-fixture',
+    version: '1.0.0',
+    operations: [threadsList, threadsWatch],
+    setup: Effect.succeed([
+      contribute(threadsList).impl({
+        name: 'impl',
+        run: () => Ref.update(listed, count => count + 1).pipe(Effect.as({ threads: [], next: null, empty: [] })),
+      }),
+      contribute(threadsWatch).impl({
+        name: 'impl',
+        run: () =>
+          Stream.make(
+            { _tag: 'Snapshot' as const, threads: [thread('a', 'Alpha', 20), thread('b', 'Beta', 10)] },
+            // A turn's activity: the same title and order, nothing to tell the shell.
+            { _tag: 'Upserted' as const, thread: thread('a', 'Alpha', 21) },
+            { _tag: 'Upserted' as const, thread: thread('b', 'Beta renamed', 30) },
+            { _tag: 'Removed' as const, thread: 'a' },
+          ),
+      }),
+    ]),
+  })
+  const kernel = yield* makeKernel([plugin])
+  const server = yield* serve({ expose: [threadsList.id, threadsWatch.id], port: 0 }).pipe(
+    Effect.provideService(Kernel, kernel),
+    Effect.provide(layerStaticTokens(new Map([['alice-token', owner]]))),
+  )
+  const client = yield* connect(server.wsUrl, { token: 'alice-token' })
+
+  return { client, listed }
+})
+
+describe('the shell thread titles', () => {
+  it.layer(NodeSocket.layerWebSocketConstructor, { excludeTestServices: true })(it => {
+    it.effect('apply the watch events in place and never read threads.list', () =>
+      Effect.gen(function* () {
+        const { client, listed } = yield* start
+        const messages = yield* threadListChanges.pipe(Stream.take(4), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
+        assert.deepStrictEqual(
+          messages.map(message =>
+            message._tag === 'ReceivedThreadTitles' ? message.threads.map(each => each.title) : message._tag === 'ThreadLeftList' ? `left ${message.threadId}` : message._tag,
+          ),
+          [['Alpha', 'Beta'], ['Beta renamed', 'Alpha'], ['Beta renamed'], 'left a'],
+        )
+        assert.strictEqual(yield* Ref.get(listed), 0)
+      }),
+    )
+  })
+})
