@@ -121,7 +121,7 @@ describe('the Working row', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(LiveWorkNoDeps, {})
       s.resolve(ReadPlace, LiveWorkMessage.Placed({ threadId: 't1', runId: '', mode: 'live', workingSince: 1_000 }))
-      const work = Subscription.keyOf('work', ['t1', '', '1000', 'live'])
+      const work = Subscription.keyOf('work', ['t1', '', '1000'])
       assert.includeMembers([...s.subscriptions], [work, 'tick'])
       assert.notInclude([...s.subscriptions], Subscription.keyOf('calls', ['t1']))
       assert.notInclude([...s.subscriptions], Subscription.keyOf('turn', ['']))
@@ -183,7 +183,7 @@ describe('the Working row', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(LiveWorkNoDeps, {})
       s.resolve(ReadPlace, LiveWorkMessage.Placed({ threadId: 't1', runId: '', mode: 'live', workingSince: 1_000 }))
-      s.subscription(Subscription.keyOf('work', ['t1', '', '1000', 'live']), LiveWorkMessage.WorkLoaded({ now: 66_000, items: [] }))
+      s.subscription(Subscription.keyOf('work', ['t1', '', '1000']), LiveWorkMessage.WorkLoaded({ now: 66_000, items: [] }))
       s.expect(Locator.attr('data-part', 'turn-work')).toHaveAttribute('hidden', '')
     }),
   )
@@ -219,30 +219,16 @@ describe('the Working row', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('the composer’s Working card lists the other things the thread waits on under its line', () =>
+  it.effect('the composer’s Working card keeps to the turn’s current step: what the thread waits on is the turn live view’s', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')
       const calls = Subscription.keyOf('calls', ['t1'])
       const turn = Subscription.keyOf('turn', ['r1'])
       s.subscription(turn, LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
       s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'ls -la', at: 1_500 }))
-      s.subscription(
-        Subscription.keyOf('work', ['t1', 'r1', '1000', 'composer']),
-        LiveWorkMessage.WorkLoaded({
-          now: 66_000,
-          items: [
-            {
-              id: 'host:test:vitest',
-              kind: 'test',
-              name: 'vitest',
-              detail: 'vitest run',
-              startedAt: 1_000,
-              open: { _tag: 'Panel', kind: 'host', params: {} },
-            },
-          ],
-        }),
-      )
-      s.expect(Locator.inside(Locator.attr('data-part', 'working-work'), Locator.attr('data-part', 'turn-work'))).toHaveText(/vitest1m 05s/u)
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('ls -la')
+      assert.notInclude([...s.subscriptions], Subscription.keyOf('work', ['t1', 'r1', '1000']))
+      s.expect(Locator.attr('data-part', 'turn-work')).toBeAbsent()
     }),
   )
 })

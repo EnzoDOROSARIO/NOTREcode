@@ -2,11 +2,13 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Option, Schema } from 'effect'
 
 /**
- * What the thread works on long enough to wait for, as the Working row and its turn live view name it: running processes
- * the thread owns (a supervised process of the processes plugin, or one host-monitor attributes to the thread, like a
- * `vitest` child of its CLI), the CLI's background commands, its running subagents and the thread's remote test runs.
- * One row each, with the name, how long it has been running and where a press opens it. Read from the operations that
- * already own those facts; nothing here starts, stops or reads a process tree itself.
+ * What the thread works on long enough to wait for, as its turn live view names it: a test runner host-monitor
+ * attributes to the thread (a `vitest` child of its CLI), the CLI's background commands, a running subagent no turn
+ * lists, and the thread's remote test runs. One row each, with the name, how long it has been running and where a press
+ * opens it. Each running thing has one place in the thread (owner 2026-12-17): a supervised process is the processes
+ * plugin's card above the composer, a turn's subagents are the delegation plugin's list under that turn, and the
+ * harness CLI running the thread is the turn itself, never something it waits on. Read from the operations that already
+ * own those facts; nothing here starts, stops or reads a process tree itself.
  */
 
 const ProcessRow = Schema.Struct({
@@ -66,7 +68,7 @@ const WorkOpen = Schema.Union([
 
 const WorkItem = Schema.Struct({
   id: Schema.String,
-  kind: Schema.Literals(['process', 'command', 'subagent', 'test', 'run']),
+  kind: Schema.Literals(['command', 'subagent', 'test', 'run']),
   name: Schema.String,
   detail: Schema.String,
   startedAt: Schema.Number,
@@ -86,8 +88,6 @@ interface Input {
   readonly runId: string
   readonly since: number
   readonly now: number
-  /** `live` is the timeline's turn live view, where the delegation plugin already lists the running turn's subagents. */
-  readonly surface: 'composer' | 'live'
   readonly processes: ReadonlyArray<Process>
   readonly hostProcesses: ReadonlyArray<HostRow>
   readonly subagents: ReadonlyArray<Subagent>
@@ -114,19 +114,8 @@ const of = (input: Input): ReadonlyArray<Item> => {
   const running = input.processes.filter(row => row.status === 'running' && !row.terminal)
   for (const row of running) if (row.pid !== null) runningByPid.set(row.pid, row)
 
-  for (const row of running)
-    items.push({
-      id: `process:${row.name}`,
-      kind: 'process',
-      name: row.name,
-      detail: oneLine(row.command, 200),
-      startedAt: row.startedAt,
-      open: { _tag: 'Panel', kind: 'processes', params: { process: row.name } },
-    })
-
-  // Host processes host-monitor attributes to this thread: a test runner a CLI spawned (`vitest`), a harness CLI, a
-  // child of one of those. Grouped by owner, since one runner forks several workers. Supervised processes are already
-  // in the list above from the supervisor's own records, which carry their start time.
+  // Test runners host-monitor attributes to this thread (a `vitest` a CLI spawned), grouped by owner, since one runner
+  // forks several workers. A supervised process is the processes plugin's card, so one it runs is skipped here.
   const parentOf = new Map(input.hostProcesses.map(row => [row.pid, row.ppid] as const))
   const startedOf = (row: HostRow): number => {
     let pid = row.ppid
@@ -142,9 +131,7 @@ const of = (input: Input): ReadonlyArray<Item> => {
   const groups = new Map<string, { readonly kind: string; readonly label: string; readonly rows: Array<HostRow> }>()
   for (const row of input.hostProcesses) {
     const owner = row.owner
-    if (owner === null || owner.thread !== input.threadId) continue
-    if (owner.kind === 'supervised' || owner.kind === 'server' || owner.kind === 'supervisor') continue
-    if (owner.kind === 'worker' || owner.kind === 'notre' || owner.kind === 'child') continue
+    if (owner === null || owner.thread !== input.threadId || owner.kind !== 'test') continue
     if (knownPids.has(row.pid)) continue
     const key = `${owner.kind}:${owner.label}`
     const found = groups.get(key)
@@ -152,12 +139,12 @@ const of = (input: Input): ReadonlyArray<Item> => {
     else found.rows.push(row)
   }
   for (const group of groups.values()) {
-    if (group.kind === 'test' && running.some(row => row.name.toLowerCase() === group.label.toLowerCase())) continue
+    if (running.some(row => row.name.toLowerCase() === group.label.toLowerCase())) continue
     const first = group.rows[0]
     if (first === undefined) continue
     items.push({
       id: `host:${group.kind}:${group.label}`,
-      kind: group.kind === 'test' ? 'test' : 'process',
+      kind: 'test',
       name: group.label,
       detail: oneLine(first.command, 200),
       startedAt: Math.min(...group.rows.map(startedOf)),
@@ -179,7 +166,9 @@ const of = (input: Input): ReadonlyArray<Item> => {
 
   for (const row of input.subagents) {
     if (row.state !== 'running') continue
-    if (input.surface === 'live' && input.runId !== '' && row.turnRunId === input.runId) continue
+    // A turn's subagents are its own list (under it while it runs, in its footer after): a thread mirroring a CLI
+    // subagent runs no turn (`runId` ''), so its children are named here.
+    if (input.runId !== '' && row.turnRunId !== undefined) continue
     const open: Open =
       row.threadId !== null
         ? { _tag: 'Panel', kind: 'thread', params: { threadId: row.threadId } }

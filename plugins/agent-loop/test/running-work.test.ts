@@ -9,7 +9,6 @@ const input = {
   runId,
   since: 2_000,
   now: 66_000,
-  surface: 'live' as const,
   processes: [
     { name: 'web', command: 'pnpm dev', status: 'running', startedAt: 1_000, terminal: false, pid: 100 },
     { name: 'done', command: 'true', status: 'exited', startedAt: 900, terminal: false, pid: 101 },
@@ -70,24 +69,15 @@ const input = {
 }
 
 describe('what a thread waits on', () => {
-  it('names the processes it owns, the CLI work, its subagents and remote test runs, each with a start and a place to open', () => {
+  it('names its test runners, the CLI work and remote test runs, each with a start and a place to open', () => {
     const items = RunningWork.of(input)
     assert.deepStrictEqual(
       items.map(item => [item.id, item.kind, item.name, item.startedAt]),
       [
         ['host:test:vitest', 'test', 'vitest', 1_000],
-        ['process:web', 'process', 'web', 1_000],
-        ['host:harness:claude', 'process', 'claude', 2_000],
         ['job:job-1', 'command', 'watch', 3_000],
         ['run:tests-1', 'run', 'Tests', 5_000],
       ],
-    )
-    assert.deepInclude(
-      items.find(item => item.id === 'process:web'),
-      {
-        detail: 'pnpm dev',
-        open: { _tag: 'Panel', kind: 'processes', params: { process: 'web' } },
-      },
     )
     assert.deepInclude(
       items.find(item => item.id === 'host:test:vitest'),
@@ -108,54 +98,52 @@ describe('what a thread waits on', () => {
     )
   })
 
-  it('under a running turn, leaves the turn’s subagents to its subagent list; in the composer card and a mirrored thread lists them', () => {
-    const live = RunningWork.of(input)
-    assert.notInclude(
-      live.map(item => item.id),
-      'subagent:r1',
-    )
-    const composer = RunningWork.of({ ...input, surface: 'composer' })
+  // Owner 2026-12-17: one place per running thing. The processes plugin's card names a supervised process, the turn's
+  // subagent list its subagents, and the harness CLI is the turn itself ("claude-code 2m01s ↗" opened the Host panel).
+  it('leaves supervised processes, the harness CLI and any turn’s subagents to their own places', () => {
+    const ids = RunningWork.of(input).map(item => item.id)
+    assert.notInclude(ids, 'process:web')
+    assert.notInclude(ids, 'host:harness:claude')
+    const otherTurn = RunningWork.of({ ...input, subagents: input.subagents.map(row => ({ ...row, turnRunId: 'run-0' })) })
+    assert.isFalse(otherTurn.some(item => item.kind === 'subagent'))
+  })
+
+  it('a thread mirroring a CLI subagent runs no turn, so its running children are named here', () => {
+    const mirrored = RunningWork.of({ ...input, runId: '' })
     assert.includeMembers(
-      composer.map(item => item.id),
+      mirrored.map(item => item.id),
       ['subagent:r1', 'subagent:r2'],
     )
     assert.deepInclude(
-      composer.find(item => item.id === 'subagent:r1'),
+      mirrored.find(item => item.id === 'subagent:r1'),
       {
         detail: 'Bash vitest',
         open: { _tag: 'Panel', kind: 'thread', params: { threadId: 'child-1' } },
       },
     )
     assert.deepInclude(
-      composer.find(item => item.id === 'subagent:r2'),
+      mirrored.find(item => item.id === 'subagent:r2'),
       {
         open: { _tag: 'Command', command: 'timeline.tool.reveal', input: { callId: 'call-2' } },
       },
     )
-    const mirrored = RunningWork.of({ ...input, runId: '', surface: 'live' })
-    assert.includeMembers(
-      mirrored.map(item => item.id),
-      ['subagent:r1', 'subagent:r2'],
-    )
   })
 
-  it('drops a host test runner the supervisor already lists, and a test runner a thread’s own process already names', () => {
+  it('drops a host test runner a thread’s own process already names', () => {
     const supervised = RunningWork.of({
       ...input,
       processes: [{ name: 'vitest', command: 'pnpm exec vitest', status: 'running', startedAt: 1_000, terminal: false, pid: 100 }],
     })
-    assert.deepStrictEqual(
-      supervised.filter(item => item.kind === 'process' || item.kind === 'test').map(item => item.id),
-      ['process:vitest', 'host:harness:claude'],
-    )
+    assert.isFalse(supervised.some(item => item.kind === 'test'))
   })
 
   it('counts each running thing in whole seconds from its own start, and falls back to the thread’s working start for a CLI child', () => {
-    const items = RunningWork.of({ ...input, hostProcesses: [input.hostProcesses[3]!] })
-    const claude = items.find(item => item.id === 'host:harness:claude')
-    assert.isDefined(claude)
-    if (claude === undefined) return
-    assert.strictEqual(RunningWork.elapsed(claude, 66_000), '1m 04s')
-    assert.strictEqual(RunningWork.elapsed(claude, 2_500), '0s')
+    const orphan = { pid: 600, ppid: 1, name: 'vitest', command: 'vitest', owner: { kind: 'test', label: 'vitest', thread: threadId } }
+    const items = RunningWork.of({ ...input, hostProcesses: [orphan] })
+    const vitest = items.find(item => item.id === 'host:test:vitest')
+    assert.isDefined(vitest)
+    if (vitest === undefined) return
+    assert.strictEqual(RunningWork.elapsed(vitest, 66_000), '1m 04s')
+    assert.strictEqual(RunningWork.elapsed(vitest, 2_500), '0s')
   })
 })

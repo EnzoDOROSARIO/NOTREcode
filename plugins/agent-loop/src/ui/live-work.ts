@@ -22,12 +22,12 @@ import { RunningWork } from './running-work.ts'
  * Stop already say the turn runs.
  *
  * The same island draws the turn's live view (`timeline.turn.live`): under the thread's Working row (or a thread
- * mirroring a CLI subagent, which runs no turn of its own), the long-running things it waits on — processes the thread
- * owns, a host-attributed test runner or harness, background commands, running subagents and remote test runs — each
- * named with its clock and opening its own place (Processes, Host, the subagent's thread or call, Runs). The same rows
- * sit inside the composer's Working card while a turn runs. Every fact is an operation's answer (`processes.list`,
- * `host.processes`, `delegation.threadSubagents`, `delegation.threadBackgroundJobs`, `runs.list`), read on mount and
- * every 2 s while the row works.
+ * mirroring a CLI subagent, which runs no turn of its own), the long-running things it waits on that have no place of
+ * their own — a host-attributed test runner, background commands, a subagent no turn lists and remote test runs — each
+ * named with its clock and opening its own place (Host, the call, the subagent's thread, Runs). That live view is the
+ * one place they show (owner 2026-12-17): the composer's Working card keeps to the turn's current step. Every fact is
+ * an operation's answer (`processes.list`, `host.processes`, `delegation.threadSubagents`,
+ * `delegation.threadBackgroundJobs`, `runs.list`), read on mount and every 2 s while the row works.
  */
 
 const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
@@ -186,7 +186,6 @@ interface WorkRead {
   readonly threadId: string
   readonly runId: string
   readonly since: number
-  readonly surface: 'composer' | 'live'
 }
 
 /** One thread's running things from the operations that own them; a plugin that is off answers nothing, never an error. */
@@ -217,7 +216,6 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
       runId: input.runId,
       since: input.since,
       now,
-      surface: input.surface,
       processes,
       hostProcesses: host,
       subagents,
@@ -228,14 +226,9 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
   }
 })
 
-const workWatch = ([threadId, runId, since, mode]: readonly [string, string, string, string]) => {
+const workWatch = ([threadId, runId, since]: readonly [string, string, string]) => {
   const parsed = Number(since)
-  const input: WorkRead = {
-    threadId,
-    runId,
-    since: Number.isFinite(parsed) ? parsed : 0,
-    surface: mode === 'live' ? 'live' : 'composer',
-  }
+  const input: WorkRead = { threadId, runId, since: Number.isFinite(parsed) ? parsed : 0 }
   return Stream.unwrap(
     KernelClient.use(client => {
       const load = readWork(client, input).pipe(Effect.map(({ items, now }) => LiveWorkMessage.WorkLoaded({ items, now })))
@@ -276,7 +269,6 @@ const workStyles = {
   inline: css.class({
     '&::before': { content: '"·"', marginRight: 0.5, color: 'fg-subtle' },
   }),
-  line: css.class({ display: 'flex', flexWrap: 'wrap', minWidth: 0, paddingLeft: 5, paddingRight: 1, paddingBottom: 0.75 }),
   item: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -294,10 +286,9 @@ const workStyles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _active: { backgroundColor: 'bg-active' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    '&[data-work-kind="process"] [data-part="work-name"], &[data-work-kind="command"] [data-part="work-name"], &[data-work-kind="test"] [data-part="work-name"]':
-      {
-        fontFamily: 'mono',
-      },
+    '&[data-work-kind="command"] [data-part="work-name"], &[data-work-kind="test"] [data-part="work-name"]': {
+      fontFamily: 'mono',
+    },
     touch: { minHeight: '44px' },
     phone: { minHeight: '44px' },
   }),
@@ -338,9 +329,9 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       running && composer ? Subscription.make('turn', [$.model.runId] as const, readTurn) : false,
       running && composer ? Subscription.make('journal', [$.model.runId] as const, readJournal) : false,
       running || !composer ? Subscription.make('tick', ticks) : false,
-      $.model.threadId === '' || (composer && !running)
+      $.model.threadId === '' || composer
         ? false
-        : Subscription.make('work', [$.model.threadId, $.model.runId, String($.model.workingSince), $.model.mode] as const, workWatch),
+        : Subscription.make('work', [$.model.threadId, $.model.runId, String($.model.workingSince)] as const, workWatch),
     ]
   },
   update: {
@@ -387,7 +378,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
     PressedCommand: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
   },
   view: (h, model) => {
-    if (model.mode === 'live') return workRow(h, model, true)
+    if (model.mode === 'live') return workRow(h, model)
     const turn = model.turn.runId === model.runId ? model.turn : undefined
     // A card with no tool call yet holds only its word: the composer's own seat says the turn runs.
     return h.div.attr('data-part', 'live-work').children(model.runId !== '' && (turn?.steps.length ?? 0) > 0 && workingView(h, model))
@@ -398,10 +389,10 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
  * The long-running things the thread waits on, one button each: a still accent dot with its sweeping name (the running
  * mark, no spinner), its whole-second clock, and the arrow to what a press opens. Nothing when none runs.
  */
-const workRow = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel, inline: boolean) => {
+const workRow = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) => {
   if (model.work.length === 0) return h.span.attr('data-part', 'turn-work').attr('hidden', '')
   return h.span
-    .class(inline ? classes(workStyles.row, workStyles.inline) : workStyles.row)
+    .class(classes(workStyles.row, workStyles.inline))
     .attr('data-part', 'turn-work')
     .children(
       ...model.work.map(item =>
@@ -471,12 +462,6 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .on('click', LiveWorkMessage.PressedRuns())
           .children(h.span.class(stackRow.openWords).children('Open in Runs'), h.span.class(stackIcons.external).attr('aria-hidden', 'true')),
       ),
-      model.work.length > 0 &&
-        h.div
-          .key('working-work')
-          .class(workStyles.line)
-          .attr('data-part', 'working-work')
-          .children(workRow(h, model, false)),
       model.working &&
         h.ol
           .class(working.steps)
