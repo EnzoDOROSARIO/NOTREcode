@@ -108,7 +108,15 @@ const defaultOff: OffMode = 'hide'
 
 const Message = UiSchema.TaggedEnum({
   /** `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). */
-  Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs, edits: Schema.Number, bar: Schema.optionalKey(BarMode), off: Schema.optionalKey(OffMode) },
+  Loaded: {
+    chips: Schema.Array(Chip),
+    now: Schema.Number,
+    thread: Schema.String,
+    prefs: Prefs,
+    edits: Schema.Number,
+    bar: Schema.optionalKey(BarMode),
+    off: Schema.optionalKey(OffMode),
+  },
   Failed: {},
   Refreshed: {},
   /** A minute passed: the stale readings are re-read (`accounts.refresh` spends nothing on fresh ones). */
@@ -157,6 +165,12 @@ const Message = UiSchema.TaggedEnum({
   ClosedAddAccount: { added: Schema.String },
 })
 
+/** The thread's last route named the account, and the account is still on: one turned off since takes none of its next turns. */
+export const inUseBy = (input: {
+  readonly account: { readonly id: string; readonly enabled: boolean }
+  readonly routed: ReadonlyArray<{ readonly account: string }>
+}) => input.account.enabled && input.routed.some(entry => entry.account === input.account.id)
+
 /**
  * The chips from one read of the accounts: `accounts.list` (the recorded readings, nothing spent) or `accounts.refresh`
  * (the same views once every stale account was re-read through its CLI; no tokens spent), with the working counts, the
@@ -203,7 +217,7 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
           signedOut: view.auth?.state === 'unauthenticated',
           reason: view.quota?.reason ?? null,
           checkedAt: view.quota?.checkedAt ?? null,
-          inUse: routed.accounts.some(entry => entry.account === view.account.id),
+          inUse: inUseBy({ account: view.account, routed: routed.accounts }),
           chosen: routed.accounts.some(entry => entry.account === view.account.id && entry.pinned),
           plan: view.quota?.plan ?? view.auth?.plan ?? null,
           rules: [],
@@ -1200,7 +1214,9 @@ export const AccountStatusNoDeps = StatusDef.make({
     // writes, and the two settings the bar draws from.
     Subscription.make(
       'changes',
-      changeSignals({ watch: [accountsWatch.id], settings: key => key === prefsKey || key === barKey || key === offKey }).pipe(Stream.map(() => Message.Refreshed())),
+      changeSignals({ watch: [accountsWatch.id], settings: key => key === prefsKey || key === barKey || key === offKey }).pipe(
+        Stream.map(() => Message.Refreshed()),
+      ),
     ),
   ],
   view: (h, model) => {

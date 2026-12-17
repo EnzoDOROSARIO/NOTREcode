@@ -14,6 +14,7 @@ import {
   ResizeCards,
   SavePrefs,
   SetEnabled,
+  inUseBy,
   type QuotaChip,
 } from '../src/ui/status.ts'
 
@@ -109,6 +110,14 @@ const mounted = () =>
   )
 
 describe('the status bar account chips', () => {
+  // Owner 2026-12-17: a turned-off account's card read "In use by this thread · Updated 13h ago"; refresh skips it.
+  it('an account the thread last routed to reads in use only while it is on', () => {
+    const routed = [{ account: 'claude-r' }]
+    assert.isTrue(inUseBy({ account: { id: 'claude-r', enabled: true }, routed }))
+    assert.isFalse(inUseBy({ account: { id: 'claude-r', enabled: false }, routed }))
+    assert.isFalse(inUseBy({ account: { id: 'claude-w', enabled: true }, routed }))
+  })
+
   // Owner 2026-12-11: DSH's usage popover is resizable from its corner; ours had one fixed size.
   it.effect('scene: the cards keep the size their corner grip was dragged or nudged to, saved with the chip preferences', () =>
     Effect.gen(function* () {
