@@ -1,3 +1,4 @@
+import { deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { ExternalAgentFailure, ExternalProcessResult } from '@notrecode/agent-runtime-contracts/turn'
 import { Effect, Option, Schema } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -159,7 +160,7 @@ export class ExternalReceipt {
    */
   static lostDispatch(intent: ExternalTurnIntent): ExternalAgentFailure {
     return new ExternalAgentFailure({
-      message: `delivery uncertain: this ${intent.agent} turn was dispatched (intent ${intent.nonce}) and its outcome was never journaled, so a CLI may already have run: this turn starts nothing`,
+      message: `${deliveryUncertain}: this ${intent.agent} turn was dispatched (intent ${intent.nonce}) and its outcome was never journaled, so a CLI may already have run: this turn starts nothing`,
       hint: freshTurnHint(intent),
     })
   }

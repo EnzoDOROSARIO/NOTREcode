@@ -1,4 +1,5 @@
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
@@ -489,7 +490,7 @@ export const runExternalProcess = <E>(
               if (replay) return
               const cut = () =>
                 new ExternalAgentFailure({
-                  message: `delivery uncertain: the ${request.binary} that asked about ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
+                  message: `${deliveryUncertain}: the ${request.binary} that asked about ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
                   hint:
                     request.freshTurnHint ??
                     'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
@@ -650,7 +651,7 @@ export const runExternalProcess = <E>(
         Effect.gen(function* () {
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
           for (const line of spool.lines) yield* keptLine({ ...line, replay: line.seq <= spool.acked })
-          if (spool.exit === null) return { exitCode: null, signal: 'delivery uncertain: the keeper ended before its CLI did, so the turn may be cut short' }
+          if (spool.exit === null) return { exitCode: null, signal: `${deliveryUncertain}: the keeper ended before its CLI did, so the turn may be cut short` }
           yield* Ref.update(stderr, lines => [...lines, ...(spool.exit?.stderr ?? '').split('\n').filter(each => each !== '')].slice(-stderrLines))
 
           return { exitCode: spool.exit.exitCode, signal: spool.exit.signal }
@@ -683,7 +684,7 @@ export const runExternalProcess = <E>(
           const warm = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
           // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
           if (wake !== undefined && Option.isNone(warm))
-            return { exitCode: null, signal: 'delivery uncertain: the warm session ended before its background work reported' }
+            return { exitCode: null, signal: `${deliveryUncertain}: the warm session ended before its background work reported` }
           /** The keeper line this turn read last: where a background task's late output starts. */
           let lastSeq = wake?.after ?? session?.resume?.after ?? 0
           const resume = session?.resume
@@ -700,7 +701,7 @@ export const runExternalProcess = <E>(
               answeredAll = yield* tracker.observe(line.text)
               if (answeredAll) break
             }
-            if (!answeredAll) return { exitCode: null, signal: 'delivery uncertain: the warm session and its keeper ended before this turn was answered' }
+            if (!answeredAll) return { exitCode: null, signal: `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered` }
             // The session is gone: its spool served the one turn it was answering.
             yield* KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
             return { exitCode: 0, signal: null }

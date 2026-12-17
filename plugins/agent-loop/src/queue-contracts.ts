@@ -55,7 +55,7 @@ export const agentQueueAdd = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, or `failed` with the reason). Runs only when the user asked.',
+    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or fails because the process running it was lost (`delivery uncertain`). It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, or `failed` with the reason). Runs only when the user asked.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id whose queue takes the message.' }),
     text: Schema.String.annotate({ description: 'The message text to queue.' }),
