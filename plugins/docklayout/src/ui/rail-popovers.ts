@@ -483,7 +483,8 @@ const addContents = <M, R>(
       }),
     )
   }
-  // The views hidden from this rail come first, each one click from coming back (owner round 33 item 9).
+  // A view removed from this rail is addable again, listed first with the others (owner 2026-12-17): adding it shows the
+  // same panel again, with its state, instead of opening a second one.
   const titled = (panel: Panel) => query === '' || inputs.titleOf(panel).toLowerCase().includes(query)
   const hidden = Rail.hiddenOf(Layouts.docksOf(model.layout)[options.side])
     .flatMap(id => model.layout.panels[id] ?? [])
@@ -496,15 +497,15 @@ const addContents = <M, R>(
         .flatMap(entry => (entry._tag === 'Panel' ? [entry.panel] : entry.members))
         .filter(titled)
   const showHidden = (panel: Panel) => wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: false } }))
-  const checkRow = (panel: Panel, checked: boolean) =>
+  const checkRow = (panel: Panel) =>
     h.button
-      .key(`${checked ? 'on' : 'hidden'}-${panel.id}`)
+      .key(`on-${panel.id}`)
       .attr('type', 'button')
       .attr('role', 'menuitemcheckbox')
-      .attr('aria-checked', String(checked))
+      .attr('aria-checked', 'true')
       .class(inputs.classes.menuItem)
-      .attr(checked ? 'data-wb-rail-check' : 'data-wb-rail-hidden-row', panel.id)
-      .on('click', wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: checked } })))
+      .attr('data-wb-rail-check', panel.id)
+      .on('click', wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: true } })))
       .children(
         h.span
           .class(styles.toneIcon, viewToneOf(kindPluginOf(inputs, panel.kind)).tint)
@@ -513,6 +514,16 @@ const addContents = <M, R>(
         h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
         h.span.class(styles.check).attr('aria-hidden', 'true'),
       )
+  const addable = [
+    ...hidden.map(panel => ({
+      key: `hidden-${panel.id}`,
+      kind: panel.kind,
+      plugin: kindPluginOf(inputs, panel.kind),
+      title: inputs.titleOf(panel),
+      message: showHidden(panel),
+    })),
+    ...kinds.map(kind => ({ key: kind.id, kind: kind.id, plugin: kind.plugin ?? kind.id, title: kind.title, message: openKind(kind) })),
+  ]
   const dockGroup = Layouts.docksOf(model.layout)[options.side].group
   const shown = dockGroup === null ? undefined : model.layout.groups[dockGroup]?.active
   return [
@@ -526,10 +537,7 @@ const addContents = <M, R>(
       .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
       .on('keydown', key => {
         if (key.key !== 'Enter') return undefined
-        const [firstHidden] = hidden
-        if (firstHidden !== undefined) return showHidden(firstHidden)
-        const first = kinds[0]
-        return first === undefined ? undefined : openKind(first)
+        return addable[0]?.message
       }),
     h.div
       .attr('role', 'menu')
@@ -538,30 +546,26 @@ const addContents = <M, R>(
       .children(
         (onRail || strip.length > 0) && h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('On the rail'),
         ...railRows(inputs, rail),
-        ...strip.map(panel => checkRow(panel, true)),
-        hidden.length !== 0 && h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Hidden'),
-        ...hidden.map(panel => checkRow(panel, false)),
-        (onRail || strip.length > 0 || hidden.length > 0) &&
-          kinds.length > 0 &&
-          h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Add to the rail'),
-        kinds.length === 0
-          ? onRail || strip.length > 0 || hidden.length > 0
+        ...strip.map(checkRow),
+        (onRail || strip.length > 0) && addable.length > 0 && h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Add to the rail'),
+        addable.length === 0
+          ? onRail || strip.length > 0
             ? null
             : h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)
-          : kinds.map(kind =>
+          : addable.map(row =>
               h.button
-                .key(kind.id)
+                .key(row.key)
                 .attr('type', 'button')
                 .attr('role', 'menuitem')
                 .class(inputs.classes.menuItem)
-                .attr('data-wb-rail-add-kind', kind.id)
-                .on('click', openKind(kind))
+                .attr('data-wb-rail-add-kind', row.kind)
+                .on('click', row.message)
                 .children(
                   h.span
-                    .class(styles.toneIcon, viewToneOf(kind.plugin ?? kind.id).tint)
+                    .class(styles.toneIcon, viewToneOf(row.plugin).tint)
                     .attr('aria-hidden', 'true')
-                    .children(h.span.class(inputs.iconOf(kind.id))),
-                  h.span.class(inputs.classes.grow).children(kind.title),
+                    .children(h.span.class(inputs.iconOf(row.kind))),
+                  h.span.class(inputs.classes.grow).children(row.title),
                 ),
             ),
       ),

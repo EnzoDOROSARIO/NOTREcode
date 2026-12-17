@@ -15,8 +15,8 @@ import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
  * Owner round 33 item 9: a right click on a sidebar's chrome never shows the browser's menu. On its header it opens the
  * sidebar's own menu, whose Hide folds the sidebar (JetBrains' tool-window Hide; a rail icon's own menu still hides that
  * view from the rail); on
- * the rail's free space or its + it opens the rail's list, which names the hidden views first, each one click from
- * coming back (VS Code's activity-bar checklist, JetBrains' More tool windows).
+ * the rail's free space or its + it opens the rail's list: the views on the strip checked, and a view removed from it
+ * listed again under Add to the rail, one click from coming back (VS Code's activity-bar checklist).
  */
 
 const railed = () => {
@@ -48,39 +48,46 @@ const scene = Effect.gen(function* () {
 })
 
 describe('rail and sidebar right click', () => {
-  it.effect("a right click on the rail's free space opens its list, which brings a hidden view back in one click", () =>
+  it.effect("a right click on the rail's free space opens its list, whose Add to the rail brings a removed view back in one click", () =>
     Effect.gen(function* () {
       const { s, notes } = yield* scene
       s.fire(Locator.attr('data-wb-rail', 'left'), 'contextmenu')
         .expect(Locator.attr('data-wb-rail-add', 'left'))
         .toHaveAttribute('aria-expanded', 'true')
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
-        .expect(Locator.attr('data-wb-rail-hidden-row', notes))
+        .expect(Locator.attr('data-wb-rail-add-kind', 'notes'))
         .toHaveAccessibleName('Notes')
-        .click(Locator.attr('data-wb-rail-hidden-row', notes))
+        .click(Locator.attr('data-wb-rail-add-kind', 'notes'))
         .expect(Locator.attr('data-wb-rail-item', notes))
         .toExist()
+        .expect(Locator.attr('data-wb-rail-add-kind', 'notes'))
+        .toBeAbsent()
     }),
   )
 
   /**
    * The lead's review: the strip's right click is a checklist of every tool (VS Code's activity-bar menu): the views on
-   * the rail checked, the hidden ones not, each a switch; unchecking one removes it from the strip.
+   * the rail checked; unchecking one removes it from the strip and lists it under Add to the rail, never in a Hidden
+   * section of its own (owner 2026-12-17).
    */
-  it.effect('the list is a checklist: a view on the strip is checked and unchecking it removes it from the strip', () =>
+  it.effect('the list is a checklist: unchecking a view on the strip makes it addable again', () =>
     Effect.gen(function* () {
-      const { s, notes, counter } = yield* scene
+      const { s, counter } = yield* scene
       s.fire(Locator.attr('data-wb-rail', 'left'), 'contextmenu')
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .expect(Locator.attr('data-wb-rail-check', counter))
         .toHaveAttribute('aria-checked', 'true')
         .expect(Locator.attr('data-wb-rail-check', counter))
         .toHaveAttribute('role', 'menuitemcheckbox')
-        .expect(Locator.attr('data-wb-rail-hidden-row', notes))
-        .toHaveAttribute('aria-checked', 'false')
+        .expect(Locator.attr('data-wb-rail-add-kind', 'notes'))
+        .toHaveAttribute('role', 'menuitem')
         .click(Locator.attr('data-wb-rail-check', counter))
         .expect(Locator.attr('data-wb-rail-item', counter))
         .toBeAbsent()
+        .expect(Locator.attr('data-wb-rail-check', counter))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-rail-add-kind', 'counter'))
+        .toHaveAccessibleName('Counter')
     }),
   )
 
@@ -92,7 +99,7 @@ describe('rail and sidebar right click', () => {
         .toHaveAttribute('aria-expanded', 'true')
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .expect(Locator.attr('role', 'menuitemcheckbox'))
-        .toHaveCount(2)
+        .toHaveCount(1)
     }),
   )
 
