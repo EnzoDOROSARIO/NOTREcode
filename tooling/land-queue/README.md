@@ -86,7 +86,8 @@ verdict or sat in its own wait.
    and only what moved is sharded (2026-12-08: 270 of 286 gates had 0 cache hits before this).
 7. **Probes are cached.** Each candidate's probe result (can land, or why not) is kept in `$LANDQ_DIR/probe/` for
    `LANDQ_PROBE_TTL` seconds (600), so a batch does not re-ssh every host. A batch that fails on its lander forgets that
-   host at once, and an expired entry is reprobed; `landq.sh landers` prints the current answers.
+   host at once, and an expired entry is reprobed; `landq.sh landers` prints the current answers. A batch whose ssh died
+   marks its lander down for `LANDQ_DOWN_TTL` seconds (300); then the mark is cleared and the probe decides.
 8. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
    Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
@@ -200,6 +201,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_REPO`                   | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
 | `LANDQ_ORIGIN_URL`             | overrides `origin`, used once to create that repo                                              |
 | `LANDQ_PROBE_TTL`              | seconds a cached probe result is trusted, default 600                                          |
+| `LANDQ_DOWN_TTL`               | seconds a lander stays down after a batch lost its ssh, default 300                            |
 | `LANDQ_MAIN_SYSTEM_EVERY`      | seconds a `main-system/reds.txt` baseline may age before the tick runs it again, default 21600 |
 | `LANDQ_MAIN_SYSTEM_LINES`      | commits main may move past `main-system/last-sha` before the tick runs it again, default 20    |
 | `LANDQ_POST_MERGE`             | X1 post-merge mode: `shadow` (default), `revert` or `off` (`post_merge=` in landq.conf)        |

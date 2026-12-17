@@ -75,6 +75,8 @@ export interface QueueConfig {
     readonly laneTry: number
     readonly lanePoll: number
     readonly probeTtl: number
+    /** Seconds a down mark holds a lander out after a batch lost its ssh (`LANDQ_DOWN_TTL`, 300); then its probe decides. */
+    readonly downTtl: number
     readonly pushWait: number
     readonly filesTtl: number
     /** Seconds between two main-check starts from the consumer loop (`LANDQ_MAIN_CHECK_EVERY`, 300). */
@@ -409,6 +411,7 @@ export class QueueConfigRules {
         laneTry: count('LANDQ_LANE_TRY', 30),
         lanePoll: positive('LANDQ_LANE_POLL', 5),
         probeTtl: positive('LANDQ_PROBE_TTL', 600),
+        downTtl: positive('LANDQ_DOWN_TTL', 300),
         pushWait: positive('LANDQ_PUSH_WAIT', 120),
         filesTtl: positive('LANDQ_LANE_FILES_TTL', 600),
         mainCheckEvery: positive('LANDQ_MAIN_CHECK_EVERY', 300),

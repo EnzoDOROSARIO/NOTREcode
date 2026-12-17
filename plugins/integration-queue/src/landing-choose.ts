@@ -32,6 +32,18 @@ interface ChooseInput {
   readonly quiet: boolean
 }
 
+/**
+ * A down mark (`<queue>/down/<host>`: `<epoch seconds> ssh <code>`) holds a lander out only for `ttlSeconds`; past it the
+ * mark is stale and the host goes back to its probe, so one batch that lost its ssh no longer idles a lane for hours.
+ * An unreadable mark is stale: the probe decides.
+ */
+export class DownRules {
+  static holds(mark: string, nowSeconds: number, ttlSeconds: number) {
+    const since = Number(mark.trim().split(/\s+/u)[0])
+    return Number.isFinite(since) && since > 0 && nowSeconds - since < ttlSeconds
+  }
+}
+
 /** The candidate order: affinity first when it is a candidate, `local` never. */
 export class ChooseRules {
   static order(landers: ReadonlyArray<string>, affinity: Option.Option<string>) {

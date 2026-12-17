@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option } from 'effect'
-import { choosePass, ChooseRules } from '../src/landing-choose.ts'
+import { choosePass, ChooseRules, DownRules } from '../src/landing-choose.ts'
 
 /**
  * Dispatch, lander choice (integration-queue-step2 S8b): `choose_pass` without the `local` last resort, on fake checks.
@@ -72,4 +72,12 @@ describe('fleet choose', () => {
       assert.deepStrictEqual(probed, { lander: Option.none(), skips: ['emi (never-lands)', 'host-a (unreachable)'] })
     }),
   )
+
+  it('a down mark holds a lander out for its ttl only, so a batch that lost its ssh at 12:28 frees the lane after 5 minutes', () => {
+    const mark = '1797491057 ssh 255\n'
+    assert.isTrue(DownRules.holds(mark, 1797491057 + 299, 300))
+    assert.isFalse(DownRules.holds(mark, 1797491057 + 300, 300))
+    assert.isFalse(DownRules.holds(mark, 1797514695, 300), 'the m1-perso mark of 2026-12-17, six hours on')
+    assert.isFalse(DownRules.holds('garbage', 1797491057, 300))
+  })
 })

@@ -1,7 +1,7 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
-import { choosePass } from './landing-choose.ts'
+import { choosePass, DownRules } from './landing-choose.ts'
 import type { QueueConfig, QueueHost } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
 import { backgroundHook, readWithin } from './landing-detach.ts'
@@ -170,7 +170,18 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     Effect.map(read(queueFile(`probe/${host}`)), text => (text === '' ? Option.none<string>() : Option.some(text.slice(text.indexOf('|') + 1).trim())))
   const probeOk = (host: string) => Effect.map(probeVerdict(host), verdict => Option.exists(verdict, said => said === 'ok'))
   const probeBad = (host: string) => Effect.map(probeVerdict(host), verdict => Option.exists(verdict, said => said !== 'ok'))
-  const down = (host: string) => exists(queueFile(`down/${host}`))
+  /** A fresh down mark holds the lander out; a stale one is removed, and the probe re-checks the host's health. */
+  const down = Effect.fnUntraced(function* (host: string) {
+    const file = queueFile(`down/${host}`)
+    if (!(yield* exists(file))) return false
+    if (DownRules.holds(yield* read(file), yield* seconds, config.limits.downTtl)) return true
+    yield* fs.remove(file).pipe(Effect.ignore)
+    yield* log(
+      `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} lander ${host}: down mark older than ${String(config.limits.downTtl)} s cleared; its probe decides`,
+    )
+
+    return false
+  })
 
   const hosts = yield* makeLandingHosts({
     directory: queueFile('probe'),
