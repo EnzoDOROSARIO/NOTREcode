@@ -17,7 +17,8 @@ import { SubagentList } from './subagent-list.ts'
  * model and elapsed time, and its own ↗ to open it — plus the finished count from `delegation.threadSubagents`. The
  * card's header carries the running and finished counts; the body lists what runs now, or the finished count alone
  * once nothing runs. Re-read when the coordinator's thread gains a message, every 2 s while one runs (every 15 s
- * otherwise) and on a live wall-second tick while one runs.
+ * otherwise) and on a live wall-second tick while one runs. Each thread's last answer is kept for the page's life: the
+ * card mounts again with every tab switch, and draws that answer at once while it reads again (owner 2026-12-17).
  */
 
 const empty: typeof delegationThreadSubagents.output.Type = {
@@ -30,13 +31,50 @@ const empty: typeof delegationThreadSubagents.output.Type = {
 }
 
 export const SubagentsCardMessage = UiSchema.TaggedEnum({
-  Loaded: { rows: Schema.Array(ThreadSubagent), finished: Schema.Number, now: Schema.Number },
+  Loaded: { threadId: Schema.String, rows: Schema.Array(ThreadSubagent), finished: Schema.Number, now: Schema.Number },
+  /** The thread's answer this page kept from an earlier mount, drawn until the read answers. */
+  Recalled: { threadId: Schema.String, rows: Schema.Array(ThreadSubagent), finished: Schema.Number, now: Schema.Number },
+  /** Nothing kept for the thread yet. */
+  Missed: { threadId: Schema.String },
   Failed: { message: Schema.String },
   Refresh: {},
   Ticked: { now: Schema.Number },
   OpenedThread: { threadId: Schema.String },
   RevealedCall: { callId: Schema.String },
 })
+
+/** The threads whose last answer this page keeps: the ones a person switches between. */
+const keptThreads = 32
+
+interface Kept {
+  readonly rows: ReadonlyArray<ThreadSubagent>
+  readonly finished: number
+  readonly now: number
+}
+
+const keptByThread = new Map<string, Kept>()
+
+const keep = (threadId: string, kept: Kept) => {
+  keptByThread.delete(threadId)
+  keptByThread.set(threadId, kept)
+  const oldest = keptByThread.keys().next()
+  if (keptByThread.size > keptThreads && oldest.done !== true) keptByThread.delete(oldest.value)
+}
+
+export class RecallCard extends Command.Service<RecallCard>()('subagents-card/Recall', { args: {}, success: SubagentsCardMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+      const threadId = params.threadId ?? ''
+
+      return () =>
+        Effect.sync(() => {
+          const kept = keptByThread.get(threadId)
+          return kept === undefined ? SubagentsCardMessage.Missed({ threadId }) : SubagentsCardMessage.Recalled({ threadId, ...kept, rows: [...kept.rows] })
+        })
+    }),
+  )
+}
 
 export class LoadCard extends Command.Service<LoadCard>()('subagents-card/Load', { args: {}, success: SubagentsCardMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -47,12 +85,13 @@ export class LoadCard extends Command.Service<LoadCard>()('subagents-card/Load',
 
       return () =>
         threadId === ''
-          ? Effect.succeed(SubagentsCardMessage.Loaded({ rows: [], finished: 0, now: 0 }))
+          ? Effect.succeed(SubagentsCardMessage.Loaded({ threadId, rows: [], finished: 0, now: 0 }))
           : Effect.gen(function* () {
               const now = yield* Clock.currentTimeMillis
               const answer = yield* client.invoke(delegationThreadSubagents, { threadId }).pipe(Effect.orElseSucceed(() => empty))
+              keep(threadId, { rows: answer.rows, finished: answer.finished, now })
 
-              return SubagentsCardMessage.Loaded({ rows: answer.rows, finished: answer.finished, now })
+              return SubagentsCardMessage.Loaded({ threadId, rows: answer.rows, finished: answer.finished, now })
             }).pipe(
               Effect.match({
                 onSuccess: value => value,
@@ -84,14 +123,18 @@ const Model = Schema.Struct({
   finished: Schema.Number,
   now: Schema.Number,
   error: Schema.String,
+  /** A read answered on this mount: a kept answer recalled after it is older and changes nothing. */
+  read: Schema.Boolean,
 })
 
 const Def = Html.component({ name: 'SubagentsCard', model: Model, message: SubagentsCardMessage, events: IslandEvents })
 
 export const SubagentsCardNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', rows: [], finished: 0, now: 0, error: '' }).run(LoadCard.make()),
+  init: $ => $.set({ threadId: '', rows: [], finished: 0, now: 0, error: '', read: false }).run(RecallCard.make(), LoadCard.make()),
   update: {
-    Loaded: ($, { rows, finished, now }) => $.evolve({ rows: [...rows], finished, now, error: '' }),
+    Loaded: ($, { threadId, rows, finished, now }) => $.evolve({ threadId, rows: [...rows], finished, now, error: '', read: true }),
+    Recalled: ($, { threadId, rows, finished, now }) => ($.model.read ? $ : $.evolve({ threadId, rows: [...rows], finished, now })),
+    Missed: ($, { threadId }) => ($.model.read ? $ : $.evolve({ threadId })),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Refresh: $ => $.run(LoadCard.make()),
     Ticked: ($, { now }) => $.evolve({ now }),
@@ -133,6 +176,6 @@ export const SubagentsCardNoDeps = Def.make({
 })
 
 /** Subagents card on Effect UI: its read takes this instance's thread (`local`). */
-export const SubagentsCard = SubagentsCardNoDeps.pipe(Component.provide([LoadCard.layer], { local: true }))
+export const SubagentsCard = SubagentsCardNoDeps.pipe(Component.provide([LoadCard.layer, RecallCard.layer], { local: true }))
 
 export default { component: SubagentsCard, events: IslandEvents } satisfies IslandModule

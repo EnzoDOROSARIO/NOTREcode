@@ -5,7 +5,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { ThreadSubagent } from '../src/contracts.ts'
 import { subagentsCardBody } from '../src/ui-metadata.ts'
-import subagentsCardIsland, { LoadCard, SubagentsCard, SubagentsCardMessage, SubagentsCardNoDeps } from '../src/ui/subagents-card.ts'
+import subagentsCardIsland, { LoadCard, RecallCard, SubagentsCard, SubagentsCardMessage, SubagentsCardNoDeps } from '../src/ui/subagents-card.ts'
 
 /**
  * The Subagents card's body in the right context column (owner 2026-12-16): the same compact rows the composer's
@@ -44,12 +44,30 @@ const row = (id: string, over: Partial<ThreadSubagent> = {}): ThreadSubagent => 
 const loaded = (rows: ReadonlyArray<ThreadSubagent>, finished: number, now = 10_000) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(SubagentsCardNoDeps, {})
-    s.expectHas(LoadCard.make()).resolve(LoadCard, SubagentsCardMessage.Loaded({ rows: [...rows], finished, now }))
+    s.expectHas(RecallCard.make()).resolve(RecallCard, SubagentsCardMessage.Missed({ threadId: 'parent' }))
+    s.expectHas(LoadCard.make()).resolve(LoadCard, SubagentsCardMessage.Loaded({ threadId: 'parent', rows: [...rows], finished, now }))
 
     return s
   })
 
 describe('the Subagents card body', () => {
+  // Owner 2026-12-17: the card mounts again with every tab switch; it drew nothing until its read answered.
+  it.effect('draws the answer it kept for the thread at once, and a read that answers first is never overwritten by it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SubagentsCardNoDeps, {})
+      s.expectHas(RecallCard.make()).resolve(RecallCard, SubagentsCardMessage.Recalled({ threadId: 'parent', rows: [row('a')], finished: 2, now: 10_000 }))
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(1)
+      s.expectHas(LoadCard.make()).resolve(LoadCard, SubagentsCardMessage.Loaded({ threadId: 'parent', rows: [], finished: 3, now: 11_000 }))
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(0)
+      s.expect(Locator.attr('data-part', 'subagents-card')).toHaveAttribute('data-subagents-finished', '3')
+
+      const late = yield* HtmlScene.make(SubagentsCardNoDeps, {})
+      late.resolve(LoadCard, SubagentsCardMessage.Loaded({ threadId: 'parent', rows: [], finished: 3, now: 11_000 }))
+      late.resolve(RecallCard, SubagentsCardMessage.Recalled({ threadId: 'parent', rows: [row('a')], finished: 2, now: 10_000 }))
+      late.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(0)
+    }),
+  )
+
   it.effect('its slot item is the context.card:delegation.subagents body and the module is the provided component', () =>
     Effect.sync(() => {
       assert.deepStrictEqual(subagentsCardBody, {
