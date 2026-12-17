@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { type CheckoutMove, makeConsumerCheckout } from './landing-checkout.ts'
 import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import { makeLandingConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
@@ -120,6 +121,23 @@ const startConsumer = Effect.fnUntraced(function* (config: QueueConfig) {
   const launcher = yield* Config.String('LANDQ_LAUNCHER').pipe(Config.option)
   if (Option.isNone(launcher)) return
   yield* capture('bash', ['-c', '(nohup bash "$1" run >>"$2" 2>&1 </dev/null &)', 'landq-start', launcher.value, `${config.directory}/consumer.log`])
+})
+
+/**
+ * The consumer's self-update, only for the checkout landq.conf names and only when that is the code running now: a test
+ * or a lander's gated tree that runs this file from elsewhere is never moved.
+ */
+const selfUpdateOf = Effect.fnUntraced(function* (config: QueueConfig) {
+  if (!config.selfUpdate || Option.isNone(config.checkout)) return Option.none()
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const real = (dir: string) => fs.realPath(dir).pipe(Effect.orElseSucceed(() => ''))
+  const running = yield* real(path.resolve(import.meta.dirname, '../../..'))
+  if (running === '' || running !== (yield* real(config.checkout.value))) return Option.none()
+  const checkout = makeConsumerCheckout({ checkout: running })
+  const provide = Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, yield* ChildProcessSpawner.ChildProcessSpawner)
+
+  return Option.some({ every: config.limits.selfUpdateEvery, behind: provide(checkout.behind), moveTo: (move: CheckoutMove) => provide(checkout.moveTo(move)) })
 })
 
 const program = Effect.gen(function* () {
@@ -394,9 +412,15 @@ const program = Effect.gen(function* () {
       hostname,
       stopWhenEmpty: (yield* Config.String('LANDQ_STOP_WHEN_EMPTY').pipe(Config.withDefault('0'))) === '1',
       ports: steps.ports,
+      selfUpdate: yield* selfUpdateOf(config),
     })
     const holder = yield* consumer.run()
     if (Option.isSome(holder)) yield* Console.log(`landq: consumer already running (${holder.value})`)
+    const moved = yield* consumer.handover
+    if (Option.isSome(moved)) {
+      yield* Console.log(`landq: checkout moved to ${moved.value.to.slice(0, 12)}; starting a fresh consumer on it`)
+      yield* startConsumer(config)
+    }
     return
   }
 

@@ -48,6 +48,12 @@ export interface QueueConfig {
   }>
   /** This launcher's own path (`LANDQ_LAUNCHER`, exported by landq.sh): what the system tick starts `system-run` through. */
   readonly launcher: Option.Option<string>
+  /**
+   * `checkout` (`LANDQ_CHECKOUT`): the main checkout landq.sh starts the consumer from. Between batches a consumer whose
+   * checkout is behind main@origin moves it there and hands over to a fresh consumer (`LANDQ_SELF_UPDATE=0` turns it off).
+   */
+  readonly checkout: Option.Option<string>
+  readonly selfUpdate: boolean
   readonly retakeMain: Option.Option<string>
   readonly statsCommand: Option.Option<string>
   readonly deployLander: string
@@ -86,6 +92,8 @@ export interface QueueConfig {
      * (`LANDQ_READ_TIMEOUT`, 60): past it the read answers none and leaves its reason in `land-queue.log`.
      */
     readonly readTimeout: number
+    /** Seconds between two reads of the consumer's checkout against main@origin (`LANDQ_SELF_UPDATE_EVERY`, 60). */
+    readonly selfUpdateEvery: number
     readonly fullPattern: string
   }
   readonly guard: {
@@ -133,6 +141,7 @@ export const configEnvironmentNames = [
   'LANDQ_AUTO_DEPLOY',
   'LANDQ_BATCH',
   'LANDQ_BATCH_SECONDS',
+  'LANDQ_CHECKOUT',
   'LANDQ_DELETE_LANDED',
   'LANDQ_DELETE_LANDED_JJ',
   'LANDQ_DEPLOY_LANDER',
@@ -183,6 +192,8 @@ export const configEnvironmentNames = [
   'LANDQ_REPO',
   'LANDQ_REQUIRE_PUSH',
   'LANDQ_RETAKE_MAIN',
+  'LANDQ_SELF_UPDATE',
+  'LANDQ_SELF_UPDATE_EVERY',
   'LANDQ_STATE',
   'LANDQ_STATS_CMD',
   'NOTRECODE_FLEET_DIR',
@@ -190,6 +201,7 @@ export const configEnvironmentNames = [
 
 const confKeys = new Set([
   'fleet',
+  'checkout',
   'state',
   'repo',
   'delete_landed',
@@ -386,6 +398,8 @@ export class QueueConfigRules {
         retry: positive('LANDQ_MAIN_SYSTEM_RETRY', 3_600),
       })),
       launcher: Option.filter(env('LANDQ_LAUNCHER'), found => found !== ''),
+      checkout: value('LANDQ_CHECKOUT', 'checkout'),
+      selfUpdate: on('LANDQ_SELF_UPDATE', true),
       retakeMain: value('LANDQ_RETAKE_MAIN', 'retake_main'),
       statsCommand: value('LANDQ_STATS_CMD', 'stats_cmd'),
       deployLander: Option.getOrElse(value('LANDQ_DEPLOY_LANDER'), () => `${fleet.value}/lead-tools/deploy-lander.ts`),
@@ -416,6 +430,7 @@ export class QueueConfigRules {
         filesTtl: positive('LANDQ_LANE_FILES_TTL', 600),
         mainCheckEvery: positive('LANDQ_MAIN_CHECK_EVERY', 300),
         readTimeout: positive('LANDQ_READ_TIMEOUT', 60),
+        selfUpdateEvery: positive('LANDQ_SELF_UPDATE_EVERY', 60),
         fullPattern: Option.getOrElse(value('LANDQ_FULL_RE'), () => '^$'),
       },
       guard: {

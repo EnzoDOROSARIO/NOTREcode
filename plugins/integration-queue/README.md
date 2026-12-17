@@ -197,6 +197,14 @@ checkout its `checkout=` key names (or `LANDQ_CHECKOUT`), then runs
 binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read and auto-deploy, lander choice, lanes,
 hooks, mirror). Every `host` line is a candidate, in order; there is no last resort.
 
+The consumer keeps itself on main the way the auto-deploy keeps the landers (`src/landing-checkout.ts`). While work
+waits it reads its checkout against main@origin every `LANDQ_SELF_UPDATE_EVERY` seconds (60). When main is ahead it
+starts no new batch; once both lanes are idle it fast-forwards the checkout (a jj workspace keeps its working-copy
+change), reinstalls when `pnpm-lock.yaml` changed, and ends. It records `consumer re-exec: …` on the next queued line,
+and a fresh consumer on the new code takes the lease. A dirty checkout, a commit that is not on main, or a failed
+install leaves the checkout as it was, with a `WARNING self-update … skipped` line in `land-queue.log`. It only moves
+the checkout landq.conf names, and only when that is the code running. `LANDQ_SELF_UPDATE=0` turns it off.
+
 ```text
 enqueue <branch>... [--by <who>]   `QUEUED <seq> <branch>`, or `QUEUED <seq> <branch> (already <state>)`; then starts
                                    the consumer in the background (LANDQ_NO_START=1: not)

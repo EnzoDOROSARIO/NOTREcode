@@ -1,4 +1,5 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
+import type { CheckoutMove } from './landing-checkout.ts'
 import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
 
 /**
@@ -7,7 +8,8 @@ import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
  * legacy intake, expires held excuses, reaps the lanes that finished, gives the first lane the queue's FIFO batch on the
  * lander the choice picks (the refusing lander first for a batch of one), and admits a second lane only beside a first
  * lane on main's land-git.sh, on another idle lander, for a batch whose files miss the running batch's. It ends when no
- * lane runs and nothing is queued, or when no lander could take the first lane's batch.
+ * lane runs and nothing is queued, when no lander could take the first lane's batch, or when its own checkout moved to
+ * main@origin between batches (`handover`: the CLI starts a fresh consumer on the new code).
  *
  * Everything host-facing is a port, so the loop itself is the scheduling and nothing else: the CLI binds each port to
  * the module that implements it (`landing-host-steps.ts`), and no shell function stands behind them.
@@ -77,6 +79,16 @@ interface ConsumerSettings {
   /** This consumer, as the lease names it (`<pid> <host>`). */
   readonly pid: string
   readonly hostname: string
+  /**
+   * The consumer's own checkout, read every `every` seconds while work waits: once it is behind main@origin no new batch
+   * starts, and when both lanes are idle the checkout moves and the run ends. None in tests and when turned off.
+   */
+  readonly selfUpdate: Option.Option<{
+    readonly every: number
+    readonly behind: Effect.Effect<Option.Option<CheckoutMove>>
+    /** Why the checkout stayed where it was; none once it moved. */
+    readonly moveTo: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
+  }>
 }
 
 interface RunningLane {
@@ -115,6 +127,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const lock = path.join(input.directory, 'consumer.lock')
   /** Set when another consumer takes the lease: this run stops at its next turn and leaves that owner's lock alone. */
   const lost = yield* Ref.make(false)
+  /** Set when this run ended because its checkout moved to main@origin: a fresh consumer runs the new code. */
+  const handover = yield* Ref.make(Option.none<CheckoutMove>())
   const seconds = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
   const file = (name: string) => path.join(input.directory, name)
   const write = (name: string, text: string) => fs.writeFileString(file(name), text).pipe(Effect.ignore)
@@ -216,6 +230,10 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     let stalled = false
     let lastTry = 0
     let lastLander = Option.none<string>()
+    let lastSelfRead = 0
+    let draining = Option.none<CheckoutMove>()
+    // A main sha the checkout could not move to is not drained for again; the next main sha is.
+    let skipped = ''
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the consumer's turns: each reads the ledger and lanes the previous one changed
     while (true) {
       if (yield* Ref.get(lost)) return
@@ -229,8 +247,35 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
         lanes[n] = undefined
         yield* write(`lane${String(n)}`, 'idle\n')
       }
-      // First lane: the queue's FIFO batch on a drift-checked lander.
-      if (lanes[1] === undefined) {
+      if (Option.isSome(input.selfUpdate) && lanes[1] === undefined) {
+        const self = input.selfUpdate.value
+        if (Option.isNone(draining) && (yield* seconds) - lastSelfRead >= self.every && (yield* pending) > 0) {
+          lastSelfRead = yield* seconds
+          draining = Option.filter(yield* self.behind, move => move.to !== skipped)
+          if (Option.isSome(draining)) {
+            yield* ports.log(
+              `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} self-update: the consumer's checkout ${draining.value.from.slice(0, 12)} is behind main@origin ${draining.value.to.slice(0, 12)}; no new batch until both lanes are idle`,
+            )
+          }
+        }
+        if (Option.isSome(draining) && lanes[2] === undefined) {
+          const move = draining.value
+          draining = Option.none()
+          const failed = yield* self.moveTo(move)
+          if (Option.isNone(failed)) {
+            const detail = `consumer re-exec: its checkout moved ${move.from.slice(0, 12)} -> ${move.to.slice(0, 12)} (main@origin); a fresh consumer takes the lease`
+            const next = ConsumerRules.batch(`selected\n${(yield* ports.queued)[0] ?? ''}`).lines[0]
+            if (next !== undefined) yield* ledger.append(next.seq, next.branch, 'queued', detail).pipe(Effect.ignore)
+            yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} ${detail}`)
+            yield* Ref.set(handover, Option.some(move))
+            return
+          }
+          skipped = move.to
+          yield* ports.log(`WARNING self-update to ${move.to.slice(0, 12)} skipped: ${failed.value}`)
+        }
+      }
+      // First lane: the queue's FIFO batch on a drift-checked lander, none while the consumer drains for its self-update.
+      if (lanes[1] === undefined && Option.isNone(draining)) {
         stalled = false
         lastTry = 0
         const batch = ConsumerRules.batch(yield* ports.next(lastLander, Option.none()))
@@ -314,5 +359,5 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     return Option.none<string>()
   })
 
-  return { run }
+  return { run, handover: Ref.get(handover) }
 })
