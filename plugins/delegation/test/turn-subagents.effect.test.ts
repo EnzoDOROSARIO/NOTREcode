@@ -382,6 +382,27 @@ describe('the subagents under a turn', () => {
     }),
   )
 
+  // Owner 2026-12-17: the page's socket showed delegation.turnChildren invoked and cancelled over and over: each of the
+  // thread's messages and the 3 s poll cut the read still out (seconds on a busy server) for a new one.
+  it.effect('a refresh while a read is out waits for it and reads once more, never cutting it; an ended, settled turn stops watching', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([delegated, cli])
+      s.subscription('poll', TurnSubagentsMessage.Refresh())
+      s.expectHas(LoadTurnSubagents.make())
+      s.subscription(Subscription.keyOf('thread', 'parent'), TurnSubagentsMessage.Refresh())
+      s.subscription('poll', TurnSubagentsMessage.Refresh())
+      assert.strictEqual(s.pending.length, 1, 'one read out, the asks meanwhile wait for it')
+      assert.deepStrictEqual([...s.interrupted], [])
+      s.resolve(LoadTurnSubagents, TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated, cli], now: 67_000, ended: false }))
+      s.expectHas(LoadTurnSubagents.make()).resolve(
+        LoadTurnSubagents,
+        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated], now: 68_000, ended: true }),
+      )
+      assert.strictEqual(s.pending.length, 0)
+      assert.deepStrictEqual([...s.subscriptions], [])
+    }),
+  )
+
   it.effect('the whole row is the target: a press on its chevron opens it like a press anywhere on it', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated, cli])

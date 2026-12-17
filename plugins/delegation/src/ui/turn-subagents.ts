@@ -609,6 +609,9 @@ const Model = Schema.Struct({
   stopping: Schema.Array(Schema.String),
   /** The rows whose Retry was pressed and has not answered. */
   retrying: Schema.Array(Schema.String),
+  /** A read is out: an ask meanwhile marks it `stale` and runs once it answers, instead of cancelling it. */
+  reading: Schema.Boolean,
+  stale: Schema.Boolean,
 })
 type Model = typeof Model.Type
 
@@ -920,15 +923,36 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
     )
 })
 
+type Step = Component.Step<Model, typeof TurnSubagentsMessage.Type, typeof IslandEvents.Type>
+
+/**
+ * One read at a time: every message of the thread and the 3 s poll ask for one, and `turnChildren` takes seconds on a busy
+ * server, so cutting the read out for the next one (the page's invoke/cancel churn) never let one answer.
+ */
+const read = ($: Step, model: Model) => (model.reading ? $.set({ ...model, stale: true }) : $.set({ ...model, reading: true, stale: false }).run(LoadTurnSubagents.make()))
+
+const settled = ($: Step, model: Model) => (model.stale ? read($, { ...model, reading: false }) : $.set({ ...model, reading: false }))
+
 export const TurnSubagentsNoDeps = Def.make({
   init: $ =>
-    $.set({ rows: [], now: 0, ended: false, error: '', threadId: '', runId: '', folded: null, open: [], stopping: [], retrying: [] }).run(
-      LoadTurnSubagents.make(),
-    ),
+    $.set({
+      rows: [],
+      now: 0,
+      ended: false,
+      error: '',
+      threadId: '',
+      runId: '',
+      folded: null,
+      open: [],
+      stopping: [],
+      retrying: [],
+      reading: true,
+      stale: false,
+    }).run(LoadTurnSubagents.make()),
   update: {
-    Loaded: ($, { threadId, runId, rows, now, ended }) => $.evolve({ threadId, runId, rows, ended, now: Math.max($.model.now, now), error: '' }),
-    Failed: ($, { message }) => $.evolve({ error: message }),
-    Refresh: $ => $.run(LoadTurnSubagents.make()),
+    Loaded: ($, { threadId, runId, rows, now, ended }) => settled($, { ...$.model, threadId, runId, rows, ended, now: Math.max($.model.now, now), error: '' }),
+    Failed: ($, { message }) => settled($, { ...$.model, error: message }),
+    Refresh: $ => read($, $.model),
     Ticked: ($, { now }) => $.evolve({ now }),
     Toggled: $ => $.evolve({ folded: !foldedOf($.model) }),
     // A row the person opened keeps its list open: the list never folds away under a row being read.
@@ -944,14 +968,14 @@ export const TurnSubagentsNoDeps = Def.make({
     },
     ConfirmedStop: ($, { id }) => $.run(StopTurnSubagent.make({ id })),
     Kept: ($, { id }) => $.evolve({ stopping: $.model.stopping.filter(each => each !== id) }),
-    Stopped: $ => $.run(LoadTurnSubagents.make()),
+    Stopped: $ => read($, $.model),
     StopFailed: ($, { id, message }) => $.evolve({ error: message, stopping: $.model.stopping.filter(each => each !== id) }),
     PressedRetry: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined || row.state !== 'failed' || row.retryBlockedBy !== null || $.model.retrying.includes(id)) return $
       return $.evolve({ retrying: [...$.model.retrying, id], error: '' }).run(RetryTurnSubagent.make({ id }))
     },
-    Retried: ($, { id }) => $.evolve({ retrying: $.model.retrying.filter(each => each !== id) }).run(LoadTurnSubagents.make()),
+    Retried: ($, { id }) => read($, { ...$.model, retrying: $.model.retrying.filter(each => each !== id) }),
     RetryFailed: ($, { id, message }) => $.evolve({ error: message, retrying: $.model.retrying.filter(each => each !== id) }),
     PressedCopy: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
@@ -980,7 +1004,8 @@ export const TurnSubagentsNoDeps = Def.make({
   subscriptions: ({ model }) => {
     const running = model.rows.some(row => row.state === 'running')
     return [
-      model.threadId === '' ? false : Subscription.make('thread', model.threadId, watchThread),
+      // An ended turn with nothing running gets no new subagents from the thread's messages: only its own buttons read.
+      model.threadId === '' || (model.ended && !running) ? false : Subscription.make('thread', model.threadId, watchThread),
       running ? Subscription.make('tick', ticks) : false,
       running ? Subscription.make('poll', polls) : false,
     ]
