@@ -293,6 +293,9 @@ export const threadsWatch = defineOperation({
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String),
     includeArchived: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 200 }))).annotate({
+      description: 'The snapshot holds the newest `limit` threads (0: none, only the changes after it); omitted holds every one.',
+    }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
     }),

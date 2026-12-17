@@ -594,9 +594,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         return input.thread
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
-    /** Every thread of a set, most recently updated first; the watch snapshot and unpaginated callers use it. */
-    listThreads: (input: { readonly project?: string; readonly includeArchived?: boolean }) =>
-      threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC`),
+    /** The threads of a set, most recently updated first, every one or the newest `limit`; the watch snapshot uses it. */
+    listThreads: (input: { readonly project?: string; readonly includeArchived?: boolean; readonly limit?: number }) =>
+      input.limit === undefined
+        ? threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC`)
+        : threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC LIMIT ${input.limit}`),
 
     /** One keyset page: `next` is the cursor of the following page, null on the last one. */
     listThreadsPage: (input: {

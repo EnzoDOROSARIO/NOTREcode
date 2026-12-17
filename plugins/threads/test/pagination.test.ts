@@ -5,7 +5,7 @@ import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { threadsArchive, threadsLink, threadsList, threadsRename } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
-import { createThread, database } from './harness.ts'
+import { createThread, database, watchThreads } from './harness.ts'
 
 const pageIds = (page: { readonly threads: ReadonlyArray<{ readonly id: string }> }): ReadonlyArray<string> => page.threads.map(thread => thread.id)
 
@@ -152,5 +152,22 @@ describe('threads.list pagination', () => {
       assert.notInclude(pages.flat(), unrelated.id)
       assert.notInclude(pages.flat(), parent.id)
     }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('threads.watch snapshot', () => {
+  // Owner 2026-12-17: every page's thread list and shell opened `threads.watch` with a snapshot of every thread; the list
+  // dropped it unread (it reads its own page) and the shell kept the newest 200.
+  it.effect('holds the newest `limit` threads, none with 0, and every one without a limit', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      yield* Effect.forEach(['a', 'b', 'c'], title => createThread(kernel, { title }))
+      const newest = (yield* kernel.invoke(threadsList, { limit: 2 })).threads.map(thread => thread.id)
+      const snapshot = (input: { readonly limit?: number }) =>
+        Effect.map(watchThreads(kernel, input), watch => (watch.first._tag === 'Snapshot' ? watch.first.threads.map(thread => thread.id) : null))
+      assert.deepStrictEqual(yield* snapshot({ limit: 2 }), newest)
+      assert.deepStrictEqual(yield* snapshot({ limit: 0 }), [])
+      assert.lengthOf((yield* snapshot({})) ?? [], 3)
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

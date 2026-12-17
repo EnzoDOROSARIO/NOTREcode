@@ -1960,7 +1960,7 @@ const makeThreadList = (compact: boolean) =>
       // place: a message in any thread updates its row without re-reading the page (`threads.list` stays quiet).
       Subscription.make(
         'threads',
-        Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {})))).pipe(
+        Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, { limit: 0 })))).pipe(
           Stream.drop(1),
           Stream.map(event => ThreadListMessage.Watched({ event })),
           Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
