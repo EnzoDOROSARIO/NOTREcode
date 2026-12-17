@@ -3,7 +3,7 @@ import { Subscription } from '@effect/ui'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { afterEach, assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { Effect } from 'effect'
@@ -14,6 +14,7 @@ import {
   ContextColumnNoDeps,
   CopyFact,
   LoadCards,
+  rememberedCards,
   SheetCloseButton,
   StripButton,
 } from '../src/web/views/context-column-component.ts'
@@ -99,7 +100,22 @@ const loaded = (
 const cardIds = (scene: { readonly root: Parameters<typeof Locator.all>[0] }) =>
   Locator.all(scene.root, Locator.attr('data-context-card')).map(node => node.attrs?.['data-context-card'])
 
+afterEach(() => rememberedCards.clear())
+
 describe('the context column', () => {
+  // Owner 2026-12-17: closing any other panel rebuilt the dock, mounted the column again empty and read every card again.
+  it.effect('mounted again in the same panel, it draws its last read in its order and does not read again at once', () =>
+    Effect.gen(function* () {
+      yield* loaded([where, subagents])
+      const again = yield* HtmlScene.make(ContextColumnNoDeps, props)
+      again.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-loading', false)
+      assert.deepStrictEqual(cardIds(again), ['host-open.where', 'delegation.subagents'])
+      assert.strictEqual(again.pending.length, 0)
+      const elsewhere = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, threadId: 't2' })
+      elsewhere.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-loading', '')
+    }),
+  )
+
   it.effect('while the run card answers a question in place, the Questions card is a quiet counter, out of Needs you', () =>
     Effect.gen(function* () {
       const questions = card('agent-loop.questions', {

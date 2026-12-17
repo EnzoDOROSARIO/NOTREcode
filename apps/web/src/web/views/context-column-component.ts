@@ -44,6 +44,19 @@ type Cards = typeof Cards.Type
 /** The newest cards of each thread tab: the column reads, the strip draws the same. */
 const cardChannels = makePanelChannels<Cards | null>({ empty: null, same: (left, right) => left === right })
 
+interface Remembered {
+  readonly since: number | null
+  readonly cards: Cards
+  readonly order: ReadonlyArray<string>
+}
+
+/**
+ * The last read of each tab's column, by panel and thread. Closing another panel rebuilds the dock around this one and
+ * mounts its column again: it draws what it read, in the same order, and reads again on its own clock, never at once.
+ */
+export const rememberedCards = new Map<string, Remembered>()
+const rememberedKey = (props: { readonly panel: string; readonly threadId: string }) => `${props.panel}:${props.threadId}`
+
 const ContextColumnProps = Schema.Struct({
   /** The layout's panel id: the channel the column publishes its cards on. */
   panel: Schema.String,
@@ -131,6 +144,8 @@ const ContextColumnModel = Schema.Struct({
   peek: Schema.String,
   /** The widest its edge may be dragged to in the room it has, once measured (`null`: not yet). */
   widest: Schema.NullOr(Schema.Number),
+  /** The `[threadId, since]` whose cards were drawn from `rememberedCards` at mount: its first read is skipped. */
+  seeded: Schema.String,
 })
 type ContextColumnModel = typeof ContextColumnModel.Type
 
@@ -1725,6 +1740,8 @@ const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel 
 
 type Update = Component.Update<ContextColumnModel, ContextColumnMessage, typeof ContextColumnEvents.Type, Props>
 
+const readKey = (threadId: string, since: number | null) => `${threadId}:${since ?? ''}`
+
 /** One read at a time: an ask while one is out marks it stale, and the answer starts the next read. */
 const read = ($: Update, model: ContextColumnModel) =>
   model.reading
@@ -1750,19 +1767,24 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       answeredInPlace: false,
       peek: '',
       widest: null,
+      seeded: '',
     }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
       return $.set(known === null ? empty : withCards(empty, known))
     }
-    return $.set(empty)
+    const remembered = rememberedCards.get(rememberedKey($.props))
+    if (remembered === undefined || remembered.since !== $.props.since) return $.set(empty)
+    return $.set({ ...withCards({ ...empty, order: remembered.order }, remembered.cards), seeded: readKey($.props.threadId, $.props.since) })
   },
   subscriptions: $ => {
     const timed = $.model.cards.some(card => card.rows.some(row => row.since !== null))
     return [
       // The first read, and again once the viewer's last read arrives (`threads.seen`): what each card counts as new.
       $.props.part === 'column'
-        ? Subscription.make('read', [$.props.threadId, $.props.since] as const, () => Stream.make(ContextColumnMessage.Refresh()))
+        ? Subscription.make('read', [$.props.threadId, $.props.since] as const, ([threadId, since]) =>
+            $.model.seeded === readKey(threadId, since) ? Stream.empty : Stream.make(ContextColumnMessage.Refresh()),
+          )
         : false,
       $.props.part === 'column' ? Subscription.make('changes', $.props.threadId, changes) : false,
       $.props.part === 'column' ? Subscription.make('every', every30s) : false,
@@ -1788,7 +1810,9 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       // An answer for the thread the column showed before: the current one is read now.
       if (threadId !== $.props.threadId) return settled($, { ...$.model, stale: true })
       cardChannels.of($.props.panel).publish(cards)
-      return settled($, withCards($.model, cards))
+      const model = withCards($.model, cards)
+      rememberedCards.set(rememberedKey($.props), { since: $.props.since, cards, order: model.order })
+      return settled($, model)
     },
     LoadFailed: ($, { threadId, message }) => settled($, { ...$.model, stale: $.model.stale || threadId !== $.props.threadId, failure: message }),
     PressedRetry: $ => read($, { ...$.model, failure: '' }),
