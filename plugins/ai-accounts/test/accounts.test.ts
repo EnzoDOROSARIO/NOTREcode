@@ -607,6 +607,17 @@ describe('API-key account statuses', () => {
       assert.strictEqual(asked.state, 'unauthenticated')
     }),
   )
+
+  it.effect('a key that resolved is read again by the refresh after 6 hours, so a removed key shows', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:DS_KEY' })
+      yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({ DS_KEY: sentinel }))
+      yield* TestClock.adjust(6 * 60 * minute)
+      const [later] = yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({}))
+      assert.strictEqual(later?.auth?.state, 'unauthenticated')
+    }),
+  )
 })
 
 describe('API-key accounts never expose the key', () => {

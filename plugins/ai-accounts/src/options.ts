@@ -42,6 +42,10 @@ export const AiAccountsOptions = Schema.Struct({
   }),
   /** A recorded auth status is re-read after this. Default 5 minutes. */
   statusTtlMs: Schema.optionalKey(Millis).annotate({ description: 'A recorded auth status is re-read after this. Default 5 minutes.' }),
+  /** An API key that resolved is re-read after this; `accounts.status` still checks it at once. Default 6 hours. */
+  keyStatusTtlMs: Schema.optionalKey(Millis).annotate({
+    description: 'An API key that resolved is re-read after this; `accounts.status` still checks it at once. Default 6 hours.',
+  }),
   /** A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes. */
   quotaTtlMs: Schema.optionalKey(Millis).annotate({
     description: 'A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes.',
