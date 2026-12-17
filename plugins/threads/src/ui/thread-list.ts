@@ -2892,12 +2892,13 @@ const makeThreadList = (compact: boolean) =>
                       h.div.class(hoverCard.head).children(...glyphOf(thread), h.span.class(classes(hoverCard.title, truncate)).children(thread.title)),
                       ...lines.map(line =>
                         h.div
-                          .class(hoverCard.line)
+                          .class(classes(hoverCard.line, line.part === 'usage' && hoverCard.foot))
                           .attr('data-row-card-line', line.part)
+                          .attr('data-tone', line.tone)
                           .children(
                             line.glyph === 'maker'
                               ? providerIcon(h, { agent: '', provider: (line.tip ?? '').split('/')[0] ?? '', model: line.tip ?? '' })
-                              : h.span.class(classes(iconMasks[line.glyph], hoverCard.lineGlyph)).attr('aria-hidden', 'true'),
+                              : h.span.class(classes(iconMasks[line.glyph], hoverCard.lineGlyph)).attr('data-line-glyph', '').attr('aria-hidden', 'true'),
                             h.span.class(truncate).attr('data-tip', line.tip).children(line.value),
                           ),
                       ),
