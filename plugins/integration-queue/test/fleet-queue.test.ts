@@ -11,7 +11,7 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
-import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder } from '../src/contracts.ts'
+import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder, landingRequeue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { scratchJjRepo } from './scratch-jj-repo.ts'
 
@@ -357,7 +357,7 @@ describe('landing.log and plain-word refusals', () => {
 
 describe('landing writes', () => {
   it.live(
-    'reorder moves a queued line before another without touching the ledger, and drop removes only the line it names',
+    'reorder moves a queued line before another without touching the ledger; drop removes only the line it names and cancels it in the ledger',
     () =>
       withQueue(({ kernel, fleet }) =>
         Effect.gen(function* () {
@@ -377,7 +377,9 @@ describe('landing writes', () => {
           assert.strictEqual(lines.length, 21)
           assert.strictEqual(lines[2], '8b9c0d1e2f34 l-r124-landq2')
           assert.ok(!lines.some(line => line.endsWith('l-r124-hmrb56')))
-          assert.strictEqual(yield* fs.readFileString(fleet.ledger), ledgerBefore)
+          const ledgerAfter = yield* fs.readFileString(fleet.ledger)
+          assert.isTrue(ledgerAfter.startsWith(ledgerBefore))
+          assert.match(ledgerAfter.slice(ledgerBefore.length), /^12\t[^\t]+\tl-r124-hmrb56\tcancelled\tby notrecode\n$/u)
           assert.isTrue(fleet.queue.startsWith(path.sep))
         }),
       ),
@@ -397,6 +399,40 @@ describe('landing writes', () => {
           assert.strictEqual(error._tag, 'LandingQueueBusy')
           assert.include(error.hint, 'qadd')
           assert.strictEqual(yield* fs.readFileString(fleet.queue), before)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'requeue writes a queued event under the line’s last owner; drop cancels a line the ledger alone holds and leaves the file alone',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const queueBefore = yield* fs.readFileString(fleet.queue)
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          yield* fs.writeFileString(
+            fleet.ledger,
+            [
+              ledger.trimEnd(),
+              '40\t2026-12-17 08:44:30\tfix/mistral-fallback\tqueued\tby=thread-b8f7186b',
+              '40\t2026-12-17 08:48:07\tfix/mistral-fallback\trunning\tbatch of 1 on builder-1 (lane 1) mode=selected',
+              '40\t2026-12-17 08:51:48\tfix/mistral-fallback\trefused\tNOT_PUSHED agent-imp-fix/mistral-fallback gate=lint reds=lint',
+              '',
+            ].join('\n'),
+          )
+          const requeued = yield* kernel.invoke(landingRequeue, { bookmark: 'fix/mistral-fallback' }).pipe(withInvocation(alice))
+          const line = requeued.find(entry => entry.bookmark === 'fix/mistral-fallback')
+          assert.deepStrictEqual([line?.position, line?.id, line?.status, line?.by], [23, '', 'queued', 'thread-b8f7186b'])
+          const lastRow = (text: string) => text.trimEnd().split('\n').at(-1) ?? ''
+          assert.match(lastRow(yield* fs.readFileString(fleet.ledger)), /^41\t\S+ \S+\tfix\/mistral-fallback\tqueued\tby=thread-b8f7186b$/u)
+          const dropped = yield* kernel.invoke(landingDrop, { bookmark: 'fix/mistral-fallback' }).pipe(withInvocation(alice))
+          assert.ok(!dropped.some(entry => entry.bookmark === 'fix/mistral-fallback'))
+          assert.match(lastRow(yield* fs.readFileString(fleet.ledger)), /^41\t\S+ \S+\tfix\/mistral-fallback\tcancelled\tby notrecode$/u)
+          assert.strictEqual(yield* fs.readFileString(fleet.queue), queueBefore)
+          const unknown = yield* Effect.flip(kernel.invoke(landingRequeue, { bookmark: 'l-r120-nope' }).pipe(withInvocation(alice)))
+          assert.strictEqual(unknown._tag, 'LandingNotFound')
         }),
       ),
     20_000,

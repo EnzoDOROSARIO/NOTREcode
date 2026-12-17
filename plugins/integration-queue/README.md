@@ -221,6 +221,11 @@ panel reads the same note and logs through `landing.log`: the note text, the gat
 holds (the failed gate's own file first, each cut to its last 4 000 characters), so a refusal row opens its log in
 place.
 
+`landing.queue` lists the lines the ledger alone holds open after the file's own lines, each with `by` (who queued it)
+and `reds`, because `landq.sh enqueue` writes no file line. `landing.requeue <bookmark>` appends a queued event under
+the line's last owner, as `enqueue` would; `landing.drop` also cancels the line in the ledger as `cancel` does (a
+running one finishes its gate), so a dropped file line does not come back as a ledger-only one. The Landing panel's Requeue and Drop call these two.
+
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 
 `enqueue` also runs the preflight stamp step before it starts the consumer, the same `preflightIntake` the

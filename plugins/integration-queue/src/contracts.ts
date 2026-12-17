@@ -564,9 +564,23 @@ export const landingDrop = defineOperation({
   id: 'landing.drop',
   kind: 'mutation',
   description:
-    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (dropping a line the consumer already popped is refused, so a live gate is never pulled from under it). Runs only when the user asked.',
+    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (dropping a line the consumer already popped is refused, so a live gate is never pulled from under it). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one finishes its gate. Runs only when the user asked.',
   input: Schema.Struct({
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to drop, by its bookmark.' }),
+  }),
+  output: Schema.Array(LandingQueueEntry),
+  error: LandingError,
+})
+
+export const landingRequeue = defineOperation({
+  id: 'landing.requeue',
+  kind: 'mutation',
+  description:
+    'Queues a fleet line again by its bookmark, as `landq.sh enqueue` does: a new queued event in the ledger, owned by whoever queued the line last, so the consumer gates the branch’s current tip at the back of the line. A line already queued or running keeps its entry. Answers the queue as it now reads. Runs only when the user asked.',
+  input: Schema.Struct({
+    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/u)).annotate({
+      description: 'The fleet branch to queue again, e.g. `l-r115-landq`.',
+    }),
   }),
   output: Schema.Array(LandingQueueEntry),
   error: LandingError,
@@ -630,6 +644,7 @@ export const operations = [
   landingEnqueue,
   landingReorder,
   landingDrop,
+  landingRequeue,
   landingFleetSetup,
   landingLog,
 ] as const

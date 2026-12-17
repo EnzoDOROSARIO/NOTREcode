@@ -12,11 +12,13 @@ import {
   landingLog,
   landingQueue,
   landingReorder,
+  landingRequeue,
   LandingQueueBusy,
   LandingQueueUnavailable,
   LandingWriteFailed,
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup } from './landing-setup.ts'
 import { requireMergeable } from './mergeability.ts'
@@ -125,15 +127,16 @@ const ioFailure = (file: string) => (error: { readonly message: string }) =>
     hint: 'Check that this host can write the queue’s folder, then retry; nothing was changed.',
   })
 
+const missing = (want: string) =>
+  new LandingNotFound({
+    bookmark: want,
+    message: `${want} is not in the fleet landing queue`,
+    hint: 'Run `notre landing queue` to see the lines it holds; enqueue with `notre landing enqueue <id12> <bookmark>`.',
+  })
+
 const requireBookmark =
   (bookmark: string, before?: string) =>
   (lines: ReadonlyArray<Line>): LandingNotFound | null => {
-    const missing = (want: string) =>
-      new LandingNotFound({
-        bookmark: want,
-        message: `${want} is not in the fleet landing queue`,
-        hint: 'Run `notre landing queue` to see the lines it holds; enqueue with `notre landing enqueue <id12> <bookmark>`.',
-      })
     if (!lines.some(line => line.bookmark === bookmark)) return missing(bookmark)
     if (before !== undefined && !lines.some(line => line.bookmark === before)) return missing(before)
     return null
@@ -211,6 +214,68 @@ const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: Landing
   return entries
 })
 
+/** The ledger beside the configured `ledger.tsv`, the one the consumer drains, written as `landq.sh` writes it. */
+const ledgerOf = Effect.fn('fleet ledger open')(function* (deps: LandingDeps) {
+  const fleet = yield* fleetOf(deps)
+  return yield* makeLandingLedger({ directory: deps.path.dirname(fleet.ledger) }).pipe(
+    Effect.provideService(FileSystem.FileSystem, deps.fs),
+    Effect.provideService(Path.Path, deps.path),
+    Effect.mapError(ledgerFailure(fleet.ledger)),
+  )
+})
+
+const ledgerFailure = (file: string) => (error: { readonly message: string }) =>
+  new LandingWriteFailed({
+    message: `the ledger ${file} could not be written: ${error.message}`,
+    hint: 'Check that this host can write the ledger’s folder, then retry; nothing was changed.',
+  })
+
+/** Queues the line again under the owner who queued it last, so the thread that owns it stays its owner. */
+const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDeps, bookmark: string) {
+  const fleet = yield* fleetOf(deps)
+  const ledger = yield* ledgerOf(deps)
+  const text = yield* readFile(deps, fleet.ledger, 'ledger')
+  const owner = LandingQueueFiles.parseLedger(text).findLast(event => event.bookmark === bookmark && event.state === 'queued' && event.detail.startsWith('by='))
+  if (owner === undefined)
+    return yield* Effect.fail(
+      new LandingNotFound({
+        bookmark,
+        message: `${bookmark} was never queued in the fleet ledger`,
+        hint: 'Queue a new branch with `landq.sh enqueue <branch> --by <thread>`; requeue only takes a line the ledger already knows.',
+      }),
+    )
+  yield* ledger.enqueue(bookmark, owner.detail.slice('by='.length).split(/\s/u)[0] ?? 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+
+  return yield* entriesNow(deps)
+})
+
+/** Drops a file line under the queue lock; a line only the ledger holds is cancelled there (`landq.sh cancel`). */
+const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, bookmark: string) {
+  const fleet = yield* fleetOf(deps)
+  const filed = LandingQueueFiles.parseQueue(yield* readFile(deps, fleet.queue, 'queue')).some(line => line.bookmark === bookmark)
+  const ledger = yield* ledgerOf(deps)
+  const cancel = ledger.cancel(bookmark, 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+  if (filed) {
+    yield* editQueue(deps, { next: lines => lines.filter(line => line.bookmark !== bookmark), require: requireBookmark(bookmark) })
+    // The ledger still holding the line queued would list it again as a ledger-only line.
+    yield* cancel
+
+    return yield* entriesNow(deps)
+  }
+  const cancelled = yield* cancel
+  if (cancelled._tag === 'Running')
+    return yield* Effect.fail(
+      new LandingNotFound({
+        bookmark,
+        message: `${bookmark} is running its gate`,
+        hint: 'A running line lands or is refused on its own; drop what is still queued once it settles.',
+      }),
+    )
+  if (cancelled._tag === 'NotQueued') return yield* Effect.fail(missing(bookmark))
+
+  return yield* entriesNow(deps)
+})
+
 const setupEnv = Effect.gen(function* () {
   const names = ['LANDQ_CONFIG', 'NOTRECODE_FLEET_DIR', 'LANDQ_DIR', 'LANDQ_STATE'] as const
   const pairs = yield* Effect.forEach(
@@ -244,14 +309,8 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     name: 'file',
     run: input => editQueue(deps, { next: moveLine(input.bookmark, input.before), require: requireBookmark(input.bookmark, input.before) }),
   }),
-  contribute(landingDrop).impl({
-    name: 'file',
-    run: input =>
-      editQueue(deps, {
-        next: lines => lines.filter(line => line.bookmark !== input.bookmark),
-        require: requireBookmark(input.bookmark),
-      }),
-  }),
+  contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input.bookmark) }),
+  contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
   contribute(landingFleetSetup).impl({
     name: 'detect',
     run: () => setupEnv.pipe(Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env[name] }))),

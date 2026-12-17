@@ -225,6 +225,7 @@ landing.history
 landing.log
 landing.queue
 landing.reorder
+landing.requeue
 mcp.approvals.grant
 mcp.approvals.list
 mcp.approvals.revoke
