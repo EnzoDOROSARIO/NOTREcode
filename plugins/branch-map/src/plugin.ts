@@ -31,8 +31,12 @@ const ledgerTime = (since: string | null, now: number) => {
 }
 
 /** A queue line still in flight reads as landing; a pushed one as landed when it settled; a refused or cancelled one says nothing. */
-const landingFact = (entry: LandingQueueEntry, now: number): ReadonlyArray<readonly [string, { readonly status: 'queued' | 'landed'; readonly at: number }]> => {
-  if (entry.status === 'queued' || entry.status === 'held' || entry.status === 'running') return [[entry.bookmark, { status: 'queued', at: ledgerTime(entry.since, now) }]]
+const landingFact = (
+  entry: LandingQueueEntry,
+  now: number,
+): ReadonlyArray<readonly [string, { readonly status: 'queued' | 'landed'; readonly at: number }]> => {
+  if (entry.status === 'queued' || entry.status === 'held' || entry.status === 'running')
+    return [[entry.bookmark, { status: 'queued', at: ledgerTime(entry.since, now) }]]
   if (entry.status === 'pushed') return [[entry.bookmark, { status: 'landed', at: ledgerTime(entry.since, now) }]]
   return []
 }

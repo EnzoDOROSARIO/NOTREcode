@@ -252,7 +252,15 @@ const styles = {
   countOff: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', phone: { display: 'none' }, paneCompact: { display: 'none' } }),
   dot: css.class({ display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round' }),
   spacer: css.class({ flex: '1 1 auto' }),
-  zoom: css.class({ minWidth: '40px', textAlign: 'center', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', paneCompact: { display: 'none' }, phone: { display: 'none' } }),
+  zoom: css.class({
+    minWidth: '40px',
+    textAlign: 'center',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    paneCompact: { display: 'none' },
+    phone: { display: 'none' },
+  }),
   zoomGroup: css.class({ display: 'inline-flex', alignItems: 'center' }),
   /** A control the ⋯-less narrow bar leaves to the keyboard, the wheel and a pinch. */
   wideOnly: css.class({ paneCompact: { display: 'none' }, phone: { display: 'none' } }),
@@ -333,7 +341,16 @@ const styles = {
     borderBottomColor: 'border',
   }),
   drawerHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
-  drawerTitle: css.class({ flex: '1 1 auto', minWidth: 0, margin: 0, fontSize: 'md', fontWeight: 'semibold', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }),
+  drawerTitle: css.class({
+    flex: '1 1 auto',
+    minWidth: 0,
+    margin: 0,
+    fontSize: 'md',
+    fontWeight: 'semibold',
+    overflow: 'hidden',
+    whiteSpace: 'nowrap',
+    textOverflow: 'ellipsis',
+  }),
   threadTitle: css.class({ margin: 0, minWidth: 0, fontSize: 'sm', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }),
   open: css.class({ alignSelf: 'flex-start' }),
   stackName: css.class({ minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }),
@@ -362,7 +379,14 @@ const styles = {
   }),
   muted: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   tree: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'pre' }),
-  revision: css.class({ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', alignItems: 'baseline', gap: 1, fontSize: 'sm', overflowWrap: 'anywhere' }),
+  revision: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+    alignItems: 'baseline',
+    gap: 1,
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+  }),
   changeId: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
   prefix: css.class({ color: 'warning-ink', fontWeight: 'semibold' }),
   finder: css.class({
@@ -549,7 +573,8 @@ const moreMenu = BranchMapDef.fragment((h, model: BranchMapModel) => {
       RequestedClose: () => BranchMapMessage.ToggledMenu({ open: false }),
     },
     view: menu => {
-      const mark = (indicator: ReturnType<typeof menu.checkboxItemIndicator>) => (indicator === undefined ? h.span.class(styles.menuCheck) : indicator.children('✓'))
+      const mark = (indicator: ReturnType<typeof menu.checkboxItemIndicator>) =>
+        indicator === undefined ? h.span.class(styles.menuCheck) : indicator.children('✓')
       return h.span.class(styles.more).children(
         menu
           .trigger({ element: h.button })
@@ -1014,7 +1039,9 @@ export const BranchMapNoDeps = BranchMapDef.make({
       const hit = finderResults($.model).hits[index]
       if (hit === undefined) return $
       const next = select($.model, hit.branch)
-      return $.evolve({ ...next, finder: false, search: '', highlight: 0 }).run(branchMapUrl.save({ branch: hit.branch, search: '', ...unfolded($.model, next) }))
+      return $.evolve({ ...next, finder: false, search: '', highlight: 0 }).run(
+        branchMapUrl.save({ branch: hit.branch, search: '', ...unfolded($.model, next) }),
+      )
     },
     Ignored: $ => $,
   },

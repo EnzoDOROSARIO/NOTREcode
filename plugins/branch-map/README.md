@@ -9,8 +9,8 @@ landed.
 
 ## Operations
 
-| Operation        | Kind  | What it does                                                                                                                                                                                         |
-| ---------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operation        | Kind  | What it does                                                                                                                                                                                               |
+| ---------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `branchMap.read` | query | Reads the JJ graph (`vcs.log`), joins who works (`runs.list`), who waits on the person (`questions.list`) and which bookmark lands (`landing.queue`), and returns branches with their state and revisions. |
 
 A source the caller's grant does not cover, or whose owner is off, is reported `unavailable` and its branches are never

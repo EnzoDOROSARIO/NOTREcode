@@ -71,7 +71,10 @@ const inputFor = (
   selected: '',
   filter: '',
   request: { kind: 'none', id: '', nonce: 0 },
-  saved: savedCamera === undefined ? '' : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation: orientation === 'auto' ? 'landscape' : orientation, repo: repoKey(snapshot.root) }),
+  saved:
+    savedCamera === undefined
+      ? ''
+      : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation: orientation === 'auto' ? 'landscape' : orientation, repo: repoKey(snapshot.root) }),
   ruler: true,
   onMain: true,
 })
@@ -358,7 +361,9 @@ describe('the branch map edge chips', () => {
         assert.strictEqual(syncOf(host), '↑1 ↓3 main@origin')
       })
     }
-    withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 0, behind: 0 } }, 'landscape'), ({ host }) => assert.strictEqual(syncOf(host), '= main@origin'))
+    withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 0, behind: 0 } }, 'landscape'), ({ host }) =>
+      assert.strictEqual(syncOf(host), '= main@origin'),
+    )
     withCanvas(inputFor(snapshot, 'landscape'), ({ host }) => {
       assert.isNotNull(host.querySelector('[data-trunk-badge]'))
       assert.isNull(syncOf(host))

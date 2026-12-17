@@ -83,7 +83,10 @@ describe('deriveBranches', () => {
       working.map(branch => [branch.name, branch.state, branch.revisions.length]),
       [['Executor', 'working', 1]],
     )
-    assert.deepStrictEqual(started({ ...facts, waiting: new Map([['t-exec', 'Which file?']]) }).map(branch => branch.state), ['question'])
+    assert.deepStrictEqual(
+      started({ ...facts, waiting: new Map([['t-exec', 'Which file?']]) }).map(branch => branch.state),
+      ['question'],
+    )
     assert.deepStrictEqual(started(facts), [])
   })
 
