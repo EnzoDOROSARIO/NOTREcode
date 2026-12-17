@@ -126,6 +126,23 @@ const sources = [
       open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
     },
   },
+  {
+    _tag: 'MentionSource',
+    plugin: 'agent-mail',
+    id: 'agent-mail.mails',
+    kind: 'mail',
+    title: 'Agent messages',
+    icon: 'mail',
+    rank: 80,
+    operation: 'agents.read',
+    input: {},
+    target: 'id',
+    chip: {
+      read: { operation: 'agents.mail', input: { id: '{target}' } },
+      label: ['{body}'],
+      open: { command: 'page.thread.open', input: { threadId: '{thread}', newTab: true } },
+    },
+  },
 ]
 
 describe("the composer's editor keeps the draft's text and draws its references", () => {
@@ -321,6 +338,89 @@ describe('a bare backlog ref reads as the backlog chip (owner: "b:kj24 renders a
       s.expect(Locator.attr('data-mention-chip', 'b')).toHaveAttribute('data-card', 'b:kj24 · Doing')
       s.expect(Locator.attr('data-mention-chip', 'b')).toHaveAttribute('data-open-input', '{"kind":"backlog.board","params":{"item":"kj24"}}')
       s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^Work on backlog item Migrate the dshfiles memories: migrate, after b:zz99 and b:qq77/u)
+    }),
+  )
+})
+
+const mailText = (input: { readonly id: string; readonly replyTo?: string; readonly body: string }) =>
+  [
+    `Message ${input.id} from local${input.replyTo === undefined ? '' : ` (reply to ${input.replyTo})`}:`,
+    '',
+    input.body,
+    '',
+    `Answer it with agents_send { "replyTo": "${input.id}", "body": "…" }.`,
+  ].join('\n')
+
+const mails = (texts: ReadonlyArray<string>): TimelineFacts => ({
+  ...facts(''),
+  items: texts.map((text, index) => ({
+    _tag: 'User' as const,
+    key: `m${String(index)}:0`,
+    messageId: `m${String(index)}`,
+    author: undefined,
+    authorName: undefined,
+    text,
+    steer: undefined,
+    files: [],
+    quotes: [],
+    at: index,
+  })),
+  drawn: texts.length,
+})
+
+describe("another agent's mail reads as a mail card (owner plan item 35)", () => {
+  it.effect('the sender and the mail it answers head the body, and the line telling the model how to answer is left out', () =>
+    Effect.gen(function* () {
+      timelineChannels.of('t-mail').publish(mails([mailText({ id: 'mail-2', replyTo: 'mail-1', body: 'Landed as 32c2de09.' })]))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-mail' })
+      s.expectMount(MentionCards({}))
+      s.subscription(
+        'mention-labels::mail::mail-1',
+        TimelineMessage.LabeledMentions({
+          labels: {
+            'mail:mail-1': label({
+              label: 'Owner additions (timeline rendering)',
+              icon: 'mail',
+              open: { command: 'page.thread.open', input: { threadId: 'th-9', newTab: true } },
+            }),
+          },
+        }),
+      )
+      s.expect(Locator.attr('data-part', 'mail-from')).toHaveText('local')
+      s.expect(Locator.attr('data-mention-chip', 'mail')).toHaveText('Owner additions (timeline rendering)')
+      s.expect(Locator.attr('data-mention-chip', 'mail')).toHaveAttribute('data-open-input', '{"threadId":"th-9","newTab":true}')
+      s.expect(Locator.attr('data-part', 'message-text')).toHaveText('Landed as 32c2de09.')
+      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^(?!.*Answer it with)(?!.*Message mail-2)/su)
+    }),
+  )
+
+  it.effect('consecutive mails with one sender and one body fold into one card that counts them', () =>
+    Effect.gen(function* () {
+      timelineChannels
+        .of('t-mails')
+        .publish(
+          mails([mailText({ id: 'mail-1', body: 'Ack, on it.' }), mailText({ id: 'mail-2', body: 'Ack, on it.' }), mailText({ id: 'mail-3', body: 'Ack, on it.' }), mailText({ id: 'mail-4', body: 'Done.' })]),
+        )
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-mails' })
+      s.expectMount(MentionCards({}))
+      s.expect(Locator.attr('data-mail', 'mail-1')).toExist()
+      s.expect(Locator.attr('data-mail', 'mail-2')).toBeAbsent()
+      s.expect(Locator.attr('data-mail', 'mail-3')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-mail', 'mail-1'), Locator.attr('data-part', 'mail-count'))).toHaveText('×3')
+      s.expect(Locator.inside(Locator.attr('data-mail', 'mail-4'), Locator.attr('data-part', 'mail-count'))).toBeAbsent()
+    }),
+  )
+
+  it.effect("a chip's click opens what its read resolved to: a mail's thread, not the mail id", () =>
+    Effect.gen(function* () {
+      const scene = yield* SceneKernel.make({
+        scene: 'mail-refs',
+        // The page reads the sources once for its life: the list every test here answers declares the mail source too.
+        fixtures: [{ operation: 'ui.contributions', reply: { ok: true, output: sources } }],
+        call: operation => (operation === 'agents.mail' ? { ok: true, output: { id: 'mail-7', thread: 'th-9', body: 'Owner additions' } } : undefined),
+      })
+      const labels = yield* MentionLabelReads.resolve([{ kind: 'mail', target: 'mail-7' }]).pipe(Effect.provide(Layer.succeed(KernelClient, KernelClient.of(scene.client))))
+      assert.deepInclude(labels['mail:mail-7'], { found: true, label: 'Owner additions', open: { command: 'page.thread.open', input: { threadId: 'th-9', newTab: true } } })
     }),
   )
 })

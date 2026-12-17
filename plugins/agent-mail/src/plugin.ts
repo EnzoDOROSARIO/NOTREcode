@@ -39,7 +39,7 @@ import {
 } from './contracts.ts'
 import { mailReceivedKind, publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
-import { messagesPanel } from './ui-metadata.ts'
+import { mailMentionSource, messagesPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface AgentMailOptions {
@@ -946,7 +946,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             ],
           }),
         ),
-        contributeUi({ plugin: 'agent-mail', entries: [messagesPanel] }),
+        contributeUi({ plugin: 'agent-mail', entries: [messagesPanel, mailMentionSource] }),
       ]
     }),
   })

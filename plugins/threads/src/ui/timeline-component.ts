@@ -31,6 +31,7 @@ import { MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chip
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { AnchorRead, AnchoredPaths } from './anchored-paths.ts'
+import { type MailText, MailTexts } from './mail-text.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
@@ -412,6 +413,9 @@ const styles = {
     phone: { minWidth: 0, overflowWrap: 'anywhere', $raw: { fontSize: 'max(var(--notre-conversation-text, 14px), 15px)' } },
   }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  mailHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  mailIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
+  mailCount: css.class({ paddingInline: 0.75, borderRadius: 'full', backgroundColor: 'bg-muted', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
   // A sidebar-wide pane has no room to spare for the indent that marks a message as yours: the bubble's fill already does.
   turnUser: css.class({
     display: 'flex',
@@ -1173,6 +1177,36 @@ const unreadAnchors = (model: typeof TimelineModel.Type) => {
 const bareMentionsOf = (text: string): ReadonlyArray<Mention> =>
   InlineRefs.tokensOf(text).flatMap(token => (/^[a-z]$/u.test(token.scheme) ? [{ kind: token.scheme, target: token.value }] : []))
 
+/** The mail a message another agent sent answers, read as a `mail` reference for its card's "reply to". */
+const mailRepliesOf = (text: string): ReadonlyArray<Mention> => {
+  const replyTo = MailTexts.parse(text)?.replyTo
+  return replyTo === undefined || replyTo === null ? [] : [{ kind: 'mail', target: replyTo }]
+}
+
+/**
+ * The cards consecutive mails with one sender and one body fold into (an agent answering N queued mails with the same
+ * words): the first one's key with its count, and the keys of the rest, which draw nothing.
+ */
+const mailRepeatsOf = (items: ReadonlyArray<Item>) => {
+  const counts = new Map<string, number>()
+  const folded = new Set<string>()
+  let first: { readonly key: string; readonly mail: MailText } | null = null
+  for (const item of items) {
+    const mail = item._tag === 'User' ? MailTexts.parse(item.text) : null
+    if (mail === null) {
+      first = null
+      continue
+    }
+    if (first !== null && MailTexts.repeats(first.mail, mail)) {
+      counts.set(first.key, (counts.get(first.key) ?? 1) + 1)
+      folded.add(item.key)
+      continue
+    }
+    first = { key: item.key, mail }
+  }
+  return { counts, folded }
+}
+
 /**
  * The references the messages name (a person's or an answer's) that the model has no label for yet: their `@` tokens,
  * and the thread ids an answer writes as inline code.
@@ -1181,7 +1215,12 @@ const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<Mention> =>
   const seen = new Set<string>()
   return model.facts.items.flatMap(item =>
     item._tag === 'User' || (item._tag === 'Prose' && !item.live)
-      ? [...Mentions.spans(item.text), ...(item._tag === 'Prose' ? MentionChips.inCode(item.text) : []), ...bareMentionsOf(item.text)].filter(mention => {
+      ? [
+          ...Mentions.spans(item.text),
+          ...(item._tag === 'Prose' ? MentionChips.inCode(item.text) : []),
+          ...bareMentionsOf(item.text),
+          ...mailRepliesOf(item.text),
+        ].filter(mention => {
           const key = MentionChips.key(mention)
           if (model.mentionLabels[key] !== undefined || seen.has(key)) return false
           seen.add(key)
@@ -2152,15 +2191,48 @@ export const Timeline = TimelineDef.make({
           }),
         )
 
+    const mailRepeats = mailRepeatsOf(facts.items)
+
+    /**
+     * A mail's head over its body: the sender, the mail it answers as that mail's chip once its read found it (its short
+     * id while the read is out or found nothing), and how many identical mails the card stands for.
+     */
+    const mailHead = (mail: MailText, count: number, refs: MarkdownRefs<typeof TimelineMessage.Type>) => {
+      const reply = mail.replyTo === null ? null : { kind: 'mail', target: mail.replyTo }
+      const replyLabel = reply === null ? undefined : model.mentionLabels[MentionChips.key(reply)]
+      return h.p
+        .class(classes(styles.author, styles.mailHead))
+        .attr('data-part', 'mail-head')
+        .children(
+          h.span.class(classes(iconMasks.mail, styles.mailIcon)).attr('aria-hidden', 'true'),
+          h.span.attr('data-part', 'mail-from').children(...refNodes(h, mail.from, refs)),
+          ...(reply === null
+            ? []
+            : [
+                h.span
+                  .attr('data-part', 'mail-reply')
+                  .children(
+                    'reply to ',
+                    replyLabel?.found === true || replyLabel === undefined ? chipView({ ...reply, start: 0, end: 0 }) : reply.target.slice(0, 8),
+                  ),
+              ]),
+          ...(count > 1 ? [h.span.class(styles.mailCount).attr('data-part', 'mail-count').children(`×${String(count)}`)] : []),
+        )
+    }
+
     const itemView = (item: Item, triggerOf: Trigger, options?: { readonly sole?: boolean }): View.Children<typeof TimelineMessage.Type> => {
       return Match.valueTags(item, {
         User: item => {
-          const lineCount = item.text.split('\n').length
+          // Another agent's `agents_send`: its sender and the mail it answers head the card, the body is the text, and the
+          // line telling the model how to answer is left out.
+          const mail = MailTexts.parse(item.text)
+          const text = mail?.body ?? item.text
+          const lineCount = text.split('\n').length
           const foldable = lineCount > MessageLines.fold
           const unfolded = facts.expanded.includes(MessageLines.key(item.messageId))
           const textId = id(`msg-${item.messageId}-text`)
           // A picture the text names (`@Image2`) is drawn there; the rest stay in the row under the words.
-          const named = new Set([...item.text.matchAll(imageRefPattern)].map(match => match[0]))
+          const named = new Set([...text.matchAll(imageRefPattern)].map(match => match[0]))
           const belowText = item.files.filter(file => file.imageRef === undefined || !named.has(file.imageRef) || !Attachments.isImage(file.mediaType))
           return [
             h.div
@@ -2169,18 +2241,21 @@ export const Timeline = TimelineDef.make({
               .class(classes(styles.turnUser, 'group'))
               .attr('data-turn', 'user')
               .attr('data-message-id', item.messageId)
+              .attr('data-mail', mail?.id)
               .children(
-                ...(item.author === undefined
-                  ? []
-                  : [
-                      h.p
-                        .class(styles.author)
-                        .attr('data-tip', item.authorName?.handle ?? undefined)
-                        .children(item.author),
-                    ]),
+                ...(mail !== null
+                  ? [mailHead(mail, mailRepeats.counts.get(item.key) ?? 1, refsOf(item.key, triggerOf))]
+                  : item.author === undefined
+                    ? []
+                    : [
+                        h.p
+                          .class(styles.author)
+                          .attr('data-tip', item.authorName?.handle ?? undefined)
+                          .children(item.author),
+                      ]),
                 // One bubble holds what the person sent (DSH's r12-img1): the passages they annotated, their words with
                 // the chips they picked, then the files. A message of only files keeps its row and no bubble.
-                ...(item.text === '' && item.quotes.length === 0
+                ...(text === '' && item.quotes.length === 0
                   ? item.files.length === 0
                     ? []
                     : [filesView(item.files)]
@@ -2191,13 +2266,13 @@ export const Timeline = TimelineDef.make({
                         .attr('data-part', 'message-bubble')
                         .children(
                           ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),
-                          ...(item.text === ''
+                          ...(text === ''
                             ? []
                             : [
                                 h.div
                                   .class(classes(styles.bubbleText, foldable && !unfolded && styles.foldedBubble))
                                   .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
-                                  .children(...userTextNodes(item.text, item.files, refsOf(item.key, triggerOf))),
+                                  .children(...userTextNodes(text, item.files, refsOf(item.key, triggerOf))),
                               ]),
                           ...(belowText.length === 0 ? [] : [filesView(belowText)]),
                         ),
@@ -2487,7 +2562,9 @@ export const Timeline = TimelineDef.make({
               : []),
             ...TimelineFolds.grouped(facts.items).flatMap(entry =>
               entry._tag === 'Row'
-                ? itemView(entry.item, triggerOf)
+                ? mailRepeats.folded.has(entry.item.key)
+                  ? []
+                  : itemView(entry.item, triggerOf)
                 : [
                     // An open turn's work in one box: its header sticks to the top while its rows scroll under it, and a
                     // Collapse row after them folds the turn back without scrolling up to it (VS Code's sticky scroll).
