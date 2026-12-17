@@ -14,7 +14,9 @@ import { styles as settingStyles } from '@notrecode/web-plugin/settings-form/sty
  * menu (show / hide each view, Reset), Arc's sidebar (drag views into folders, rename them in place) and iOS's home-screen
  * editing (folders made by dropping one icon onto another) arrange theirs. A drag reorders (its row's top or bottom half)
  * or folds into a folder (a folder row's middle); each row's folder picker and Alt+↑/↓ are the same edits without a
- * pointer. Every edit is a typed page command (`page.rail.*`), so a click, a key and an agent run the same one.
+ * pointer. Every edit is a typed page command (`page.rail.*`), so a click, a key and an agent run the same one. One
+ * instance per rail, left then right, each headed by its name and the switch that shows or folds its sidebar (VS Code's
+ * Customize Layout: the primary and the secondary side bar, each with its own visibility).
  *
  * A child of the shell root and a chunk of its own, loaded when the panel is first drawn.
  */
@@ -40,6 +42,8 @@ export type RailRow = typeof RailRow.Type
 const RailOrganizeProps = Schema.Struct({
   side: Schema.Literals(['left', 'right']),
   rows: Schema.Array(RailRow),
+  /** Whether the rail's sidebar shows; folded, only the rail draws. */
+  shown: Schema.Boolean,
   /** Folders or hidden views to undo; a rail at its default disables Reset to default (VS Code's greyed Reset Menu). */
   resettable: Schema.Boolean,
 })
@@ -52,7 +56,8 @@ const RailOrganizeMessage = UiSchema.TaggedEnum({
   Dropped: { key: Schema.String, onto: Schema.String, half: Schema.Literals(['before', 'middle', 'after']) },
 })
 
-const dragType = 'application/x-notrecode-rail-item'
+/** A drag carries its rail's side: a row reorders within its own rail. */
+const dragTypeOf = (side: 'left' | 'right') => `application/x-notrecode-rail-item-${side}`
 
 const styles = {
   page: css.class({ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: '640px', padding: 3, phone: { padding: 1.5 } }),
@@ -60,6 +65,7 @@ const styles = {
   grow: css.class({ flex: 1 }),
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
   heading: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'semibold' }),
+  railTitle: css.class({ margin: 0, color: 'fg', fontSize: 'md', fontWeight: 'semibold' }),
   row: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -144,6 +150,8 @@ export const RailOrganizeView = RailOrganizeDef.make({
   view: (h, model) => {
     const rows = h.props.rows
     const side = h.props.side
+    const dragType = dragTypeOf(side)
+    const railName = side === 'left' ? 'Left rail' : 'Right rail'
     const folders = rows.filter(row => row.kind === 'folder')
     const foot = rows.filter(row => row.section === 'foot')
     const run = (name: string, input: Schema.Json) => RailOrganizeMessage.Ran({ command: command(name, input) })
@@ -266,13 +274,23 @@ export const RailOrganizeView = RailOrganizeDef.make({
       .attr('data-rail-organize', side)
       .children(
         h.div.class(styles.bar).children(
+          h.h2.class(styles.railTitle).attr('id', `rail-title-${side}`).children(railName),
+          h.button
+            .attr('type', 'button')
+            .attr('role', 'switch')
+            .class(settingStyles.switchTarget)
+            .attr('aria-checked', String(h.props.shown))
+            .attr('aria-label', `Show the ${side} sidebar`)
+            .attr('data-rail-sidebar', side)
+            .on('click', run('sidebar.collapse', { side, collapsed: h.props.shown }))
+            .children(h.span.class(settingStyles.track).attr('aria-hidden', 'true')),
+          h.span.class(styles.grow),
           h.button
             .attr('type', 'button')
             .class(buttonClasses.secondarySm)
             .attr('data-rail-new-folder', side)
             .on('click', run('rail.folder.create', { side, name: '' }))
             .children('New folder'),
-          h.span.class(styles.grow),
           h.button
             .attr('type', 'button')
             .class(buttonClasses.ghostSm)
@@ -283,7 +301,7 @@ export const RailOrganizeView = RailOrganizeDef.make({
         ),
         h.ul
           .class(styles.list)
-          .attr('aria-label', side === 'left' ? 'Left rail' : 'Right rail')
+          .attr('aria-labelledby', `rail-title-${side}`)
           .children(rows.filter(entry => entry.section === 'top').map(row)),
         foot.length !== 0 && [
           h.h3.class(styles.heading).attr('id', `rail-bottom-${side}`).children('Bottom'),

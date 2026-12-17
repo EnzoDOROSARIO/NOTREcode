@@ -2588,7 +2588,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Organize the rail',
     description:
-      "Opens Organize rail in the main area: every view of the left sidebar's rail and its folders, to reorder, show or hide, group into folders, rename and reset (each edit is its own page.rail.* command).",
+      "Opens Organize rail in the main area: both sidebars' rails, each with its views and folders to reorder, show or hide, group into folders, rename and reset, and a switch that shows or folds that sidebar (each edit is its own page.rail.* or page.sidebar.collapse command).",
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.railOrganize, params: {} }) })],
     palette: () => [
@@ -2735,7 +2735,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     }),
     run: call => {
-      const edit = { _tag: 'SetSection' as const, item: call.input.item, section: call.input.section, side: 'left' as const }
+      const side = Rails.sideOf(call.model.panels.layout, call.input.item) ?? 'left'
+      const edit = { _tag: 'SetSection' as const, item: call.input.item, section: call.input.section, side }
       return railEdit(call, call.input.index === undefined ? edit : { ...edit, index: call.input.index })
     },
   }),
@@ -2749,7 +2750,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       "Hides a view from the rail (`hidden: true`) or shows it again (`false`; left out, it flips), as Organize rail's switch does. The view stays open: the phone's switcher and the palette still reach it. Run only when the user asked.",
     input: Schema.Struct({ panel: Schema.String, hidden: Schema.optionalKey(Schema.Boolean) }),
     run: call => {
-      const hidden = call.model.panels.layout.docks?.left.hidden?.includes(call.input.panel) ?? false
+      const side = Rails.sideOf(call.model.panels.layout, call.input.panel) ?? 'left'
+      const hidden = Layouts.docksOf(call.model.panels.layout)[side].hidden?.includes(call.input.panel) ?? false
       return railEdit(call, { _tag: 'SetHidden', panel: call.input.panel, hidden: call.input.hidden ?? !hidden })
     },
     // VS Code's View › Open View: every view removed from the strip is one palette row from coming back.
