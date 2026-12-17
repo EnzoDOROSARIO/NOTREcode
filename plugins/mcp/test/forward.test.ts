@@ -19,9 +19,11 @@ import { services } from './harness.ts'
 const ownerToken = 'test-token-owner'
 const owner = { id: 'owner', kind: 'human' as const }
 const guestToken = 'test-token-guest'
+const projectOwnerToken = 'test-token-project-owner'
 const tokens = layerStaticTokens(
   new Map([
     [ownerToken, { participant: owner, scope: {}, owner: true }],
+    [projectOwnerToken, { participant: owner, scope: { project: '/p' }, owner: true }],
     [guestToken, { participant: { id: 'guest', kind: 'human' as const }, scope: {} }],
   ]),
 )
@@ -94,11 +96,11 @@ const initialized = JSON.stringify({ jsonrpc: '2.0', method: 'notifications/init
 const call = (id: number, name: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } })
 
 /** One forwarding child: the client writes lines into it and reads every line it writes back, in order. */
-const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly claim: ForwardedCaller; readonly token?: string }) =>
+const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly claim: ForwardedCaller }) =>
   Effect.gen(function* () {
     const input = yield* Queue.unbounded<string>()
     const output = yield* Queue.unbounded<string>()
-    const connection = { url: 'http://notrecode.local', token: Redacted.make(options.token ?? ownerToken) }
+    const connection = { url: 'http://notrecode.local', token: Redacted.make(ownerToken) }
     yield* forwardStdio({
       connection,
       reconnect: Effect.succeed(Option.some(connection)),
@@ -215,17 +217,88 @@ describe('notre mcp serve forwarding to the running serve', () => {
       }),
     ).pipe(Effect.provide(services())),
   )
+})
 
-  it.live("a token other than the owner's cannot claim a thread", () =>
+describe('the forwarded caller claim on the serve endpoint', () => {
+  /** Initializes a session with `token` and the raw `claim` header, then calls `probe.touch`; the first refusal's status. */
+  const touch = (options: { readonly handler: (request: Request) => Promise<Response>; readonly token: string; readonly claim?: string }) =>
+    Effect.promise(async () => {
+      const post = async (body: string, session?: string) => {
+        const response = await options.handler(
+          new Request('http://notrecode.local/mcp', {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${options.token}`,
+              accept: 'application/json, text/event-stream',
+              'content-type': 'application/json',
+              ...(options.claim === undefined ? {} : { [forwardedCallerHeader]: options.claim }),
+              ...(session === undefined ? {} : { 'mcp-session-id': session }),
+            },
+            body,
+          }),
+        )
+        await response.text()
+
+        return response
+      }
+      const opened = await post(initialize)
+      const session = opened.headers.get('mcp-session-id') ?? undefined
+      if (opened.status !== 200 || session === undefined) return opened.status
+      await post(initialized, session)
+
+      return (await post(call(2, 'probe.touch'), session)).status
+    })
+
+  const claimed = (scope: Record<string, string>) => encodeURIComponent(JSON.stringify({ scope }))
+
+  const setup = Effect.gen(function* () {
+    const seen: Array<Invocation> = []
+    const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), probePlugin(seen)])
+    const app = yield* makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(Effect.provide(tokens))
+
+    return { seen, handler: HttpEffect.toWebHandler(app) }
+  })
+
+  it.live("the owner's token narrows to a thread inside its own scope", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const seen: Array<Invocation> = []
-        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), probePlugin(seen)])
-        const post = yield* endpoint(kernel)
-        const client = yield* child({ post: Effect.succeed(post), claim: { scope: { thread: 'not-mine' } }, token: guestToken })
-        yield* client.send(call(2, 'probe.touch'))
-        yield* client.answerTo(2)
-        assert.isFalse(seen.some(invocation => invocation.scope.thread === 'not-mine'))
+        const { seen, handler } = yield* setup
+        assert.strictEqual(yield* touch({ handler, token: projectOwnerToken, claim: claimed({ project: '/p', thread: 't1' }) }), 200)
+        assert.deepStrictEqual(
+          seen.map(invocation => ({ participant: invocation.participant.id, scope: invocation.scope })),
+          [{ participant: 'mcp:claude-code', scope: { project: '/p', thread: 't1' } }],
+        )
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a request without a claim runs as the token, as before', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { seen, handler } = yield* setup
+        assert.strictEqual(yield* touch({ handler, token: projectOwnerToken }), 200)
+        assert.deepStrictEqual(
+          seen.map(invocation => ({ participant: invocation.participant.id, scope: invocation.scope })),
+          [{ participant: 'owner', scope: { project: '/p' } }],
+        )
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live("a claim on a token other than the owner's, a malformed claim and a widening claim are refused with 403", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { seen, handler } = yield* setup
+        const refused = [
+          { token: guestToken, claim: claimed({ thread: 'not-mine' }) },
+          { token: ownerToken, claim: 'not-json' },
+          { token: ownerToken, claim: encodeURIComponent(JSON.stringify({ scope: { thread: 7 } })) },
+          { token: projectOwnerToken, claim: claimed({ project: '/q', thread: 't1' }) },
+          { token: projectOwnerToken, claim: claimed({ thread: 't1' }) },
+        ]
+        const statuses = yield* Effect.forEach(refused, options => touch({ handler, ...options }))
+        assert.deepStrictEqual(statuses, [403, 403, 403, 403, 403])
+        assert.deepStrictEqual(seen, [])
       }),
     ).pipe(Effect.provide(services())),
   )

@@ -1,5 +1,6 @@
 import type { ServeConnection } from '@notrecode/cli-plugin'
-import { Effect, Option, Queue, Redacted, Schema, Semaphore, type Sink, Stream } from 'effect'
+import type { ScopeChain } from '@notrecode/kernel/invocation'
+import { Effect, Option, Queue, Redacted, Result, Schema, Semaphore, type Sink, Stream } from 'effect'
 import { Sse } from 'effect/encoding'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 
@@ -24,9 +25,23 @@ const decodeClaimJson = Schema.decodeUnknownOption(Schema.fromJsonString(Forward
 
 const uriDecoded = Option.liftThrowable(decodeURIComponent)
 
-/** The claim one request carries, `None` when it carries none or one that does not decode. */
-export const forwardedClaimOf = (header: string | undefined): Option.Option<ForwardedCaller> =>
-  header === undefined ? Option.none() : Option.flatMap(uriDecoded(header), decodeClaimJson)
+/**
+ * The claim one request carries, `None` when it carries none. A claim is refused, never ignored, when the token is not
+ * the owner's, when it does not decode, or when it widens: every scope level the token is held to must stay the same.
+ */
+export const forwardedClaimFor = (caller: {
+  readonly owner: boolean
+  readonly scope: ScopeChain
+  readonly header: string | undefined
+}): Result.Result<Option.Option<ForwardedCaller>, string> => {
+  if (caller.header === undefined) return Result.succeedNone
+  if (!caller.owner) return Result.fail("only the owner's token may name a forwarded caller")
+  const claim = Option.flatMap(uriDecoded(caller.header), decodeClaimJson)
+  if (Option.isNone(claim)) return Result.fail('the forwarded caller does not decode')
+  const widened = Object.entries(caller.scope).find(([level, id]) => id !== undefined && claim.value.scope[level] !== id)
+  if (widened !== undefined) return Result.fail(`the forwarded caller leaves the token's ${widened[0]} scope`)
+  return Result.succeedSome(claim.value)
+}
 
 const Message = Schema.Struct({
   method: Schema.optionalKey(Schema.String),

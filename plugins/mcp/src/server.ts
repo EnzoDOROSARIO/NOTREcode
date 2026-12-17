@@ -4,11 +4,11 @@ import { CallerGrant, CallerOwner, type Invocation, type Participant, type Scope
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
-import { Cause, Context, Effect, Layer, Match, Option, Predicate, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schema, Scope, Semaphore, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
-import { forwardedCallerHeader, forwardedClaimOf } from './forward.ts'
+import { forwardedCallerHeader, forwardedClaimFor } from './forward.ts'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import { toolsCall, toolsSurface } from './contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -82,12 +82,13 @@ const invocationOf = Effect.fn('invocation of')(function* (options: McpServeOpti
 
   // A `notre mcp serve` that forwards here says which client and thread it pipes for. Only the owner's own token may say
   // it, and it only narrows: the call runs as that client on the owner's behalf, as the child's own kernel would have.
-  const forwarded = authenticated.owner === true ? forwardedClaimOf(headers?.[forwardedCallerHeader]) : Option.none()
-  if (Option.isSome(forwarded))
+  const forwarded = forwardedClaimFor({ owner: authenticated.owner === true, scope: authenticated.scope, header: headers?.[forwardedCallerHeader] })
+  if (Result.isFailure(forwarded)) return yield* new McpSchema.InvalidParams({ message: refusedClaim(forwarded.failure) })
+  if (Option.isSome(forwarded.success))
     return {
       invocation: {
         participant: { id: `mcp:${context.clientInfo?.name ?? 'client'}`, kind: 'mcp', onBehalfOf: authenticated.participant },
-        scope: forwarded.value.scope,
+        scope: forwarded.success.value.scope,
         correlationId,
       },
       granted: undefined,
@@ -494,6 +495,11 @@ const unauthorized = (reason: string) =>
     { status: 401 },
   )
 
+const refusedClaim = (reason: string) => `${reason}; send the request without the ${forwardedCallerHeader} header`
+
+const forbidden = (reason: string) =>
+  HttpServerResponse.jsonUnsafe({ jsonrpc: '2.0', id: null, error: { code: -32001, message: refusedClaim(reason) } }, { status: 403 })
+
 /**
  * The Streamable HTTP endpoint at `path`, for the server profile. Every request needs a bearer token the transport's
  * `Authenticate` accepts; the token's participant is who the tools run as. Browser origins are refused (DNS rebinding).
@@ -536,7 +542,13 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
     if (token === undefined) return unauthorized('missing bearer token')
     const allowed = yield* Effect.result(authenticate.authenticate(token))
     if (allowed._tag === 'Failure') return unauthorized(allowed.failure.reason)
-    const claim = allowed.success.owner === true ? forwardedClaimOf(request.headers[forwardedCallerHeader]) : Option.none()
+    const checked = forwardedClaimFor({
+      owner: allowed.success.owner === true,
+      scope: allowed.success.scope,
+      header: request.headers[forwardedCallerHeader],
+    })
+    if (Result.isFailure(checked)) return forbidden(checked.failure)
+    const claim = checked.success
     if (Option.isNone(claim) || (claim.value.include === undefined && claim.value.exclude === undefined)) return yield* app
     const filters = {
       ...(claim.value.include === undefined ? {} : { include: claim.value.include }),
