@@ -11,7 +11,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsKinds, runsList } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
-import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel, ThreadTitles } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, ModelChanges, threadsCreate, threadsGet, threadsLink, ThreadTitles } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Clock, Duration, Effect, Option, Schedule, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -311,6 +311,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
           const answer = page.messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
           return answer === undefined ? null : textOf(answer)
+        }).pipe(Effect.orElseSucceed(() => null))
+
+      /**
+       * The model a child answers on, from its newest 100 messages: every step stamps it. Not `threads.model`, which reads
+       * the child's whole history and the parent's (up to 10k messages each): a coordinator's panel paid that per child
+       * on every refresh and pushed serve past its heap.
+       */
+      const currentModel = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 100 })
+
+          return ModelChanges.currentOf(page.messages.toReversed())?.model ?? null
         }).pipe(Effect.orElseSucceed(() => null))
 
       /** A running child's newest tool call, from its last page of 20 messages: one read per running row. */
@@ -889,10 +902,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 })
           const answer = settled ? yield* lastResult(input.row.child_thread) : null
           const current = settled ? null : yield* latestStep(input.row.child_thread, yield* input.views)
-          const model = yield* kernel.invoke(threadsModel, { thread: input.row.child_thread }).pipe(
-            Effect.map(found => found.current?.model ?? null),
-            Effect.orElseSucceed(() => null),
-          )
+          const model = yield* currentModel(input.row.child_thread)
 
           const reason = Option.getOrNull(Option.flatMap(run, found => Option.fromNullishOr(found.reason)))
           const result =

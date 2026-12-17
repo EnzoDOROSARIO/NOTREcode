@@ -27,7 +27,7 @@ import {
 import { threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
-import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { subagentsCard } from '../src/ui-metadata.ts'
 import {
@@ -812,7 +812,18 @@ describe('the subagents of each running turn', () => {
             assert.strictEqual(cli?.turnRunId, turn.runId, 'each row names the turn that started it, so it can open on its own')
 
             // Owner 2026-12-13: the context column's card lists them, each opening its own tab.
-            const column = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            const spans: Array<string> = []
+            const recording = Tracer.make({
+              span: options => {
+                spans.push(options.name)
+                return new Tracer.NativeSpan(options)
+              },
+            })
+            const column = yield* kernel
+              .invoke(delegationThreadSubagents, { threadId: thread.id })
+              .pipe(Effect.provideService(Tracer.Tracer, recording))
+            // Owner 2026-12-17: threads.model per child read the coordinator's 10k messages each refresh and melted serve.
+            assert.notInclude(spans, 'op threads.model')
             assert.deepStrictEqual(
               column.rows.map(row => [row.name, row.mark, row.openKind, row.modelName]),
               [
