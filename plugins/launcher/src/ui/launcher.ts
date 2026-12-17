@@ -457,8 +457,10 @@ export const LauncherNoDeps = Def.make({
     const views = shown(model)
     const words = model.query.trim().toLowerCase()
     const start = startEntries(model.views).filter(entry => `${entry.title} ${entry.description}`.toLowerCase().includes(words))
-    const own = views.filter(view => view.plugin === null && view.kind !== newThreadKind)
-    const plugins = views.filter(view => view.plugin !== null)
+    // A view of one thread opens pinned to the focused one: it is listed apart from the views of the whole installation.
+    const thread = views.filter(view => view.thread === true && view.kind !== newThreadKind)
+    const own = views.filter(view => view.thread !== true && view.plugin === null && view.kind !== newThreadKind)
+    const plugins = views.filter(view => view.thread !== true && view.plugin !== null)
     return h.section
       .attr('data-launcher', '')
       .attr('aria-busy', String(!model.loaded))
@@ -494,6 +496,7 @@ export const LauncherNoDeps = Def.make({
                 .class(styles.sections)
                 .children(
                   start.length !== 0 && startSection(h, start),
+                  section(h, { key: 'thread', title: 'This thread', views: thread }),
                   section(h, { key: 'own', title: 'Views', views: own }),
                   section(h, { key: 'plugins', title: 'From plugins', views: plugins }),
                 ),
