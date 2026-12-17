@@ -3,7 +3,6 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { runsRetry } from '@notrecode/runs/contracts'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -18,6 +17,7 @@ import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { delegationThreadSubagents, delegationTurnChildren, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
+import { threadChanges } from './thread-changes.ts'
 
 /**
  * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), each one line as dshfiles' Live work dock draws it
@@ -198,14 +198,11 @@ export class CopyFailure extends Command.Service<CopyFailure>()('turn-subagents/
 }
 
 /** The thread's new messages: a CLI turn posts its `Agent` calls and their answers, a report ends a delegation. */
-const watchThread = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-    Stream.map(() => TurnSubagentsMessage.Refresh()),
-    Stream.catchCause(() => Stream.empty),
-  )
+const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
 
 const ticks = wallSeconds.pipe(Stream.map(now => TurnSubagentsMessage.Ticked({ now })))
-const polls = Stream.tick('3 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
+/** A subagent no run journals and no message of the thread announces still settles within this. */
+const polls = Stream.tick('30 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
 
 const countWord = { failed: 'failed', running: 'running', finished: 'succeeded' } as const
 const groupWord = { failed: 'Failed', running: 'Running', finished: 'Succeeded' } as const
@@ -943,7 +940,7 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
 type Step = Component.Step<Model, typeof TurnSubagentsMessage.Type, typeof IslandEvents.Type>
 
 /**
- * One read at a time: every message of the thread and the 3 s poll ask for one, and `turnChildren` takes seconds on a busy
+ * One read at a time: every message and run change of the thread and the poll ask for one, and `turnChildren` takes seconds on a busy
  * server, so cutting the read out for the next one (the page's invoke/cancel churn) never let one answer.
  */
 const read = ($: Step, model: Model) =>

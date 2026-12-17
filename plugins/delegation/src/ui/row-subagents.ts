@@ -2,7 +2,6 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plugin/design'
@@ -11,6 +10,7 @@ import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { delegationRunning, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
+import { threadChanges } from './thread-changes.ts'
 
 /**
  * A working thread's subagents under its row in the thread list (`thread.row.children`), as dshfiles lists them under an
@@ -56,13 +56,10 @@ export class LoadRowSubagents extends Command.Service<LoadRowSubagents>()('row-s
 }
 
 /** The thread's own messages: a delegation, a CLI `Agent` call and a child's report each end in one, so the rows read again. */
-const watchThread = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-    Stream.map(() => RowSubagentsMessage.Refresh()),
-    Stream.catchCause(() => Stream.empty),
-  )
+const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.map(() => RowSubagentsMessage.Refresh()))
 
-const polls = Stream.tick('2 seconds').pipe(Stream.map(() => RowSubagentsMessage.Refresh()))
+/** A subagent no run journals and no message of the thread announces still settles within this. */
+const polls = Stream.tick('30 seconds').pipe(Stream.map(() => RowSubagentsMessage.Refresh()))
 const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => RowSubagentsMessage.Tick({ now }))))
 
 /** Newest first: the subagent a person just started sits at the top. */

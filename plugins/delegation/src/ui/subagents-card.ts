@@ -2,7 +2,6 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { wallSeconds } from '@notrecode/runtime-contracts/text'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
@@ -11,6 +10,7 @@ import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { delegationThreadSubagents, ThreadSubagent } from '../contracts.ts'
 import { SubagentList } from './subagent-list.ts'
+import { threadChanges } from './thread-changes.ts'
 
 /**
  * The Subagents card's body in the thread's context column (`context.card:delegation.subagents`, owner 2026-12-16):
@@ -106,14 +106,10 @@ export class LoadCard extends Command.Service<LoadCard>()('subagents-card/Load',
   )
 }
 
-const watchThread = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-    Stream.map(() => SubagentsCardMessage.Refresh()),
-    Stream.catchCause(() => Stream.empty),
-  )
+const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
 
-const fastPolls = Stream.tick('2 seconds').pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
-const slowPolls = Stream.tick('15 seconds').pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
+/** A subagent no run journals and no message of the thread announces still settles within this. */
+const polls = Stream.tick('15 seconds').pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
 const ticks = wallSeconds.pipe(Stream.map(now => SubagentsCardMessage.Ticked({ now })))
 
 /** The thread list's subagent window (`web.subagentsShown`, `web.subagentsMore`), so both lists cap alike. */
@@ -183,7 +179,7 @@ export const SubagentsCardNoDeps = Def.make({
     const running = model.rows.some(row => row.mark === 'running')
     return [
       model.threadId === '' ? false : Subscription.make('thread', model.threadId, watchThread),
-      running ? Subscription.make('poll', 'fast', () => fastPolls) : Subscription.make('poll', 'slow', () => slowPolls),
+      Subscription.make('poll', polls),
       running ? Subscription.make('tick', 'clock', () => ticks) : false,
       Subscription.make('window', 'settings', () => subagentWindow),
     ]
