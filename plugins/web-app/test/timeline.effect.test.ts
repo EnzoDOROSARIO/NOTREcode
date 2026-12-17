@@ -767,7 +767,7 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
       })
       const text = Locator.attr('data-part', 'message-text')
       s.expect(text).toHaveText('the banner shifts the page, and the error flashes')
-      s.expect(Locator.inside(text, Locator.attr('data-image-ref', '@Image2'))).toHaveAttribute('aria-label', 'Open Image2 · image.png')
+      s.expect(Locator.inside(text, Locator.attr('data-image-ref', '@Image2'))).toHaveAttribute('aria-label', 'Open Image2')
       s.expect(Locator.inside(text, Locator.attr('data-image-ref', '@Image1'))).toExist()
       const row = Locator.attr('data-part', 'message-files')
       s.expect(Locator.inside(row, Locator.attr('data-image-ref', '@Image3'))).toExist()

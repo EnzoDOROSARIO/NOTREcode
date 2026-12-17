@@ -206,7 +206,7 @@ describe('the composer reports what the person does', () => {
         ComposerTrayMessage.Received({
           facts: facts({
             pending: [
-              { name: 'chart.png', mediaType: 'image/png', size: 4096, dataUrl: 'data:image/png;base64,AA==' },
+              { name: 'image.png', mediaType: 'image/png', size: 4096, dataUrl: 'data:image/png;base64,AA==' },
               { name: 'notes.txt', mediaType: 'text/plain', size: 2048, dataUrl: 'data:,' },
               { name: 'diagram.webp', mediaType: 'image/webp', size: 4096, dataUrl: 'data:image/webp;base64,AA==' },
             ],
@@ -220,6 +220,9 @@ describe('the composer reports what the person does', () => {
       // Owner 2026-12-11: which thumbnail is `@Image2` reads off the thumbnail itself, as in the gallery's strip.
       s.expect(Locator.inside(second, Locator.attr('data-part', 'image-number'))).toHaveText('2')
       s.expect(second).toHaveAttribute('data-tip', 'Image 2 · diagram.webp · 4 KB')
+      // Owner 2026-12-17: a pasted picture's default name says nothing its number does not.
+      s.expect(Locator.attr('data-image-number', '1')).toHaveAttribute('data-tip', 'Image 1 · 4 KB')
+      s.expect(HtmlLocator.role('button', { name: 'Open Image 1' })).toExist()
       s.click(HtmlLocator.role('button', { name: 'Open Image 2, diagram.webp' })).emitted(ComposerTrayEvents.OpenedPending({ index: 2 }))
     }),
   )

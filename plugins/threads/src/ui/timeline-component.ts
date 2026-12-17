@@ -1612,7 +1612,8 @@ export const Timeline = TimelineDef.make({
       // A message on its way draws its pictures from the bytes the person picked; keyed by `@ImageN` when it has one, so
       // the picture stays the same node as the server's copy takes its place.
       const thumb = file.uri.startsWith('data:') ? file.uri : facts.thumbs[file.uri]
-      const name = file.imageRef === undefined ? file.name : `${file.imageRef.slice(1)} · ${file.name}`
+      const named = Attachments.shownName(file.name)
+      const name = file.imageRef === undefined || named === '' ? (file.imageRef?.slice(1) ?? file.name) : `${file.imageRef.slice(1)} · ${named}`
       const key = file.imageRef ?? file.uri
       return thumb === undefined || thumb === ''
         ? h.span
