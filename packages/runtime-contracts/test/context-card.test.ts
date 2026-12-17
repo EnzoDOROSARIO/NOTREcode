@@ -546,11 +546,12 @@ describe('reading the context cards', () => {
       const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
       const read = yield* kernel.invoke(uiContextCards, { threadId: 't9', timeoutMillis: 50 })
       assert.deepStrictEqual(
-        read.map(card => [card.id, card.summary]),
+        read.map(card => [card.id, card.summary, card.unread ?? false]),
         [
-          ['demo.plan', 'Step 2 of 3'],
-          ['demo.where', 't9'],
-          ['demo-hang.hang', 'Could not read now'],
+          ['demo.plan', 'Step 2 of 3', false],
+          ['demo.where', 't9', false],
+          // Marked, so a client keeps the card's last view instead of a header that contradicts its own body.
+          ['demo-hang.hang', 'Could not read now', true],
         ],
       )
     }).pipe(Effect.scoped),

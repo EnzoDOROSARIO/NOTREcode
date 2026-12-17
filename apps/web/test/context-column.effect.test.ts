@@ -227,6 +227,36 @@ describe('the context column', () => {
     }),
   )
 
+  // Owner 2026-12-17: "Subagents · Could not read now" over the rows its own body still listed.
+  it.effect('a card whose re-read ran out of time keeps the view it last answered', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([subagents])
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      const timedOut = card('delegation.subagents', { title: 'Subagents', summary: 'Could not read now', unread: true })
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [timedOut] }))
+      scene
+        .expect(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-card-summary')))
+        .toHaveText('1 running')
+      scene.expect(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-row'))).toExist()
+    }),
+  )
+
+  it.effect('a card that ran out of time before it ever answered leaves its plugin-drawn body to speak for itself', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      pageSlots.provide({
+        ordered: slot => (slot === 'context.card:delegation.subagents' ? [{ id: 'delegation.subagents.body' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const scene = yield* loaded([card('delegation.subagents', { title: 'Subagents', summary: 'Could not read now', unread: true })])
+      scene.expect(Locator.attr('data-slot-item', 'delegation.subagents.body')).toExist()
+      scene.expect(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-card-summary'))).toBeAbsent()
+    }),
+  )
+
   it.effect('keeps the order it opened with: a card that needs you later is marked, not moved', () =>
     Effect.gen(function* () {
       const scene = yield* loaded([where, subagents])

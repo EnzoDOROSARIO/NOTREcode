@@ -23,6 +23,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { isNotExposed } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Ui } from '@notrecode/web-plugin/parts'
+import { slotSource } from '@notrecode/web-plugin/page-sources'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
 
@@ -1081,7 +1082,9 @@ const cardView = (
   const icon = iconOf(card.icon)
   // An open card's facts or island say what its summary would; a card that lists rows, or draws nothing else, says it in the header.
   const bodySaysIt = card.facts.length > 0 || card.island !== null
-  const summary = card.needs ?? (options.folded || card.rows.length > 0 || !bodySaysIt ? (card.summary ?? '') : '')
+  // A body a plugin draws for the card reads on its own: a header that ran out of time has nothing to add to it.
+  const bodyReadsItself = card.unread === true && slotSource().ordered(`context.card:${card.id}`, { threadId: options.threadId, card: card.id }).length > 0
+  const summary = bodyReadsItself ? '' : (card.needs ?? (options.folded || card.rows.length > 0 || !bodySaysIt ? (card.summary ?? '') : ''))
   const headWords = [
     icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
     h.span.class(styles.headLine).children(
@@ -1730,13 +1733,17 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
 
 const focusSheet = (open: boolean) => HtmlCommand.focus(open ? SheetCloseButton : StripButton, () => ContextColumnMessage.Focused())
 
-const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => ({
-  ...model,
-  cards,
-  loaded: true,
-  failure: '',
-  order: orderOf(model.order, cards),
-})
+/**
+ * A card whose read ran past its budget (`unread`) keeps the view it last answered: a slow query once in a while never
+ * turns a card that listed rows into "Could not read now" over the same rows its body still draws (owner 2026-12-17).
+ */
+const keptViews = (previous: Cards, cards: Cards): Cards =>
+  cards.map(card => (card.unread === true ? (previous.find(known => known.id === card.id && known.unread !== true) ?? card) : card))
+
+const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => {
+  const kept = keptViews(model.cards, cards)
+  return { ...model, cards: kept, loaded: true, failure: '', order: orderOf(model.order, kept) }
+}
 
 type Update = Component.Update<ContextColumnModel, ContextColumnMessage, typeof ContextColumnEvents.Type, Props>
 

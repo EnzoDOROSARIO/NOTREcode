@@ -182,6 +182,11 @@ export const ContextCardView = Schema.Struct({
   /** The counter it folds to while the run card answers a question in place; absent when it declares none. */
   answeredInPlace: Schema.optionalKey(Schema.String),
   summary: Schema.NullOr(Schema.String),
+  /**
+   * Its query ran past the read budget, so this view says nothing about the thread: a client keeps the card's last view
+   * it read instead, and a body a plugin draws for the card speaks for itself. Absent on a view that answered.
+   */
+  unread: Schema.optionalKey(Schema.Boolean),
   /** How its work is done, when its `settled` test holds; absent while it is not. */
   settled: Schema.optionalKey(SettledAs),
   delta: Schema.NullOr(Schema.String),
@@ -435,6 +440,7 @@ const unavailable = (card: ContextCard): ContextCardView => ({
   icon: card.icon ?? null,
   needs: null,
   summary: 'Could not read now',
+  unread: true,
   delta: null,
   deltaTip: null,
   deltaShort: null,
