@@ -114,6 +114,11 @@ const rememberReading = (threadId: string, place: ReadingPlace) => {
   }
 }
 
+const samePlace = (left: ReadingPlace, right: ReadingPlace) => left.top === right.top && left.messageId === right.messageId && left.offset === right.offset
+
+/** The scrollers `FollowTail` read a place from; a new one starts at 0. */
+const read = new WeakSet<Element>()
+
 /** Puts the saved message back at its place in the pane; false while the timeline cannot show it yet. */
 const restoreReading = (scroller: Element, saved: ReadingPlace) => {
   if (isFollowing(saved) || saved.messageId === null) {
@@ -328,6 +333,10 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
       let landed = saved !== null
       let held = false
       let restoring = saved !== null
+      // Where the restore last put the pane: a scroll elsewhere, while that place is still reachable, is the reader's.
+      let placedAt: number | null = null
+      const movedByReader = () =>
+        placedAt !== null && Math.abs(placedAt) <= scroller.scrollHeight - scroller.clientHeight && Math.abs(scroller.scrollTop - placedAt) > 1
       const toLine = () => {
         const line = scroller.querySelector('[data-part="since"]')
         if (line === null) return false
@@ -336,8 +345,10 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
       }
       const land = () => {
         if (restoring && saved !== null) {
+          if (movedByReader()) return release()
           // A rebuilt timeline may not hold the anchor, or be tall enough to reach it, until its rows arrive.
           restoring = !restoreReading(scroller, saved)
+          placedAt = scroller.scrollTop
           return
         }
         if (scroller.getAttribute(seenAttribute) !== 'read') return
@@ -364,7 +375,11 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
       for (const act of acts) document.addEventListener(act, release, { passive: true, capture: true })
       land()
       return {
-        restoring: () => restoring,
+        /** Whether a scroll is the reader's; one the restore did not make ends the restore. */
+        readerScrolled: () => {
+          if (restoring && movedByReader()) release()
+          return !restoring
+        },
         stop: () => {
           observer.disconnect()
           resized.disconnect()
@@ -385,16 +400,23 @@ const FollowTail = Mount.makeStream(
         // (the reversed column's 0) instead of the previous thread's offset.
         const element = node.ownerDocument.getElementById(scroller)
         if (element === null) return Stream.empty
-        const saved = reading ?? leftAt.get(threadId) ?? null
+        // A pane the reader scrolled before this mount stays where they put it.
+        const saved = !read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null)
         if (saved === null) element.scrollTop = 0
         return yield* landOnSince(element, saved).pipe(
           Effect.map(setup =>
-            Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
+            // A scroll made before this mount listened is read once at the start; the listener attaches at once, not after it.
+            Stream.merge(Stream.make(undefined), Stream.fromEventListener<Event>(element, 'scroll', { passive: true })).pipe(
               // `node` is keyed by thread: once it left, the scroll belongs to the next thread, not to this one.
-              Stream.filter(() => element.isConnected && node.isConnected && !setup.restoring()),
+              Stream.filter(() => element.isConnected && node.isConnected && setup.readerScrolled()),
               Stream.map(() => readingPlace(element)),
-              Stream.changesWith((left, right) => left.top === right.top && left.messageId === right.messageId && left.offset === right.offset),
-              Stream.tap(place => Effect.sync(() => rememberReading(threadId, place))),
+              Stream.changesWith(samePlace),
+              Stream.tap(place =>
+                Effect.sync(() => {
+                  read.add(element)
+                  rememberReading(threadId, place)
+                }),
+              ),
             ),
           ),
         )

@@ -43,6 +43,9 @@ describe('web: thread panel scroll', () => {
           const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: [transcript] }, { text: ['Short answer.'] }]))
           const page = yield* open(viewport)
           yield* Effect.promise(async () => {
+            // A slow machine's frames: a scroll lands while the pane still reports the one before it.
+            const cdp = await page.context().newCDPSession(page)
+            await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 })
             const send = async (text: string) => {
               const composer = page.locator(`${activeGroup} notre-composer-editor`).first()
               await composer.fill(text)
