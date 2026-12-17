@@ -31,7 +31,17 @@ describe('the image preview card', () => {
 
     assert.deepStrictEqual(
       again.commands.filter(command => command.name === 'LoadThumb').map(command => argsOf(command)),
-      [{ uri: 'shot.png', threadId: 't1' }],
+      [{ uri: 'shot.png', threadId: 't1', seq: 1 }],
+    )
+  })
+
+  it('names the agent message that names a path, so the server can copy a picture the page may not read', () => {
+    const opened = { ...openThread(ThreadViewPart.init().model, 't1', 'One', undefined), messages: [said('t1')] }
+    const step = ThreadViewPart.update(opened, ThreadViewMessage.PreviewedImage({ uri: 'other.png' }))
+    assert.deepStrictEqual(
+      step.commands.map(command => argsOf(command)),
+      [{ uri: 'other.png', threadId: 't1' }],
+      'a path no agent message names is read as it is',
     )
   })
 })

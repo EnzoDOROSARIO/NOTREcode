@@ -927,14 +927,18 @@ const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(Picked
  * path, `fs.readImage` in the thread's workspace (nothing outside it). An http(s) image needs no read: the page draws its
  * URL. A refusal says why, for the preview.
  */
-class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', { args: { uri: Schema.String, threadId: Schema.String }, success: ThreadViewMessage }) {
+class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', {
+  /** `seq`: the agent's message that names a path, which the server copies when the page may not read it. */
+  args: { uri: Schema.String, threadId: Schema.String, seq: Schema.optionalKey(Schema.Int) },
+  success: ThreadViewMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ uri, threadId }) =>
+      return ({ uri, threadId, seq }) =>
         attachmentIo.pipe(
-          Effect.flatMap(io => io.loadImage(client, { uri, threadId, size: 'thumbnail' })),
+          Effect.flatMap(io => io.loadImage(client, seq === undefined ? { uri, threadId, size: 'thumbnail' } : { uri, threadId, size: 'thumbnail', seq })),
           // An empty answer (a stored picture with no bytes left) would read as "being read" forever.
           Effect.map(dataUrl =>
             dataUrl === ''
@@ -3443,12 +3447,21 @@ const imageAction = (input: { readonly action: 'copy' | 'download'; readonly uri
 
 const httpOf = (uri: string) => (httpImage.test(uri) ? { uri, name: uri.split('/').at(-1) ?? uri, src: uri } : undefined)
 
+/** The latest message an agent, an automation or a service posted that names `uri`: the server copies the paths it names. */
+const namingSeq = (model: ThreadViewModel, uri: string) =>
+  model.messages.findLast(
+    message => ['agent', 'automation', 'service'].includes(message.author.kind) && message.parts.some(part => part._tag === 'Text' && part.text.includes(uri)),
+  )?.seq
+
 /** Reads the named images not read, being read or refused yet; an http(s) one needs no read. */
 const readNamed = (model: ThreadViewModel, uris: ReadonlyArray<string>): ThreadViewStep => {
   const missing = [...new Set(uris)].filter(uri => !httpImage.test(uri) && !(uri in model.thumbs) && !(uri in model.unreadable))
   return {
     model: missing.length === 0 ? model : { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(missing.map(uri => [uri, ''])) } },
-    commands: missing.map(uri => LoadThumb.make({ uri, threadId: model.threadId })),
+    commands: missing.map(uri => {
+      const seq = uri.startsWith('artifact:') ? undefined : namingSeq(model, uri)
+      return LoadThumb.make(seq === undefined ? { uri, threadId: model.threadId } : { uri, threadId: model.threadId, seq })
+    }),
   }
 }
 

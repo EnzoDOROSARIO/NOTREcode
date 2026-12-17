@@ -210,6 +210,24 @@ const localMediaOf = (text: string): ReadonlyArray<string> => {
   return [...new Set([...imageRefsOf(text).map(image => image.uri), ...videos].filter(local))]
 }
 
+/** A folder a text names: an absolute or `~/` path that ends in `/` (`They are in ~/shots/:`). */
+const folderRef = /(?<![\w/.:@~-])((?:~\/|\/)(?:[\w@.-]+\/)+)(?![\w@.-])/gu
+
+/**
+ * Each local file a text names as media, with where it is: a bare or relative name (`4-board.png`) sits under the last
+ * folder the text named before it, the way a person reads "They are in ~/shots/:" followed by a list of names. A name
+ * with no folder before it, and an absolute or `~/` path, is where it says.
+ */
+const placedMediaOf = (text: string): ReadonlyArray<{ readonly named: string; readonly path: string }> => {
+  const folders = [...text.matchAll(folderRef)].map(match => ({ at: match.index, folder: match[1] ?? '' }))
+  return localMediaOf(text).map(named => {
+    if (named.startsWith('/') || named.startsWith('~/')) return { named, path: named }
+    const at = text.indexOf(named)
+    const folder = folders.findLast(each => each.at < at)?.folder
+    return { named, path: folder === undefined ? named : `${folder}${named.replace(/^\.\//u, '')}` }
+  })
+}
+
 /** The inline tokens and refs of a message, for the Markdown renderer and the thread view's gallery. */
 export class InlineRefs {
   /** A whole Markdown link: its label and its target. */
@@ -220,6 +238,7 @@ export class InlineRefs {
   static readonly embedOf = embedOf
   static readonly embedsOf = embedsOf
   static readonly localMediaOf = localMediaOf
+  static readonly placedMediaOf = placedMediaOf
   /** Splits a line into code spans, `**strong**` and links, kept by `split`. */
   static readonly inline = inlineToken
   static readonly bare = bareRef
