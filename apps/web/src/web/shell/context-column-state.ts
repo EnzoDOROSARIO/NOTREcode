@@ -1,5 +1,6 @@
 import { Command, Component } from '@effect/ui'
 import { Effect, Schema } from 'effect'
+import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 
 /**
@@ -13,7 +14,7 @@ export const ContextColumnState = Schema.Struct({
   open: Schema.NullOr(Schema.Boolean),
   /** The cards folded to their one line (`plugin.id`). */
   folded: Schema.Array(Schema.String),
-  /** The width the person dragged it to, in px; `null` is the default (`contextColumnWidth.initial`). */
+  /** The width the person dragged it to, in px; `null` is the default (`ContextColumnBounds.initial`). */
   width: Schema.NullOr(Schema.Number),
 })
 export type ContextColumnState = typeof ContextColumnState.Type
@@ -34,15 +35,13 @@ const foldedCard = (state: ContextColumnState, input: { readonly card: string; r
 })
 
 /**
- * The column's width bounds (the council's 240–520 px, VS Code's secondary side bar). A drag stops at the minimum rather
- * than folding: the handle would leave the pointer mid-drag; the head's button folds it.
+ * The next state after a drag of its edge (`null`: back to the default width). A drag stops at the minimum rather than
+ * folding: the handle would leave the pointer mid-drag; the head's button folds it. The room beside the conversation
+ * bounds what is drawn (`ContextColumnBounds.widest`), so a width kept on a wide window comes back there.
  */
-export const contextColumnWidth = { initial: 320, min: 240, max: 520 } as const
-
-/** The next state after a drag of its edge (`null`: back to the default width). */
 const resizedColumn = (state: ContextColumnState, width: number | null): ContextColumnState => ({
   ...state,
-  width: width === null ? null : Math.min(contextColumnWidth.max, Math.max(contextColumnWidth.min, Math.round(width))),
+  width: width === null ? null : Math.min(ContextColumnBounds.ceiling, Math.max(ContextColumnBounds.min, Math.round(width))),
 })
 
 /** The column's kept state on this device: read once at boot, then folded and resized cards' next state. */

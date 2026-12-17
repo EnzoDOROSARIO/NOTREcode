@@ -1,6 +1,7 @@
 import type { Layout, Panel } from '@notrecode/docklayout/tree'
+import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import type { PageUrlState } from '../url-state.ts'
-import { type ContextColumnPlace, type ContextColumnState, contextColumnWidth } from './context-column-state.ts'
+import type { ContextColumnPlace, ContextColumnState } from './context-column-state.ts'
 import type { ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
 import type { ShellModel } from './shell-model.ts'
 import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
@@ -127,7 +128,7 @@ const showingOf = (model: ShellModel): ReadonlyArray<string> => {
 const contextColumnPlace = (state: ContextColumnState): ContextColumnPlace => (state.open === false ? 'folded' : 'column')
 
 /** The column's width on this device, in px: what it was dragged to, else the default. */
-const contextColumnWidthOf = (state: ContextColumnState): number => state.width ?? contextColumnWidth.initial
+const contextColumnWidthOf = (state: ContextColumnState): number => state.width ?? ContextColumnBounds.initial
 
 /** What the shell's update, subscriptions and view read from its Model. */
 export class ShellRead {

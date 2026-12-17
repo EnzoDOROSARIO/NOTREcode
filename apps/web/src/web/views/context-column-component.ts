@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
@@ -12,8 +12,9 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
-import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
+import { Duration, Effect, Predicate, Queue, Schema, Stream } from 'effect'
 import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
+import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
@@ -96,6 +97,8 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   PressedStripIcon: { card: Schema.String },
   /** The column's edge dragged (`null`: its default width). */
   Resized: { width: Schema.NullOr(Schema.Number) },
+  /** The widest the column may be in the room it has now (`ContextColumnBounds.widest`): the stage or the window moved. */
+  Roomed: { widest: Schema.Number },
 })
 type ContextColumnMessage = typeof ContextColumnMessage.Type
 
@@ -125,6 +128,8 @@ const ContextColumnModel = Schema.Struct({
   answeredInPlace: Schema.Boolean,
   /** The folded strip's card that floats beside it (VS Code's activity bar peek), `''` for none. */
   peek: Schema.String,
+  /** The widest its edge may be dragged to in the room it has, once measured (`null`: not yet). */
+  widest: Schema.NullOr(Schema.Number),
 })
 type ContextColumnModel = typeof ContextColumnModel.Type
 
@@ -191,6 +196,36 @@ const escapes = Stream.suspend(() =>
       return ContextColumnMessage.PressedKey({ key: event.key })
     }),
   ),
+)
+
+/**
+ * The room the column has: half the window, less the conversation's own minimum (`ContextColumnBounds.widest`), each time the
+ * thread's stage or the window changes width. The handle's bound follows it, so a drag reaches as far as the column is drawn.
+ */
+const MeasureRoom = Mount.makeStream('ContextColumnRoom', { args: {} }, (node: HTMLElement) =>
+  Stream.callback<number>(queue =>
+    Effect.gen(function* () {
+      // The mount runs before the node is in the page: its stage is found once it is.
+      while (!node.isConnected) yield* Effect.yieldNow
+      const stage = node.closest('[data-part="thread-stage"]')
+      if (!(stage instanceof HTMLElement)) return yield* Effect.never
+      const measure = () => Queue.offerUnsafe(queue, ContextColumnBounds.widest({ stage: stage.getBoundingClientRect().width, viewport: globalThis.innerWidth }))
+      measure()
+      const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          resized?.observe(stage)
+          globalThis.addEventListener('resize', measure)
+        }),
+        () =>
+          Effect.sync(() => {
+            resized?.disconnect()
+            globalThis.removeEventListener('resize', measure)
+          }),
+      )
+      return yield* Effect.never
+    }),
+  ).pipe(Stream.changes),
 )
 
 const ticks = wallSeconds.pipe(Stream.map(now => ContextColumnMessage.Ticked({ now })))
@@ -1430,6 +1465,7 @@ const stripIconView = (
  */
 const columnView = (h: H, model: ContextColumnModel, props: Props) => {
   const id = `context-${props.panel}`
+  const widest = model.widest ?? Math.max(props.width, ContextColumnBounds.initial)
   const cards = ordered(model, props.answering)
   const needing = cards.filter(card => card.needs !== null).length
   if (props.open === false)
@@ -1463,14 +1499,16 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
       h.div
         .class(styles.edge)
         .attr('data-part', 'context-edge')
+        .onMount(MeasureRoom({}).pipe(Mount.map(widest => ContextColumnMessage.Roomed({ widest }))))
         .children(
           ColumnHandle(h, {
             key: `context-handle:${props.panel}`,
             props: {
               id: `${id}-handle`,
-              width: props.width,
-              min: 240,
-              max: 520,
+              // What is drawn: a width kept on a wider window shows clamped to the room here, and the keys move from it.
+              width: Math.min(props.width, widest),
+              min: ContextColumnBounds.min,
+              max: widest,
               // The stage, not the column: its right edge is the column's, and its width is how far the column may grow.
               scope: '[data-part="thread-stage"]',
               track: null,
@@ -1642,6 +1680,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       copied: '',
       answeredInPlace: false,
       peek: '',
+      widest: null,
     }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
@@ -1718,6 +1757,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
         .emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded: false } }))
         .emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } })),
     Resized: ($, { width }) => $.emit(ContextColumnEvents.Ran({ command: 'context.width', input: { width } })),
+    Roomed: ($, { widest }) => $.evolve({ widest }),
     Focused: $ => $,
   },
   view: (h, model) => (h.props.part === 'strip' ? stripView(h, model, h.props) : columnView(h, model, h.props)),

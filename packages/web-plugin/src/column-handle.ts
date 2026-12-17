@@ -39,14 +39,20 @@ const ColumnHandleEvents = UiSchema.TaggedEnum({ Resized: { width: Schema.NullOr
 
 /**
  * The pointer is watched on the window once pressed, so a drag that leaves the strip keeps resizing until it is
- * released. `widest` caps a drag in a panel whose box a test (or a not-yet-laid-out pane) measures as nothing.
+ * released. `widest` is the caller's `max`, followed as it changes (a column whose room grows with the window): a drag
+ * never reaches past it, nor past the box it is measured in.
  */
 const DragColumn = Mount.makeStream(
   'DragColumn',
   { args: { scope: Schema.String, track: Schema.NullOr(Schema.String), widest: Schema.Number, anchor: Schema.Literals(['centre', 'start', 'end']) } },
-  (handle: HTMLElement, args) =>
+  (handle: HTMLElement, args, changes) =>
     Stream.callback<number>(queue =>
       Effect.gen(function* () {
+        let bound = args.widest
+        yield* changes.pipe(
+          Stream.runForEach(next => Effect.sync(() => (bound = next.widest))),
+          Effect.forkScoped,
+        )
         const onDown = (down: PointerEvent) => {
           const scope = handle.closest(args.scope)
           if (scope === null) return
@@ -54,7 +60,7 @@ const DragColumn = Mount.makeStream(
           // A page inside a column of its own (Settings' section beside its list) is measured against that column, not the panel.
           const box = (args.track === null ? scope : (scope.querySelector(args.track) ?? scope)).getBoundingClientRect()
           const centre = box.left + box.width / 2
-          const widest = box.width > 0 ? box.width : args.widest
+          const widest = box.width > 0 ? Math.min(box.width, bound) : bound
           const reach = (move: PointerEvent) => {
             if (args.anchor === 'centre') return 2 * Math.abs(move.clientX - centre)
             return args.anchor === 'start' ? move.clientX - box.left : box.right - move.clientX

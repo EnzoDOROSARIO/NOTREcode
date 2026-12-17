@@ -8,7 +8,7 @@ import { Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import type { ContextColumnPlace } from '@notrecode/web-plugin/context-column'
+import { ContextColumnBounds, type ContextColumnPlace } from '@notrecode/web-plugin/context-column'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
@@ -1772,7 +1772,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
               .class(styles.context)
               .attr('data-part', 'context-host')
               .attr('data-context-slot', model.threadView.threadId === '' ? undefined : inputs.contextColumn)
-              .style(inputs.contextColumn === 'column' ? { width: `${String(inputs.contextWidth)}px` } : {})
+              .style(inputs.contextColumn === 'column' ? { width: `${String(inputs.contextWidth)}px`, maxWidth: ContextColumnBounds.maxWidth } : {})
               .onMount(ContextShown({}).pipe(Mount.map(shown => inputs.wrap(ThreadPanelMessage.ContextMeasured({ shown })))))
               .children(inputs.region(ThreadRegions.context, { 'core:context': () => inputs.context('column') })),
           ),
