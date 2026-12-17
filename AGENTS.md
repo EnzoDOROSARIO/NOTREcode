@@ -15,7 +15,7 @@ These apply even without the global contract.
 7. Never push or publish without authorization.
 8. After a land, run `jj new main` in the workspace.
 9. Never `jj abandon` a scratch revision that is an ancestor of `main`; it is landed history. Before a workspace with unlanded work is forgotten, keep the work on a `keep/<name>` bookmark.
-10. The owner reads asks and questions, not prose. A relayed owner message (`agents.send` from `mcp:`) already captured one open ask per bullet, linked to your thread: triage them first (`workstream.asks.merge` a duplicate, `workstream.link` the item that covers one, `workstream.asks.decide`), name the ids you finish in `Work-Done:`, and capture any other owner message with `workstream.asks.capture` (`apply: true`). Put each FEEDBACK NEEDED item through `questions.ask` with `wait: false`: the answer arrives in the thread as a message, closes the question and wakes the agent.
+10. The owner reads asks and questions, not prose. A relayed owner message (`agents.send` from a `workstream.relayThreads` thread) already captured one open ask per bullet the judge passed, linked to your thread: triage them first (`workstream.asks.merge` a duplicate, `workstream.link` the item that covers one, `workstream.asks.decide`), name the ids you finish in `Work-Done:`, and capture any other owner message with `workstream.asks.capture` (`apply: true`). Put each FEEDBACK NEEDED item through `questions.ask` with `wait: false`: the answer arrives in the thread as a message, closes the question and wakes the agent.
 
 ## Finding a command
 

@@ -22,10 +22,10 @@ export const WorkstreamOptions = Schema.Struct({
       'Where a thread shows the work it moves: `banner` (the folded line above the composer), `card` (the context column), `both` or `none`. Default both.',
     default: 'both',
   }),
-  relayCapture: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(20))).annotate({
+  relayThreads: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(20))).annotate({
     description:
-      'Senders whose `agents.send` mail relays the owner\'s words (an orchestrator over MCP): each bullet of such a mail is captured as an open ask and linked to the receiving thread. A sender id or a prefix ending in `:`. Default ["mcp:"]; [] turns it off.',
-    default: ['mcp:'],
+      "Threads whose `agents.send` mail relays the owner's words (an orchestrator's thread): each bullet of such a mail that the `decide.ask` judge passes (or every bullet when no judge is loaded) is captured as an open ask with the verdict as its `reason:`, and linked to the receiving thread. Matched on the sending thread, since an orchestrator and its executors share one MCP sender id. Default [].",
+    default: [],
   }),
 })
 export type WorkstreamOptions = typeof WorkstreamOptions.Type
@@ -426,7 +426,12 @@ export const workstreamAsksStale = defineOperation({
   error: WorkstreamFailure,
 })
 
-const CaptureMessage = Schema.Struct({ seq: Schema.Int, text: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(5_000)) })
+const AskReason = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(300), Schema.isPattern(/^[^"\n]*$/u))
+const CaptureMessage = Schema.Struct({
+  seq: Schema.Int,
+  text: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(5_000)),
+  reason: Schema.optionalKey(AskReason.annotate({ description: "Why its asks were captured (a judge's verdict), written as their `reason:` mark." })),
+})
 const CaptureAnnotation = Schema.Struct({ seq: Schema.Int, text: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(5_000)), message: Schema.Int })
 const CaptureProposal = Schema.Struct({
   id: WorkId,
@@ -434,6 +439,7 @@ const CaptureProposal = Schema.Struct({
   state: Schema.Literal('open'),
   seen: Schema.String,
   dupe: Schema.NullOr(WorkId),
+  reason: Schema.NullOr(Schema.String),
 })
 const CaptureView = Schema.Struct({
   applied: Schema.Boolean,

@@ -58,7 +58,7 @@ import { Question, questionsBoard } from '@notrecode/agent-loop/questions'
 import { WorkstreamBoard } from './board.ts'
 import { type BoardFilter, WorkstreamFilters } from './filters.ts'
 import { type AskLine, AskState, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
-import { proposeCaptures, relayedAsksText } from './asks.ts'
+import { proposeCaptures, relayedAsks } from './asks.ts'
 import { type FieldChange, WorkstreamHistory } from './history.ts'
 import { askRowsOf } from './question-rows.ts'
 import { waitingQuestionsOf } from './waiting-questions.ts'
@@ -344,6 +344,40 @@ const rootOf = Effect.fn('workstream root resolve')(function* (named: string | u
   return project.value.project
 })
 
+/** The judge seam, reached by id: workstream depends on no decide package, only on the operation being loaded. */
+const decideAsk = 'decide.ask'
+const JudgeAnswer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String, decidedBy: Schema.String })
+const decodeJudgeAnswer = Schema.decodeUnknownOption(JudgeAnswer)
+const askReason = (text: string) =>
+  text
+    .replace(/["\s]+/gu, ' ')
+    .trim()
+    .slice(0, 300)
+
+/**
+ * Whether one relayed bullet is a real ask worth storing (owner 2026-12-17: through the decision callbacks). Only a
+ * `fail` drops it; no judge, an abstain, a timeout or an unreadable answer keeps it, and the ask records which.
+ */
+const judgeAsk = Effect.fn('workstream relay judge')(function* (bullet: string) {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation(decideAsk)))) return { keep: true, reason: 'relayed; no judge' }
+  const answer = yield* kernel
+    .invokeEncoded(decideAsk, {
+      question: 'Is this line from the owner a real ask worth storing as work?',
+      criteria:
+        'A real ask requests a change, a fix, a check, an answer or a decision that somebody has to act on. A greeting, a status remark, an acknowledgement, a restated rule or context for another line is not.',
+      evidence: bullet.slice(0, 1_000),
+    })
+    .pipe(
+      Effect.timeoutOption('10 seconds'),
+      Effect.catchCause(cause => Effect.logDebug('workstream: the relay judge abstained', cause).pipe(Effect.as(Option.none<unknown>()))),
+    )
+
+  const decoded = Option.flatMap(answer, decodeJudgeAnswer)
+  if (Option.isNone(decoded)) return { keep: true, reason: 'relayed; judge abstained' }
+  return { keep: decoded.value.verdict === 'pass', reason: askReason(`judge ${decoded.value.verdict} (${decoded.value.decidedBy}): ${decoded.value.reason}`) }
+})
+
 /** The answers of other plugins the board reads, decoded once; a plugin that is off reads as empty. */
 const ThreadPage = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) })) })
 const ProjectList = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String })) })
@@ -405,8 +439,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WorkstreamOptions)(options)
       const roots = settings.roots ?? ['plans']
-      const relaySenders = settings.relayCapture ?? ['mcp:']
-      const relays = (sender: string) => relaySenders.some(each => (each.endsWith(':') ? sender.startsWith(each) : sender === each))
+      const relayThreads = new Set(settings.relayThreads ?? [])
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'workstream', migrations: migrationsWithSyncState(migrations) })
       const store = makeLinkStore(sql)
@@ -1070,8 +1103,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         ),
         /**
          * An orchestrator relaying the owner's words (owner 2026-12-17: rules alone never captured them): each bullet
-         * of its mail becomes an open ask, a paraphrase of a live ask points at it with `dupe:`, and both are linked to
-         * the receiving thread, so its Workstream banner shows them and the owner declines a wrong one there.
+         * of its mail that the judge passes becomes an open ask carrying the verdict, a paraphrase of a live ask points
+         * at it with `dupe:`, and both are linked to the receiving thread, so its Workstream banner shows them and the
+         * owner declines a wrong one there.
          */
         whenLoaded(
           contribute(agentsSend).observe({
@@ -1079,12 +1113,15 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             tap: event => {
               if (event._tag !== 'Succeeded') return Effect.void
               const mail = event.output
-              if (mail.thread === null || !relays(mail.from.id)) return Effect.void
+              if (mail.thread === null || mail.fromThread === null || !relayThreads.has(mail.fromThread)) return Effect.void
               const threadId = mail.thread
               return Effect.gen(function* () {
                 const kernel = yield* Kernel
+                const judged = yield* Effect.forEach(relayedAsks(mail.body), bullet => judgeAsk(bullet).pipe(Effect.map(verdict => ({ bullet, verdict }))))
+                const kept = judged.filter(each => each.verdict.keep)
+                if (!Array.isArrayNonEmpty(kept)) return
                 const captured = yield* kernel.invoke(workstreamAsksCapture, {
-                  messages: [{ seq: mail.createdAt, text: relayedAsksText(mail.body).slice(0, 5_000) }],
+                  messages: kept.map(each => ({ seq: mail.createdAt, text: `- ${each.bullet.slice(0, 4_990)}`, reason: each.verdict.reason })),
                   apply: true,
                 })
                 const written = new Set(captured.written.map(each => each.id))
@@ -1213,7 +1250,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   revs: [],
                   owner: null,
                   dupe: proposal.dupe,
-                  reason: null,
+                  reason: proposal.reason,
                   questions: [],
                 }),
               )

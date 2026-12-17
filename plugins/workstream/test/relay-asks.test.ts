@@ -7,14 +7,15 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
-import { relayedAsksText } from '../src/asks.ts'
+import { relayedAsks } from '../src/asks.ts'
 import { workstreamThread } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
- * Owner 2026-12-17: rules alone did not get the owner's asks captured, so the relay does it. A mail an orchestrator sends
- * over MCP becomes one open ask per bullet in the project's asks file, linked to the thread it was posted to; a bullet
- * that paraphrases an open ask links that ask instead. Mail from anyone else captures nothing.
+ * Owner 2026-12-17: rules alone did not get the owner's asks captured, so the relay does it. A mail from an orchestrator's
+ * thread (`relayThreads`) becomes one open ask per bullet the judge passes, with the verdict as its `reason:`, linked to
+ * the thread it was posted to; a bullet that paraphrases an open ask links that ask instead. An executor shares the
+ * orchestrator's MCP sender id, so only the sending thread tells them apart: its mail captures nothing.
  */
 
 const asks = ['---', 'work: workstream', 'id: ws102030', '---', '# Asks', '', '- [ ] Files: reveal in Finder ^aaaa0001 state:open'].join('\n')
@@ -27,6 +28,7 @@ const runtimeInfo = defineOperation({
   output: Schema.Struct({ project: Schema.NullOr(Schema.String) }),
 })
 
+/** `to` is `<sending thread>><receiving thread>`: every mail comes from the one MCP sender, as on a real install. */
 const mailFixture = (project: string) =>
   definePlugin({
     id: 'mail-fixture',
@@ -37,12 +39,12 @@ const mailFixture = (project: string) =>
       contribute(agentsSend).impl({
         name: 'fixture',
         run: input => {
-          const [sender, thread] = (input.to ?? '').split('>')
+          const [fromThread, thread] = (input.to ?? '').split('>')
           return Effect.succeed({
-            id: `mail-${thread}`,
-            from: { id: sender ?? '', kind: 'mcp' },
-            fromThread: null,
-            to: `thread:${thread}`,
+            id: `mail-${fromThread ?? ''}`,
+            from: { id: 'mcp:claude-code', kind: 'mcp' },
+            fromThread: fromThread ?? null,
+            to: `thread:${thread ?? ''}`,
             toKind: 'thread',
             thread: thread ?? null,
             agent: null,
@@ -64,48 +66,120 @@ const mailFixture = (project: string) =>
     ]),
   })
 
-const body = 'Two things:\n- Files: reveal it in the Finder\n- Branch map: draw the landed stacks folded'
+const RulesAsk = defineOperation({
+  id: 'decide.ask',
+  kind: 'mutation',
+  description: 'A rules judge: an acknowledgement is no ask.',
+  input: Schema.Struct({ question: Schema.String, criteria: Schema.String, evidence: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({
+    verdict: Schema.String,
+    reason: Schema.String,
+    decidedBy: Schema.String,
+    model: Schema.NullOr(Schema.String),
+    costMicros: Schema.Int,
+  }),
+})
+
+const rulesJudge = definePlugin({
+  id: 'relay-test-judge',
+  version: '0.0.0',
+  operations: [RulesAsk],
+  setup: Effect.succeed([
+    contribute(RulesAsk).impl({
+      name: 'rules',
+      strength: 'default',
+      run: input => {
+        const thanks = (input.evidence ?? '').startsWith('Thanks')
+        return Effect.succeed({
+          verdict: thanks ? 'fail' : 'pass',
+          reason: thanks ? 'an acknowledgement' : 'asks for a "change"',
+          decidedBy: 'rules',
+          model: null,
+          costMicros: 0,
+        })
+      },
+    }),
+  ]),
+})
+
+const body = 'Two things:\n- Files: reveal it in the Finder\n- Branch map: draw the landed stacks folded\n- Thanks for the quick fix there'
+
+const scene = <A, E>(
+  judge: boolean,
+  run: (input: { readonly kernel: Effect.Success<ReturnType<typeof makeKernel>>; readonly file: string }) => Effect.Effect<A, E, FileSystem.FileSystem>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped()
+    const file = path.join(root, 'plans', 'work', 'asks.md')
+    yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
+    yield* fs.writeFileString(file, asks)
+    const database = path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db')
+    yield* Effect.gen(function* () {
+      const kernel = yield* makeKernel([mailFixture(root), ...(judge ? [rulesJudge] : []), workstreamPlugin({ relayThreads: ['t-orchestrator'] })])
+      yield* run({ kernel, file })
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+const linkedTo = (kernel: Effect.Success<ReturnType<typeof makeKernel>>, threadId: string, count: number) =>
+  kernel.invoke(workstreamThread, { threadId }).pipe(
+    Effect.filterOrFail(work => work.nodes.length === count),
+    Effect.retry({ schedule: Schedule.spaced('20 millis'), times: 300 }),
+  )
 
 describe('relayed owner asks', () => {
   it('proposes one ask per bullet, and the whole message as one ask when it has none', () => {
-    assert.strictEqual(relayedAsksText(body), '- Files: reveal it in the Finder\n- Branch map: draw the landed stacks folded')
-    assert.strictEqual(relayedAsksText('Ship it. Then tell me.\n\nThanks'), '- Ship it. Then tell me. Thanks')
+    assert.deepStrictEqual(relayedAsks(body), ['Files: reveal it in the Finder', 'Branch map: draw the landed stacks folded', 'Thanks for the quick fix there'])
+    assert.deepStrictEqual(relayedAsks('Ship it. Then tell me.\n\nThanks'), ['Ship it. Then tell me. Thanks'])
   })
 
-  it.live('captures each bullet of an orchestrator mail as an open ask linked to the receiving thread, and nothing from anyone else', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped()
-      const file = path.join(root, 'plans', 'work', 'asks.md')
-      yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
-      yield* fs.writeFileString(file, asks)
-      const database = path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db')
+  it.live(
+    "captures each bullet the judge passes from the orchestrator's thread, with its verdict, and nothing from an executor sharing its sender",
+    () =>
+      scene(true, ({ kernel, file }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          yield* kernel.invoke(agentsSend, { to: 't-executor>t-other', body: '- Branch map: an executor report bullet' })
+          yield* kernel.invoke(agentsSend, { to: 't-orchestrator>t-relay', body })
 
-      yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([mailFixture(root), workstreamPlugin()])
-        yield* kernel.invoke(agentsSend, { to: 'agent:peer>t-other', body: '- Not the owner talking' })
-        yield* kernel.invoke(agentsSend, { to: 'mcp:claude-code>t-relay', body })
+          const linked = yield* linkedTo(kernel, 't-relay', 2)
+          const fresh = linked.nodes.find(node => node.id !== 'aaaa0001')
+          assert.deepStrictEqual(
+            linked.nodes.map(node => node.id).filter(id => id === 'aaaa0001'),
+            ['aaaa0001'],
+            'a paraphrase of an open ask links that ask',
+          )
+          assert.strictEqual(fresh?.kind, 'ask')
 
-        const linked = yield* kernel.invoke(workstreamThread, { threadId: 't-relay' }).pipe(
-          Effect.filterOrFail(work => work.nodes.length === 2),
-          Effect.retry({ schedule: Schedule.spaced('20 millis'), times: 150 }),
-        )
-        const fresh = linked.nodes.find(node => node.id !== 'aaaa0001')
-        assert.deepStrictEqual(
-          linked.nodes.map(node => node.id).filter(id => id === 'aaaa0001'),
-          ['aaaa0001'],
-          'a paraphrase of an open ask links that ask',
-        )
-        assert.strictEqual(fresh?.kind, 'ask')
+          const written = yield* fs.readFileString(file)
+          assert.include(
+            written,
+            `Branch map: draw the landed stacks folded ^${fresh?.id ?? ''} state:open seen:#42900 reason:"judge pass (rules): asks for a change"`,
+          )
+          assert.notInclude(written, 'Thanks for the quick fix', 'a bullet the judge fails is not stored')
+          assert.notInclude(written, 'Two things')
+          assert.notInclude(written, 'an executor report bullet')
+          assert.deepStrictEqual((yield* kernel.invoke(workstreamThread, { threadId: 't-other' })).nodes, [])
+        }),
+      ),
+    30_000,
+  )
 
-        const written = yield* fs.readFileString(file)
-        assert.include(written, `Branch map: draw the landed stacks folded ^${fresh?.id ?? ''}`)
-        assert.notInclude(written, 'Two things')
-        assert.notInclude(written, 'Not the owner talking')
-        assert.deepStrictEqual((yield* kernel.invoke(workstreamThread, { threadId: 't-other' })).nodes, [])
-      }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  it.live(
+    'keeps every bullet when no judge is loaded, and says so on the ask',
+    () =>
+      scene(false, ({ kernel, file }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          yield* kernel.invoke(agentsSend, { to: 't-orchestrator>t-relay', body: 'Thanks for the quick fix there' })
+          const linked = yield* linkedTo(kernel, 't-relay', 1)
+          assert.include(
+            yield* fs.readFileString(file),
+            `Thanks for the quick fix there ^${linked.nodes[0]?.id ?? ''} state:open seen:#42900 reason:"relayed; no judge"`,
+          )
+        }),
+      ),
     30_000,
   )
 })
