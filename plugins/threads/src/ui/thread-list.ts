@@ -20,7 +20,7 @@ import {
   threadsUnarchive,
   threadsWatch,
 } from '../contracts.ts'
-import { Array, Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, Layer, Option, Queue, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { ThreadGlyph } from './thread-glyph.ts'
@@ -43,6 +43,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { UrlSearch } from './search-writer.ts'
@@ -68,6 +69,11 @@ const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-pi
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
+
+/** An opened row's subagent window (`web.subagentsShown`, `web.subagentsMore`): never every subagent at once. */
+const isSubagentWindowSize = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })))
+const defaultSubagentsShown = 8
+const defaultSubagentsMore = 20
 
 /**
  * A row's facts (`@notrecode/threads/facts`), mirrored here so the model can hold them while the contract itself loads with
@@ -106,6 +112,14 @@ const PendingMark = Schema.Struct({
   unread: Schema.optionalKey(Schema.Boolean),
 })
 type PendingMark = typeof PendingMark.Type
+
+/** An opened row's subagent threads read by `threads.list` with `parent`, newest first: how many it draws, the next page. */
+const ChildPage = Schema.Struct({
+  threads: Schema.Array(Thread),
+  next: Schema.NullOr(Schema.String),
+  shown: Schema.Number,
+  loading: Schema.Boolean,
+})
 
 /** The list's counts (`@notrecode/threads/facts`, `threads.counts`), mirrored like the facts. */
 const Counts = Schema.Struct({
@@ -306,6 +320,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledFilters: { open: Schema.Boolean },
   /** A row's \"N subagents ⌄\" opened or closed the threads it delegated to, drawn under it. */
   ToggledChildren: { threadId: Schema.String },
+  /** An opened row's Show more: the next `web.subagentsMore` of its subagents, read from the server when not loaded. */
+  ShowMoreChildren: { threadId: Schema.String },
+  ReceivedChildren: { parent: Schema.String, threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String) },
+  ChildrenFailed: { parent: Schema.String, message: Schema.String },
+  SubagentWindow: { shown: Schema.Number, more: Schema.Number },
   /** A group's Archive all (orphaned subagents, empty drafts): the batch archive, with its Undo. */
   ArchiveGroup: { threadIds: Schema.Array(Schema.String) },
   ResetList: {},
@@ -461,6 +480,7 @@ interface ListInput {
   cursor?: string
   includeArchived?: boolean
   project?: string
+  parent?: string
 }
 
 /**
@@ -519,6 +539,40 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     }),
   )
 }
+
+/** One page of a row's subagent threads: only what the opened row draws, never the parent's whole list. */
+const readChildPage = (input: { readonly parent: string; readonly limit: number; readonly cursor?: string | undefined }) => {
+  const request: ListInput = { parent: input.parent, limit: Math.min(input.limit, 200) }
+  if (input.cursor !== undefined) request.cursor = input.cursor
+  return KernelClient.use(client => client.invoke(threadsList, request)).pipe(
+    Effect.map(page => ThreadListMessage.ReceivedChildren({ parent: input.parent, threads: page.threads, next: page.next })),
+    Effect.catch(error => Effect.succeed(ThreadListMessage.ChildrenFailed({ parent: input.parent, message: describeError(error) }))),
+  )
+}
+
+export class LoadChildren extends Command.Service<LoadChildren>()('thread-list-island/LoadChildren', {
+  args: { parent: Schema.String, limit: Schema.Number, cursor: Schema.optionalKey(Schema.String) },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return (input: { readonly parent: string; readonly limit: number; readonly cursor?: string }) =>
+        readChildPage(input).pipe(Effect.provideService(KernelClient, client))
+    }),
+  )
+}
+
+/** The web settings that size an opened row's subagent window, now and after each change. */
+const subagentWindow = Stream.suspend(() => pageSettings.of().follow(['web.subagentsShown', 'web.subagentsMore'])).pipe(
+  Stream.map(([shown, more]) =>
+    ThreadListMessage.SubagentWindow({
+      shown: isSubagentWindowSize(shown) ? shown : defaultSubagentsShown,
+      more: isSubagentWindowSize(more) ? more : defaultSubagentsMore,
+    }),
+  ),
+)
 
 /**
  * The page read a filter draws: the Archived view asks `threads.list` for archived threads, every other view asks for
@@ -1264,6 +1318,21 @@ const styles = {
   // The word must survive a narrow dock: the machine's name gives way first.
   metaHostOffline: css.class({ maxWidth: '80%' }),
   chevronUp: css.class({ transform: 'rotate(180deg)' }),
+  // `row-subagents`' pager, under the last subagent an opened row draws.
+  childrenMore: css.class({
+    marginLeft: 1,
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+  }),
   // A group the sections do not hold (orphaned subagents, empty drafts): its title, its count and Archive all.
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
@@ -1713,6 +1782,10 @@ const ThreadListDef = Html.component({
     filtersOpen: Schema.Boolean,
     /** The rows whose subagents are drawn under them. */
     expandedParents: Schema.Array(Schema.String),
+    /** Each opened row's subagent page; dropped when the row folds, so it holds the opened rows only. */
+    childPages: Schema.Record(Schema.String, ChildPage),
+    subagentsShown: Schema.Number,
+    subagentsMore: Schema.Number,
     /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
     facts: Schema.Record(Schema.String, Facts),
     /** Marks waiting for `threads.mark`: their optimistic patch stays over a facts read until the server answers. */
@@ -1805,6 +1878,9 @@ const makeThreadList = (compact: boolean) =>
         rowUsage: {},
         filtersOpen: false,
         expandedParents: readListFolds().expandedParents,
+        childPages: {},
+        subagentsShown: defaultSubagentsShown,
+        subagentsMore: defaultSubagentsMore,
         facts: {},
         pendingMarks: {},
         factsVersion: 0,
@@ -1838,6 +1914,11 @@ const makeThreadList = (compact: boolean) =>
     subscriptions: $ => [
       Subscription.make('url', ListUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(ListUrl.read())))),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
+      Subscription.make('subagent-window', subagentWindow),
+      // An opened row reads its first subagent page once it is loaded: also a row the last visit left opened.
+      ...$.model.expandedParents
+        .filter(parent => $.model.childPages[parent] === undefined && $.model.threads.some(thread => thread.id === parent))
+        .map(parent => Subscription.make(`children:${parent}`, parent, () => Stream.fromEffect(readChildPage({ parent, limit: $.model.subagentsShown })))),
       Subscription.make(
         'counts',
         [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
@@ -1847,10 +1928,7 @@ const makeThreadList = (compact: boolean) =>
       Subscription.make(
         'facts',
         [
-          $.model.threads
-            .map(thread => thread.id)
-            .sort()
-            .join(','),
+          [...new Set([...$.model.threads, ...Object.values($.model.childPages).flatMap(page => page.threads)].map(thread => thread.id))].sort().join(','),
           $.model.factsVersion,
         ] as const,
         readFacts,
@@ -2124,8 +2202,40 @@ const makeThreadList = (compact: boolean) =>
         const expandedParents = $.model.expandedParents.includes(threadId)
           ? $.model.expandedParents.filter(id => id !== threadId)
           : [...$.model.expandedParents, threadId].slice(-maxOpenedParents)
-        return $.evolve({ expandedParents }).run(RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }))
+        // A fold drops the row's page and an opening reads a fresh one: what changed while it was folded shows.
+        const childPages = Record.remove($.model.childPages, threadId)
+        return $.evolve({ expandedParents, childPages }).run(RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }))
       },
+      ShowMoreChildren: ($, { threadId }) => {
+        const page = $.model.childPages[threadId]
+        if (page === undefined || page.loading) return $.evolve({})
+        const shown = page.shown + $.model.subagentsMore
+        const reads = page.next !== null && page.threads.length < shown
+        const opened = $.evolve({ childPages: { ...$.model.childPages, [threadId]: { ...page, shown, loading: reads } } })
+        return reads && page.next !== null ? opened.run(LoadChildren.make({ parent: threadId, limit: shown - page.threads.length, cursor: page.next })) : opened
+      },
+      ReceivedChildren: ($, { parent, threads, next }) => {
+        if (!$.model.expandedParents.includes(parent)) return $.evolve({})
+        const page = $.model.childPages[parent]
+        return $.evolve({
+          childPages: {
+            ...$.model.childPages,
+            [parent]: { threads: mergePage(page?.threads ?? [], threads), next, shown: page?.shown ?? $.model.subagentsShown, loading: false },
+          },
+        })
+      },
+      ChildrenFailed: ($, { parent, message }) => {
+        if (!$.model.expandedParents.includes(parent)) return $.evolve({})
+        const page = $.model.childPages[parent]
+        return $.evolve({
+          error: message,
+          childPages: {
+            ...$.model.childPages,
+            [parent]: { threads: page?.threads ?? [], next: page?.next ?? null, shown: page?.shown ?? $.model.subagentsShown, loading: false },
+          },
+        })
+      },
+      SubagentWindow: ($, { shown, more }) => $.evolve({ subagentsShown: shown, subagentsMore: more }),
       ArchiveGroup: ($, { threadIds }) => {
         const picked = [...new Set(threadIds)].slice(0, maxSelected)
         return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
@@ -2358,13 +2468,23 @@ const makeThreadList = (compact: boolean) =>
       /** The loaded threads made from `threadId` (its subagents, a handoff): drawn under it, not in a section. */
       const loadedIds = new Set(model.threads.map(thread => thread.id))
       const openIds = openThreads(model)
-      const childrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
+      const loadedChildrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
+      /** The loaded pages' children, then the opened row's own subagent page. */
+      const childrenOf = (threadId: string) => {
+        const loaded = loadedChildrenOf(threadId)
+        const known = new Set(loaded.map(thread => thread.id))
+        return [...loaded, ...(model.childPages[threadId]?.threads ?? []).filter(thread => !known.has(thread.id))]
+      }
+      const busy = (threadId: string) => stateOf(threadId) === 'working' || stateOf(threadId) === 'waiting'
       /**
        * The sub-threads a row nests under it when opened: a running one is already a line of the row's own subagent list
        * (`thread.row.children`), so it is nested only once it settled (owner 2026-12-14: each running subagent read twice).
        */
       const inlineChildren = pageRegistry.of().hasItems('thread.row.children')
-      const nestedOf = (threadId: string) => childrenOf(threadId).filter(child => !(inlineChildren && model.facts[child.id]?.state === 'working'))
+      const nestedOf = (threadId: string) =>
+        childrenOf(threadId)
+          .filter(child => !(inlineChildren && model.facts[child.id]?.state === 'working'))
+          .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
 
       /** One project's list would repeat the same avatar on every row: it tells rows apart only across projects. */
       const spansProjects = new Set(model.threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))).size > 1
@@ -2487,7 +2607,7 @@ const makeThreadList = (compact: boolean) =>
           params: {
             threadId,
             working: String(state === 'working' || state === 'waiting'),
-            subagents: String((model.facts[threadId]?.subagents ?? 0) + childrenOf(threadId).length),
+            subagents: String((model.facts[threadId]?.subagents ?? 0) + loadedChildrenOf(threadId).length),
           },
           key: `children:${threadId}`,
           // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
@@ -3055,7 +3175,8 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
-      const row = (thread: Thread, nested = false) =>
+      /** `parent`: the opened row this one is drawn under, one step in. */
+      const row = (thread: Thread, parent?: string) =>
         h.li
           .key(thread.id)
           .class(
@@ -3063,11 +3184,11 @@ const makeThreadList = (compact: boolean) =>
               rowClass,
               styles.row,
               stateOf(thread.id) === 'failed' ? styles.rowFailed : false,
-              nested ? styles.nested : false,
+              parent === undefined ? false : styles.nested,
               offline(thread.id) ? styles.rowOffline : false,
             ),
           )
-          .attr('data-child-of', nested ? (model.facts[thread.id]?.parent ?? undefined) : undefined)
+          .attr('data-child-of', parent)
           .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
@@ -3170,7 +3291,7 @@ const makeThreadList = (compact: boolean) =>
                     }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
                   ]),
             ),
-            ...(nested ? [] : rowChildren(thread.id)),
+            ...(parent === undefined ? rowChildren(thread.id) : []),
           )
 
       const hitRow = (hit: ThreadSearchHit) =>
@@ -3235,11 +3356,34 @@ const makeThreadList = (compact: boolean) =>
       const sectionOf = (thread: Thread): Section =>
         ThreadSections.sectionOf({ archived: thread.archivedAt !== null, state: stateOf(thread.id), facts: model.facts[thread.id] })
 
-      /** The subagents drawn under a row while it is opened. */
-      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? nestedOf(thread.id) : [])
+      /** The subagents drawn under a row while it is opened: running first, then the latest, `web.subagentsShown` of them. */
+      const shownChildren = (threadId: string) => model.childPages[threadId]?.shown ?? model.subagentsShown
+      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? nestedOf(thread.id).slice(0, shownChildren(thread.id)) : [])
+      const hidesChildren = (thread: Thread) =>
+        model.expandedParents.includes(thread.id) &&
+        (nestedOf(thread.id).length > shownChildren(thread.id) || (model.childPages[thread.id]?.next ?? null) !== null)
+
+      /** Show more under an opened row's last drawn subagent, while some are left. */
+      const moreChildren = (thread: Thread) =>
+        hidesChildren(thread)
+          ? [
+              h.li
+                .key(`more-${thread.id}`)
+                .class(styles.nested)
+                .children(
+                  h.button
+                    .attr('type', 'button')
+                    .class(classes(styles.childrenMore, phoneTargets))
+                    .attr('data-row-children-more', thread.id)
+                    .attr('aria-busy', model.childPages[thread.id]?.loading === true ? 'true' : undefined)
+                    .on('click', ThreadListMessage.ShowMoreChildren({ threadId: thread.id }))
+                    .children('Show more'),
+                ),
+            ]
+          : []
 
       /** A row, then (opened) the subagents it delegated to, one step in. */
-      const withChildren = (thread: Thread) => [row(thread), ...expandedChildren(thread).map(child => row(child, true))]
+      const withChildren = (thread: Thread) => [row(thread), ...expandedChildren(thread).map(child => row(child, thread.id)), ...moreChildren(thread)]
 
       /**
        * A group's threads in the order it draws them: the ones a run works on first. Every row of the Active section is
@@ -3816,6 +3960,7 @@ const commandLayers = [
   ExpireToast.layer,
   ReadClock.layer,
   WaitSlowMore.layer,
+  LoadChildren.layer,
 ] as const
 
 export const ThreadList = ThreadListNoDeps.pipe(Component.provide(commandLayers))

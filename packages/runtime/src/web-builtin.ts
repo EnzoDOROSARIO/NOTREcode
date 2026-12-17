@@ -72,6 +72,19 @@ const WebConfig = Schema.Struct({
       default: 8,
     }),
   ),
+  subagentsShown: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
+      description:
+        "How many of a thread's subagent threads the sidebar draws when its subagents open: running ones first, then the most recently active. Every open page follows a change.",
+      default: 8,
+    }),
+  ),
+  subagentsMore: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
+      description: 'How many more subagent threads each Show more under an opened thread reads and draws. Every open page follows a change.',
+      default: 20,
+    }),
+  ),
   setupOpens: Schema.optionalKey(
     Schema.Literals(['first-visit', 'never']).annotate({
       description:

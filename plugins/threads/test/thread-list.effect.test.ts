@@ -15,6 +15,7 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import {
   ArchiveSelected,
   ExpireToast,
+  LoadChildren,
   LoadThreadsPage,
   CopyLink,
   MarkThread,
@@ -1415,6 +1416,41 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  // Owner 2026-12-17 (asked before): opening "92 subagents" drew all 92. An opened row draws `web.subagentsShown` (8),
+  // running first then the latest, and each Show more reads and draws `web.subagentsMore` (20) more from the server.
+  it.effect('draws the first eight subagents, running first, and Show more reads the next page by its cursor', () =>
+    Effect.gen(function* () {
+      const children = Array.from({ length: 12 }, (_, index) => thread(`sub-${String(index + 1).padStart(2, '0')}`, 10 + index))
+      const s = yield* loadedScene([thread('lead', 100), ...children], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', [['lead', ...children.map(child => child.id)].sort().join(','), 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            fact('lead', false),
+            ...children.map(child => ({ ...fact(child.id, false), parent: 'lead', ...(child.id === 'sub-01' ? { state: 'working' as const } : {}) })),
+          ],
+        }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-child-of', 'lead')).toHaveCount(8)
+      s.expect(Locator.attr('data-thread', 'sub-01')).toExist()
+      s.expect(Locator.attr('data-thread', 'sub-06')).toExist()
+      s.expect(Locator.attr('data-thread', 'sub-05')).toBeAbsent()
+      s.subscription(
+        Subscription.keyOf('children:lead', 'lead'),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: children.slice(4).toReversed(), next: 'page-2' }),
+      )
+      s.click(Locator.attr('data-row-children-more', 'lead'))
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 20, cursor: 'page-2' })).resolve(
+        LoadChildren,
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [...children.slice(0, 4).toReversed(), thread('sub-00', 5)], next: null }),
+      )
+      s.expect(Locator.attr('data-thread', 'sub-00')).toExist()
+      s.expect(Locator.attr('data-child-of', 'lead')).toHaveCount(13)
+      s.expect(Locator.attr('data-row-children-more', 'lead')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
 })

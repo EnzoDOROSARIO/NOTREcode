@@ -232,6 +232,9 @@ export const threadsList = defineOperation({
       description: "Only this project’s threads; `''` for the threads with no project; omit for every project.",
     }),
     includeArchived: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Include archived threads; omitted hides them.' }),
+    parent: Schema.optionalKey(Schema.String).annotate({
+      description: 'Only the threads started from this one (its subagents, forks and handoffs); omit for every thread.',
+    }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
     cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the first page.' }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({

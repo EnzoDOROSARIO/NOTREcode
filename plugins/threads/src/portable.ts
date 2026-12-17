@@ -594,6 +594,7 @@ export const makePortableThreadsPlugin = (
               const page = yield* store.listThreadsPage({
                 project: input.project,
                 includeArchived: input.includeArchived,
+                parent: input.parent,
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,
               })

@@ -3,14 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
-import { threadsArchive, threadsList, threadsRename } from '../src/contracts.ts'
+import { threadsArchive, threadsLink, threadsList, threadsRename } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { createThread, database } from './harness.ts'
 
 const pageIds = (page: { readonly threads: ReadonlyArray<{ readonly id: string }> }): ReadonlyArray<string> => page.threads.map(thread => thread.id)
 
 /** Walks every page through `next`, so a cursor that skips or repeats a thread fails the caller's assertion. */
-const walk = (kernel: KernelShape, input: { readonly limit: number; readonly includeArchived?: boolean }) =>
+const walk = (kernel: KernelShape, input: { readonly limit: number; readonly includeArchived?: boolean; readonly parent?: string }) =>
   Effect.gen(function* () {
     const pages: Array<ReadonlyArray<string>> = []
     let cursor: string | null = null
@@ -130,6 +130,27 @@ describe('threads.list pagination', () => {
         'title',
         'updatedAt',
       ])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('`parent` pages only the threads made from that one, newest first, without its siblings', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const parent = yield* createThread(kernel, { title: 'parent' })
+      const children = yield* Effect.forEach(['a', 'b', 'c'], title => createThread(kernel, { title }))
+      const unrelated = yield* createThread(kernel, { title: 'unrelated' })
+      yield* Effect.forEach(children, child => kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'subagent' }))
+      const pages = yield* walk(kernel, { limit: 2, parent: parent.id })
+      assert.deepStrictEqual(
+        pages.map(page => page.length),
+        [2, 1],
+      )
+      assert.sameMembers(
+        pages.flat(),
+        children.map(child => child.id),
+      )
+      assert.notInclude(pages.flat(), unrelated.id)
+      assert.notInclude(pages.flat(), parent.id)
     }).pipe(Effect.provide(database)),
   )
 })

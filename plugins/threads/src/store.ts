@@ -376,9 +376,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ),
     )
 
-  const filter = (input: { readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
+  const filter = (input: { readonly project?: string | undefined; readonly includeArchived?: boolean | undefined; readonly parent?: string | undefined }) =>
     sql.and([
       ...(input.project === undefined ? [] : [input.project === '' ? sql`threads.project IS NULL` : sql`threads.project = ${input.project}`]),
+      ...(input.parent === undefined ? [] : [sql`threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${input.parent})`]),
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
     ])
 
@@ -601,6 +602,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     listThreadsPage: (input: {
       readonly project?: string | undefined
       readonly includeArchived?: boolean | undefined
+      readonly parent?: string | undefined
       readonly limit: number
       readonly cursor?: string | undefined
     }) =>
