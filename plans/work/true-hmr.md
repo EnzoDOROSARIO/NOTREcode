@@ -230,8 +230,10 @@ Owner: "with --hot on, why does memory grow ~200 MB and never go back down; is t
 ## Risks
 
 1. Module-level state in a reloaded plugin (caches keyed by database, e.g. `plugins/runs/src/runs-plugin.ts` drivers)
-   is duplicated by a fresh module. Mitigation: per-plugin `hot: false` marker for built-ins that hold process-wide state
-   (runs, storage), which `--hot` reports as "needs restart"; listed in the README.
+   is duplicated by a fresh module. Closed (2026-12-17): process-wide registries are made with `processState` from
+   `@notrecode/kernel/process-state` (one value per key and process, every module copy gets it; Vite `hot.data` without
+   dispose); 22 registries in 16 files converted, `notrecode/no-module-state` flags new ones; caches and child-process
+   files carry a reasoned disable. Test: `packages/runtime/test/hot-process-state.test.ts`.
 2. A reloaded package's own Schema classes are new identities; other plugins keep importing the old contracts module.
    Operations and services key by string id, so calls still resolve; `instanceof` on another plugin's error class does
    not. Documented, measured in S2's test.

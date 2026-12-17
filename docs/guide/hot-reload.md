@@ -89,15 +89,33 @@ of its `ui/` folder (`.js`, `.mjs`, `.css`, `.html`): a rebuilt view is a new pl
 new build. The default `file` reloads the plugin file alone. A plugin kept in its own repository is listed in
 `plugins.directories` and developed this way ([plugin author guide](plugin-author.md#4b-user-interface-panels-and-slots)).
 
+## Process state in a reloaded built-in
+
+A reload imports the package's files afresh, while every other package keeps the copy Node loaded at boot, and a run
+pinned on the old generation keeps running it. A module-level `new Map()` therefore splits in two: the fresh copy starts
+it empty, the boot copy keeps the old one. A registry a plugin keeps for the life of the process (a bus or lock per
+database, the CLI turns a keeper follows, the nonces a peer already used) is made with `processState` instead:
+
+```ts
+import { processState } from '@notrecode/kernel/process-state'
+
+const driverLocks = processState({ key: '@notrecode/runs/runs-plugin#driverLocks', make: () => new WeakMap<SqlClient.SqlClient, ProcessDrivers>() })
+```
+
+`make` runs once per key and process; every copy of the module gets that value, like Vite's `import.meta.hot.data`
+without a dispose step. A change to the value's shape takes a new key. `notrecode/no-module-state` (Oxlint) flags a
+`let`, an empty `Map`/`Set`/`WeakMap`/`WeakSet`, an empty mutable array or a `makeUnsafe` value at module level in a
+plugin's server code; a cache a fresh copy may rebuild, or a file that runs in its own child process, says so in an
+`oxlint-disable` comment.
+
 ## Not done, on purpose
 
 1. Code reload of the REPL loop: line-oriented, and a restart loses nothing the terminal and the thread store keep.
-2. Per-plugin state handoff (Erlang's `code_change`): state lives in services outside `setup`; reopen when a plugin
-   loses user-visible state on reload.
+2. Per-plugin state migration (Erlang's `code_change`): state lives in services outside `setup` or in `processState`;
+   a new shape takes a new key and starts fresh. Reopen when a plugin loses user-visible state on reload.
 3. Bun `--hot`: Bun only, re-runs the whole graph, no rollback.
 4. A helper shared by two plugins refreshing in both, and `plugins.revert` restoring helpers under `closure`: deferred in
-   [plans/31](../../plans/31-deferred.md#plugins). Under `--hot`, a built-in that keeps process-wide state at module level
-   (a cache keyed by database) gets a fresh copy of it on reload; `plugins.revert` does not cover a built-in's hot versions.
+   [plans/31](../../plans/31-deferred.md#plugins). `plugins.revert` does not cover a built-in's hot versions.
 
 ## Measuring
 
