@@ -342,15 +342,16 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                 )
               }
               // A step's `while` sees the failure before it. A refused account moves on to a step paid by another account
-              // nobody refused yet. A transient failure (overloaded, rate limited, …) never switches accounts mid-thread:
-              // each account has its own prompt cache, so a thread stays on the account it is warm on and the caller's
-              // retry (or this route's) waits the failure out instead of paying a cold prompt on another account.
+              // nobody refused yet. A transient failure (overloaded, rate limited, …) never moves the same model to another
+              // account mid-thread: each account has its own prompt cache, so a thread stays on the account it is warm on and
+              // the caller's retry (or this route's) waits the failure out instead of paying a cold prompt on another account.
+              // Another model starts cold on any account, so the chain moves on to it.
               const tries = (from: RouteAttemptPlan, to: RouteAttemptPlan) => (error: unknown) => {
                 // A step with no pinned account lets `models.account` pick on the call: after no account could pay (none
                 // configured or every one spent) that is worth it for another model, never for the one that just refused.
                 if (refuses(error)) return to.account === null ? error.reason !== 'auth' && to.model !== from.model : !refused.has(to.account)
                 if (!isRetryable(error)) return false
-                return to.account === from.account
+                return to.account === from.account || to.model !== from.model
               }
               const plan = ExecutionPlan.make(
                 { provide: Context.empty(), attempts, while: isRetryable },
