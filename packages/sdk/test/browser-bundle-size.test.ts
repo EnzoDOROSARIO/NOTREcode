@@ -54,7 +54,10 @@ import { rolldown } from 'rolldown'
 // the last raise. No module entered the chunk (kernel/idempotency-key already loads with ai-accounts' contract): the
 // growth is contract fields the client decodes — runs.decideMany, agent.run/agent.steer's idempotency key, the account a
 // run spends on its approval, the declared identity on accounts.add and its CLI flag description — which cannot load later.
-const budgetGzipBytes = 80_400
+// 80 150 → 80 600 (2026-12-17): the exposure-channel line adds descriptions and exposure entries to operations the client
+// contract carries, measured 80 462 B gz on the lander against the 80 400 budget; the SDK client decodes those Schemas
+// and no lazy split applies to its contract surface, so the budget keeps ~140 B headroom for the next line.
+const budgetGzipBytes = 80_600
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
