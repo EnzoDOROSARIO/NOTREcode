@@ -16,6 +16,7 @@ export const entries: ReadonlyArray<Exposure> = [
         { label: 'ON', value: '{account.enabled|yes:on}{account.enabled|no:off}' },
         { label: 'AUTH', value: '{auth.state|default:unchecked}' },
         { label: 'LEFT', value: '{quota.remainingPercent|default:-}' },
+        { label: 'AS OF', value: '{quota.checkedAt|time|default:-}' },
       ],
       empty: 'no accounts; `notre setup` adopts the CLI logins it finds, or add one with `notre accounts add --kind <kind>`.',
       after: [{ status: '[[{@count|unless:0} account(s); `notre accounts status <id>` checks a login, `notre models list` shows which models they serve]]' }],
@@ -46,7 +47,7 @@ export const entries: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        '{account}\t{state}[[ · {plan}]][[ · {remainingPercent}% left]]{exhausted|yes: · exhausted}[[ — {reason}]]',
+        '{account}\t{state}[[ · {plan}]][[ · {remainingPercent}% left]]{exhausted|yes: · exhausted}[[ until {exhaustedUntil|time}]] · as of {checkedAt|time}[[ — {reason}]]',
         { each: 'windows', lines: ['  {label}: {usedPercent}% used[[ · resets {resetsAt|time}]]'] },
       ],
     },

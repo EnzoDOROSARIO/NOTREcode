@@ -20,8 +20,10 @@ const Quota = Schema.Struct({
   state: Schema.Literals(['known', 'unreported', 'unknown']),
   windows: Schema.Array(QuotaWindow),
   exhausted: Schema.Boolean,
+  exhaustedUntil: Schema.NullOr(Schema.Int),
   remainingPercent: Schema.NullOr(Schema.Number),
   reason: Schema.NullOr(Schema.String),
+  checkedAt: Schema.Int,
 })
 
 const AccountView = Schema.Struct({
@@ -68,15 +70,18 @@ const authOf = (auth: Schema.Schema.Type<typeof AuthStatus> | null) => {
 const stateOf = (view: Schema.Schema.Type<typeof AccountView>) => (view.account.enabled ? authOf(view.auth) : { glyph: '○', text: 'disabled' })
 
 /** What the last quota read said, in one phrase: the fullest plan window's remaining share. */
-const quotaText = (view: Schema.Schema.Type<typeof AccountView>) => {
-  if (view.quota === null) return 'quota not read'
-  if (view.quota.state === 'unknown') return 'quota unknown'
-  if (view.quota.exhausted) return 'quota spent'
-  if (view.quota.state === 'unreported') return 'quota not reported by CLI'
-  if (view.quota.remainingPercent === null) return 'remaining amount unavailable'
-  if (view.quota.remainingPercent > 0 && view.quota.remainingPercent < 1) return '<1% left'
-  return `${Math.round(view.quota.remainingPercent)}% left`
+const quotaWords = (quota: Schema.Schema.Type<typeof Quota>) => {
+  if (quota.exhausted) return quota.exhaustedUntil === null ? 'quota spent' : `quota spent until ${moment(quota.exhaustedUntil)}`
+  if (quota.state === 'unknown') return 'quota unknown'
+  if (quota.state === 'unreported') return 'quota not reported by CLI'
+  if (quota.remainingPercent === null) return 'remaining amount unavailable'
+  if (quota.remainingPercent > 0 && quota.remainingPercent < 1) return '<1% left'
+  return `${Math.round(quota.remainingPercent)}% left`
 }
+
+/** A reading can be days old (a provider's billing lags, a CLI went unread), so the phrase says when it was taken. */
+const quotaText = (view: Schema.Schema.Type<typeof AccountView>) =>
+  view.quota === null ? 'quota not read' : `${quotaWords(view.quota)} · as of ${moment(view.quota.checkedAt)}`
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Schema.Array(AccountView), output).map(view => ({
