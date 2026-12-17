@@ -61,10 +61,21 @@ export const BranchSource = Schema.Struct({
 })
 export type BranchSource = typeof BranchSource.Type
 
+/** Where the local trunk stands against its remote: the revisions local main holds that the remote does not, and the reverse. */
+export const TrunkSync = Schema.Struct({
+  /** The remote trunk's name (`main@origin`). */
+  remote: Schema.String,
+  ahead: Schema.Int,
+  behind: Schema.Int,
+})
+export type TrunkSync = typeof TrunkSync.Type
+
 export const BranchMapSnapshot = Schema.Struct({
   root: Schema.String,
   /** The trunk's bookmark (`main`). */
   trunk: Schema.String,
+  /** `null` when the repository has no remote trunk or the count did not answer: unknown, never "in sync". */
+  trunkSync: Schema.NullOr(TrunkSync),
   branches: Schema.Array(Branch),
   sources: Schema.Array(BranchSource),
   /** More revisions than one read lists: the oldest branches may be cut. */

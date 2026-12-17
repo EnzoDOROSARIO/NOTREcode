@@ -36,6 +36,7 @@ const branch = (id: string, state: Branch['state'], forkHours: number, tipHours:
 const snapshotAt = (branches: ReadonlyArray<Branch>, readAt: number): BranchMapSnapshot => ({
   root,
   trunk: 'main',
+  trunkSync: null,
   branches: [...branches],
   sources: [],
   truncated: false,
@@ -346,6 +347,22 @@ describe('the branch map edge chips', () => {
     )
     withCanvas(inputFor(snapshot, 'auto'), ({ host }) => assert.isAbove(axes(host).a, 0, 'a wide panel draws landscape'))
     withCanvas(inputFor(snapshot, 'landscape'), ({ host }) => assert.isAbove(axes(host).a, 0, 'a pick wins over the shape'), { width: 380, height: 760 })
+  })
+
+  it('names main as a badge with where it stands against its remote, and says nothing when that is unknown', () => {
+    const snapshot = daySnapshot()
+    const syncOf = (host: HTMLElement) => host.querySelector('[data-trunk-sync]')?.textContent ?? null
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 1, behind: 3 } }, orientation), ({ host }) => {
+        assert.strictEqual(host.querySelector('[data-trunk-badge]')?.textContent, 'main')
+        assert.strictEqual(syncOf(host), '↑1 ↓3 main@origin')
+      })
+    }
+    withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 0, behind: 0 } }, 'landscape'), ({ host }) => assert.strictEqual(syncOf(host), '= main@origin'))
+    withCanvas(inputFor(snapshot, 'landscape'), ({ host }) => {
+      assert.isNotNull(host.querySelector('[data-trunk-badge]'))
+      assert.isNull(syncOf(host))
+    })
   })
 
   it('keeps Fit framing the whole viewport, not a gutter inset', () => {

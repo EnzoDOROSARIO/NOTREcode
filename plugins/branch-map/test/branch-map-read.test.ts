@@ -108,8 +108,18 @@ const queued = (bookmark: string) => ({
   by: null,
 })
 
+/** With `behind`, the repository has a `main@origin` that many revisions ahead of local main, and answers the two ranges. */
+const logFor = (options: { readonly vcs: 'jj' | 'git'; readonly behind?: number }, revset: string | undefined): LogOutput => {
+  const base = log(options.vcs)
+  if (options.behind === undefined) return base
+  const withRemote = { ...base, landmarks: [...base.landmarks, { id: 'trunk-remote' as const, label: 'main@origin', changeId: 'change-zz01' }] }
+  if (revset === 'main..main@origin') return { ...withRemote, revset, revisions: base.revisions.slice(0, options.behind) }
+  if (revset === 'main@origin..main') return { ...withRemote, revset, revisions: [] }
+  return withRemote
+}
+
 /** The owners of the four reads; `owners` names the ones present, as plugins a person turned on. */
-const ownersPlugin = (options: { readonly vcs: 'jj' | 'git'; readonly owners: ReadonlyArray<'runs' | 'questions' | 'landing'> }) =>
+const ownersPlugin = (options: { readonly vcs: 'jj' | 'git'; readonly owners: ReadonlyArray<'runs' | 'questions' | 'landing'>; readonly behind?: number }) =>
   definePlugin({
     id: 'branch-map-owners',
     version: '1.0.0',
@@ -120,7 +130,7 @@ const ownersPlugin = (options: { readonly vcs: 'jj' | 'git'; readonly owners: Re
       ...(options.owners.includes('landing') ? [landingQueue] : []),
     ],
     setup: Effect.sync(() => [
-      whenLoaded(contribute(vcsLog).impl({ name: 'fixture', run: () => Effect.succeed(log(options.vcs)) })),
+      whenLoaded(contribute(vcsLog).impl({ name: 'fixture', run: input => Effect.succeed(logFor(options, input.revset)) })),
       ...(options.owners.includes('runs') ? [whenLoaded(contribute(runsList).impl({ name: 'fixture', run: () => Effect.succeed([run('t-work')]) }))] : []),
       ...(options.owners.includes('questions')
         ? [whenLoaded(contribute(questionsList).impl({ name: 'fixture', run: () => Effect.succeed([question('t-ask', 'Keep the old row height?')]) }))]
@@ -161,6 +171,15 @@ describe('branchMap.read', () => {
         wide.branches.map(branch => branch.name),
         'keep/old',
       )
+    }),
+  )
+
+  it.effect('counts where local main stands against main@origin, and leaves it unknown with no remote', () =>
+    Effect.gen(function* () {
+      const behind = yield* readWith({ vcs: 'jj', owners: [], behind: 2 })
+      assert.deepStrictEqual(behind.trunkSync, { remote: 'main@origin', ahead: 0, behind: 2 })
+      const local = yield* readWith({ vcs: 'jj', owners: [] })
+      assert.isNull(local.trunkSync)
     }),
   )
 

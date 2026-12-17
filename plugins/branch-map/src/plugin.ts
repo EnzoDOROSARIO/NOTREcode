@@ -2,7 +2,7 @@ import { questionsList } from '@notrecode/agent-loop/questions'
 import { type LandingQueueEntry, landingQueue } from '@notrecode/integration-queue/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsList } from '@notrecode/runs/contracts'
@@ -10,7 +10,7 @@ import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exp
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { vcsLog } from '@notrecode/workspace/contracts'
 import { Clock, Effect } from 'effect'
-import { type BranchSource, BranchMapUnavailable, branchMapRead } from './contracts.ts'
+import { type BranchSource, BranchMapUnavailable, branchMapRead, type TrunkSync } from './contracts.ts'
 import { deriveBranches, type ThreadFacts, withinWindow } from './model.ts'
 import { branchMapPanel } from './ui-metadata.ts'
 
@@ -35,6 +35,22 @@ const landingFact = (entry: LandingQueueEntry, now: number): ReadonlyArray<reado
   if (entry.status === 'queued' || entry.status === 'held' || entry.status === 'running') return [[entry.bookmark, { status: 'queued', at: ledgerTime(entry.since, now) }]]
   if (entry.status === 'pushed') return [[entry.bookmark, { status: 'landed', at: ledgerTime(entry.since, now) }]]
   return []
+}
+
+/** The most revisions one side of the trunk count lists; a trunk further apart than that reads as this many. */
+const syncLimit = 500
+
+/** Local main against its remote, from two `vcs.log` ranges; no remote trunk, or a range that fails, leaves it unknown. */
+const syncOf = (kernel: KernelShape, log: typeof vcsLog.output.Type): Effect.Effect<TrunkSync | null> => {
+  const local = log.landmarks.find(landmark => landmark.id === 'trunk')
+  const remote = log.landmarks.find(landmark => landmark.id === 'trunk-remote')
+  if (local?.changeId == null || remote?.changeId == null) return Effect.succeed(null)
+  if (local.changeId === remote.changeId) return Effect.succeed({ remote: remote.label, ahead: 0, behind: 0 })
+  const count = (revset: string) => kernel.invoke(vcsLog, { root: log.root, revset, limit: syncLimit }).pipe(Effect.map(read => read.revisions.length))
+  return Effect.all([count(`${remote.label}..${local.label}`), count(`${local.label}..${remote.label}`)], { concurrency: 2 }).pipe(
+    Effect.map(([ahead, behind]) => ({ remote: remote.label, ahead, behind })),
+    Effect.orElseSucceed(() => null),
+  )
 }
 
 /**
@@ -131,8 +147,9 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
         }
         const branches = withinWindow(deriveBranches({ revisions: log.revisions, facts }), now - windowDays * day)
         const trunk = log.landmarks.find(landmark => landmark.id === 'trunk')?.label ?? 'main'
+        const trunkSync = yield* syncOf(kernel, log)
 
-        return { root: log.root, trunk, branches, sources, truncated: log.truncated, windowDays, readAt: now }
+        return { root: log.root, trunk, trunkSync, branches, sources, truncated: log.truncated, windowDays, readAt: now }
       })
 
       return [

@@ -3,7 +3,8 @@
 The Branch map panel and `branchMap.read`: every agent's branch in the repository on one picture, coloured by what it
 needs. Main runs along the time axis; each bookmark or workspace is a ray that leaves main at 45° from the revision it
 forked at, then rises perpendicular. A branch stacked on another hangs off that branch's joint. Live stacks sit on one
-side of main, parked ones on the other. The tip glyph says the state: waiting on you, conflict, landing, working, idle or
+side of main, parked ones on the other. Main's newest end carries a filled `main` badge and, when the repository has a
+remote trunk, where local main stands against it (`↑1 ↓3 main@origin`, `= main@origin` in sync). The tip glyph says the state: waiting on you, conflict, landing, working, idle or
 landed.
 
 ## Operations

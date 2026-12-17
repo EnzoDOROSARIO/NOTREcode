@@ -1,4 +1,4 @@
-import { type Branch, type BranchMapSnapshot, liveStates, stateRank } from '../contracts.ts'
+import { type Branch, type BranchMapSnapshot, liveStates, stateRank, type TrunkSync } from '../contracts.ts'
 import { dayMarks } from '../days.ts'
 import { type Obstacle, placeLabels, type Tip, unitVector } from '../labels.ts'
 import {
@@ -72,6 +72,19 @@ const svgNs = 'http://www.w3.org/2000/svg'
 let instances = 0
 
 const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+
+/** main's name as a filled chip on its newest end, so the trunk is the first thing found on the map. */
+const trunkBadge = (input: { readonly name: string; readonly x: number; readonly y: number; readonly width: number }) =>
+  `<g data-trunk-badge><rect x="${input.x}" y="${input.y - 13}" width="${input.width}" height="18" rx="3" fill="${trunkColor}"/><text x="${input.x + input.width / 2}" y="${input.y}" text-anchor="middle" fill="var(--notre-color-bg)" font-size="12.5" font-weight="700">${escapeText(input.name)}</text></g>`
+
+/** Where local main stands against its remote, in the words of a git status line; nothing when that is unknown. */
+const syncText = (sync: TrunkSync | null) => {
+  if (sync === null) return null
+  if (sync.ahead === 0 && sync.behind === 0) return `= ${sync.remote}`
+  return [sync.ahead > 0 ? `↑${sync.ahead}` : '', sync.behind > 0 ? `↓${sync.behind}` : '', sync.remote].filter(part => part !== '').join(' ')
+}
+
+const syncPaint = `fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="600" font-variant-numeric="tabular-nums" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4"`
 const textWidth = (text: string, size: number) => text.length * size * 0.56
 
 const directions = new Map<string, Point>([
@@ -672,18 +685,25 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       if (focus === tip.id) out.push(`<circle cx="${tip.at[0]}" cy="${tip.at[1]}" r="13" fill="none" stroke="var(--notre-color-focus)" stroke-width="2.5"/>`)
     }
 
-    // main's name at its newest end, with the two sides named beside it
+    // main's name at its newest end as a filled badge, where it stands against its remote, and the two sides named beside it
     const [mx, my] = screenOf([layout.now, 0])
+    const name = input.snapshot?.trunk ?? 'main'
+    const badgeWidth = Math.round(name.length * 7.6 + 14)
+    const sync = syncText(input.snapshot?.trunkSync ?? null)
     if (input.orientation === 'portrait') {
       out.push(
-        `<text x="${mx}" y="18" text-anchor="middle" fill="${trunkColor}" font-size="13" font-weight="700">${escapeText(input.snapshot?.trunk ?? 'main')}</text><text x="${mx - 24}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text x="${mx + 24}" y="18" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`,
+        trunkBadge({ name, x: mx - badgeWidth / 2, y: 18, width: badgeWidth }),
+        `<text x="${mx - badgeWidth / 2 - 8}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text x="${mx + badgeWidth / 2 + 8}" y="18" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`,
+        sync === null ? '' : `<text data-trunk-sync x="${mx}" y="38" text-anchor="middle" ${syncPaint}>${escapeText(sync)}</text>`,
       )
     } else {
       const [lx, ly] = sideDirection(input.orientation, -1)
       const [px2, py2] = sideDirection(input.orientation, 1)
       const nx = mx + 30
       out.push(
-        `<text x="${nx}" y="${my + 4}" fill="${trunkColor}" font-size="13" font-weight="700">${escapeText(input.snapshot?.trunk ?? 'main')}</text><text x="${nx + lx * 18}" y="${my + ly * 18 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text x="${nx + px2 * 20}" y="${my + py2 * 20 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`,
+        trunkBadge({ name, x: nx, y: my + 4, width: badgeWidth }),
+        `<text x="${nx + lx * 20}" y="${my + ly * 20 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text x="${nx + px2 * 22}" y="${my + py2 * 22 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`,
+        sync === null ? '' : `<text data-trunk-sync x="${nx + badgeWidth + 8}" y="${my + 4}" ${syncPaint}>${escapeText(sync)}</text>`,
       )
     }
     screen.innerHTML = out.join('')

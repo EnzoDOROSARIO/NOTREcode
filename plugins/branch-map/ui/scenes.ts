@@ -46,6 +46,7 @@ const branch = (
 const morning = {
   root: '/Users/me/dev/notrecode',
   trunk: 'main',
+  trunkSync: { remote: 'main@origin', ahead: 0, behind: 2 },
   windowDays: 14,
   truncated: false,
   readAt: now,
