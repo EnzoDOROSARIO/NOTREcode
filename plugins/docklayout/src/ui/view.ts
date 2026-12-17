@@ -1038,10 +1038,13 @@ const appleKeys = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.us
 
 const isJson = Schema.is(Schema.Json)
 
+/** A mixed pill's dots, failures first. */
+const toneRank = { danger: 0, accent: 1, success: 2 } as const
+
 /** A count to draw on a panel's tab and rail item, in its tone. */
 export interface BadgeCount {
   readonly count: number
-  readonly tone: 'accent' | 'danger'
+  readonly tone: 'accent' | 'danger' | 'success'
 }
 
 /** One node the layout draws or is given: an element, a component, text, or nothing. */
@@ -2264,7 +2267,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       if (only === undefined) return null
       const pill = h.span.class(CountBadge.pill, styles.railBadge).attr('data-wb-badge', folder.id)
       if (counts.length === 1) return pill.attr('data-tone', only.tone).children(CountBadge.text(count))
-      const tones = counts.map(badge => badge.tone).toSorted((a, b) => (a === b ? 0 : a === 'danger' ? -1 : 1))
+      const tones = counts.map(badge => badge.tone).toSorted((a, b) => toneRank[a] - toneRank[b])
       return pill
         .attr('data-mixed', '')
         .attr('aria-label', `${count} in ${counts.length} views`)

@@ -244,14 +244,20 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
  * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
  * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
  * the `watch` subscription (called with `{}`), or every 30 s while the page is visible when the kind names none. Zero
- * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures.
+ * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures, `success` for something ready.
+ * `otherwise`: while that count is 0, the count at another field of the same answer, in its own tone (Update NOTREcode:
+ * the revisions to fetch, otherwise the revisions a restart runs).
  */
+export const PanelBadgeTone = Schema.Literals(['accent', 'danger', 'success'])
+export type PanelBadgeTone = typeof PanelBadgeTone.Type
+
 export const PanelBadge = Schema.Struct({
   operation: Schema.NonEmptyString,
   input: Schema.optionalKey(JsonObject),
   field: Schema.optionalKey(FieldPath),
   watch: Schema.optionalKey(Schema.NonEmptyString),
-  tone: Schema.optionalKey(Schema.Literals(['accent', 'danger'])),
+  tone: Schema.optionalKey(PanelBadgeTone),
+  otherwise: Schema.optionalKey(Schema.Struct({ field: FieldPath, tone: PanelBadgeTone })),
 })
 export type PanelBadge = typeof PanelBadge.Type
 
@@ -286,9 +292,22 @@ const SlotWhen = Schema.Struct({
   ),
 )
 
-/** How the page reads a `PanelBadge`'s count from its query's answer. */
+interface PanelPill {
+  readonly count: number
+  readonly tone: PanelBadgeTone
+}
+
+/** The pill a `PanelBadge` draws from its query's answer: its count in its tone, else its `otherwise` count in that tone. */
+const pillOf = (answer: Schema.Json, badge: PanelBadge): PanelPill => {
+  const count = countOf(answer, badge.field)
+  if (count > 0 || badge.otherwise === undefined) return { count, tone: badge.tone ?? 'accent' }
+  return { count: countOf(answer, badge.otherwise.field), tone: badge.otherwise.tone }
+}
+
+/** How the page reads a `PanelBadge`'s pill from its query's answer. */
 export class PanelBadges {
   static readonly countOf = countOf
+  static readonly pillOf = pillOf
 }
 
 /** The text a `Copy` page command's `field` names in its query's answer, or undefined when the answer has no text there. */

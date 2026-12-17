@@ -4,6 +4,7 @@ import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
+import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
 import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
@@ -410,7 +411,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   LocatedUi: { slot: Schema.String, item: Schema.optionalKey(Schema.String) },
   LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
   /** A panel kind's badge query answered: how many things wait in that view now. */
-  ReceivedBadge: { kind: Schema.String, count: Schema.Int, tone: Schema.Literals(['accent', 'danger']) },
+  ReceivedBadge: { kind: Schema.String, count: Schema.Int, tone: PanelBadgeTone },
   ChangedInstall: { event: Schema.Literals(['available', 'installed']) },
   PressedInstall: {},
   AnsweredInstall: { outcome: Schema.String },
