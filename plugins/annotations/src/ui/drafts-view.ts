@@ -460,7 +460,6 @@ const panelView = (h: Html.H<DraftsMessage>, model: DraftsModel) => {
       return PanelParts.empty(h, {
         icon: annotationIcons.annotateEmpty,
         title: 'No annotations',
-        text: 'Select text in the thread and press Annotate: the passage and your comment ride with your next message.',
       })
     return listView(h, model, annotations)
   }
@@ -472,7 +471,6 @@ const panelView = (h: Html.H<DraftsMessage>, model: DraftsModel) => {
       PanelParts.header(h, {
         title: 'Annotations',
         count: annotations?.length,
-        subtitle: 'They ride with your next message to this thread.',
         actions:
           annotations === null || annotations.length === 0
             ? []
