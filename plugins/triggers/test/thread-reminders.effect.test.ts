@@ -17,7 +17,8 @@ import threadRemindersIsland, {
 
 /**
  * The thread's automations in the stack above the composer, the triggers plugin's slot item: it lists what is armed for
- * the slot's thread, runs one now, cancels one and arms another wake-up itself; an empty answer draws nothing.
+ * the slot's thread folded to one line, runs one now, cancels one and arms another wake-up itself; an empty answer draws
+ * nothing.
  */
 
 const part = Locator.attr('data-part', 'reminders')
@@ -63,13 +64,23 @@ describe('the thread automations dock item', () => {
         LoadReminders,
         ThreadRemindersMessage.Loaded({
           reminders: [
-            { id: 'w1', title: 'Check the deploy', nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 },
-            { id: 'w2', title: 'Weekday triage', nextText: 'in 2h', summary: 'cron 0 9 * * 1-5', fires: 3 },
-            { id: 'w3', title: 'PR review', nextText: null, summary: 'PR astahmer/notrecode#12', fires: 0 },
+            { id: 'w2', title: 'Weekday triage', nextAt: 7_200_000, nextText: 'in 2h', summary: 'cron 0 9 * * 1-5', fires: 3 },
+            { id: 'w1', title: 'Check the deploy', nextAt: 1_800_000, nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 },
+            { id: 'w3', title: 'PR review', nextAt: null, nextText: null, summary: 'PR astahmer/notrecode#12', fires: 0 },
           ],
         }),
       )
-      s.expect(Locator.attr('aria-label', 'Automations')).toHaveText(/Automations · 3/u)
+      // Folded, it is one line: how many, and the one that fires next; a press unfolds each row with its actions.
+      s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveText('Automations3Check the deployin 30m')
+      s.expect(Locator.attr('data-reminder', 'w2')).toBeAbsent()
+      s.click(Locator.attr('data-reminders-action', 'toggle'))
+      s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-part', 'reminders-next')).toBeAbsent()
+      // Unfolded, they read in the order they fire, so the folded line's next one leads.
+      assert.deepStrictEqual(
+        Locator.all(s.root, Locator.attr('data-reminder')).map(node => node.attrs?.['data-reminder']),
+        ['w1', 'w2', 'w3'],
+      )
       s.expect(Locator.attr('data-reminder', 'w2')).toHaveText('Weekday triagein 2hfired 3×Run nowCancel')
       s.expect(Locator.attr('data-reminder-when', 'w3')).toHaveText('PR astahmer/notrecode#12')
       // Run now fires it once and keeps it armed; Cancel disarms it; both read the list again.
@@ -78,15 +89,17 @@ describe('the thread automations dock item', () => {
         CancelReminder,
         ThreadRemindersMessage.Loaded({
           reminders: [
-            { id: 'w1', title: 'Check the deploy', nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 },
-            { id: 'w2', title: 'Weekday triage', nextText: 'in 2h', summary: 'cron 0 9 * * 1-5', fires: 4 },
+            { id: 'w1', title: 'Check the deploy', nextAt: 1_800_000, nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 },
+            { id: 'w2', title: 'Weekday triage', nextAt: 7_200_000, nextText: 'in 2h', summary: 'cron 0 9 * * 1-5', fires: 4 },
           ],
         }),
       )
       s.click(Locator.attr('aria-label', 'Cancel: Check the deploy'))
       s.expectHas(CancelReminder.make({ threadId: 't1', id: 'w1' })).resolve(
         CancelReminder,
-        ThreadRemindersMessage.Loaded({ reminders: [{ id: 'w2', title: 'Weekday triage', nextText: 'in 2h', summary: 'cron 0 9 * * 1-5', fires: 4 }] }),
+        ThreadRemindersMessage.Loaded({
+          reminders: [{ id: 'w2', title: 'Weekday triage', nextAt: 7_200_000, nextText: 'in 2h', summary: 'cron 0 9 * * 1-5', fires: 4 }],
+        }),
       )
       s.expect(Locator.attr('data-reminder', 'w1')).toBeAbsent()
       // + Remind offers three delays; a pick arms `wake.me` and reads the list again.
@@ -106,13 +119,18 @@ describe('the thread automations dock item', () => {
       const two = yield* started('t2')
       one.resolve(
         LoadReminders,
-        ThreadRemindersMessage.Loaded({ reminders: [{ id: 'w1', title: 'Check in', nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 }] }),
+        ThreadRemindersMessage.Loaded({
+          reminders: [{ id: 'w1', title: 'Check in', nextAt: 1_800_000, nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 }],
+        }),
       )
       two.resolve(
         LoadReminders,
-        ThreadRemindersMessage.Loaded({ reminders: [{ id: 'w9', title: 'Hourly sweep', nextText: 'in 1h', summary: 'every 1 hour', fires: 1 }] }),
+        ThreadRemindersMessage.Loaded({
+          reminders: [{ id: 'w9', title: 'Hourly sweep', nextAt: 3_600_000, nextText: 'in 1h', summary: 'every 1 hour', fires: 1 }],
+        }),
       )
-      one.click(Locator.attr('data-reminders-action', 'remind'))
+      one.click(Locator.attr('data-reminders-action', 'toggle')).click(Locator.attr('data-reminders-action', 'remind'))
+      two.click(Locator.attr('data-reminders-action', 'toggle'))
       one.expect(Locator.attr('data-remind-after', '30m')).toExist()
       two.expect(Locator.attr('data-remind-after', '30m')).toBeAbsent()
       two.expect(Locator.attr('data-reminders-action', 'remind')).toHaveAttribute('aria-expanded', 'false')
