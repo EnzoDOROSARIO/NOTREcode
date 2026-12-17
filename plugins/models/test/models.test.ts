@@ -291,6 +291,18 @@ describe('fallback chains', () => {
     }),
   )
 
+  it.effect('a provider with no usable account moves to the next route, even one no account is pinned for', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([deepseekProvider(), scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['from backup'] }] })])
+      const routed: ModelRequest = { ...ask('deepseek/deepseek-chat', 'hi'), routes: [{ model: 'deepseek/deepseek-chat' }, { model: 'backup/m' }] }
+      const parts = yield* collect(kernel, routed)
+      assert.strictEqual(textOf(parts), 'from backup')
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.deepStrictEqual(finish.fallbackFrom, { model: 'deepseek/deepseek-chat', reason: 'missing-account' })
+    }),
+  )
+
   it.effect('a non-retryable failure does not fall back', () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel(

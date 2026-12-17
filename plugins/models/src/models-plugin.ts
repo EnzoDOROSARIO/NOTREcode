@@ -339,7 +339,9 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               // each account has its own prompt cache, so a thread stays on the account it is warm on and the caller's
               // retry (or this route's) waits the failure out instead of paying a cold prompt on another account.
               const tries = (from: RouteAttemptPlan, to: RouteAttemptPlan) => (error: unknown) => {
-                if (isAccountRefusal(error)) return to.account !== null && !refused.has(to.account)
+                // A step with no pinned account lets `models.account` pick on the call: after no account could pay (none
+                // configured or every one spent) that is worth it for another model, never for the one that just refused.
+                if (isAccountRefusal(error)) return to.account === null ? error.reason !== 'auth' && to.model !== from.model : !refused.has(to.account)
                 if (!isRetryable(error)) return false
                 return to.account === from.account
               }
