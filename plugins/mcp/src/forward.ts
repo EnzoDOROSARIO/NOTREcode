@@ -148,6 +148,14 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
       }),
     )
 
+  /** `used` is the session this request went out on: a concurrent reopen may replace `session` before the 404 comes back. */
+  const sendOnSession = (line: string, used: string | undefined) =>
+    send(line, used).pipe(
+      Effect.flatMap(first =>
+        first.status === 404 && used !== undefined ? reopen(used).pipe(Effect.andThen(Effect.suspend(() => send(line, session)))) : Effect.succeed(first),
+      ),
+    )
+
   const relay = (line: string) =>
     Effect.gen(function* () {
       const message = Option.getOrElse(decodeMessage(line), () => ({ method: undefined, id: undefined }))
@@ -156,10 +164,7 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
         session = undefined
       }
       if (message.method === 'notifications/initialized') initialized = line
-      // oxlint-disable-next-line antislop/no-passthrough-variable -- the session this request was sent on: a concurrent reopen may replace `session` before the 404 comes back
-      const used = session
-      const first = yield* send(line, used)
-      const reply = first.status === 404 && used !== undefined ? yield* reopen(used).pipe(Effect.andThen(Effect.suspend(() => send(line, session)))) : first
+      const reply = yield* sendOnSession(line, session)
       if (message.method === 'initialize') session = reply.headers['mcp-session-id']
       if (reply.status >= 400) {
         yield* reply.text
