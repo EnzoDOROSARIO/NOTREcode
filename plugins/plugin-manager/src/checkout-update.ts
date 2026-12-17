@@ -12,8 +12,8 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * read how far the checkout is behind its remote branch as last fetched, fetch on a person's request, and move onto it:
  * a git checkout fast-forwards, a jj one starts a new working-copy revision on the fetched trunk (`jj new main@origin`,
  * what nixfiles' `notre-update` does). Then it installs when the lockfile changed and rebuilds the bundle, leaving the
- * restart to a person. Nothing here pushes, restarts or rewrites local history: a diverged branch or local edits get the
- * commands to update by hand instead.
+ * restart to the plugin's `updates.autoRestart` (`./auto-restart.ts`). Nothing here pushes, restarts or rewrites local
+ * history: a diverged branch or local edits get the commands to update by hand instead.
  */
 
 const field = '\u001f'

@@ -5,7 +5,10 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
+import { Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
+import { type AutoRestart, restartsAfter, restartWhenIdle } from './auto-restart.ts'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import * as Signature from 'effect/crypto/Signature'
@@ -52,6 +55,7 @@ import {
   pluginsWhatsNewAck,
   installationFetchUpdates,
   installationUpdate,
+  type UpdateApplied,
   installationUpdates,
   installationVersion,
   pluginsInstall,
@@ -460,6 +464,9 @@ const exposures = exposeTools({
 })
 
 /** The config written back, as the JSON `plugins.configure` takes: undefined keys dropped. */
+/** What `runs.driving` answers, read only when the runs plugin is loaded. */
+const DrivingRuns = Schema.Struct({ runIds: Schema.Array(Schema.String) })
+
 const configJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
 /**
@@ -469,7 +476,12 @@ const configJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
  * the same way, and a rejected change leaves the files as they were.
  */
 export const makePluginManagerPlugin = (options: {
-  readonly updates: { readonly checkout?: string | undefined; readonly remote?: string | undefined; readonly branch?: string | undefined }
+  readonly updates: {
+    readonly checkout?: string | undefined
+    readonly remote?: string | undefined
+    readonly branch?: string | undefined
+    readonly autoRestart?: AutoRestart | undefined
+  }
   readonly catalog: {
     readonly enabled?: boolean | undefined
     readonly sources?: ReadonlyArray<CatalogSource> | undefined
@@ -502,6 +514,38 @@ export const makePluginManagerPlugin = (options: {
         remote: options.updates.remote ?? 'origin',
         branch: options.updates.branch ?? 'main',
       }).pipe(Effect.provideContext(services))
+      // A second update while the first still waits for idle replaces that wait: one restart runs the newest build.
+      const pendingRestart = yield* FiberHandle.make<void>()
+      const autoRestart = options.updates.autoRestart ?? 'idle'
+      const scheduleRestart = (applied: UpdateApplied) =>
+        Effect.gen(function* () {
+          if (autoRestart === 'off' || !restartsAfter(applied)) return
+          const kernel = yield* Kernel
+          const runsDriving = Effect.option(kernel.operation('runs.driving')).pipe(
+            Effect.flatMap(found =>
+              Option.isNone(found)
+                ? Effect.succeed([])
+                : kernel.invokeEncoded('runs.driving', {}).pipe(
+                    Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
+                    Effect.map(answer => answer.runIds),
+                  ),
+            ),
+          )
+          yield* FiberHandle.run(
+            pendingRestart,
+            restartWhenIdle({
+              mode: autoRestart,
+              driving: runsDriving,
+              checkEvery: '5 seconds',
+              restart: kernel.invoke(serveRestart, {}).pipe(
+                Effect.asVoid,
+                Effect.catchCause(cause =>
+                  Effect.logWarning('plugin-manager: the restart after an update did not start; `notre serve --restart` runs it', cause),
+                ),
+              ),
+            }),
+          )
+        })
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const identities = Context.get(
@@ -597,6 +641,7 @@ export const makePluginManagerPlugin = (options: {
         contribute(installationVersion).impl({ name: 'manager', run: () => checkoutUpdate.version() }),
         contribute(installationFetchUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.fetch()) }),
         contribute(installationUpdate).impl({ name: 'manager', run: () => run(checkoutUpdate.apply()) }),
+        contribute(installationUpdate).finalize({ name: 'auto-restart', map: applied => Effect.as(scheduleRestart(applied), applied) }),
         contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
         contribute(packsPreview).impl({ name: 'manager', run: input => run(manager.packsPreview(input)) }),
         contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),
