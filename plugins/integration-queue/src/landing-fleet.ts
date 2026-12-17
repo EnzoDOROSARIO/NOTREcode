@@ -66,6 +66,8 @@ interface DefinedVerdict {
   readonly firstRed: string | null
   /** The commit a pushed event names (`(git batch of 1) 8f3a2c1`). */
   readonly sha: string | null
+  /** Every gate a refusal names red (`reds=lint,tests`), in the ledger's order; empty on any other row. */
+  readonly reds: ReadonlyArray<string>
 }
 
 /** The word the ledger uses for a gate time: `3m00s` for 180 seconds, `42s` under a minute. */
@@ -170,6 +172,8 @@ const firstRedOf = (detail: string): string | null => {
 /** The commit a pushed event names, `(git batch of 2) 8f3a2c1`, up to the gate time that follows it. */
 const shaOf = (detail: string): string | null => /\(git batch of \d+\) ([0-9a-f]{7,40})\b/u.exec(detail)?.[1] ?? null
 
+const redsOf = (detail: string): ReadonlyArray<string> => (/(?:^|\s)reds=([A-Za-z0-9_,-]+)/u.exec(detail)?.[1] ?? '').split(',').filter(gate => gate !== '')
+
 const definedVerdict = (detail: string): DefinedVerdict => ({
   lane: laneOf(detail),
   lander: landerOf(detail),
@@ -177,7 +181,13 @@ const definedVerdict = (detail: string): DefinedVerdict => ({
   gate: gateOf(detail),
   firstRed: firstRedOf(detail),
   sha: shaOf(detail),
+  reds: redsOf(detail),
 })
+
+/** Who a `queued` event says queued the line (`by=thread-6d23…`), or null on any other event. */
+const byOf = (event: FleetEvent): string | null => (event.state === 'queued' ? (/^by=(\S+)/u.exec(event.detail)?.[1] ?? null) : null)
+
+const open = new Set<LandingStatus>(['queued', 'held', 'running'])
 
 /** The ledger's last event for each bookmark, the one that says where that line stands now. */
 const lastEvents = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, FleetEvent> => {
@@ -186,10 +196,32 @@ const lastEvents = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, Flee
   return byBookmark
 }
 
-/** `landing.queue`: the file's order, each line answered with its last event. */
+/** The last `by=` each bookmark was queued with: the agent thread or person that owns the line. */
+const owners = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, string> => {
+  const byBookmark = new Map<string, string>()
+  for (const event of events) {
+    const by = byOf(event)
+    if (by !== null) byBookmark.set(event.bookmark, by)
+  }
+  return byBookmark
+}
+
+/**
+ * `landing.queue`: the file's order, each line answered with its last event, then every line the ledger alone holds
+ * open (queued, held or running), oldest first. The consumer drains the ledger (`landq.sh enqueue` writes no file line),
+ * so a queue read from the file only missed what was landing now and what was next.
+ */
 const queueEntries = (input: { readonly queue: string; readonly ledger: string }): ReadonlyArray<LandingQueueEntry> => {
-  const last = lastEvents(parseLedger(input.ledger))
-  return parseQueue(input.queue).map((line, index) => {
+  const events = parseLedger(input.ledger)
+  const last = lastEvents(events)
+  const by = owners(events)
+  const filed = parseQueue(input.queue)
+  const inFile = new Set(filed.map(line => line.bookmark))
+  const ledgerOnly = [...last.values()]
+    .filter(event => open.has(event.state) && !inFile.has(event.bookmark))
+    .toSorted((left, right) => (left.n ?? 0) - (right.n ?? 0))
+    .map(event => ({ id: '', bookmark: event.bookmark }))
+  return [...filed, ...ledgerOnly].map((line, index) => {
     const event = last.get(line.bookmark)
     const defined = event === undefined ? null : definedVerdict(event.detail)
     const running = event?.state === 'running' ? defined : null
@@ -205,6 +237,8 @@ const queueEntries = (input: { readonly queue: string; readonly ledger: string }
       gate: defined?.gate ?? null,
       firstRed: defined?.firstRed ?? null,
       sha: defined?.sha ?? null,
+      reds: [...(defined?.reds ?? [])],
+      by: by.get(line.bookmark) ?? null,
     }
   })
 }
@@ -221,9 +255,12 @@ interface HistoryPage {
 
 const historyRows = (input: { readonly ledger: string; readonly limit: number; readonly bookmark?: string | undefined }): HistoryPage => {
   const running = new Map<string, DefinedVerdict>()
+  const queuedBy = new Map<string, string>()
   const settled: Array<LandingHistoryRow> = []
   for (const event of parseLedger(input.ledger)) {
     if (input.bookmark !== undefined && event.bookmark !== input.bookmark) continue
+    const by = byOf(event)
+    if (by !== null) queuedBy.set(event.bookmark, by)
     const defined = definedVerdict(event.detail)
     if (event.state === 'running') {
       running.set(event.bookmark, defined)
@@ -243,6 +280,8 @@ const historyRows = (input: { readonly ledger: string; readonly limit: number; r
       gate: defined.gate,
       sha: defined.sha,
       firstRed: defined.firstRed,
+      reds: [...defined.reds],
+      by: queuedBy.get(event.bookmark) ?? null,
       detail: event.detail,
     })
   }

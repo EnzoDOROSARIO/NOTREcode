@@ -36,6 +36,8 @@ const entry = (input: Partial<LandingQueueEntry> & Pick<LandingQueueEntry, 'posi
   gate: null,
   firstRed: null,
   sha: null,
+  reds: [],
+  by: null,
   ...input,
 })
 
@@ -49,6 +51,8 @@ const delta = entry({
   status: 'refused',
   gate: 'tests',
   firstRed: 'packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history',
+  reds: ['tests'],
+  by: null,
   detail:
     'NOT_PUSHED gate=tests first=reds new=2; first new: packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history',
 })
@@ -72,6 +76,8 @@ const pushed: LandingHistoryRow = {
   gate: null,
   sha: fullSha,
   firstRed: null,
+  reds: [],
+  by: null,
   detail: '(git batch of 1) 3d9f1e0 gate 2m22s (install 1 typecheck 7 lint 30 fmt 3 regen 12 map 5 features 5 tests 162 system 29 s)',
 }
 
@@ -87,6 +93,8 @@ const historyRefused: LandingHistoryRow = {
   gate: 'tests',
   sha: null,
   firstRed: 'packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history',
+  reds: ['tests'],
+  by: null,
   detail:
     'NOT_PUSHED gate=tests first=reds new=2; first new: packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history',
 }

@@ -113,15 +113,61 @@ describe('landing.queue', () => {
           yield* fs.writeFileString(fleet.queue, 'dd44ee55ff66 l-r124-zeta\neeff00112233 l-r124-never-seen\n')
           const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
           assert.deepStrictEqual(
-            entries.map(entry => [entry.bookmark, entry.status]),
+            entries.slice(0, 2).map(entry => [entry.bookmark, entry.status]),
             [
               ['l-r124-zeta', 'pushed'],
               ['l-r124-never-seen', 'queued'],
             ],
           )
+          // The lines the file no longer lists stay open in the ledger, so they follow it, each without a file id.
+          assert.deepStrictEqual(
+            entries.slice(2).map(entry => entry.id),
+            entries.slice(2).map(() => ''),
+          )
           assert.match(entries[0]?.detail ?? '', /gate 2m22s/u)
           assert.strictEqual(entries[0]?.sha, '3d9f1e0')
           assert.isNull(entries[1]?.since)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a line `landq.sh enqueue` queued in the ledger alone is listed after the file, with who queued it and the reds of its refusal',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          yield* fs.writeFileString(
+            fleet.ledger,
+            [
+              ledger.trimEnd(),
+              '40\t2026-12-17 08:44:30\tfix/mistral-fallback\tqueued\tby=thread-b8f7186b',
+              '40\t2026-12-17 08:48:07\tfix/mistral-fallback\trunning\tbatch of 1 on builder-1 (lane 1) mode=selected',
+              '40\t2026-12-17 08:51:48\tfix/mistral-fallback\trefused\tNOT_PUSHED agent-imp-fix/mistral-fallback gate=lint reds=lint,fmt first={"task":"lint","detail":"x my-rule: the message."}',
+              '41\t2026-12-17 08:52:30\tfix/mistral-fallback\tqueued\tby=thread-b8f7186b',
+              '41\t2026-12-17 08:52:43\tfix/mistral-fallback\trunning\tbatch of 1 on builder-1 (lane 1) mode=selected',
+              '42\t2026-12-17 08:53:00\tl-hot-default\tqueued\tby=a9a6c502',
+              '42\t2026-12-17 08:53:10\tl-hot-default\tqueued\tlander mac-1 skipped: holds the other lane',
+              '',
+            ].join('\n'),
+          )
+          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          assert.strictEqual(entries.length, 24)
+          assert.deepStrictEqual(
+            entries.slice(22).map(entry => [entry.position, entry.id, entry.bookmark, entry.status, entry.lane, entry.by]),
+            [
+              [23, '', 'fix/mistral-fallback', 'running', 1, 'thread-b8f7186b'],
+              [24, '', 'l-hot-default', 'queued', null, 'a9a6c502'],
+            ],
+          )
+          assert.strictEqual(entries[2]?.by, 'lead')
+          const history = yield* kernel.invoke(landingHistory, { bookmark: 'fix/mistral-fallback' }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(
+            history.rows.map(row => [row.verdict, row.gate, row.reds, row.by, row.firstRed]),
+            [['refused', 'lint', ['lint', 'fmt'], 'thread-b8f7186b', 'my-rule: the message.']],
+          )
         }),
       ),
     20_000,

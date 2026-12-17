@@ -199,7 +199,7 @@ export type LandingVerdict = typeof LandingVerdict.Type
 export const LandingQueueEntry = Schema.Struct({
   /** Its place in the file, 1 first: the order the consumer pops in. */
   position: Schema.Int,
-  /** The 12-hex commit id the line names. */
+  /** The 12-hex commit id the line names; empty for a line the ledger alone holds (queued by branch). */
   id: Schema.String,
   /** The fleet branch the lander gates and the queue host then pushes. */
   bookmark: Schema.String,
@@ -219,6 +219,10 @@ export const LandingQueueEntry = Schema.Struct({
   firstRed: Schema.NullOr(Schema.String),
   /** The commit a pushed event names (`(git batch of 2) 8f3a2c1`), null on any other state. */
   sha: Schema.NullOr(Schema.String),
+  /** Every gate a refusal names red (`reds=lint,tests`), empty on any other state. */
+  reds: Schema.Array(Schema.String),
+  /** Who last queued the line (`by=thread-6d23…`, `by=lead`): the agent thread or person that owns it; null when unnamed. */
+  by: Schema.NullOr(Schema.String),
 })
 export type LandingQueueEntry = typeof LandingQueueEntry.Type
 
@@ -244,6 +248,10 @@ export const LandingHistoryRow = Schema.Struct({
   sha: Schema.NullOr(Schema.String),
   /** The first failing test a refusal names (`first new: …`), null when it refused on something else (a conflict). */
   firstRed: Schema.NullOr(Schema.String),
+  /** Every gate a refusal names red (`reds=lint,tests`), empty on any other verdict. */
+  reds: Schema.Array(Schema.String),
+  /** Who queued the attempt this verdict settled (`by=thread-6d23…`): the agent thread or person that owns the line. */
+  by: Schema.NullOr(Schema.String),
   /** The verdict's whole detail, what the panel folds behind “Why”. */
   detail: Schema.String,
 })
@@ -499,7 +507,7 @@ export const landingQueue = defineOperation({
   id: 'landing.queue',
   kind: 'query',
   description:
-    'The fleet landing queue in pop order: one row per line of the configured `land-queue.txt`, with its 12-hex id, its fleet bookmark, its place 1 first, and the last thing the queue’s ledger said about it (state, time, detail, and the lane and lander when it is running). Read-only; the shell consumer still owns the queue.',
+    'The fleet landing queue in pop order: one row per line of the configured `land-queue.txt`, then every line the ledger alone holds open (what `landq.sh enqueue` queued), with its 12-hex id (empty for a ledger-only line), its fleet bookmark, its place 1 first, who queued it, and the last thing the queue’s ledger said about it (state, time, detail, red gates, and the lane and lander when it is running). Read-only; the shell consumer still owns the queue.',
   input: Schema.Struct({}),
   output: Schema.Array(LandingQueueEntry),
   error: LandingError,
