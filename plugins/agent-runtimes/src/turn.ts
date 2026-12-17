@@ -559,6 +559,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       runModel === null ? { agent: input.agent, sessionId: session, account } : { agent: input.agent, sessionId: session, account, model: runModel }
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
+    // The CLI's own context at its latest main-session request, stamped on the steps that follow it.
+    const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag'> | null>(null)
     /** Whether this wake turn already posted what started it (`turnTriggerPartKind`). */
     const triggered = yield* Ref.make(false)
     /**
@@ -832,6 +834,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             yield* Ref.set(failure, event.message)
             continue
           }
+          if (event._tag === 'Context') {
+            const { _tag, ...size } = event
+            yield* Ref.set(context, size)
+            continue
+          }
           // Only a turn the person did not start says what started it, once: a turn they started reads their message.
           if (event._tag === 'Trigger') {
             if (input.wake !== undefined && !(yield* Ref.getAndSet(triggered, true)))
@@ -969,10 +976,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           const change = yield* modelChange
           // Every message names the model it answers on, as the agent loop's steps do: a long thread read from its last
           // page, without the change part far above it, still says which model wrote it.
+          const size = yield* Ref.get(context)
           const stamp: MessagePart = {
             _tag: 'Extension',
             kind: stepPartKind,
-            data: { runId, step: yield* Ref.updateAndGet(step, count => count + 1), promptThrough: input.through, model: modelRefOf(yield* reportedModel()) },
+            data: {
+              runId,
+              step: yield* Ref.updateAndGet(step, count => count + 1),
+              promptThrough: input.through,
+              model: modelRefOf(yield* reportedModel()),
+              ...(size === null ? {} : { context: size }),
+            },
           }
           parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
         }

@@ -32,6 +32,19 @@ const cacheBreakOf = (messages: ReadonlyArray<Message>): ContextReport['cacheBre
   return null
 }
 
+/**
+ * The context of a CLI runtime that answers this thread (the newest step stamp names it): the CLI holds its own
+ * conversation and compacts it, so the meter reads the prompt the CLI last sent instead of this loop's estimate of the
+ * mirrored history, which only grows and which nothing here ever compacts.
+ */
+const cliContextOf = (messages: ReadonlyArray<Message>) => {
+  for (const message of messages.toReversed()) {
+    const step = Conversation.stepOf(message)
+    if (step !== undefined) return step.context
+  }
+  return undefined
+}
+
 /** The thread's recorded calls, when a usage plugin records them: the provider's own cache numbers, not an estimate. */
 const cacheOf = (threadId: string) =>
   Effect.gen(function* () {
@@ -64,8 +77,10 @@ export const contextReport = Effect.fn('context report')(function* (input: {
   const { prompt, compaction } = input
   const kernel = yield* Kernel
   const limits = yield* kernel.invoke(modelsLimits, { model: prompt.model })
-  const window = compaction.windowOf(prompt.model, limits?.contextWindow ?? null)
-  const compactAt = Math.floor(window * compaction.thresholdOf(prompt.model))
+  const cli = cliContextOf(input.messages)
+  const window = cli?.window ?? compaction.windowOf(prompt.model, limits?.contextWindow ?? null)
+  const compactAt = cli?.compactAt ?? Math.floor(window * compaction.thresholdOf(prompt.model))
+  const used = cli?.tokens ?? prompt.estimatedTokens
   const attachments = attachmentTokens(input.messages, prompt)
   const historyTokens = tokensOf(JSON.stringify(prompt.messages))
   const toolTokens = prompt.tools.length === 0 ? 0 : tokensOf(JSON.stringify(prompt.tools))
@@ -105,7 +120,7 @@ export const contextReport = Effect.fn('context report')(function* (input: {
   const report: ContextReport = {
     ...context,
     breakdown,
-    window: { size: window, used: prompt.estimatedTokens, percent: percentOf(prompt.estimatedTokens, window), compactAt },
+    window: { size: window, used, percent: percentOf(used, window), compactAt },
     prefix: {
       tokens: tokensOf(prompt.system) + toolTokens,
       hash: PromptPrefix.hash(`${prompt.system}\u0000${JSON.stringify(prompt.tools)}`),
@@ -113,16 +128,20 @@ export const contextReport = Effect.fn('context report')(function* (input: {
     },
     cache: yield* cacheOf(input.threadId),
     cacheBreak: cacheBreakOf(input.messages),
-    compaction: {
-      enabled: compaction.enabled,
-      wouldRun: compaction.enabled && prompt.estimatedTokens > compactAt,
-      prune: { results: prunable.length, tokens: Math.max(0, pruneTokens) },
-      summarize: {
-        messages: head.length,
-        throughSeq: head.length === 0 ? null : head.reduce((max, entry) => Math.max(max, entry.seq), 0),
-        tokens: head.length === 0 ? 0 : summarizeTokens,
-      },
-    },
+    compaction:
+      cli === undefined
+        ? {
+            enabled: compaction.enabled,
+            wouldRun: compaction.enabled && used > compactAt,
+            prune: { results: prunable.length, tokens: Math.max(0, pruneTokens) },
+            summarize: {
+              messages: head.length,
+              throughSeq: head.length === 0 ? null : head.reduce((max, entry) => Math.max(max, entry.seq), 0),
+              tokens: head.length === 0 ? 0 : summarizeTokens,
+            },
+          }
+        : // The CLI compacts inside its own turn, past `compactAt`: nothing here runs or drops anything.
+          { enabled: true, wouldRun: false, prune: { results: 0, tokens: 0 }, summarize: { messages: 0, throughSeq: null, tokens: 0 } },
   }
 
   return report

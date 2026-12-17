@@ -43,6 +43,13 @@ export const StepMeta = Schema.Struct({
   cacheBreak: Schema.optionalKey(CacheBreakSection),
   /** The step's stream was cut by an interrupt, a steer or a failure after some output: the text is partial. */
   interrupted: Schema.optionalKey(Schema.Boolean),
+  /**
+   * A CLI runtime's own context at this step (agent-runtimes): the prompt its latest request sent, and its compaction
+   * window and threshold when the runtime knows them. The CLI compacts it, never this loop.
+   */
+  context: Schema.optionalKey(
+    Schema.Struct({ tokens: Schema.Int, window: Schema.optionalKey(Schema.Int), compactAt: Schema.optionalKey(Schema.Int) }),
+  ),
 })
 export type StepMeta = typeof StepMeta.Type
 

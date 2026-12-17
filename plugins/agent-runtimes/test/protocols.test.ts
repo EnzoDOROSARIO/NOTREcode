@@ -45,6 +45,19 @@ describe('claude code stream-json', () => {
     ])
   })
 
+  it("reads the CLI's own context from a main-session request's usage, never a subagent's", () => {
+    const usage = { input_tokens: 2, cache_read_input_tokens: 300_000, cache_creation_input_tokens: 1_200, output_tokens: 9 }
+    const line = (parent: string | null) => ({ type: 'assistant', session_id: 's1', parent_tool_use_id: parent, message: { content: [{ type: 'text', text: 'ok' }], usage } })
+    assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line(null)), [
+      { _tag: 'Context', tokens: 301_202 },
+      { _tag: 'Text', text: 'ok' },
+    ])
+    assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line('toolu_1')), [{ _tag: 'Subagent', parent: 'toolu_1', activity: { _tag: 'Text', text: 'ok' } }])
+    const ruled = (options: Parameters<typeof ClaudeCliPolicy.apply>[1]) => eventsOf(ClaudeCliPolicy.apply(claudeCodeProtocol, options), line(null))[0]
+    assert.deepStrictEqual(ruled({}), { _tag: 'Context', tokens: 301_202, window: 200_000, compactAt: 167_000 }, 'the policy names where the CLI compacts')
+    assert.deepStrictEqual(ruled({ claudeCompactWindow: 'auto' }), { _tag: 'Context', tokens: 301_202 }, "the CLI's own window is not known here")
+  })
+
   it('turns a user tool_result into a ToolResult and keeps the error flag', () => {
     const events = eventsOf(claudeCodeProtocol, {
       type: 'user',

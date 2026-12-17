@@ -134,7 +134,17 @@ const ClaudeLine = Schema.Union([
     session_id: Schema.String,
     parent_tool_use_id: parentToolUseId,
     // Each block is decoded on its own (`decodeClaudeBlock`), so one the protocol does not know leaves the others.
-    message: Schema.Struct({ content: Schema.Array(Schema.Json) }),
+    message: Schema.Struct({
+      content: Schema.Array(Schema.Json),
+      /** The request this message answers: its prompt is the CLI's context at that call. */
+      usage: Schema.optionalKey(
+        Schema.Struct({
+          input_tokens: Schema.Number,
+          cache_read_input_tokens: Schema.optionalKey(Schema.Number),
+          cache_creation_input_tokens: Schema.optionalKey(Schema.Number),
+        }),
+      ),
+    }),
   }),
   Schema.Struct({
     type: Schema.Literal('user'),
@@ -306,7 +316,11 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     // A subagent's work is not the agent's answer (what it found comes back on its `Agent` call): it is kept apart, under
     // that call, as its own transcript. Its thinking is left out, as the CLI prints it redacted.
     const parent = value.parent_tool_use_id ?? null
-    const events: Array<ExternalEvent> = []
+    const usage = value.message.usage
+    const events: Array<ExternalEvent> =
+      parent === null && usage !== undefined
+        ? [{ _tag: 'Context', tokens: Math.trunc(usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)) }]
+        : []
     for (const raw of value.message.content) {
       const decodedBlock = decodeClaudeBlock(raw)
       if (Option.isNone(decodedBlock)) {
@@ -821,6 +835,9 @@ interface ClaudeCliPolicyOptions {
  */
 const claudeDefaultCompactWindow = 200_000
 
+/** What Claude Code keeps free below its compaction window (`/context`'s "Autocompact buffer", 2.1.346): it compacts past the rest. */
+const claudeAutoCompactBuffer = 33_000
+
 /**
  * Claude Code's token diet, applied to the runtime's resolved protocol: built-in Agent/Task subagents off by default (their
  * 5-minute cache rewrites a 300–500k-token prompt after an idle gap; delegation goes through notrecode's agent.delegate),
@@ -835,12 +852,15 @@ export class ClaudeCliPolicy {
       ...(options.claudeBuiltinSubagents === true ? [] : claudeSubagentToolNames),
       ...(options.claudePruneTools === false ? [] : claudeUnusedTools),
     ]
+    const compactWindow = options.claudeCompactWindow ?? claudeDefaultCompactWindow
+    const bounds = compactWindow === 'auto' ? {} : { window: compactWindow, compactAt: compactWindow - claudeAutoCompactBuffer }
     return {
       ...protocol,
       args: input => [...protocol.args(input), ...(disallowed.length === 0 ? [] : ['--disallowedTools', disallowed.join(',')])],
+      parseLine: line => Option.map(protocol.parseLine(line), events => events.map(event => (event._tag === 'Context' ? { ...event, ...bounds } : event))),
       environment: {
         ...protocol.environment,
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(options.claudeCompactWindow ?? claudeDefaultCompactWindow),
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(compactWindow),
         ...(options.claudeNonessentialTraffic === true ? {} : { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' }),
       },
     }

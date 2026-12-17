@@ -63,6 +63,12 @@ export const ExternalEvent = Schema.Union([
      */
     ledger: Schema.optionalKey(Schema.Literals(['process', 'session'])),
   }),
+  /**
+   * The prompt the CLI's latest main-session request sent (cache reads, writes and uncached input), and the point where
+   * the CLI compacts it on its own, when the runtime knows it: the thread's context meter reads the CLI's context, not
+   * an estimate of notrecode's mirror of it.
+   */
+  Schema.TaggedStruct('Context', { tokens: Count, window: Schema.optionalKey(Count), compactAt: Schema.optionalKey(Count) }),
   Schema.TaggedStruct('Failure', { message: Schema.String }),
   /**
    * What started a turn the person did not: a background task that reported (`task`, its summary) or a message another

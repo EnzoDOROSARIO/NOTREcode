@@ -596,6 +596,43 @@ describe('context compaction', () => {
   )
 })
 
+describe('a thread a CLI runtime answers', () => {
+  live("meters the CLI's own context, which the CLI compacts, instead of the mirrored history that only grows", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model, tools: [] }], compaction }, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude-code' })
+          // ae2be877: the mirror of a CLI thread folds into one ever-growing message, far past this 1000-token window.
+          yield* say(thread.id, `MIRRORED ${'m'.repeat(8_000)}`)
+          yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [
+              { _tag: 'Extension', kind: 'agent.step', data: { runId: 'cli-run', step: 1, promptThrough: 1, context: { tokens: 300, window: 1_000, compactAt: 670 } } },
+              { _tag: 'Text', text: 'cli answer' },
+            ],
+          })
+
+          const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
+          assert.deepStrictEqual(context.window, { size: 1_000, used: 300, percent: 30, compactAt: 670 })
+          assert.isFalse(context.compaction.wouldRun, 'the CLI compacts its own context; nothing here would run')
+
+          yield* say(thread.id, 'next question')
+          yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [{ _tag: 'Extension', kind: 'agent.step', data: { runId: 'native-run', step: 1, promptThrough: 3 } }, { _tag: 'Text', text: 'native answer' }],
+          })
+          const native = yield* kernel.invoke(agentContext, { threadId: thread.id })
+          assert.isAbove(native.window.used, 1_000, 'a native step after it meters the loop’s own prompt again')
+          assert.isTrue(native.compaction.wouldRun)
+        }),
+      )
+    }),
+  )
+})
+
 describe('per-model compaction thresholds', () => {
   it("uses a model's own threshold and falls back to the single threshold for other models", () => {
     const settings = resolveSettings({ compaction: { threshold: 0.6, thresholds: { 'provider/small': 0.3, 'provider/large': 0.9 } } })
