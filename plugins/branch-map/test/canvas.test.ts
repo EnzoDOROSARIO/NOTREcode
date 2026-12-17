@@ -62,7 +62,7 @@ const daySnapshot = () => {
 
 const inputFor = (
   snapshot: BranchMapSnapshot,
-  orientation: Orientation,
+  orientation: CanvasInput['orientation'],
   savedCamera?: { readonly k: number; readonly x: number; readonly y: number },
 ): CanvasInput => ({
   snapshot,
@@ -70,7 +70,7 @@ const inputFor = (
   selected: '',
   filter: '',
   request: { kind: 'none', id: '', nonce: 0 },
-  saved: savedCamera === undefined ? '' : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation, repo: repoKey(snapshot.root) }),
+  saved: savedCamera === undefined ? '' : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation: orientation === 'auto' ? 'landscape' : orientation, repo: repoKey(snapshot.root) }),
   ruler: true,
   onMain: true,
 })
@@ -128,7 +128,7 @@ const setGlobal = <A>(name: string, value: A) => {
   }
 }
 
-const mount = (input: CanvasInput) => {
+const mount = (input: CanvasInput, box: { readonly width: number; readonly height: number } = { width, height }) => {
   const frames = new Map<number, FrameRequestCallback>()
   let nextFrame = 1
   const restoreRaf = setGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -160,8 +160,8 @@ const mount = (input: CanvasInput) => {
   const canvas = attachCanvas(host, input, event => events.push(event))
   const viewport = host.querySelector<HTMLElement>('[data-branch-map-viewport]')
   if (viewport === null) throw new Error('the canvas drew no viewport')
-  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: width })
-  Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: height })
+  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: box.width })
+  Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: box.height })
   const update = (next: CanvasInput, at = performance.now()) => {
     canvas.update(next)
     flush(at)
@@ -183,8 +183,8 @@ const mount = (input: CanvasInput) => {
   }
 }
 
-const withCanvas = <A>(input: CanvasInput, use: (mounted: ReturnType<typeof mount>) => A): A => {
-  const mounted = mount(input)
+const withCanvas = <A>(input: CanvasInput, use: (mounted: ReturnType<typeof mount>) => A, box?: { readonly width: number; readonly height: number }): A => {
+  const mounted = mount(input, box)
   try {
     return use(mounted)
   } finally {
@@ -325,6 +325,27 @@ describe('the branch map edge chips', () => {
       wheel({ deltaY: 5_000, ctrlKey: true })
       assert.closeTo(transform().k, fitted.k, 1e-6, 'a zoom-out stops at the whole map')
     })
+  })
+
+  it('turns an auto map to portrait in a panel taller than wide and to landscape in a wide one', () => {
+    const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
+    const axes = (host: HTMLElement) => {
+      const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
+      const matrix = (match?.[1] ?? '').split(' ').map(Number)
+      // Time runs along screen x in landscape (a ≠ 0) and up screen y in portrait (a = 0, b < 0).
+      return { a: matrix[0] ?? Number.NaN, b: matrix[1] ?? Number.NaN }
+    }
+    withCanvas(
+      inputFor(snapshot, 'auto'),
+      ({ host }) => {
+        const { a, b } = axes(host)
+        assert.closeTo(a, 0, 1e-9, 'a sidebar-shaped panel draws portrait')
+        assert.isBelow(b, 0)
+      },
+      { width: 380, height: 760 },
+    )
+    withCanvas(inputFor(snapshot, 'auto'), ({ host }) => assert.isAbove(axes(host).a, 0, 'a wide panel draws landscape'))
+    withCanvas(inputFor(snapshot, 'landscape'), ({ host }) => assert.isAbove(axes(host).a, 0, 'a pick wins over the shape'), { width: 380, height: 760 })
   })
 
   it('keeps Fit framing the whole viewport, not a gutter inset', () => {

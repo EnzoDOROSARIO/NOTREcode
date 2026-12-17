@@ -10,8 +10,10 @@ import {
   layoutBranches,
   orient,
   type Orientation,
+  type OrientationChoice,
   type Point,
   ray,
+  resolveOrientation,
   sideDirection,
   toScreen,
   toWorld,
@@ -33,7 +35,8 @@ import { stateColors, trunkColor } from './states.ts'
 
 export interface CanvasInput {
   readonly snapshot: BranchMapSnapshot | null
-  readonly orientation: Orientation
+  /** `auto` follows the panel's shape and turns again when it is resized. */
+  readonly orientation: OrientationChoice
   readonly selected: string
   /** A state the header's counts narrowed to; `''` for none. */
   readonly filter: string
@@ -109,7 +112,9 @@ const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: re
 
 export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (event: CanvasEvent) => void) => {
   const prefix = `branch-map-${++instances}`
-  let input = initial
+  /** What the component asked for; `input` holds it resolved against the viewport's shape. */
+  let choice = initial.orientation
+  let input: CanvasInput & { readonly orientation: Orientation } = { ...initial, orientation: resolveOrientation(initial.orientation, { width: 0, height: 0 }) }
   let layout: Layout | null = null
   let branches: ReadonlyArray<Branch> = []
   let byId = new Map<string, Branch>()
@@ -822,16 +827,17 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   const update = (next: CanvasInput) => {
     // oxlint-disable-next-line antislop/no-passthrough-variable -- `input` is replaced on the next line; what changed is read against it.
     const previous = input
-    input = next
-    const reoriented = previous.orientation !== next.orientation
+    choice = next.orientation
+    input = { ...next, orientation: resolveOrientation(next.orientation, size()) }
+    const reoriented = previous.orientation !== input.orientation
     sizeMinimap()
     if (reoriented) {
       placeChipLayers()
       chipKey = ''
     }
-    if (previous.snapshot !== next.snapshot || reoriented) relayout()
+    if (previous.snapshot !== input.snapshot || reoriented) relayout()
     if (!placed || reoriented) place()
-    if (next.request.nonce !== previous.request.nonce) handleRequest(next.request)
+    if (input.request.nonce !== previous.request.nonce) handleRequest(input.request)
     schedule()
   }
 
@@ -1017,6 +1023,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   })
 
   const resize = new ResizeObserver(() => {
+    if (resolveOrientation(choice, size()) !== input.orientation) return update({ ...input, orientation: choice })
     sizeMinimap()
     if (!placed) place()
     schedule()

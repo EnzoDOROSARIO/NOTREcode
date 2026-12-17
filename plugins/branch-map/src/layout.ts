@@ -203,6 +203,13 @@ export interface Viewport {
   readonly height: number
 }
 
+/** A person's pick, or `auto`: portrait in a panel taller than it is wide (a sidebar, a phone), landscape otherwise. */
+export type OrientationChoice = 'auto' | Orientation
+export const resolveOrientation = (choice: OrientationChoice, viewport: Viewport): Orientation => {
+  if (choice !== 'auto') return choice
+  return viewport.height > viewport.width ? 'portrait' : 'landscape'
+}
+
 /** The camera that puts a world point at a fraction of the viewport. */
 export const centerOn = (orientation: Orientation, viewport: Viewport, point: Point, k: number, at: Point = [0.5, 0.5]): Camera => {
   const [ox, oy] = orient(orientation, point)

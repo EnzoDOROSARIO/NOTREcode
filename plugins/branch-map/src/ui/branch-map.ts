@@ -30,7 +30,7 @@ import { stateColors } from './states.ts'
  * thread change behind it shows on the next of those, or on Refresh.
  */
 
-const Orientation = Schema.Literals(['landscape', 'portrait'])
+const Orientation = Schema.Literals(['auto', 'landscape', 'portrait'])
 const Lane = Schema.Literals(finderLanes)
 const Range = Schema.Literals(['any', '24h', '7d', '30d'])
 const OnOff = Schema.Literals(['on', 'off'])
@@ -48,10 +48,10 @@ export const branchMapUrl = PanelUrl.make({
     ruler: OnOff,
     onMain: OnOff,
   },
-  defaults: { orientation: 'landscape', branch: '', search: '', lane: 'all', range: 'any', view: '', ruler: 'on', onMain: 'on' },
+  defaults: { orientation: 'auto', branch: '', search: '', lane: 'all', range: 'any', view: '', ruler: 'on', onMain: 'on' },
 })
 
-const orientationOf = (value: string): typeof Orientation.Type => (value === 'portrait' ? 'portrait' : 'landscape')
+const orientationOf = (value: string): typeof Orientation.Type => (value === 'portrait' || value === 'landscape' ? value : 'auto')
 const laneOf = (value: string): FinderLane => finderLanes.find(lane => lane === value) ?? 'all'
 const rangeOf = (value: string): FinderRange => finderRanges.find(range => range.id === value)?.id ?? 'any'
 
@@ -545,6 +545,7 @@ const bar = BranchMapDef.fragment((h, model: BranchMapModel) => {
         label: 'Orientation',
         value: model.orientation,
         options: [
+          { value: 'auto', label: 'Auto' },
           { value: 'landscape', label: 'Landscape' },
           { value: 'portrait', label: 'Portrait' },
         ],
@@ -833,7 +834,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
     $.set({
       snapshot: null,
       error: '',
-      orientation: 'landscape',
+      orientation: 'auto',
       selected: '',
       filter: '',
       zoom: 100,

@@ -34,6 +34,8 @@ describe('the Branch map panel', () => {
     assert.strictEqual(Island.component, BranchMap)
     assert.strictEqual(branchMapUrl.nameOf({ instance: 'p2', name: 'orientation' }), 'p.branch-map.p2.orientation')
     assert.deepStrictEqual([branchMapUrl.defaults.ruler, branchMapUrl.defaults.onMain], ['on', 'on'])
+    // The map follows the panel's shape until a person picks an orientation.
+    assert.strictEqual(branchMapUrl.defaults.orientation, 'auto')
     assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { onMain: 'off' } }), { 'p.branch-map.onMain': 'off' })
     assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { ruler: 'on' } }), { 'p.branch-map.ruler': null })
   })
@@ -247,7 +249,7 @@ describe('the Branch map panel', () => {
         .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'nv' })
         .resolve(branchMapUrl.writing, undefined)
       first.expect(Locator.attr('data-orientation', 'portrait')).toExist().expect(Locator.attr('data-branch-map-drawer', 'nv')).toExist()
-      second.expect(Locator.attr('data-orientation', 'landscape')).toExist().expect(Locator.attr('data-branch-map-drawer')).toBeAbsent()
+      second.expect(Locator.attr('data-orientation', 'auto')).toExist().expect(Locator.attr('data-branch-map-drawer')).toBeAbsent()
     }),
   )
 })

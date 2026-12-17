@@ -29,7 +29,7 @@ run, landed (an integration settled at or after the tip), idle.
 3. The counts in the bar narrow the map to one state; the minimap shows and moves the view.
 4. ⌘K finds branches and revisions by name, thread title, change id or commit id, in lanes, with a time range chip or
    `after:` / `before:` in the query.
-5. Landscape or portrait; the choice, the picked branch and the finder live in the panel's URL state.
+5. Auto by default: portrait in a panel taller than it is wide (the sidebar, a phone), landscape otherwise, turning again on resize; Landscape or Portrait pins it. The choice, the picked branch and the finder live in the panel's URL state.
 6. Days read as a ruler at the edge and as notches on main; Display switches each on or off, kept in the panel's URL
    state. Dragging or clicking the canvas never selects text.
 7. The map reloads when threads, runs or the inbox change, and after each turn step; the landing queue has no feed, so a verdict shows on the next of those or on Refresh.
