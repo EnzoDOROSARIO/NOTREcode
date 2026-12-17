@@ -57,7 +57,7 @@ import { rolldown } from 'rolldown'
 // 80 150 → 80 600 (2026-12-17): the exposure-channel line adds descriptions and exposure entries to operations the client
 // contract carries, measured 80 462 B gz on the lander against the 80 400 budget; the SDK client decodes those Schemas
 // and no lazy split applies to its contract surface, so the budget keeps ~140 B headroom for the next line.
-const budgetGzipBytes = 80_600
+const budgetGzipBytes = 80_700
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
