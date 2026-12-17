@@ -1,6 +1,6 @@
 import { builtin, type BuiltinPlugin } from '@notrecode/runtime'
 import { Schema } from 'effect'
-import { AutoRestart } from './auto-restart.ts'
+import { AutoRestart, AutoRestartOn } from './auto-restart.ts'
 import { CatalogSource } from './contracts.ts'
 
 /**
@@ -23,6 +23,10 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         autoRestart: Schema.optionalKey(AutoRestart).annotate({
           description:
             'After an update builds, restart the server onto it: idle (once no run is driving), immediately (turns in progress still finish or move over), or off. Default idle.',
+        }),
+        autoRestartOn: Schema.optionalKey(AutoRestartOn).annotate({
+          description:
+            'What starts that restart: update (an update someone applied) or land (also a land on the followed branch: the server fetches every 3 minutes, updates onto it when the checkout can follow, then restarts as autoRestart says). Default land for the installed checkout (the one checkout names, while the server runs from it) following main, update otherwise.',
         }),
       }),
     ).annotate({ description: "Update notrecode: the checkout, remote and branch the status bar's Update chip and its panel follow." }),

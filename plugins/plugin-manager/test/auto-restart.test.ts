@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { restartsAfter, restartWhenIdle } from '../src/auto-restart.ts'
+import { autoRestartOnFor, followLand, restartsAfter, restartWhenIdle } from '../src/auto-restart.ts'
 import type { UpdateApplied } from '../src/contracts.ts'
 
 const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
@@ -67,6 +67,39 @@ describe('auto-restart after an update', () => {
       const restarts = yield* Ref.make(0)
       yield* restartWhenIdle({ mode: 'immediately', driving: Effect.succeed(['run-1']), restart: Ref.update(restarts, n => n + 1), checkEvery: '5 seconds' })
       assert.strictEqual(yield* Ref.get(restarts), 1)
+    }),
+  )
+})
+
+describe('auto-restart on a land', () => {
+  it('follows lands by default only from the installed checkout on main, and a configured trigger wins', () => {
+    assert.strictEqual(autoRestartOnFor({ configured: undefined, branch: 'main', installed: true }), 'land')
+    assert.strictEqual(autoRestartOnFor({ configured: undefined, branch: 'main', installed: false }), 'update')
+    assert.strictEqual(autoRestartOnFor({ configured: undefined, branch: 'release', installed: true }), 'update')
+    assert.strictEqual(autoRestartOnFor({ configured: 'update', branch: 'main', installed: true }), 'update')
+    assert.strictEqual(autoRestartOnFor({ configured: 'land', branch: 'release', installed: false }), 'land')
+  })
+
+  const fetched = (input: Partial<UpdateApplied['status']>) => ({ ...applied({}).status, ...input })
+
+  it.effect('updates onto a land the checkout can follow and hands it to the restart', () =>
+    Effect.gen(function* () {
+      const restarted = yield* Ref.make<ReadonlyArray<string>>([])
+      const follow = (status: UpdateApplied['status']) =>
+        followLand({ fetch: Effect.succeed(status), apply: Effect.succeed(applied({})), restart: next => Ref.update(restarted, all => [...all, next.to]) })
+      yield* follow(fetched({ behind: 0, canApply: false }))
+      yield* follow(fetched({ behind: 2, canApply: false, blocked: 'local edits' }))
+      assert.deepStrictEqual(yield* Ref.get(restarted), [])
+      yield* follow(fetched({ behind: 2, canApply: true }))
+      assert.deepStrictEqual(yield* Ref.get(restarted), ['yxvllqnt'])
+    }),
+  )
+
+  it.effect('a failed fetch is logged and leaves the next look to retry', () =>
+    Effect.gen(function* () {
+      const restarts = yield* Ref.make(0)
+      yield* followLand({ fetch: Effect.fail('offline'), apply: Effect.succeed(applied({})), restart: () => Ref.update(restarts, n => n + 1) })
+      assert.strictEqual(yield* Ref.get(restarts), 0)
     }),
   )
 })

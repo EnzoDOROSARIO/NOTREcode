@@ -6,9 +6,9 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
 import { Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
-import { type AutoRestart, restartsAfter, restartWhenIdle } from './auto-restart.ts'
+import { type AutoRestart, type AutoRestartOn, autoRestartOnFor, followLand, restartsAfter, restartWhenIdle } from './auto-restart.ts'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import * as Signature from 'effect/crypto/Signature'
@@ -481,6 +481,7 @@ export const makePluginManagerPlugin = (options: {
     readonly remote?: string | undefined
     readonly branch?: string | undefined
     readonly autoRestart?: AutoRestart | undefined
+    readonly autoRestartOn?: AutoRestartOn | undefined
   }
   readonly catalog: {
     readonly enabled?: boolean | undefined
@@ -509,10 +510,15 @@ export const makePluginManagerPlugin = (options: {
       const whatsNew = yield* makeWhatsNew({ home: control.home, plugins: () => run(manager.list({})) }).pipe(Effect.provideContext(services))
       yield* Effect.ignore(whatsNew.baseline().pipe(Effect.provideContext(services)))
       // The checkout notrecode runs from, found once: a release binary or an npm install has none, and says so.
+      const followedBranch = options.updates.branch ?? 'main'
+      const runningCheckout = yield* CheckoutUpdate.running
+      // The installed checkout is the one `updates.checkout` names, and only while this server runs from it.
+      const installed =
+        options.updates.checkout !== undefined && runningCheckout !== null && path.resolve(options.updates.checkout) === path.resolve(runningCheckout)
       const checkoutUpdate = yield* CheckoutUpdate.make({
-        checkout: options.updates.checkout ?? (yield* CheckoutUpdate.running),
+        checkout: options.updates.checkout ?? runningCheckout,
         remote: options.updates.remote ?? 'origin',
-        branch: options.updates.branch ?? 'main',
+        branch: followedBranch,
       }).pipe(Effect.provideContext(services))
       // A second update while the first still waits for idle replaces that wait: one restart runs the newest build.
       const pendingRestart = yield* FiberHandle.make<void>()
@@ -546,6 +552,19 @@ export const makePluginManagerPlugin = (options: {
             }),
           )
         })
+      if (autoRestart !== 'off' && autoRestartOnFor({ configured: options.updates.autoRestartOn, branch: followedBranch, installed }) === 'land') {
+        const handle = yield* KernelHandle
+        const look = followLand({ fetch: run(checkoutUpdate.fetch()), apply: run(checkoutUpdate.apply()), restart: scheduleRestart })
+        // Sleep first: a boot never pays for a fetch.
+        yield* Effect.forkScoped(
+          Effect.forever(
+            Effect.andThen(
+              Effect.sleep('3 minutes'),
+              Effect.flatMap(handle.ready, kernel => Effect.provideService(look, Kernel, kernel)),
+            ),
+          ),
+        )
+      }
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const identities = Context.get(

@@ -1,5 +1,5 @@
 import { Duration, Effect, Schedule, Schema } from 'effect'
-import type { UpdateApplied } from './contracts.ts'
+import type { UpdateApplied, UpdateStatus } from './contracts.ts'
 
 /**
  * What the server does once `installation.update` moved the checkout and built it (owner 2026-12-17): restart onto the
@@ -8,6 +8,44 @@ import type { UpdateApplied } from './contracts.ts'
  */
 export const AutoRestart = Schema.Literals(['idle', 'immediately', 'off'])
 export type AutoRestart = typeof AutoRestart.Type
+
+/**
+ * What sends the server looking for a build to restart onto (owner 2026-12-17): an `installation.update` someone ran
+ * (`update`), or also a land that moved the followed branch (`land`): the server fetches every few minutes and, once the
+ * branch moved and the checkout can follow it, updates onto it, then restarts as `autoRestart` says.
+ */
+export const AutoRestartOn = Schema.Literals(['update', 'land'])
+export type AutoRestartOn = typeof AutoRestartOn.Type
+
+/**
+ * The installed checkout following `main` follows its lands unless configured otherwise (owner 2026-12-17). Installed means
+ * the server runs from the checkout `updates.checkout` names: a dev server in a thread workspace never updates itself,
+ * whatever branch it follows; nor does any other branch.
+ */
+export const autoRestartOnFor = (input: {
+  readonly configured: AutoRestartOn | undefined
+  readonly branch: string
+  readonly installed: boolean
+}): AutoRestartOn => input.configured ?? (input.installed && input.branch === 'main' ? 'land' : 'update')
+
+/** A fetched branch the checkout is behind and can follow by itself: local edits or a diverged history leave it to a person. */
+const landedOnBranch = (status: UpdateStatus) => status.behind > 0 && status.canApply
+
+/**
+ * One look for a land: fetch, and when the followed branch moved and the checkout can follow it, update onto it and hand
+ * the result to `restart`. A fetch or an update that fails is logged and the next look tries again.
+ */
+export const followLand = Effect.fn('installation follow land')(function* <E, R>(input: {
+  readonly fetch: Effect.Effect<UpdateStatus, E, R>
+  readonly apply: Effect.Effect<UpdateApplied, E, R>
+  readonly restart: (applied: UpdateApplied) => Effect.Effect<void, never, R>
+}) {
+  yield* Effect.gen(function* () {
+    const status = yield* input.fetch
+    if (!landedOnBranch(status)) return
+    yield* input.restart(yield* input.apply)
+  }).pipe(Effect.catchCause(cause => Effect.logWarning('plugin-manager: looking for a land to update onto failed; the next look retries', cause)))
+})
 
 /** An update that moved the checkout and ran every step is worth restarting for; a failed build is not. */
 export const restartsAfter = (applied: UpdateApplied) => applied.problem === null && applied.from !== applied.to
