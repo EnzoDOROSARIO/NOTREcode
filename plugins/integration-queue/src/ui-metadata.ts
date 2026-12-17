@@ -25,5 +25,30 @@ export const queuePanel: UiContribution = {
   source: { _tag: 'Island', module: '@notrecode/integration-queue/ui/landing' },
 }
 
-/** Every UI entry this plugin contributes: its one Landing queue panel. */
-export const queueUi = contributeUi({ plugin: 'integration-queue', entries: [queuePanel] })
+/**
+ * The context column's Landing card (owner 2026-12-17, item 2; GitHub's merge-queue box): the thread's landing while it
+ * is queued or landing, with its place in that state and how long it has been there. Gone once it settles: the
+ * Changes card then says what is left to land.
+ */
+export const landingCard = {
+  _tag: 'ContextCard',
+  plugin: 'integration-queue',
+  id: 'landing',
+  title: 'Landing',
+  icon: 'merge',
+  rank: 690,
+  query: { operation: 'integrations.list', input: { thread: '{threadId}', status: ['queued', 'running'] } },
+  has: { field: '0' },
+  summary: ['{count|plural:landing|landings} in flight'],
+  rows: {
+    label: ['{description}', '{base}'],
+    value: ['{status}'],
+    state: 'status',
+    since: 'enqueuedAt',
+    open: { command: 'page.panel.open', input: { kind: 'integration-queue', params: {} } },
+  },
+  actions: [{ id: 'queue', title: 'Landing queue', command: 'page.panel.open', input: { kind: 'integration-queue', params: {} }, quiet: true }],
+} satisfies UiContribution
+
+/** Every UI entry this plugin contributes: its one Landing queue panel and the thread's Landing card. */
+export const queueUi = contributeUi({ plugin: 'integration-queue', entries: [queuePanel, landingCard] })
