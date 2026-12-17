@@ -732,7 +732,7 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
           description: `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`,
           input: noInput,
           run: call => openPanel(call, islandOpening(entry), {}),
-          palette: () => [{ label: `Open ${entry.label}`, icon: entry.icon, keywords: `${entry.id} panel view`, input: empty }],
+          palette: () => [{ label: `Open ${entry.label}`, icon: entry.icon, tone: `view:${entry.id}`, keywords: `${entry.id} panel view`, input: empty }],
         })
       : action({
           name: `island.${entry.id}`,
@@ -817,8 +817,9 @@ export const panelOpenAction = action({
               label,
               keywords: `${kind.id} ${kind.plugin ?? ''} ${kind.keywords ?? ''} panel view`,
               input: { kind: kind.id },
-              // The view declares its own glyph: a panel row keeps the identity its rail item has.
+              // The view declares its own glyph and its plugin's tone: a panel row keeps the identity its rail item has.
               ...(kind.icon === undefined ? {} : { icon: kind.icon }),
+              tone: `view:${kind.plugin ?? kind.id}`,
             },
           ]
     })

@@ -5,6 +5,7 @@ import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Effect, Layer, Option, Record, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
@@ -202,6 +203,8 @@ const styles = {
   // The `+` after a strip's last tab (DSH's New tab): a 28 px square on the tabs' own centre line, or centred under a rail.
   newTab: css.class(iconButtonBase, { width: '28px', height: '28px', alignSelf: 'center', marginInline: 0.5, touch: { width: '44px', height: '44px' } }),
   icon: css.class({ display: 'inline-flex', flex: '0 0 auto', color: 'fg-subtle', fontSize: 'xs' }),
+  // A tab's glyph in its view's plugin ink (`view-tint.ts`): the colour its rail tile, palette row and card wear.
+  iconToned: css.class({ display: 'inline-flex', flex: '0 0 auto', fontSize: 'xs' }),
   // A panel waiting on the person (a question its run asked): the inbox's and the run card's amber mark, still.
   waiting: css.class({
     display: 'inline-grid',
@@ -665,6 +668,17 @@ const styles = {
   }),
   folderMini: css.class({ width: '8px', height: '8px', overflow: 'visible', '& > span': { transform: 'scale(0.5)', transformOrigin: '0 0' } }),
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
+  // A view's rail glyph on its plugin's subtle tile, as the launcher and the rail `+` menu draw it (`view-tint.ts`).
+  railTile: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    width: '24px',
+    height: '24px',
+    borderRadius: 'sm',
+    '& svg': { width: '16px', height: '16px' },
+  }),
   // DSH's Inbox pill: over the icon's top right corner, so the label below keeps its width.
   railBadge: css.class({ position: 'absolute', top: '2px', left: 'calc(50% + 2px)' }),
   tabBadge: css.class({ marginInline: 0.5 }),
@@ -1260,6 +1274,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     /** The kind as registered, else as this device last saw it. */
     const kindLook = (id: string) => registry.kind(id) ?? inputs.knownKind?.(id)
+    /** A view's identity tone: its plugin's, else its own kind's (a first-party kind registers without a plugin). */
+    const toneOf = (kind: string) => viewToneOf(registry.kind(kind)?.plugin ?? kind)
     /** `''` while nothing names the panel yet: the registry is loading and this device never saw its kind. */
     const titleOf = (panel: Panel) =>
       inputs.panelTitle?.(panel) ?? panel.title ?? kindLook(panel.kind)?.title ?? (inputs.registryReady === false ? '' : panel.kind)
@@ -1296,7 +1312,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('role', 'img')
           .attr('aria-label', 'Working')
           .children(icon !== undefined && h.span.class(icon), h.span.class(styles.busyRing).attr('data-wb-busy-ring', ''))
-      return icon === undefined ? null : h.span.class(styles.icon).attr('aria-hidden', 'true').children(h.span.class(icon))
+      return icon === undefined ? null : h.span.class(styles.iconToned, toneOf(panel.kind).ink).attr('aria-hidden', 'true').children(h.span.class(icon))
     }
 
     /** Pressing a control inside a tab or a header must not start the press of what holds it; it still focuses the group. */
@@ -2198,7 +2214,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
         .children(
           h.span
-            .class(styles.railIcon)
+            .class(styles.railTile, toneOf(panel.kind).tint)
             .attr('aria-hidden', 'true')
             .children(h.span.class(kindLook(panel.kind)?.icon ?? glyphs.sidebar)),
           h.span.class(styles.railLabel).children(shownTitle(panel)),

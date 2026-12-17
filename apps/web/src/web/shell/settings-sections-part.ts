@@ -543,6 +543,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         icon: section.icon,
         index: flat.indexOf(section),
         opens: section.opens ?? '',
+        plugin: section.plugin,
       })),
     })),
     folders: inputs.rail.folders,

@@ -1,17 +1,42 @@
 import { css } from '@notrecode/design/css'
 
 /**
- * The six identity tones a plugin or a view wears: `tint` is the subtle wash and its glyph ink, `solid` the filled
- * plate Discover's glyph tile uses. Discover already paints its cards from these tokens; the launcher and the rail menus
- * reuse them so one plugin's view and card carry one stable colour (the same hash of the plugin id).
+ * The six identity tones a plugin or a view wears: `tint` is the subtle wash and its glyph ink (a tile behind an icon:
+ * the rail, the launcher, the rail menus, the palette's plate), `ink` the glyph colour alone where the icon sits inline
+ * with its words (a tab, a Settings row), `solid` the filled plate Discover's glyph tile uses. Every surface hashes the
+ * same plugin id, so one plugin's view, tab, palette row, Settings row and card carry one stable colour.
  */
 const viewTones = [
-  { tint: css.class({ backgroundColor: 'agent-1-subtle', color: 'agent-1' }), solid: css.class({ backgroundColor: 'agent-1', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-2-subtle', color: 'agent-2' }), solid: css.class({ backgroundColor: 'agent-2', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-3-subtle', color: 'agent-3' }), solid: css.class({ backgroundColor: 'agent-3', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-4-subtle', color: 'agent-4' }), solid: css.class({ backgroundColor: 'agent-4', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-5-subtle', color: 'agent-5' }), solid: css.class({ backgroundColor: 'agent-5', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-6-subtle', color: 'agent-6' }), solid: css.class({ backgroundColor: 'agent-6', color: 'fg-inverse' }) },
+  {
+    tint: css.class({ backgroundColor: 'agent-1-subtle', color: 'agent-1' }),
+    ink: css.class({ color: 'agent-1' }),
+    solid: css.class({ backgroundColor: 'agent-1', color: 'fg-inverse' }),
+  },
+  {
+    tint: css.class({ backgroundColor: 'agent-2-subtle', color: 'agent-2' }),
+    ink: css.class({ color: 'agent-2' }),
+    solid: css.class({ backgroundColor: 'agent-2', color: 'fg-inverse' }),
+  },
+  {
+    tint: css.class({ backgroundColor: 'agent-3-subtle', color: 'agent-3' }),
+    ink: css.class({ color: 'agent-3' }),
+    solid: css.class({ backgroundColor: 'agent-3', color: 'fg-inverse' }),
+  },
+  {
+    tint: css.class({ backgroundColor: 'agent-4-subtle', color: 'agent-4' }),
+    ink: css.class({ color: 'agent-4' }),
+    solid: css.class({ backgroundColor: 'agent-4', color: 'fg-inverse' }),
+  },
+  {
+    tint: css.class({ backgroundColor: 'agent-5-subtle', color: 'agent-5' }),
+    ink: css.class({ color: 'agent-5' }),
+    solid: css.class({ backgroundColor: 'agent-5', color: 'fg-inverse' }),
+  },
+  {
+    tint: css.class({ backgroundColor: 'agent-6-subtle', color: 'agent-6' }),
+    ink: css.class({ color: 'agent-6' }),
+    solid: css.class({ backgroundColor: 'agent-6', color: 'fg-inverse' }),
+  },
 ] as const
 
 /** A stable hash of the plugin or view id: one id keeps one colour on every surface. */

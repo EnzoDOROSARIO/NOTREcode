@@ -8,6 +8,7 @@ import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
 import { fuzzyMatches } from '@notrecode/threads/web/fuzzy'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { KernelClient } from '../kernel-client.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { overlayStyles } from './overlay-styles.ts'
@@ -730,7 +731,10 @@ const plateTones: Readonly<Record<string, string>> = {
   file: css.class({ backgroundColor: 'kind-file-subtle', borderColor: 'kind-file-subtle', color: 'kind-file' }),
 }
 
-const plateClass = (tone: string) => plateTones[tone] ?? ''
+/** A view's row (`view:<plugin>`) wears its plugin's tone, the one its rail tile, tab and Discover card wear. */
+const viewPlate = css.class({ borderColor: 'transparent' })
+
+const plateClass = (tone: string) => (tone.startsWith('view:') ? classes(viewToneOf(tone.slice('view:'.length)).tint, viewPlate) : (plateTones[tone] ?? ''))
 
 /** What a state's mark says to a reader: the dot is decoration, the word is the fact. */
 const stateWords: Readonly<Record<string, string>> = { failed: 'Failed', done: 'Done', waiting: 'Waiting for you', working: 'Working' }

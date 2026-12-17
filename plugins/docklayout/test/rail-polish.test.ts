@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, expect, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Effect } from 'effect'
 import { idleContext } from '../src/gesture-schema.ts'
 import { documentVersion, emptyLayout, type Layout, layoutProblem, Layouts, Rails } from '../src/layout/index.ts'
@@ -158,6 +159,14 @@ describe('rail polish scenes', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-wb-rail-item', notes))
         .toHaveAttribute('aria-haspopup', 'menu')
+    }),
+  )
+
+  it.effect("a rail icon's glyph sits on its view's tone tile, the tint its palette row and Settings row wear", () =>
+    Effect.gen(function* () {
+      const { s, idOf } = yield* scene(false)
+      const tile = s.get(Locator.inside(Locator.attr('data-wb-rail-item', idOf('notes')), Locator.attr('aria-hidden', 'true')))?.attrs?.['class'] ?? ''
+      expect(tile).toContain(viewToneOf('notes').tint)
     }),
   )
 

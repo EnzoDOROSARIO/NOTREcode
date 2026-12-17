@@ -7,6 +7,7 @@ import { classes, popupHeight } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { segmented } from '../design/segmented.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { type SettingsOrigin as Origin, SettingsOrigin } from '../url-state.ts'
 import { SettingsSectionsFacts, settingsSectionsFacts } from './settings-sections-facts.ts'
@@ -248,6 +249,10 @@ const toneOf = {
   advanced: css.class({ color: 'agent-3' }),
   plugins: css.class({ color: 'agent-2' }),
 } satisfies Record<SettingsSectionsFacts['groups'][number]['category'], string>
+
+/** A Plugins row wears its plugin's view tone, as that plugin's rail icon, tab and palette row do; others their heading's. */
+const rowTone = (category: SettingsSectionsFacts['groups'][number]['category'], plugin: string) =>
+  category === 'plugins' && plugin !== '' ? viewToneOf(plugin).ink : toneOf[category]
 
 /** The section and plugin a draw asked the shell's list to keep (`SettingsSectionsFacts.asked`), or `null` when none did. */
 const askedShown = (asked: SettingsSectionsFacts['asked']) => {
@@ -529,7 +534,7 @@ export const SettingsSections = SettingsSectionsDef.make({
                           { preventDefault: true },
                         )
                         .children(
-                          h.span.class(classes(section.icon, styles.rowIcon, toneOf[group.category])).attr('aria-hidden', 'true'),
+                          h.span.class(classes(section.icon, styles.rowIcon, rowTone(group.category, section.plugin))).attr('aria-hidden', 'true'),
                           h.span.class(styles.rowLabel).children(section.label),
                           keptOf(facts, section) !== undefined &&
                             h.span.class(classes(iconMasks.pin, styles.kept)).attr('data-tip', 'In the sidebar').attr('aria-hidden', 'true'),

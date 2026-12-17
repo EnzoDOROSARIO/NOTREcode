@@ -4,6 +4,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { SettingsSectionsMessage as SettingsSectionsPartMessage, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { SettingsSections, SettingsSectionsEvents, SettingsSectionsMessage } from '../src/web/views/settings-sections-component.ts'
 import { type SettingsSectionsFacts, settingsSectionsFacts } from '../src/web/views/settings-sections-facts.ts'
@@ -21,11 +22,11 @@ const facts = (seed: Partial<SettingsSectionsFacts> = {}): SettingsSectionsFacts
       title: 'General',
       category: 'general',
       sections: [
-        { value: 'general', label: 'General', icon: 'i-settings', index: 0, opens: '' },
-        { value: 'profile', label: 'Profile', icon: 'i-users', index: 1, opens: '' },
+        { value: 'general', label: 'General', icon: 'i-settings', index: 0, opens: '', plugin: '' },
+        { value: 'profile', label: 'Profile', icon: 'i-users', index: 1, opens: '', plugin: '' },
       ],
     },
-    { title: 'Data', category: 'data', sections: [{ value: 'usage', label: 'Usage', icon: 'i-clock', index: 2, opens: '' }] },
+    { title: 'Data', category: 'data', sections: [{ value: 'usage', label: 'Usage', icon: 'i-clock', index: 2, opens: '', plugin: '' }] },
   ],
   folders: [],
   rail: [],
@@ -103,6 +104,19 @@ describe('web: Settings sections island', () => {
         .toHaveText('NOTREcode2')
         .expect(Locator.attr('id', 'settings-section-back'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect("a Plugins row's glyph wears its plugin's view tone, the one its rail icon, tab and palette row wear", () =>
+    Effect.gen(function* () {
+      const plugins = [
+        { value: 'plugin:webmcp', label: 'WebMCP', icon: 'i-globe', index: 0, opens: '', plugin: 'webmcp' },
+        { value: 'config:docklayout', label: 'Layout', icon: 'i-columns', index: 1, opens: '', plugin: 'docklayout' },
+      ]
+      const s = yield* opened({ groups: [{ title: 'Plugins', category: 'plugins', sections: plugins }], focused: 'plugin:webmcp', selected: 'plugin:webmcp' })
+      const glyph = (value: string) => s.get(Locator.inside(row(value), Locator.attr('aria-hidden', 'true')))?.attrs?.['class'] ?? ''
+      assert.include(glyph('plugin:webmcp'), viewToneOf('webmcp').ink)
+      assert.include(glyph('config:docklayout'), viewToneOf('docklayout').ink)
     }),
   )
 

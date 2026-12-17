@@ -22,6 +22,8 @@ export const SettingsSectionsFacts = Schema.Struct({
           index: Schema.Number,
           /** The panel kind the row opens elsewhere (`''`: it shows its section here). */
           opens: Schema.String,
+          /** The plugin whose settings the row covers (`''`: none): a Plugins row's glyph wears that plugin's tone. */
+          plugin: Schema.String,
         }),
       ),
     }),
