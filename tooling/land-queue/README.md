@@ -385,6 +385,27 @@ interventions per landed line** with a 1h29m median repair, and 150 of 418 origi
 The 25 reds a snapshot carries with no refusal in the window are named; the incidents without a snapshot are `two-lines`
 and their first red sha stays unknown.
 
+## A static step runs only when the batch reaches it
+
+Before the steps start, `land-git.sh` hands the batch's changed and deleted paths (`git diff --no-renames $BASE HEAD`)
+to `gate-steps-main.ts` (planner: `gate-steps.ts`):
+
+1. A static step (typecheck, fmt, regen, map, features) whose declared paths in `tooling/land/gates.ts` no changed path
+   touches is skipped: rc 0, 0 s, named in the gate note (`steps: skipped …`).
+2. A lint that runs runs only the `lint-all` steps a changed path reads (`--steps`), and oxlint reads only the changed
+   files (`--oxlint-files`); a change to `.oxlintrc.json` or `tooling/antislop/` lints the whole tree, and a deleted file
+   runs every whole-tree step. `lint-all` prints each step's seconds (`lint steps: …`).
+3. The system step drops its always files (the CLI bundle smoke) when the batch changes only unit tests, plans, skills,
+   CI or root notes; with no reached system file either, the step is skipped.
+4. A toolchain path (a manifest, the lockfile, the workspace file, the Node pin, a root tsconfig) runs everything, and so
+   do a regate, `LAND_STEP_SELECT=0` and a planner that cannot answer. Main's CI runs every step after the push.
+
+The typecheck narrows itself to the changed packages and their dependents (`tooling/typecheck/affected.ts`) and regen to
+the generators whose inputs moved, so neither needs a second rule here. Measured on the last 10 gates (2026-12-17): every
+one touched `plugins/` or `apps/`, so all six steps still ran; lint dropped 2-4 of its 7 steps on 8 of them and oxlint
+read 2-39 files instead of the tree. The static steps run beside the tests (134-283 s) at nice 10, so the gain is lander
+CPU for the unit shard, not gate wall time.
+
 ## A static step refuses only on a new diagnostic (M3)
 
 A red static step does not by itself mean the line broke it: main may already be red in the same file (26 of the gate

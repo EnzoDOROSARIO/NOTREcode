@@ -1112,15 +1112,33 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
       for t in ${REGATE_TEST_FILES:-}; do [ -f "$t" ] && TESTS="$TESTS $t"; done
     fi
   fi
+  # Step selection (owner, 2026-12-17: "skip a check the change cannot affect, not only tests"): a static step no changed
+  # path reaches is skipped, a lint that runs runs only the lint-all steps its paths reach (oxlint on the changed files),
+  # and the system step drops the CLI bundle smoke when nothing bundled changed (tooling/land-queue/gate-steps.ts). A
+  # regate, LAND_STEP_SELECT=0 or a planner that cannot answer runs every step; main's CI runs all of them after the push.
+  GATE_STEPS="typecheck lint fmt regen map features"; GATE_LINT_STEPS=""; GATE_LINT_SCOPED=0; GATE_SYSTEM_ALWAYS=1; GATE_STEPS_NOTE=""
+  if [ "${LAND_STEP_SELECT:-1}" = 1 ] && [ "$REGATE_MODE" = full ] && [ -f tooling/land-queue/gate-steps-main.ts ] \
+    && git diff --name-only --no-renames "$BASE" HEAD >"$G/changed.files" \
+    && git diff --name-only --no-renames --diff-filter=D "$BASE" HEAD >"$G/deleted.files" \
+    && timeout 60 node tooling/land-queue/gate-steps-main.ts --changed "$G/changed.files" --deleted "$G/deleted.files" \
+      --oxlint-files "$G/oxlint.files" >"$G/steps.sh" 2>"$G/steps.err"; then
+    . "$G/steps.sh"
+  fi
+  STEPSNOTE=${GATE_STEPS_NOTE:+; steps: $GATE_STEPS_NOTE}
+  step_on() { case " $GATE_STEPS " in *" $1 "*) return 0 ;; esac; return 1; }
+  step_skip() { echo "steps: skipped (${GATE_STEPS_NOTE:-no path it reads changed})" >"$G/$1.log"; echo 0 >"$G/$1.rc"; echo 0 >"$G/$1.secs"; }
+  scoped_lint() { node tooling/lint-all/main.ts --steps "$GATE_LINT_STEPS" --oxlint-files "$G/oxlint.files"; }
   # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
   # the bundle smoke plus the system files the stack changed.
   set -m  # each step is its own process group: fail_fast ends the slow ones as a group
-  if regate_runs typecheck; then gs typecheck cached typecheck node --run typecheck; else regate_reuse typecheck; fi
-  if ! regate_runs lint; then regate_reuse lint; elif regate_scoped lint; then gs lint regate_lint; else gs lint cached lint node --run lint; fi
-  if ! regate_runs fmt; then regate_reuse fmt; elif regate_scoped fmt; then gs fmt regate_fmt; else gs fmt cached fmt-check node --run fmt:check; fi
-  if regate_runs regen; then gs regen cached regen-check node --run regen -- --check; else regate_reuse regen; fi
-  if regate_runs map; then gs map node verification/src/scratch/main.ts map --check; else regate_reuse map; fi
-  if regate_runs features; then gs features node --run features:check; else regate_reuse features; fi
+  if ! regate_runs typecheck; then regate_reuse typecheck; elif ! step_on typecheck; then step_skip typecheck; else gs typecheck cached typecheck node --run typecheck; fi
+  if ! regate_runs lint; then regate_reuse lint; elif regate_scoped lint; then gs lint regate_lint
+  elif ! step_on lint || { [ "$GATE_LINT_SCOPED" = 1 ] && [ -z "$GATE_LINT_STEPS" ]; }; then step_skip lint
+  elif [ "$GATE_LINT_SCOPED" = 1 ]; then gs lint scoped_lint; else gs lint cached lint node --run lint; fi
+  if ! regate_runs fmt; then regate_reuse fmt; elif regate_scoped fmt; then gs fmt regate_fmt; elif ! step_on fmt; then step_skip fmt; else gs fmt cached fmt-check node --run fmt:check; fi
+  if ! regate_runs regen; then regate_reuse regen; elif ! step_on regen; then step_skip regen; else gs regen cached regen-check node --run regen -- --check; fi
+  if ! regate_runs map; then regate_reuse map; elif ! step_on map; then step_skip map; else gs map node verification/src/scratch/main.ts map --check; fi
+  if ! regate_runs features; then regate_reuse features; elif ! step_on features; then step_skip features; else gs features node --run features:check; fi
   if regate_runs tests; then gm tests unit_tests; else regate_reuse tests; fi
   # The system step runs what fits its wall (plan item 51, tooling/land-queue/system-plan.ts): the always files and every
   # untimed file, then the timed ones packed longest first over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL; a file
@@ -1128,12 +1146,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s on two workers, timed out.)
   SYSTEM_REACHED=$(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
   SYSTEM_BOOK=${LAND_SYSTEM_BOOK:-$HOME/fleet/system-durations.tsv}
-  if regate_runs system; then
+  if ! regate_runs system; then regate_reuse system
+  elif [ "$GATE_SYSTEM_ALWAYS" = 0 ] && [ -z "$SYSTEM_REACHED" ]; then step_skip system
+  else
     SYSTEM_RUN=$(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts plan --book "$SYSTEM_BOOK" --note "$G/system.plan-note" \
-      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --always "$SYSTEM_ALWAYS" \
+      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
       -- $SYSTEM_REACHED 2>"$G/system.plan-err") && [ -n "$SYSTEM_RUN" ] || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; : >"$G/system.plan-note"; }
     gm system pnpm exec vitest run --project system "--maxWorkers=${LAND_SYSTEM_LANES:-4}" --reporter=default --reporter=json "--outputFile.json=$G/system.vitest.json" $SYSTEM_RUN
-  else regate_reuse system; fi
+  fi
   fast_wait
   set +m
   [ -s "$G/system.vitest.json" ] && ( cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts record --book "$SYSTEM_BOOK" --results "$G/system.vitest.json" --root "$W" >/dev/null 2>&1 )
@@ -1181,7 +1201,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   THITS=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).hits)}catch{console.log(0)}' "$G/tests.cache.json" 2>/dev/null || echo 0)
   [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-}$(cat "$G/system.plan-note" 2>/dev/null))"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null))"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
   # (the ledger, gates.ts and the stats read `gate=`); REDS lists them all and FAILLINE joins each one's first line.
