@@ -1473,6 +1473,8 @@ export const Timeline = TimelineDef.make({
           return known?.chip === true && known.found ? [chipView({ kind: scheme, target: value, start: 0, end: 0 })] : null
         },
         image: (image, label) => {
+          // A name the server could not find on disk (`image.png` in prose) is words, not a picture to open.
+          if (named.unshown[image.uri] !== undefined) return label
           index += 1
           const uri = resolved(image.uri)
           return [

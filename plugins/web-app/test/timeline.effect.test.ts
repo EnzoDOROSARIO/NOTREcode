@@ -695,6 +695,23 @@ describe('a picture an answer shows in place', () => {
     }),
   )
 
+  it.effect('a name in prose the server found no file for stays plain words, while a copied one opens', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-ref-unresolved', {
+        items: [
+          shown({
+            text: 'Saved as image.png, before in shots/before.png.',
+            media: { 'shots/before.png': copy },
+            unshown: { 'image.png': 'image.png is not in this thread’s workspace.' },
+          }),
+        ],
+        thumbs: { [copy]: served },
+      })
+      s.expect(Locator.attr('data-image-ref', 'image.png')).toBeAbsent()
+      s.expect(Locator.attr('data-image-ref', 'shots/before.png')).toHaveCount(1)
+    }),
+  )
+
   it.effect('a path that was not copied says why and what to do, and a streaming answer waits for its message', () =>
     Effect.gen(function* () {
       const reason = '/root/x.png is outside this thread’s workspace: ask the agent to save it under /tmp.'
