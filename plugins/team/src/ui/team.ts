@@ -677,22 +677,18 @@ const feedRowView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
     .class(classes(panelClasses.row, panelClasses.rowStack))
     .attr('data-feed-row', row.thread)
     .children(
-      h.div
-        .class(styles.feedHead)
-        .children(
-          h.div
-            .class(panelClasses.rowMain)
-            .children(
-              Link.on(h.button.attr('type', 'button').attr('data-action', 'open').class(styles.open), {
-                as: 'button',
-                activate: intent => TeamMessage.ClickedOpen({ thread: row.thread, intent }),
-              }).children(row.title),
-              h.p
-                .class(styles.facts)
-                .children(h.span.children(`${row.owner} · ${levelOf(row.level)}`), h.span.children(`${row.project} · ${runOf(row)}`), ...watchingView(h, row)),
-            ),
-          levelControl(h, { team: row.team, thread: row.thread, project: null, current: row.level, busy: model.busy, label: 'Who sees this thread' }),
+      h.div.class(styles.feedHead).children(
+        h.div.class(panelClasses.rowMain).children(
+          Link.on(h.button.attr('type', 'button').attr('data-action', 'open').class(styles.open), {
+            as: 'button',
+            activate: intent => TeamMessage.ClickedOpen({ thread: row.thread, intent }),
+          }).children(row.title),
+          h.p
+            .class(styles.facts)
+            .children(h.span.children(`${row.owner} · ${levelOf(row.level)}`), h.span.children(`${row.project} · ${runOf(row)}`), ...watchingView(h, row)),
         ),
+        levelControl(h, { team: row.team, thread: row.thread, project: null, current: row.level, busy: model.busy, label: 'Who sees this thread' }),
+      ),
       h.div.children(
         Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedComments({ thread: row.thread }) })
           .attr('data-action', 'comments')

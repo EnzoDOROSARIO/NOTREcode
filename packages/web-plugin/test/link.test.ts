@@ -32,7 +32,16 @@ const Sample = Html.component({ name: 'LinkSample', model: Model, message: Messa
     ),
 })
 
-const pointer = (overrides: Record<string, unknown> = {}) => ({
+const pointer = (
+  overrides: {
+    readonly button?: number
+    readonly shift?: boolean
+    readonly ctrl?: boolean
+    readonly alt?: boolean
+    readonly meta?: boolean
+    readonly pointerType?: string
+  } = {},
+) => ({
   button: 0,
   shift: false,
   ctrl: false,

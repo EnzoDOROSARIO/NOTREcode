@@ -54,7 +54,7 @@ export class Link {
    * Rewrites a page command for an activation intent: `thread.open` and `panel.open` open a background tab with
    * Cmd/Ctrl or middle click and a split beside with Shift; every other command runs unchanged.
    */
-  static readonly command = (target: LinkCommandTarget, intent: LinkIntent): { readonly command: string; readonly input: Record<string, Schema.Json> } => {
+  static readonly command = (target: LinkCommandTarget, intent: LinkIntent): LinkCommandTarget => {
     const input = { ...target.input }
     if (intent === 'current') return { command: target.command, input }
     const name =

@@ -620,22 +620,20 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
             branch.kind === 'bookmark' ? 'bookmark' : 'workspace',
           ),
       ),
-      h.div
-        .class(styles.drawerSection)
-        .children(
-          branch.thread === null
-            ? h.p.class(styles.sub).children('No conversation holds this branch.')
-            : Link.on(h.button.attr('type', 'button').attr('data-branch-map-open', branch.thread.id).class(buttonClasses.primarySm), {
-                as: 'button',
-                activate: intent => BranchMapMessage.OpenedConversation({ id: branch.id, intent }),
-              }).children(`Open conversation · ${branch.thread.title}`, ' ', h.kbd.class(styles.kbd).children('O')),
-          branch.question === null
-            ? []
-            : h.div.children(
-                h.p.class(styles.heading).children('Waiting on you'),
-                h.p.attr('data-branch-map-question', '').class(styles.question).children(branch.question),
-              ),
-        ),
+      h.div.class(styles.drawerSection).children(
+        branch.thread === null
+          ? h.p.class(styles.sub).children('No conversation holds this branch.')
+          : Link.on(h.button.attr('type', 'button').attr('data-branch-map-open', branch.thread.id).class(buttonClasses.primarySm), {
+              as: 'button',
+              activate: intent => BranchMapMessage.OpenedConversation({ id: branch.id, intent }),
+            }).children(`Open conversation · ${branch.thread.title}`, ' ', h.kbd.class(styles.kbd).children('O')),
+        branch.question === null
+          ? []
+          : h.div.children(
+              h.p.class(styles.heading).children('Waiting on you'),
+              h.p.attr('data-branch-map-question', '').class(styles.question).children(branch.question),
+            ),
+      ),
       h.div.class(styles.drawerSection).children(
         h.p.class(styles.heading).children('Stack'),
         h.div.attr('role', 'list').children(

@@ -1,6 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { Link } from '@notrecode/web-plugin/link'
+import { ListKeys } from '@notrecode/web-plugin/list-keys'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
@@ -1484,10 +1485,6 @@ const cursorTarget = (order: ReadonlyArray<string>, threadId: string, key: strin
   return undefined
 }
 
-/** The row that holds the Tab stop: the cursor while it is drawn, else the thread on screen, else the first row. */
-const rovingRow = (order: ReadonlyArray<string>, cursor: string, activeThreadId: string): string =>
-  order.includes(cursor) ? cursor : order.includes(activeThreadId) ? activeThreadId : (order[0] ?? '')
-
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
 const rowClass = classes('group')
 
@@ -2867,25 +2864,25 @@ const makeThreadList = (compact: boolean) =>
             )
             .on(
               'keydown',
-              ({ key, meta, ctrl, alt, shift }) =>
-                closesOnEscape(thread.id, key) ??
-                (key === 'Enter' && (meta || ctrl)
-                  ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true, focus: true })
-                  : key === 'Enter'
-                    ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false, focus: true })
-                    : undefined) ??
-                (key === 'F2' ? ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }) : undefined) ??
-                (key === 'Enter' && (meta || ctrl)
-                  ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true, background: true, focus: true })
-                  : key === 'Enter' && shift
-                    ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false, beside: true })
-                    : key === 'Enter'
-                      ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false, focus: true })
-                      : undefined) ??
-                (key === 'F2' ? ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }) : undefined) ??
-                (meta || ctrl || alt || shift
-                  ? undefined
-                  : (treeMove(thread, key) ?? cursorMove(thread.id, key) ?? rowKey(thread, model.facts[thread.id], key))),
+              payload => {
+                const { key, meta, ctrl, alt, shift } = payload
+                const escape = closesOnEscape(thread.id, key)
+                if (escape !== undefined) return escape
+                if (key === 'Enter') {
+                  const intent = Link.keyIntent(payload)
+                  return intent === undefined
+                    ? undefined
+                    : ThreadListMessage.Selected({
+                        threadId: thread.id,
+                        title: thread.title,
+                        newTab: intent === 'newTab',
+                        ...(intent === 'newTab' ? { background: true, focus: true } : intent === 'split' ? { beside: true } : { focus: true }),
+                      })
+                }
+                if (key === 'F2') return ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })
+                if (meta || ctrl || alt || shift) return undefined
+                return treeMove(thread, key) ?? cursorMove(thread.id, key) ?? rowKey(thread, model.facts[thread.id], key)
+              },
               { preventDefault: true },
             )
             .children(
@@ -3071,16 +3068,22 @@ const makeThreadList = (compact: boolean) =>
               )
               .on(
                 'keydown',
-                ({ key, meta, ctrl, alt, shift }) =>
-                  key === 'Enter' && (meta || ctrl)
-                    ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: true, background: true, focus: true })
-                    : key === 'Enter' && shift
-                      ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false, beside: true })
-                      : key === 'Enter'
-                        ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false, focus: true })
-                        : meta || ctrl || alt || shift
-                          ? undefined
-                          : cursorMove(hit.thread.id, key),
+                payload => {
+                  const { key, meta, ctrl, alt, shift } = payload
+                  if (key === 'Enter') {
+                    const intent = Link.keyIntent(payload)
+                    return intent === undefined
+                      ? undefined
+                      : ThreadListMessage.Selected({
+                          threadId: hit.thread.id,
+                          title: hit.thread.title,
+                          newTab: intent === 'newTab',
+                          ...(intent === 'newTab' ? { background: true, focus: true } : intent === 'split' ? { beside: true } : { focus: true }),
+                        })
+                  }
+                  if (meta || ctrl || alt || shift) return undefined
+                  return cursorMove(hit.thread.id, key)
+                },
                 { preventDefault: true },
               )
               .children(
@@ -3396,7 +3399,7 @@ const makeThreadList = (compact: boolean) =>
           ].map(thread => thread.id)
       // The dock's list is what Alt+↑/↓ walk (`page.thread.next`); the phone landing's short list is not.
       if (!model.compact) threadOrderChannel.publish(order)
-      const rover = rovingRow(order, model.cursor, model.activeThreadId)
+      const rover = ListKeys.rovingRow(order, model.cursor, model.activeThreadId) ?? ''
       /** Right expands a row's subagent threads (then steps into the first), Left folds them or goes back to the parent. */
       const treeMove = (thread: Thread, key: string) => {
         if (key !== 'ArrowRight' && key !== 'ArrowLeft') return undefined

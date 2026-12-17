@@ -26,6 +26,13 @@ const layoutOf = (items: ReadonlyArray<HTMLElement>, orientation: 'vertical' | '
   return first !== undefined && boxes.some(box => Math.abs(box.left - first.left) > 2) ? 'both' : 'vertical'
 }
 
+const forwardOf = (key: string, dx: number, dy: number): boolean => {
+  if (key === 'ArrowDown') return dy > 1
+  if (key === 'ArrowUp') return dy < -1
+  if (key === 'ArrowRight') return dx > 1
+  return dx < -1
+}
+
 const nearestInDirection = (items: ReadonlyArray<HTMLElement>, from: HTMLElement, key: string): HTMLElement | undefined => {
   const box = from.getBoundingClientRect()
   const fromX = box.left + box.width / 2
@@ -39,7 +46,7 @@ const nearestInDirection = (items: ReadonlyArray<HTMLElement>, from: HTMLElement
       const dx = x - fromX
       const dy = y - fromY
       const distance = Math.hypot(dx, dy)
-      const forward = key === 'ArrowDown' ? dy > 1 : key === 'ArrowUp' ? dy < -1 : key === 'ArrowRight' ? dx > 1 : dx < -1
+      const forward = forwardOf(key, dx, dy)
       const along = key === 'ArrowDown' || key === 'ArrowUp' ? Math.abs(dx) : Math.abs(dy)
       return { item, forward, distance, along }
     })
@@ -76,13 +83,22 @@ const moveRow = (
   return index === undefined ? undefined : items[index]
 }
 
+/** The one row that holds a list's Tab stop: the first candidate still drawn, else the first row. */
+const rovingChoice = <T>(rows: ReadonlyArray<T>, ...candidates: ReadonlyArray<T | undefined>): T | undefined => {
+  for (const candidate of candidates) if (candidate !== undefined && rows.includes(candidate)) return candidate
+  return rows[0]
+}
+
 const syncRoving = (list: HTMLElement, selector: string, preferred?: HTMLElement) => {
   const items = rowsOf(list, selector)
   if (items.length === 0) return
-  const active =
-    preferred !== undefined && items.includes(preferred)
-      ? preferred
-      : (items.find(item => item === list.ownerDocument.activeElement) ?? items.find(item => item.getAttribute('tabindex') === '0') ?? items[0])
+  const focused = list.ownerDocument.activeElement
+  const active = rovingChoice(
+    items,
+    preferred,
+    focused instanceof HTMLElement ? focused : undefined,
+    items.find(item => item.getAttribute('tabindex') === '0'),
+  )
   for (const item of items) item.setAttribute('tabindex', item === active ? '0' : '-1')
 }
 
@@ -147,6 +163,9 @@ const attach = (input: {
  * path skips it.
  */
 export class ListKeys {
+  /** The row that holds a list's Tab stop: `wanted` while it is drawn, else `fallback` while drawn, else the first row. */
+  static readonly rovingRow = <T>(rows: ReadonlyArray<T>, wanted: T, fallback: T | undefined): T | undefined => rovingChoice(rows, wanted, fallback)
+
   /** Wires arrow, Home/End and Enter/Space navigation onto a list; `roving` also keeps one Tab stop. */
   static readonly navigate = (input: {
     readonly list: HTMLElement

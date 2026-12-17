@@ -438,8 +438,7 @@ export const LauncherNoDeps = Def.make({
         ),
       }),
     Typed: ($, { query }) => $.evolve({ query }),
-    Picked: ($, { kind, background, beside }) =>
-      $.evolve({}).emit(opened($.model.views.find(view => view.kind === kind) ?? { kind }, { background, beside })),
+    Picked: ($, { kind, background, beside }) => $.evolve({}).emit(opened($.model.views.find(view => view.kind === kind) ?? { kind }, { background, beside })),
     StartedProject: ($, { background, beside }) =>
       $.evolve({}).emit(
         beside === true
