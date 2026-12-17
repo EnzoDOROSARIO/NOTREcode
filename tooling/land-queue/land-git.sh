@@ -758,6 +758,34 @@ drop_stale_package_dirs() { # run in $W after the checkout; prints STALE_PKGDIR 
   return 0
 }
 
+# carry_change_ids <base> <original-tip>: `git rebase` writes new commits without jj's `change-id` header, so a landed
+# rewrite would come back to every workspace as a stranger and its original would linger (2026-12-17). Each commit the
+# rebase wrote (base..HEAD) gets back the change id of the original it replays, matched by author, date and message (a
+# rebase keeps all three); its children are rewritten onto it. Prints the tip to stage. A fast-forward wrote nothing.
+carry_change_ids() {
+  local base=$1 tip=$2 ids c id parent new
+  ids=$(mktemp)
+  for c in $(git rev-list "origin/main..$tip"); do
+    id=$(git cat-file commit "$c" | sed -n '/^$/q;s/^change-id //p')
+    [ -n "$id" ] && echo "$(git log -1 --format='%an%x1f%ae%x1f%at%x1f%B' "$c" | git hash-object --stdin) $id" >>"$ids"
+  done
+  new=$base
+  for c in $(git rev-list --reverse "$base..HEAD"); do
+    id=$(grep -m1 "^$(git log -1 --format='%an%x1f%ae%x1f%at%x1f%B' "$c" | git hash-object --stdin) " "$ids" | cut -d' ' -f2)
+    parent=$(git rev-parse "$c^")
+    if [ "$parent" = "$new" ] && { [ -z "$id" ] || git cat-file commit "$c" | sed '/^$/q' | grep -q '^change-id '; }; then new=$c; continue; fi
+    new=$(git cat-file commit "$c" | awk -v parent="$new" -v id="$id" '
+      body { print; next }
+      /^$/ { body = 1; print; next }
+      /^parent / { print "parent " parent; next }
+      /^change-id / && id != "" { next }
+      { print }
+      /^committer / && id != "" { print "change-id " id }' | git hash-object -t commit -w --stdin)
+  done
+  rm -f "$ids"
+  echo "$new"
+}
+
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
@@ -769,11 +797,12 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
   MEMBERS=(); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+  local base
   for b in "$@"; do
     if ! git rev-parse -q --verify "origin/$b" >/dev/null; then echo "VERDICT agent-imp-$b NOT_PUSHED no origin/$b"; continue; fi
     n=$(git rev-list --count "origin/main..origin/$b")
     if [ "$n" = 0 ]; then echo "VERDICT agent-imp-$b NO_TIP agent-imp-$b (already on main)"; continue; fi
-    ok=1
+    ok=1 base=$(git rev-parse _lander)
     git rebase -q --onto _lander origin/main "origin/$b" >/tmp/land-git-pick.log 2>&1 || ok=0
     # Routine conflicts resolve exactly as land-line resolves them: tooling/land-line/classify.ts is the one list (take
     # main's side, regenerate, take the line's side, word-level Markdown merge), so a plans/docs conflict where both sides
@@ -812,7 +841,7 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
       echo "VERDICT agent-imp-$b CONFLICTS ${files:-$(head -1 /tmp/land-git-pick.log | cut -c1-150)}"
       continue
     fi
-    git checkout -q -B _lander HEAD
+    git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b")"
     MEMBERS+=("$b")
     git diff --name-only "origin/main...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
     [ "$BTOUCH" -ge 2 ] && BUDGETS=1

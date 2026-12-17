@@ -129,6 +129,11 @@ that fails is named in `retake-main.log` and skipped for `RETAKE_MAIN_BACKOFF` s
 committed pictures came from: font rendering differs per OS. A batch gating while it pushes finds main moved and
 re-gates once. `test/capture-conflict-stub.sh` and `test/retake-main.system.test.ts` prove both halves.
 
+A landed commit keeps its jj change id. `stage()` fast-forwards a line cut from the staged tip and rebases any other;
+`git rebase` drops jj's `change-id` header, so `carry_change_ids` writes it back on each replayed commit (matched to its
+original by author, date and message). jj then reads the landed commit as the same change as the workspace's original
+instead of a stranger beside it. `test/change-id-carry-stub.sh` proves it.
+
 ## Configuration
 
 Nothing is derived from a home directory: every location comes from two files `setup-lander.ts` writes from explicit
