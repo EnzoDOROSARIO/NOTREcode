@@ -175,6 +175,7 @@ export type ShotStep =
   | { readonly kind: 'type'; readonly selector: string; readonly text: string }
   | { readonly kind: 'role'; readonly role: string; readonly name: string }
   | { readonly kind: 'press'; readonly key: string }
+  | { readonly kind: 'storage'; readonly key: string; readonly value: string }
 
 /** The last open dialog in DOM order, the one drawn on top; nothing when none is open. */
 const topmostDialog = async (page: Page): Promise<Locator | undefined> => {
@@ -347,6 +348,8 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
             ? `--type '${step.selector}=${step.text}'${where}`
             : step.kind === 'press'
               ? `--press '${step.key}'`
+              : step.kind === 'storage'
+                ? `--storage '${step.key}=${step.value}'`
               : `--role '${step.role}:${step.name}'${where}`
     try {
       switch (step.kind) {
@@ -363,6 +366,11 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
           break
         case 'press':
           await page.keyboard.press(step.key)
+          break
+        // The page reads a device-kept state once at boot: written, then reloaded, so the next step sees it applied.
+        case 'storage':
+          await page.evaluate(([key, value]) => globalThis.localStorage.setItem(key, value), [step.key, step.value] as const)
+          await page.reload({ waitUntil: 'load' })
           break
         case 'role': {
           const role = roleOf(step.role)

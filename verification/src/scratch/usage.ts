@@ -39,7 +39,7 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
                                            --pass-env hands this call those variables too, as up does
   shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
                                            [--select <css>] [--type <css>=<text>] [--role <role>:<name>] [--press <key>]
-                                           [--phone-tap <button>]
+                                           [--phone-tap <button>] [--storage <key>=<value>]
                                            [--viewport desktop|phone|both]
                                            full-page screenshots <evidence>/<n>-<viewport>.webp;
                                            --click/--select/--type/--role run in the order given, on every viewport, before
@@ -52,7 +52,9 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
                                            --role tab:Usage); all of them search the topmost open dialog first when one
                                            is open, and fail naming the selector/role unless exactly one visible
                                            element matches; --press presses one key (ArrowDown) on whatever has the
-                                           focus, in the same ordered list;
+                                           focus, in the same ordered list; --storage writes that
+                                           localStorage entry and reloads the page, so a device-kept
+                                           state (a column's width) holds before the next step;
                                            --phone-tap Threads opens the phone's thread list first
   shot --dir <dir> --feature <plugin>/<id> [--update]
                                            walk the feature's \`reach\` (at/expect/phoneTap) at both viewports, name the
@@ -96,6 +98,7 @@ const valued = new Set([
   '--select',
   '--type',
   '--press',
+  '--storage',
   '--role',
   '--phone-tap',
   '--viewport',
@@ -171,6 +174,15 @@ export const parse = Effect.fn('src parse')(function* (args: ReadonlyArray<strin
       if (value === undefined) return yield* new UsageError({ message: `${arg} needs a value`, hint: usage })
       if (arg === '--click') steps.push({ kind: 'text', text: value })
       else if (arg === '--press') steps.push({ kind: 'press', key: value })
+      else if (arg === '--storage') {
+        const split = splitType(value)
+        if (Option.isNone(split))
+          return yield* new UsageError({
+            message: `--storage ${value} is not <key>=<value>`,
+            hint: `Pass --storage '<key>=<value>', like --storage 'notrecode.context-column={"open":true,"folded":[],"width":560}': the first = separates the localStorage key from its value. ${usage}`,
+          })
+        steps.push({ kind: 'storage', key: split.value[0], value: split.value[1] })
+      }
       else if (arg === '--config') configs.push(value)
       else if (arg === '--select') {
         if (value.trim() === '')

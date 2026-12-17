@@ -33,6 +33,23 @@ it.effect('--press joins the same ordered list, so a capture can move the keyboa
   }),
 )
 
+it.effect('--storage writes a localStorage entry in the ordered list, the value whole after the first =', () =>
+  Effect.gen(function* () {
+    const parsed = yield* parse(['shot', '--storage', 'notrecode.context-column={"open":true,"width":560}', '--press', 'Home'])
+    expect(parsed.steps).toEqual([
+      { kind: 'storage', key: 'notrecode.context-column', value: '{"open":true,"width":560}' },
+      { kind: 'press', key: 'Home' },
+    ])
+  }),
+)
+
+it.effect('--storage with no key is refused with the flag named', () =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(parse(['shot', '--storage', '=560']))
+    expect(refused.message).toBe('--storage =560 is not <key>=<value>')
+  }),
+)
+
 it.effect('--type fills the one element its selector names, in the order it was given, and keeps the text after the first =', () =>
   Effect.gen(function* () {
     const parsed = yield* parse(['shot', '--type', '#thread-search=typescript', '--click', 'Menu', '--type', "#thread-search='a=b'"])
