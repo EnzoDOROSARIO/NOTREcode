@@ -25,7 +25,7 @@ import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGe
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
@@ -389,15 +389,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * wake (its turn, the session line and the running task ids) is written down first and removed once the wake run
        * exists, and the wake run's id is fixed by the session line, so a restart re-arms it and never starts it twice.
        */
+      const followFailed = (cause: Cause.Cause<unknown>) =>
+        Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })
       const watchBackground = (wake: PendingWake, armedBy?: string) => {
         const file = wakeFile(wake)
         // Re-armed at the start and at the end of every recovery pass: a wake this process already follows is not followed twice.
         if (keeperHome === null || file === null || watching.has(file)) return Effect.void
         watching.add(file)
+        const release = Effect.sync(() => watching.delete(file))
         return Effect.gen(function* () {
           yield* fileSystem.writeFileString(file, encodePendingWake({ ...wake, armedPid: host.pid }), { mode: 0o600 })
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
+          // Started before the turn settles, so a delegation report of that turn sees the work still running.
           const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length }
           // A refused start means this process starts no run now (a handed-off `notre serve` while its successor is on
           // probation): the wake stays on disk for the server that does, re-armed by its recovery pass or by this one's
@@ -415,37 +419,39 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               Effect.catchTag('OperationDenied', leftPending),
               Effect.catchCause(cause => Effect.as(backgroundStepFailed({ step: 'start', kind: backgroundKind, work })(cause), true)),
             )
-          if (!startedHere) return
+          if (!startedHere) return yield* release
           const settled = kernel
             .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work) })
             .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
-          const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
-          const reported = Option.isNone(record)
-            ? // A keeper gone before this watcher attached (restart, reap, OOM) leaves the late lines in its spool: the
-              // wake run posts them from there.
-              Option.exists(yield* KeeperClient.readSpool({ home: keeperHome, runId: wake.keeperId }), spool =>
-                spool.lines.some(line => line.seq > wake.after && wakesOn(wake.taskIds)(line.text)),
-              )
-            : yield* KeeperClient.attach({
-                record: record.value,
-                authorize: Effect.void,
-                launch: { input: null, end: false },
-                after: wake.after,
-                // A watcher only reads: it never takes stdin control from a live turn of the session.
-                control: false,
-                onAttached: () => Effect.void,
-                onLine: () => Effect.void,
-                until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
-              }).pipe(
-                Effect.scoped,
-                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 1_800_000)),
-                Effect.option,
-                Effect.map(ended => Option.isSome(Option.flatten(ended))),
-              )
-          yield* settled
-          if (reported) {
-            // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
-            if (!ClaudeSessions.liveBusy(wake.keeperId, armedBy)) {
+          yield* Effect.gen(function* () {
+            const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
+            const reported = Option.isNone(record)
+              ? // A keeper gone before this watcher attached (restart, reap, OOM) leaves the late lines in its spool: the
+                // wake run posts them from there.
+                Option.exists(yield* KeeperClient.readSpool({ home: keeperHome, runId: wake.keeperId }), spool =>
+                  spool.lines.some(line => line.seq > wake.after && wakesOn(wake.taskIds)(line.text)),
+                )
+              : yield* KeeperClient.attach({
+                  record: record.value,
+                  authorize: Effect.void,
+                  launch: { input: null, end: false },
+                  after: wake.after,
+                  // A watcher only reads: it never takes stdin control from a live turn of the session.
+                  control: false,
+                  onAttached: () => Effect.void,
+                  onLine: () => Effect.void,
+                  until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
+                }).pipe(
+                  Effect.scoped,
+                  Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 1_800_000)),
+                  Effect.option,
+                  Effect.map(ended => Option.isSome(Option.flatten(ended))),
+                )
+            // The wake turn starts before the background run ends, so the thread never looks idle between the two.
+            const leftOnDisk = yield* Effect.gen(function* () {
+              if (!reported) return false
+              // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
+              if (ClaudeSessions.liveBusy(wake.keeperId, armedBy)) return false
               const wakeInput = {
                 ...wake.turn,
                 wake: armedBy === undefined ? { keeperId: wake.keeperId, after: wake.after } : { keeperId: wake.keeperId, after: wake.after, armedBy },
@@ -458,17 +464,18 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   threadId: wake.turn.threadId,
                 })
                 .pipe(Effect.as(true), Effect.catchTag('OperationDenied', leftPending))
-              if (!woken) return
+              if (!woken) return true
               yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
-            }
-          }
-          yield* fileSystem.remove(file).pipe(Effect.ignore)
+
+              return false
+            }).pipe(Effect.ensuring(settled))
+            if (!leftOnDisk) yield* fileSystem.remove(file).pipe(Effect.ignore)
+          }).pipe(Effect.catchCause(followFailed), Effect.ensuring(release), Effect.forkIn(forkScope))
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
-          Effect.catchCause(cause => Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })),
-          Effect.ensuring(Effect.sync(() => watching.delete(file))),
-          Effect.forkIn(forkScope),
+          Effect.onError(() => release),
+          Effect.catchCause(followFailed),
           Effect.asVoid,
         )
       }
