@@ -465,4 +465,19 @@ describe('a short id in a message reads as its thread (owner: "67cd6304 should r
       s.expect(Locator.attr('data-turn', 'user')).toHaveText(/not 12345678, deadbeef or 9f3a2b1c/u)
     }),
   )
+
+  it.effect('`thread:<id>` written without its `@` is asked like a mention and reads as the thread chip its read found', () =>
+    Effect.gen(function* () {
+      const full = '67cd6304-1111-4222-8333-444455556666'
+      timelineChannels.of('t-bare-thread').publish(facts(`Asked by thread:${full}.`))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-bare-thread' })
+      s.expectMount(MentionCards({}))
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toBeAbsent()
+      s.subscription(
+        `mention-labels::thread::${full}`,
+        TimelineMessage.LabeledMentions({ labels: { [`thread:${full}`]: label({ label: 'Fix the takeover', icon: 'chat' }) } }),
+      )
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveText('Fix the takeover')
+    }),
+  )
 })

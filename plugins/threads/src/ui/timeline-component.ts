@@ -1193,11 +1193,10 @@ const unreadAnchors = (model: typeof TimelineModel.Type) => {
 }
 
 /**
- * A ref written without its `@` whose scheme could be a mention source's one-letter alias (`b:k3f9`): asked like a
- * mention, and drawn as its chip only once its source reads bare refs and finds the target.
+ * A ref written without its `@`, by a mention source's kind (`thread:<id>`) or its one-letter alias (`b:k3f9`): asked
+ * like a mention, and drawn as its chip only once a source finds the target; a scheme no source declares stays text.
  */
-const bareMentionsOf = (text: string): ReadonlyArray<Mention> =>
-  InlineRefs.tokensOf(text).flatMap(token => (/^[a-z]$/u.test(token.scheme) ? [{ kind: token.scheme, target: token.value }] : []))
+const bareMentionsOf = (text: string): ReadonlyArray<Mention> => InlineRefs.tokensOf(text).map(token => ({ kind: token.scheme, target: token.value }))
 
 const threadStateWords: Record.ReadonlyRecord<string, string> = { idle: 'Idle', working: 'Working', waiting: 'Waiting for you', failed: 'Failed' }
 
