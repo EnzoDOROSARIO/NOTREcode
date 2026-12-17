@@ -320,11 +320,29 @@ describe('the context column', () => {
       scene.expect(Locator.attr('data-card', 'host-open.where')).toExist()
       scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
       scene.fire(Locator.attr('data-card', 'delegation.subagents'), 'mouseenter')
+      scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+      scene.subscription(Subscription.keyOf('peek-rest', 'delegation.subagents'), ContextColumnMessage.RestedOnStrip({ card: 'delegation.subagents' }))
       scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'delegation.subagents'))).toExist()
       scene
         .click(Locator.attr('data-card', 'delegation.subagents'))
         .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false } }))
         .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
+      scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-17: the thread list's row card stays up while the pointer moves between rows; the strip shares it.
+  it.effect('folded, a floating card lingers past its icon and follows the pointer to the next icon at once', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents], { open: false })
+      scene.fire(Locator.attr('data-card', 'delegation.subagents'), 'mouseenter')
+      scene.subscription(Subscription.keyOf('peek-rest', 'delegation.subagents'), ContextColumnMessage.RestedOnStrip({ card: 'delegation.subagents' }))
+      scene.fire(Locator.attr('data-strip-slot', 'delegation.subagents'), 'mouseleave')
+      scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'delegation.subagents'))).toExist()
+      scene.fire(Locator.attr('data-card', 'host-open.where'), 'mouseenter')
+      scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'host-open.where'))).toExist()
+      scene.fire(Locator.attr('data-strip-slot', 'host-open.where'), 'mouseleave')
+      scene.subscription(Subscription.keyOf('peek-linger', 'host-open.where'), ContextColumnMessage.ClosedPeek())
       scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
     }),
   )

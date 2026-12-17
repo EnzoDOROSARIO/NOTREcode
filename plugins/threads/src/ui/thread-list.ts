@@ -36,6 +36,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
+import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -1705,10 +1706,8 @@ const ThreadListDef = Html.component({
     hosts: Schema.Record(Schema.String, HostLink),
     /** Whether this device has a hovering fine pointer: a phone or touch-only screen gets no row card. */
     canHover: Schema.Boolean,
-    /** The row the pointer or keyboard focus rests on (`''` none). */
-    pointing: Schema.String,
-    /** The row whose hover card is open (`''` none). */
-    card: Schema.String,
+    /** The row the pointer or keyboard focus rests on, and the row whose hover card is open. */
+    hover: HoverIntent,
     /** Each row's usage, read once its card opened; absent while reading, `null` unknown. */
     rowUsage: Schema.Record(Schema.String, Schema.NullOr(RowUsage)),
     filtersOpen: Schema.Boolean,
@@ -1802,8 +1801,7 @@ const makeThreadList = (compact: boolean) =>
         counts: null,
         hosts: {},
         canHover: false,
-        pointing: '',
-        card: '',
+        hover: hoverIntent.idle,
         rowUsage: {},
         filtersOpen: false,
         expandedParents: readListFolds().expandedParents,
@@ -1867,18 +1865,14 @@ const makeThreadList = (compact: boolean) =>
         readHosts,
       ),
       $.model.compact ? false : Subscription.make('hover-capable', hoverCapable),
-      $.model.pointing !== '' && $.model.card === ''
-        ? Subscription.make('row-rest', $.model.pointing, threadId =>
-            Stream.fromEffect(Effect.sleep(Duration.millis(450)).pipe(Effect.as(ThreadListMessage.RestedOnRow({ thread: threadId })))),
-          )
-        : false,
-      $.model.pointing === '' && $.model.card !== ''
-        ? Subscription.make('row-linger', $.model.card, () =>
-            Stream.fromEffect(Effect.sleep(Duration.millis(150)).pipe(Effect.as(ThreadListMessage.ClosedRowCard()))),
-          )
-        : false,
-      $.model.card !== '' && ThreadRow.hostOf($.model.card) === ''
-        ? Subscription.make('row-usage', [$.model.card, $.model.factsVersion] as const, readRowUsage)
+      ...hoverIntent.subscriptions({
+        key: 'row',
+        state: $.model.hover,
+        rested: thread => ThreadListMessage.RestedOnRow({ thread }),
+        closed: () => ThreadListMessage.ClosedRowCard(),
+      }),
+      $.model.hover.open !== '' && ThreadRow.hostOf($.model.hover.open) === ''
+        ? Subscription.make('row-usage', [$.model.hover.open, $.model.factsVersion] as const, readRowUsage)
         : false,
       // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
       // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's
@@ -2139,11 +2133,10 @@ const makeThreadList = (compact: boolean) =>
       LoadedCounts: ($, { counts }) => $.evolve({ counts }),
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
-      PointedRow: ($, { thread }) =>
-        !$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ pointing: thread, card: $.model.card === '' ? '' : thread }),
-      LeftRow: ($, { thread }) => ($.model.pointing === thread ? $.evolve({ pointing: '' }) : $.evolve({})),
-      RestedOnRow: ($, { thread }) => ($.model.pointing === thread ? $.evolve({ card: thread }) : $.evolve({})),
-      ClosedRowCard: $ => $.evolve({ card: '', pointing: '' }),
+      PointedRow: ($, { thread }) => (!$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ hover: hoverIntent.pointed($.model.hover, thread) })),
+      LeftRow: ($, { thread }) => $.evolve({ hover: hoverIntent.left($.model.hover, thread) }),
+      RestedOnRow: ($, { thread }) => $.evolve({ hover: hoverIntent.rested($.model.hover, thread) }),
+      ClosedRowCard: $ => $.evolve({ hover: hoverIntent.closed() }),
       LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
       ResetList: $ => {
         ListUrl.write({ filter: 'all', sort: 'recent', group: 'state' }, 'push')
@@ -2851,10 +2844,10 @@ const makeThreadList = (compact: boolean) =>
       /**
        * The row's hover card (owner 2026-12-15): the machine, model, account, turn, usage and project of the row the
        * pointer or keyboard focus rested on, placed beside the sidebar by the kit's `PreviewCard`. The row itself is the
-       * anchor; opening and closing ride the model's pointing/card timers, so a passing pointer shows nothing.
+       * anchor; opening and closing ride the shared hover intent (`@notrecode/web-plugin/hover-intent`), so a passing pointer shows nothing.
        */
       const rowCard = () => {
-        const thread = model.threads.find(each => each.id === model.card)
+        const thread = model.threads.find(each => each.id === model.hover.open)
         if (thread === undefined) return null
         const facts = model.facts[thread.id]
         const lives = ThreadRow.hostOf(thread.id)
@@ -2873,10 +2866,10 @@ const makeThreadList = (compact: boolean) =>
           key: 'row-card',
           props: {
             open,
-            triggerId: `select-${model.card}`,
+            triggerId: `select-${model.hover.open}`,
             // Placed against the whole row, past the sidebar's edge: against the row's title it covered the row's own
             // buttons and took their clicks (owner 2026-12-17).
-            anchor: `row-${model.card}`,
+            anchor: `row-${model.hover.open}`,
             side: 'inline-end',
             align: 'start',
             sideOffset: 16,
@@ -2894,7 +2887,7 @@ const makeThreadList = (compact: boolean) =>
                 card.positioner(h.div.class(hoverCard.positioner)).children(
                   card
                     .popup(h.div.class(classes(hoverCard.popup, styles.rowCard)))
-                    .attr('data-row-card', model.card)
+                    .attr('data-row-card', model.hover.open)
                     .children(
                       h.div.class(hoverCard.head).children(...glyphOf(thread), h.span.class(classes(hoverCard.title, truncate)).children(thread.title)),
                       ...lines.map(line =>
