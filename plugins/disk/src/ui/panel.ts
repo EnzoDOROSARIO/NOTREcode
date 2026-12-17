@@ -16,11 +16,11 @@ import { type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * The Storage panel: the volume and its floor, each thread's workspace ranked by what reclaiming it would free, the
- * shared caches, and the preview receipt a person confirms before anything is removed. Docker's disk usage gives the
- * four numbers (size / shared / unique / reclaimable) and the in-use refusals; DaisyDisk and Nix give the receipt shape
- * (gather, review, commit). Nothing is preselected; a blocked row names the action that would unblock it.
- * `plugins/disk/README.md`.
+ * The Storage panel, summary first: macOS Storage's one bar split by category with free space last, Docker Desktop's
+ * reclaimable total beside it, then the cleanups (records that point nowhere, folders the walk could not read), each
+ * thread's workspace ranked by what reclaiming it would free, the shared caches, and the preview receipt a person
+ * confirms before anything is removed (DaisyDisk's gather, review, commit). Nothing is preselected; a blocked row names
+ * the action that would unblock it. `plugins/disk/README.md`, `research/storage-leftovers-responsive-2026-12-17.md`.
  */
 
 /** Bytes as one short line in the reader's units, tabular in the table because every number is compared down a column. */
@@ -42,14 +42,17 @@ export const diskUrl = PanelUrl.make({
 const sortOrders = ['reclaimable', 'size', 'name'] as const
 type SortOrder = (typeof sortOrders)[number]
 const sortLabels = { reclaimable: 'Reclaimable', size: 'Size', name: 'Name' } satisfies Record<SortOrder, string>
+const isSortOrder = (value: string): value is SortOrder => sortOrders.some(order => order === value)
 
 const sortedThreads = (threads: ReadonlyArray<DiskThread>, sort: string): ReadonlyArray<DiskThread> => {
-  // SAFETY: the guard proves `sort` is one of the three declared orders before it is read as one.
-  const order = (sortOrders as ReadonlyArray<string>).includes(sort) ? (sort as SortOrder) : 'reclaimable'
+  const order = isSortOrder(sort) ? sort : 'reclaimable'
   if (order === 'name') return [...threads].toSorted((left, right) => left.title.localeCompare(right.title))
   if (order === 'size') return [...threads].toSorted((left, right) => right.sizeBytes - left.sizeBytes)
   return [...threads].toSorted((left, right) => right.uniqueBytes - left.uniqueBytes)
 }
+
+const staleWords = (count: number): string => (count === 1 ? '1 stale record' : `${String(count)} stale records`)
+const emptyWords = (count: number): string => (count === 1 ? '1 empty workspace' : `${String(count)} empty workspaces`)
 
 const minutesAgo = (at: number | null): string => {
   if (at === null) return 'never'
@@ -77,6 +80,11 @@ export const DiskMessage = UiSchema.TaggedEnum({
   Cancelled: {},
   Confirmed: {},
   Reclaimed: { result: diskReclaim.output },
+  ClickedForget: {},
+  ConfirmedForget: {},
+  Forgot: { forgotten: Schema.Int, refused: Schema.Array(Schema.String) },
+  ToggledEmpty: {},
+  ToggledErrors: {},
 })
 
 export class LoadUsage extends Command.Service<LoadUsage>()('disk-island/LoadUsage', {
@@ -144,23 +152,35 @@ export class Preview extends Command.Service<Preview>()('disk-island/Preview', {
   )
 }
 
+const AskIntent = Schema.Literals(['reclaim', 'forget'])
+
 /** The confirmation is a person's: the page dialog asks, and only its answer runs the removal. */
 export class AskReclaim extends Command.Service<AskReclaim>()('disk-island/AskReclaim', {
-  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String },
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, intent: AskIntent },
   success: DiskMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
 
-      return ({ title, body, confirmLabel }: { readonly title: string; readonly body: string; readonly confirmLabel: string }) =>
+      return ({
+        title,
+        body,
+        confirmLabel,
+        intent,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly intent: typeof AskIntent.Type
+      }) =>
         askPerson<typeof DiskMessage.Type>(dialogs, {
           plugin: 'disk',
           title,
           body,
           confirmLabel,
           tone: 'danger',
-          yes: DiskMessage.Confirmed(),
+          yes: intent === 'forget' ? DiskMessage.ConfirmedForget() : DiskMessage.Confirmed(),
           no: DiskMessage.Cancelled(),
           busy: message => DiskMessage.Failed({ message }),
         })
@@ -187,7 +207,50 @@ export class Reclaim extends Command.Service<Reclaim>()('disk-island/Reclaim', {
   )
 }
 
-/** What a blocked row's own state means for reclaiming it, in one phrase. */
+const GoneLeftovers = Schema.Struct({
+  items: Schema.Array(Schema.Struct({ id: Schema.String, gone: Schema.optionalKey(Schema.Boolean), path: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+})
+const ForgetOutcomes = Schema.Struct({ outcomes: Schema.Array(Schema.Struct({ id: Schema.String, removed: Schema.Boolean, message: Schema.String })) })
+
+/**
+ * Forgets the records whose checkout is gone through Leftovers, the one owner of removing a workspace: it lists the
+ * `workspace` kind fresh, keeps the rows it marks gone among these paths, and removes those. Without the Leftovers plugin
+ * the read fails and the panel says which plugin to enable.
+ */
+export class ForgetGone extends Command.Service<ForgetGone>()('disk-island/ForgetGone', {
+  args: { paths: Schema.Array(Schema.String) },
+  success: DiskMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ paths }: { readonly paths: ReadonlyArray<string> }) =>
+        Effect.gen(function* () {
+          const listed = yield* client.invokeById('leftovers.list', { kinds: ['workspace'], olderThanDays: 0, refresh: true })
+          const wanted = new Set(paths)
+          const ids = (yield* Schema.decodeUnknownEffect(GoneLeftovers)(listed)).items
+            .filter(item => item.gone === true && typeof item.path === 'string' && wanted.has(item.path))
+            .map(item => item.id)
+          if (ids.length === 0) return DiskMessage.Forgot({ forgotten: 0, refused: [] })
+          const answer = yield* client.invokeById('leftovers.remove', { ids, confirm: true, olderThanDays: 0 })
+          const outcomes = (yield* Schema.decodeUnknownEffect(ForgetOutcomes)(answer)).outcomes
+
+          return DiskMessage.Forgot({
+            forgotten: outcomes.filter(outcome => outcome.removed).length,
+            refused: outcomes.filter(outcome => !outcome.removed).map(outcome => outcome.message),
+          })
+        }).pipe(
+          Effect.catch(error =>
+            Effect.succeed(
+              DiskMessage.Failed({ message: `Forgetting needs the Leftovers plugin (\`notre plugins enable leftovers\`): ${describeError(error)}` }),
+            ),
+          ),
+        )
+    }),
+  )
+}
+
 /** How long a write keeps a workspace out of reclaim: the server's own `disk.liveWriteMs`, in the row's words. */
 const liveWriteMinutes = 10 * 60_000
 
@@ -199,11 +262,31 @@ const reclaimWords = (state: DiskThread['state']): string => {
 }
 
 const styles = {
-  volume: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, paddingBlock: 1 }),
-  track: css.class({ position: 'relative', paddingBlock: 1 }),
-  bar: css.class({ height: '10px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  used: css.class({ height: '100%', backgroundColor: 'fg-muted' }),
+  summary: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  headline: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 1.5,
+    margin: 0,
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  free: css.class({ fontSize: 'lg', fontWeight: 'medium', color: 'fg' }),
+  track: css.class({ position: 'relative' }),
+  bar: css.class({ display: 'flex', height: '10px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
+  segThreads: css.class({ height: '100%', backgroundColor: 'accent' }),
+  segStores: css.class({ height: '100%', backgroundColor: 'border-strong' }),
+  segOther: css.class({ height: '100%', backgroundColor: 'fg-muted' }),
   tick: css.class({ position: 'absolute', top: 0, height: '10px', width: '2px', backgroundColor: 'danger' }),
+  swatch: css.class({ display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'xs' }),
+  swatchThreads: css.class({ backgroundColor: 'accent' }),
+  swatchStores: css.class({ backgroundColor: 'border-strong' }),
+  swatchOther: css.class({ backgroundColor: 'fg-muted' }),
+  swatchFree: css.class({ backgroundColor: 'bg-muted', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border' }),
+  legendValue: css.class({ color: 'fg', fontVariantNumeric: 'tabular-nums' }),
+  sectionHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
+  errorList: css.class({ margin: 0, paddingInlineStart: '16px', color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   facts: css.class({
     display: 'flex',
     gap: 2,
@@ -226,15 +309,9 @@ const styles = {
     paddingInline: 1.75,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  head: css.class({
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 1.5,
-    flexWrap: 'wrap',
-    phone: { flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 },
-  }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  // Name first, the bytes it frees at the end of the same line: the number a person compares stays in one column.
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, minWidth: 0 }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere', minWidth: 0 }),
   splitTrack: css.class({ backgroundColor: 'bg-muted', borderRadius: 'xs', overflow: 'hidden' }),
   split: css.class({ display: 'flex', height: '6px' }),
   unique: css.class({ backgroundColor: 'accent' }),
@@ -244,14 +321,9 @@ const styles = {
     $raw: { backgroundImage: 'repeating-linear-gradient(45deg, var(--notre-color-border-strong) 0 2px, transparent 2px 5px)' },
   }),
   shared: css.class({ backgroundColor: 'border-strong' }),
-  legend: css.class({ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', color: 'fg-muted', fontSize: 'xs' }),
+  legend: css.class({ display: 'flex', columnGap: 2, rowGap: 0.5, flexWrap: 'wrap', alignItems: 'center', color: 'fg-muted', fontSize: 'xs' }),
   legendItem: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75 }),
-  legendUnique: css.class({ display: 'inline-block', width: '10px', height: '6px', borderRadius: 'xs', backgroundColor: 'accent' }),
-  legendShared: css.class({ display: 'inline-block', width: '10px', height: '6px', borderRadius: 'xs', backgroundColor: 'border-strong' }),
   roles: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
-  // Status is plain text: no border, no pill (owner rule, DESIGN.md).
-  chip: css.class({ fontSize: 'xs', color: 'fg-muted' }),
-  quietLink: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   linkButton: css.class({
     display: 'inline',
     background: 'none',
@@ -264,7 +336,6 @@ const styles = {
     _hover: { textDecoration: 'underline', color: 'fg' },
   }),
   warning: css.class({ color: 'danger-ink', fontSize: 'sm' }),
-  caveat: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }),
   receipt: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -291,6 +362,8 @@ const DiskModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  showEmpty: Schema.Boolean,
+  showErrors: Schema.Boolean,
 })
 
 type DiskModel = typeof DiskModel.Type
@@ -311,20 +384,14 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
     .children(
       h.div.class(styles.head).children(
         h.span.class(styles.title).children(thread.title),
-        h.span.class(styles.facts).children(
-          h.span.class(styles.chip).children(thread.state),
-          h.span
-            .class(styles.number)
-            .attr('data-disk-reclaimable', '')
-            .children(
-              thread.state === 'running'
-                ? `${bytes(reclaimable)} after turn`
-                : thread.state === 'unknown'
-                  ? `${bytes(reclaimable)} unconfirmed`
-                  : `${bytes(reclaimable)} reclaimable`,
-            ),
-          h.span.class(styles.number).children(`${bytes(thread.sizeBytes)} total`),
-        ),
+        h.span
+          .class(styles.number)
+          .attr('data-disk-reclaimable', '')
+          .attr(
+            'data-tip',
+            thread.state === 'running' ? 'Frees after the turn' : thread.state === 'unknown' ? 'Unconfirmed: no writer recorded' : 'Frees when it goes',
+          )
+          .children(thread.state === 'running' || thread.state === 'unknown' ? `${bytes(reclaimable)}?` : bytes(reclaimable)),
       ),
       h.div
         .class(styles.splitTrack)
@@ -353,8 +420,9 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
         h.span
           .class(styles.meta)
           .children(
-            thread.blocked === null ? `last write ${minutesAgo(thread.lastWriteAt)}` : thread.blocked,
-            thread.sharedBytes === 0 ? h.span : ` · ${bytes(thread.sharedBytes)} shared`,
+            `${thread.state} · ${bytes(thread.sizeBytes)} total`,
+            thread.sharedBytes === 0 ? '' : ` · ${bytes(thread.sharedBytes)} shared`,
+            ` · ${thread.blocked ?? `last write ${minutesAgo(thread.lastWriteAt)}`}`,
           ),
         h.span.class(styles.actions).children(
           Button(h, { props: { type: 'button' }, onPress: DiskMessage.ClickedExpand({ thread: thread.thread }) })
@@ -440,7 +508,19 @@ const receiptView = DiskDef.fragment((h, model: DiskModel) => {
 
 export const DiskNoDeps = DiskDef.make({
   init: $ =>
-    $.set({ focusPath: '', caveatOpen: false, sort: 'reclaimable', expanded: '', usage: null, receipt: null, notice: '', error: '', busy: false }).run(
+    $.set({
+      focusPath: '',
+      caveatOpen: false,
+      sort: 'reclaimable',
+      expanded: '',
+      usage: null,
+      receipt: null,
+      notice: '',
+      error: '',
+      busy: false,
+      showEmpty: false,
+      showErrors: false,
+    }).run(
       LoadUsage.make(),
       diskUrl.load(values => DiskMessage.ReadUrl({ sort: values.sort, expanded: values.expanded })),
     ),
@@ -469,9 +549,31 @@ export const DiskNoDeps = DiskDef.make({
           title: `Reclaim ${bytes(receipt.expectedFreeBytes)}?`,
           body: `${String(receipt.items.length)} item(s) are removed permanently, each through the operation that owns it. Every byte shown as shared stays with what still holds it.`,
           confirmLabel: 'Reclaim',
+          intent: 'reclaim',
         }),
       )
     },
+    ClickedForget: $ => {
+      const gone = $.model.usage?.gone ?? []
+      if (gone.length === 0) return $.evolve({})
+      return $.evolve({ busy: true, error: '' }).run(
+        AskReclaim.make({
+          title: `Forget ${staleWords(gone.length)}?`,
+          body: `Their folders are already gone: forgetting drops the records and loses no work. ${gone.map(row => row.title).join(', ')}.`,
+          confirmLabel: 'Forget',
+          intent: 'forget',
+        }),
+      )
+    },
+    ConfirmedForget: $ => $.evolve({ busy: true, error: '' }).run(ForgetGone.make({ paths: ($.model.usage?.gone ?? []).map(row => row.path) })),
+    Forgot: ($, { forgotten, refused }) =>
+      $.evolve({
+        busy: false,
+        notice: `Forgot ${staleWords(forgotten)}.`,
+        error: refused[0] ?? '',
+      }).run(LoadUsage.make()),
+    ToggledEmpty: $ => $.evolve({ showEmpty: !$.model.showEmpty }),
+    ToggledErrors: $ => $.evolve({ showErrors: !$.model.showErrors }),
     Confirmed: $ => {
       const receipt = $.model.receipt
       if (receipt === null) return $.evolve({ busy: false })
@@ -498,14 +600,24 @@ export const DiskNoDeps = DiskDef.make({
         .class(panelClasses.pageLane)
         .class(phoneTargets)
         .children(
-          PanelParts.header(h, { title: 'Storage', subtitle: 'What the threads and the shared caches cost, and what reclaiming them would free.' }),
+          PanelParts.header(h, { title: 'Storage' }),
           model.error === ''
             ? h.p.attr('data-disk-loading', '').class(panelClasses.note).children('Reading the last walk…')
             : h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
         )
-    const usedPercent =
-      usage.volume.totalBytes === 0 ? 0 : Math.round(((usage.volume.totalBytes - usage.volume.availableBytes) / usage.volume.totalBytes) * 100)
-    const floorPercent = usage.volume.totalBytes === 0 ? 0 : (usage.volume.floorBytes / usage.volume.totalBytes) * 100
+    const total = usage.volume.totalBytes
+    const used = Math.max(0, total - usage.volume.availableBytes)
+    const threadBytes = usage.threads.reduce((sum, thread) => sum + thread.sizeBytes, 0)
+    const storeBytes = usage.stores.reduce((sum, store) => sum + store.sizeBytes, 0)
+    const otherBytes = Math.max(0, used - threadBytes - storeBytes)
+    const share = (value: number) => (total === 0 ? 0 : Math.min(100, (value / total) * 100))
+    const reclaimable = usage.threads.filter(thread => thread.blocked === null).reduce((sum, thread) => sum + Math.max(0, thread.uniqueBytes), 0)
+    const underFloor = usage.volume.availableBytes < usage.volume.floorBytes
+    const measured = usage.threads.filter(thread => thread.sizeBytes > 0)
+    const empty = usage.threads.filter(thread => thread.sizeBytes === 0)
+    const listed = model.showEmpty ? usage.threads : measured
+    const maxTotal = Math.max(...usage.threads.map(row => row.sizeBytes), 1)
+    const cleanups = usage.gone.length + (usage.scan.errors.length === 0 ? 0 : 1)
     return h.section
       .attr('data-disk-panel', '')
       .attr('aria-busy', String(model.busy))
@@ -513,71 +625,145 @@ export const DiskNoDeps = DiskDef.make({
       .class(panelClasses.pageLane)
       .class(phoneTargets)
       .children(
-        PanelParts.header(h, { title: 'Storage', subtitle: 'What the threads and the shared caches cost, and what reclaiming them would free.' }),
-        h.div.class(styles.volume).children(
-          h.div
-            .attr('role', 'img')
-            .attr('aria-label', `${bytes(usage.volume.availableBytes)} free of ${bytes(usage.volume.totalBytes)}`)
-            .class(styles.track)
-            .children(
-              h.div.class(styles.bar).children(h.div.class(styles.used).attr('style', `width:${String(usedPercent)}%`)),
-              h.div.class(styles.tick).attr('style', `left:${String(Math.max(0, 100 - floorPercent))}%`),
-            ),
-          h.div.class(styles.facts).children(
-            h.span.children(`used ${bytes(usage.volume.totalBytes - usage.volume.availableBytes)} of ${bytes(usage.volume.totalBytes)}`),
-            h.span.children(`${bytes(usage.volume.availableBytes)} free`),
-            h.span
-              .class(usage.volume.availableBytes < usage.volume.floorBytes ? styles.warning : styles.never)
-              .children(
-                usage.volume.availableBytes < usage.volume.floorBytes
-                  ? `under the ${bytes(usage.volume.floorBytes)} floor: reclaim or prune now`
-                  : `warn below ${bytes(usage.volume.floorBytes)}`,
-              ),
-            h.span.children(`walk ${minutesAgo(usage.scan.at)} · ${usage.scan.accuracy}`),
+        PanelParts.header(h, {
+          title: 'Storage',
+          actions: [
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedScan() })
               .attr('data-disk-action', 'scan')
               .class(buttonClasses.secondarySm)
               .children('Rescan'),
-          ),
-          usage.scan.uncertainty === null
-            ? h.span
-            : h.div.class(styles.caveat).children(
-                h.button
-                  .attr('type', 'button')
-                  .attr('data-disk-action', 'caveat')
-                  .attr('aria-expanded', String(model.caveatOpen))
-                  .class(styles.linkButton)
-                  .on('click', DiskMessage.ToggledCaveat())
-                  .children(model.caveatOpen ? 'Hide why it is estimated' : 'Why these sizes are estimated'),
-                model.caveatOpen ? h.span.class(styles.roles).children(usage.scan.uncertainty) : h.span,
+          ],
+        }),
+        h.div
+          .attr('data-disk-summary', '')
+          .class(styles.summary)
+          .children(
+            h.p.class(styles.headline).children(
+              h.span.children(
+                h.span.class(styles.free).children(`${bytes(usage.volume.availableBytes)} free`),
+                h.span.class(styles.never).children(` of ${bytes(total)}`),
               ),
-          usage.scan.errors.length === 0
-            ? h.span
-            : h.span.class(styles.roles).children(usage.scan.errors.map(error => `${error.path}: ${error.reason}`).join(' · ')),
-        ),
+              h.span
+                .attr('data-disk-reclaimable-total', '')
+                .class(styles.meta)
+                .children(`${bytes(reclaimable)} reclaimable`),
+            ),
+            h.div
+              .attr('role', 'img')
+              .attr(
+                'aria-label',
+                `${bytes(threadBytes)} threads, ${bytes(storeBytes)} shared caches, ${bytes(otherBytes)} other, ${bytes(usage.volume.availableBytes)} free`,
+              )
+              .class(styles.track)
+              .children(
+                h.div
+                  .class(styles.bar)
+                  .children(
+                    h.div.class(styles.segThreads).attr('style', `width:${String(share(threadBytes))}%`),
+                    h.div.class(styles.segStores).attr('style', `width:${String(share(storeBytes))}%`),
+                    h.div.class(styles.segOther).attr('style', `width:${String(share(otherBytes))}%`),
+                  ),
+                h.div.class(styles.tick).attr('style', `left:${String(Math.max(0, 100 - share(usage.volume.floorBytes)))}%`),
+              ),
+            h.div.class(styles.legend).children(
+              ...[
+                { key: 'threads', label: 'Threads', value: threadBytes, swatch: styles.swatchThreads },
+                { key: 'stores', label: 'Shared caches', value: storeBytes, swatch: styles.swatchStores },
+                { key: 'other', label: 'Other', value: otherBytes, swatch: styles.swatchOther },
+                { key: 'free', label: 'Free', value: usage.volume.availableBytes, swatch: styles.swatchFree },
+              ].map(item =>
+                h.span
+                  .key(item.key)
+                  .class(styles.legendItem)
+                  .attr('data-disk-legend', item.key)
+                  .children(h.span.class(styles.swatch).class(item.swatch), `${item.label} `, h.span.class(styles.legendValue).children(bytes(item.value))),
+              ),
+            ),
+            h.div
+              .class(styles.facts)
+              .children(
+                h.span
+                  .class(underFloor ? styles.warning : styles.never)
+                  .children(underFloor ? `Under the ${bytes(usage.volume.floorBytes)} floor` : `Warns below ${bytes(usage.volume.floorBytes)}`),
+                h.span.children(`walked ${minutesAgo(usage.scan.at)}`),
+                usage.scan.uncertainty === null
+                  ? h.span
+                  : h.button
+                      .attr('type', 'button')
+                      .attr('data-disk-action', 'caveat')
+                      .attr('aria-expanded', String(model.caveatOpen))
+                      .class(styles.linkButton)
+                      .on('click', DiskMessage.ToggledCaveat())
+                      .children(usage.scan.accuracy),
+              ),
+            model.caveatOpen && usage.scan.uncertainty !== null ? h.span.class(styles.roles).children(usage.scan.uncertainty) : h.span,
+          ),
         model.error === '' ? h.span : h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
         model.notice === '' ? h.span : h.p.attr('data-disk-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
-        h.div.class(styles.head).children(
-          h.h2.class(panelClasses.sectionTitle).children(`Threads (${String(usage.threads.length)})`),
-          h.div.class(styles.facts).children(
-            h.span.class(styles.never).children('Sort by'),
-            ...sortOrders.map(order =>
-              Button(h, { props: { type: 'button' }, onPress: DiskMessage.ClickedSort({ sort: order }) })
-                .attr('data-disk-sort', order)
-                .attr('aria-pressed', String((model.sort === '' ? 'reclaimable' : model.sort) === order))
-                .class(model.sort === order ? buttonClasses.secondarySm : buttonClasses.ghost)
-                .children(sortLabels[order]),
-            ),
-          ),
-        ),
-        usage.threads.length === 0
+        cleanups === 0
           ? h.span
-          : h.div
-              .class(styles.legend)
-              .children(
-                h.span.class(styles.legendItem).attr('data-disk-legend', 'unique').children(h.span.class(styles.legendUnique), 'frees when it goes'),
-                h.span.class(styles.legendItem).attr('data-disk-legend', 'shared').children(h.span.class(styles.legendShared), 'stays shared'),
-              ),
+          : h.div.children(
+              h.h2.class(panelClasses.sectionTitle).children('Clean up'),
+              h.ul
+                .attr('data-disk-cleanups', '')
+                .class(panelClasses.list)
+                .children(
+                  usage.gone.length === 0
+                    ? []
+                    : h.li
+                        .key('gone')
+                        .attr('data-disk-cleanup', 'gone')
+                        .class(panelClasses.row)
+                        .children(
+                          h.div
+                            .class(panelClasses.rowMain)
+                            .children(
+                              h.span.class(panelClasses.rowTitle).children(staleWords(usage.gone.length)),
+                              h.span.class(panelClasses.rowMeta).children(usage.gone.map(row => row.title).join(' · ')),
+                            ),
+                          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedForget() })
+                            .attr('data-disk-action', 'forget')
+                            .class(buttonClasses.secondarySm)
+                            .children('Forget…'),
+                        ),
+                  usage.scan.errors.length === 0
+                    ? []
+                    : h.li
+                        .key('errors')
+                        .attr('data-disk-cleanup', 'errors')
+                        .class(panelClasses.row)
+                        .class(panelClasses.rowStack)
+                        .children(
+                          h.div.class(styles.head).children(
+                            h.span
+                              .class(panelClasses.rowTitle)
+                              .children(`${String(usage.scan.errors.length)} ${usage.scan.errors.length === 1 ? 'folder' : 'folders'} not read`),
+                            h.button
+                              .attr('type', 'button')
+                              .attr('data-disk-action', 'errors')
+                              .attr('aria-expanded', String(model.showErrors))
+                              .class(styles.linkButton)
+                              .on('click', DiskMessage.ToggledErrors())
+                              .children(model.showErrors ? 'Hide' : 'Show'),
+                          ),
+                          model.showErrors
+                            ? h.ul
+                                .class(styles.errorList)
+                                .children(...usage.scan.errors.map(error => h.li.key(error.path).children(`${error.path}: ${error.reason}`)))
+                            : h.span,
+                        ),
+                ),
+            ),
+        h.div.class(styles.sectionHead).children(
+          h.h2.class(panelClasses.sectionTitle).children(`Threads (${String(measured.length)})`),
+          PanelParts.segmented(h, {
+            label: 'Sort threads by',
+            value: isSortOrder(model.sort) ? model.sort : 'reclaimable',
+            options: sortOrders.map(order => ({ value: order, label: sortLabels[order] })),
+            onPick: sort => DiskMessage.ClickedSort({ sort }),
+            marker: 'data-disk-sort',
+          }),
+        ),
         usage.threads.length === 0
           ? h.p
               .attr('data-disk-empty', '')
@@ -591,9 +777,23 @@ export const DiskNoDeps = DiskDef.make({
               .attr('data-disk-threads', '')
               .class(panelClasses.list)
               .children(
-                ...sortedThreads(usage.threads, model.sort)
+                ...sortedThreads(listed, model.sort)
                   .toSorted((left, right) => (left.path === model.focusPath ? -1 : right.path === model.focusPath ? 1 : 0))
-                  .map(thread => threadRow(h, model, thread, Math.max(...usage.threads.map(row => row.sizeBytes), 1))),
+                  .map(thread => threadRow(h, model, thread, maxTotal)),
+                empty.length === 0
+                  ? []
+                  : h.li
+                      .key('(empty)')
+                      .class(styles.row)
+                      .children(
+                        h.button
+                          .attr('type', 'button')
+                          .attr('data-disk-action', 'empty')
+                          .attr('aria-expanded', String(model.showEmpty))
+                          .class(styles.linkButton)
+                          .on('click', DiskMessage.ToggledEmpty())
+                          .children(model.showEmpty ? `Hide ${emptyWords(empty.length)}` : `${emptyWords(empty.length)} not shown`),
+                      ),
               ),
         h.h2.class(panelClasses.sectionTitle).children('Shared stores'),
         usage.stores.length === 0
@@ -666,7 +866,9 @@ export const DiskNoDeps = DiskDef.make({
 export const DiskEvents = IslandEvents
 
 export const Disk = DiskNoDeps.pipe(
-  Component.provide([LoadUsage.layer, Scan.layer, Preview.layer, Reclaim.layer, AskReclaim.layer.pipe(Layer.provide(PageDialog.layer))], { local: true }),
+  Component.provide([LoadUsage.layer, Scan.layer, Preview.layer, Reclaim.layer, ForgetGone.layer, AskReclaim.layer.pipe(Layer.provide(PageDialog.layer))], {
+    local: true,
+  }),
 )
 
 export default { component: Disk, events: DiskEvents } satisfies IslandModule

@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { diskUsage, type DiskUsage } from '../src/contracts.ts'
-import { DiskMessage, DiskNoDeps, diskUrl, LoadUsage } from '../src/ui/panel.ts'
+import { AskReclaim, DiskMessage, DiskNoDeps, diskUrl, ForgetGone, LoadUsage } from '../src/ui/panel.ts'
 
 /**
  * The Storage panel on Effect UI: two instances keep their own sort and their own expanded row (writing plugins rule 7),
@@ -49,6 +49,7 @@ const usageFixture = (): DiskUsage =>
       },
     ],
     unattributed: [],
+    gone: [],
     scan: {
       state: 'done',
       mode: 'cached',
@@ -114,6 +115,56 @@ describe('Storage on Effect UI', () => {
       const failed = yield* HtmlScene.make(DiskNoDeps, {})
       failed.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Failed({ message: 'the free space of this machine could not be read' }))
       failed.expect(Locator.attr('data-disk-error')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: the summary leads with free space, what the disk holds and what reclaiming frees', () =>
+    Effect.gen(function* () {
+      const scene = yield* fresh()
+      scene.expect(Locator.inside(Locator.attr('data-disk-summary'), Locator.text('40.0 GB free'))).toHaveCount(1)
+      scene.expect(Locator.attr('data-disk-legend')).toHaveCount(4)
+      scene.expect(Locator.attr('data-disk-reclaimable-total')).toHaveCount(1)
+      scene.expect(Locator.text('21.0 GB reclaimable')).toHaveCount(1)
+      scene.expect(Locator.attr('data-disk-cleanups')).toHaveCount(0)
+    }),
+  )
+
+  it.effect('scene: stale records fold into one row that forgets them all after a confirm', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      const gone = [
+        { thread: 'g1', title: 'Old spike', path: '/workspaces/g1' },
+        { thread: 'g2', title: 'Older spike', path: '/workspaces/g2' },
+      ]
+      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
+      scene.expect(Locator.attr('data-disk-cleanup', 'gone')).toHaveCount(1)
+      scene.expect(Locator.inside(Locator.attr('data-disk-cleanup', 'gone'), Locator.text('2 stale records'))).toHaveCount(1)
+      scene.click(Locator.attr('data-disk-action', 'forget')).resolve(AskReclaim, DiskMessage.ConfirmedForget())
+      scene.resolve(ForgetGone, DiskMessage.Forgot({ forgotten: 2, refused: [] }))
+      scene.resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
+      scene.expect(Locator.attr('data-disk-cleanup', 'gone')).toHaveCount(0)
+      scene.expect(Locator.attr('data-disk-notice')).toHaveCount(1)
+      scene.expect(Locator.text('Forgot 2 stale records.')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: empty workspaces and unread folders stay folded until asked for', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      const usage = usageFixture()
+      const withEmpty = {
+        ...usage,
+        threads: [...usage.threads, thread('t4', 'Never ran', 0, 0), thread('t5', 'Never ran either', 0, 0)],
+        scan: { ...usage.scan, errors: [{ path: '/workspaces/locked', reason: 'permission denied' }] },
+      }
+      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: withEmpty, focus: '' }))
+      scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3)
+      scene.expect(Locator.text('2 empty workspaces not shown')).toHaveCount(1)
+      scene.click(Locator.attr('data-disk-action', 'empty'))
+      scene.expect(Locator.attr('data-disk-thread')).toHaveCount(5)
+      scene.expect(Locator.text('permission denied', { exact: false })).toHaveCount(0)
+      scene.click(Locator.attr('data-disk-action', 'errors'))
+      scene.expect(Locator.text('permission denied', { exact: false })).toHaveCount(1)
     }),
   )
 })
