@@ -404,3 +404,28 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
 
   return { run, handover: Ref.get(handover), watchSuccessor }
 })
+
+type LandingConsumer = Effect.Success<ReturnType<typeof makeLandingConsumer>>
+
+/**
+ * `landq.sh run`: a consumer, and after its handover the successor watch. A launch that left no live successor keeps
+ * this process consuming (a fresh lease on the code it runs) instead of leaving the queue with nobody to land it.
+ */
+export const runConsumer = Effect.fnUntraced(function* <E, R, L>(input: {
+  readonly make: Effect.Effect<LandingConsumer, E, R>
+  readonly launch: Effect.Effect<void, never, L>
+  readonly watchSeconds: number
+  readonly say: (text: string) => Effect.Effect<void>
+}) {
+  while (true) {
+    const consumer = yield* input.make
+    const holder = yield* consumer.run()
+    if (Option.isSome(holder)) return yield* input.say(`landq: consumer already running (${holder.value})`)
+    const moved = yield* consumer.handover
+    if (Option.isNone(moved)) return
+    yield* input.say(`landq: checkout moved to ${moved.value.to.slice(0, 12)}; starting a fresh consumer on it`)
+    yield* input.launch
+    if ((yield* consumer.watchSuccessor(input.watchSeconds)).alive) return
+    yield* input.say('landq: no live consumer took over; this one keeps consuming')
+  }
+})

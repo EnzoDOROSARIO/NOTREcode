@@ -4,7 +4,7 @@ import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtim
 import { ChildProcessSpawner } from 'effect/process'
 import { type CheckoutMove, launchConsumer, makeConsumerCheckout } from './landing-checkout.ts'
 import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
-import { makeLandingConsumer } from './landing-consumer.ts'
+import { makeLandingConsumer, runConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
 import { capture, makeLandingHostSteps, output } from './landing-host-steps.ts'
@@ -413,7 +413,7 @@ const program = Effect.gen(function* () {
   }
   if (command === 'run') {
     if (pid === '') return yield* new LedgerUsage({ message: 'usage: landq.sh run (the launcher passes --pid)', hint: usageHint })
-    const consumer = yield* makeLandingConsumer({
+    const make = makeLandingConsumer({
       directory: config.directory,
       ledger,
       landers: config.landers,
@@ -428,15 +428,12 @@ const program = Effect.gen(function* () {
       ports: steps.ports,
       selfUpdate: yield* selfUpdateOf(config),
     })
-    const holder = yield* consumer.run()
-    if (Option.isSome(holder)) yield* Console.log(`landq: consumer already running (${holder.value})`)
-    const moved = yield* consumer.handover
-    if (Option.isSome(moved)) {
-      yield* Console.log(`landq: checkout moved to ${moved.value.to.slice(0, 12)}; starting a fresh consumer on it`)
-      yield* startConsumer(config)
-      yield* consumer.watchSuccessor(config.limits.handoverWatch)
-    }
-    return
+    return yield* runConsumer({
+      make,
+      launch: startConsumer(config).pipe(Effect.ignore),
+      watchSeconds: config.limits.handoverWatch,
+      say: text => Console.log(text),
+    })
   }
 
   return yield* new LedgerUsage({ message: `landq: unknown command ${command}\n\n${usage}`, hint: usageHint })

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Array, Deferred, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import type { CheckoutMove } from '../src/landing-checkout.ts'
-import { type ConsumerPorts, makeLandingConsumer } from '../src/landing-consumer.ts'
+import { type ConsumerPorts, makeLandingConsumer, runConsumer } from '../src/landing-consumer.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 
 /**
@@ -508,6 +508,52 @@ describe('the landing consumer', () => {
         const h = yield* handedOver(() => Effect.succeed(true))
         assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.none(), alive: false })
         assert.deepStrictEqual(yield* h.logs, ['log WARNING consumer handover: no successor took the lease within +1 s; start one with bash landq.sh run'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+  })
+
+  describe('run with its handover', () => {
+    const handoverOnce = (t: Effect.Success<typeof fixture>, ownerAlive: ConsumerPorts['ownerAlive']) =>
+      Effect.gen(function* () {
+        const reads = yield* Ref.make(0)
+        const said = yield* Ref.make<ReadonlyArray<string>>([])
+        // The checkout is behind once: after the move it sits on main@origin, as the real one does.
+        const behind = Effect.map(
+          Ref.getAndUpdate(reads, n => n + 1),
+          n => (n === 0 ? Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) }) : Option.none()),
+        )
+        const make = t.consumer({ ownerAlive }, 2, true, Option.some({ behind, moveTo: () => Effect.succeed(Option.none()) }))
+        const run = (launch: Effect.Effect<void>) => runConsumer({ make, launch, watchSeconds: 1, say: text => Ref.update(said, list => [...list, text]) })
+
+        return { run, said }
+      })
+
+    it.live('keeps consuming when the launch left no live consumer, so the queue still lands', () =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.ledger.enqueue('a', 'me')
+        const h = yield* handoverOnce(t, () => Effect.succeed(false))
+        yield* h.run(Effect.void)
+        assert.strictEqual((yield* t.details('a')).at(-1), 'pushed abc')
+        assert.deepStrictEqual(yield* Ref.get(h.said), [
+          'landq: checkout moved to bbbbbbbbbbbb; starting a fresh consumer on it',
+          'landq: no live consumer took over; this one keeps consuming',
+        ])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('ends once a live successor holds the lease, leaving the queue to it', () =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.ledger.enqueue('a', 'me')
+        const h = yield* handoverOnce(t, owner => Effect.succeed(owner.startsWith('888 ')))
+        const successor = Effect.gen(function* () {
+          yield* t.fs.makeDirectory(t.path.join(t.directory, 'consumer.lock'))
+          yield* t.fs.writeFileString(t.path.join(t.directory, 'consumer.lock', 'owner'), '888 here 0 landq run\n')
+        }).pipe(Effect.orDie)
+        yield* h.run(successor)
+        assert.strictEqual((yield* t.details('a')).at(-1)?.split(' ')[0], 'queued')
+        assert.deepStrictEqual(yield* Ref.get(h.said), ['landq: checkout moved to bbbbbbbbbbbb; starting a fresh consumer on it'])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     )
   })
