@@ -81,9 +81,7 @@ describe('web: picked @ references are chips', () => {
                 )
                 // No version control pane: on a phone the dock's view can take the one pane while the person types.
                 yield* notreCli(home, ['plugins', 'disable', 'workspace'])
-                const other = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(
-                  yield* notreCli(home, ['threads', 'new', otherTitle, '--json']),
-                )
+                const other = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(yield* notreCli(home, ['threads', 'new', otherTitle, '--json']))
                 // The person's own thread in that project, opened by its address: a phone's New thread page turning into the thread's
                 // tab is the shell's, not what this proves.
                 const mine = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(
