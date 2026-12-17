@@ -265,7 +265,9 @@ export const runRemoteExternalProcess = <E>(
         workerId: request.workerId,
         binary: request.binary,
         args,
-        env: request.environment,
+        // The protocol's own defaults first (a CLI's behaviour switches), then the account profile and turn scope over
+        // them, as a local spawn merges them; a null value clears the protocol default just as it clears an inherited one.
+        env: { ...request.protocol.environment, ...request.environment },
         workspace: request.workspace,
         // The worker kills the CLI's process group at this limit and ends the stream with `Exited { timedOut: true }`.
         timeoutMs: request.timeoutMs,

@@ -20,7 +20,7 @@ import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notre
 import { type ExternalAgentDefinition, ExternalAgentDefinition as ExternalAgentDefinitionSchema } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { ExternalReasoningEffort, ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
-import { cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
+import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
@@ -238,7 +238,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           known: registry.known(),
           hint: `Set this runtime's protocol to one of the loaded ids (${registry.known().join(', ')}), or pass the protocol that speaks this CLI.`,
         })
-      const protocol = resolved.value
+      const protocol = ClaudeCliPolicy.apply(resolved.value, definition)
       const ownCli: ExternalCli = { binary: definition.binary ?? protocol.binary, args: definition.args ?? [] }
       /**
        * The CLI this runtime runs, read at each use so a changed setting applies without a restart: its own `binary` when

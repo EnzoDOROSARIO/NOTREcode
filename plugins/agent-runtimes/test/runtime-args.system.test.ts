@@ -168,6 +168,10 @@ describe.concurrent('a runtime passes its own args to the CLI', () => {
             assert.deepStrictEqual(argv.slice(at, at + 2), ['--add-dir', other])
             // The thread's own workspace is the CLI's working directory already, so it is never named again.
             assert.notInclude(argv, dirs.workspace)
+            // The runtime applies Claude Code's default token diet to the protocol it resolved.
+            const disallowed = argv.indexOf('--disallowedTools')
+            assert.isAbove(disallowed, -1, `the CLI started without its disallowed tools: ${argv.join(' ')}`)
+            assert.strictEqual(argv[disallowed + 1], 'Agent,Task,ScheduleWakeup,CronCreate,CronDelete,CronList,ReportFindings')
           }),
         )
       }),

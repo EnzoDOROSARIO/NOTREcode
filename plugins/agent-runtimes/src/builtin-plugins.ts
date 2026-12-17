@@ -35,7 +35,16 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   const idleLimit = config.claudeIdleMs === undefined ? {} : { claudeIdleMs: config.claudeIdleMs }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
   const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
-  const claudeOptions = { ...turnOptions, claudeSessions: config.claudeSessions, ...idleLimit, ...pinLimit, ...warmCap }
+  const claudeOptions = {
+    ...turnOptions,
+    claudeSessions: config.claudeSessions,
+    claudeBuiltinSubagents: config.claudeBuiltinSubagents,
+    claudePruneTools: config.claudePruneTools,
+    claudeNonessentialTraffic: config.claudeNonessentialTraffic,
+    ...idleLimit,
+    ...pinLimit,
+    ...warmCap,
+  }
   // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
   const auth = config.auth
   // The model a CLI runs when nothing names one (`agent-runtimes.models`); a CLI with none keeps its own default.

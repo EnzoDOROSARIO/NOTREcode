@@ -23,7 +23,22 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   claudeSessions: Schema.Boolean.annotate({
     description:
-      'Answer each thread’s Claude Code turns on one warm CLI kept between turns instead of starting one per turn (faster follow-ups, background agents outlive the turn). Experimental: off until mid-turn steering is proven. Default false.',
+      'Answer each thread’s Claude Code turns on one warm CLI kept between turns instead of starting one per turn (faster follow-ups, background agents outlive the turn; the user’s own Claude settings, including its 1 h prompt cache, stay in effect). Set false to start one CLI per turn. Default true.',
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  claudeBuiltinSubagents: Schema.Boolean.annotate({
+    description:
+      "Let Claude Code's built-in Agent/Task subagents run inside a claude-code turn. Off by default: they use a 5-minute prompt cache, so an idle gap rewrites a 300–500k-token prompt, while delegation through notrecode's agent.delegate runs a child thread and reports cache use per step. Set true to keep Claude Code's subagents. Default false.",
+    default: false,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  claudePruneTools: Schema.Boolean.annotate({
+    description:
+      "Remove Claude Code's tools that cannot work in a headless notrecode turn (ScheduleWakeup, CronCreate, CronDelete, CronList, ReportFindings), about 1,900 prompt tokens saved per request. Set false to keep them. Default true.",
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  claudeNonessentialTraffic: Schema.Boolean.annotate({
+    description:
+      'Let Claude Code send nonessential network traffic (auto-update checks, telemetry, error reporting). Off by default: the CLI starts with CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. Set true to restore the CLI’s own traffic. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({

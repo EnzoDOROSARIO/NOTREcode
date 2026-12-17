@@ -715,6 +715,41 @@ export const claudeCodeProtocol: ExternalProtocol = {
   withoutGlobalInstructions: () => ({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),
 }
 
+/** Claude Code's own subagent tools (`Agent`, and `Task` on older CLIs): each runs inside Claude Code with a 5-minute prompt cache. */
+const claudeSubagentToolNames = ['Agent', 'Task'] as const
+
+/** Claude Code's tools that cannot work in a headless notrecode turn, where the CLI ends with the turn. */
+const claudeUnusedTools = ['ScheduleWakeup', 'CronCreate', 'CronDelete', 'CronList', 'ReportFindings'] as const
+
+interface ClaudeCliPolicyOptions {
+  readonly claudeBuiltinSubagents?: boolean
+  readonly claudePruneTools?: boolean
+  readonly claudeNonessentialTraffic?: boolean
+}
+
+/**
+ * Claude Code's token diet, applied to the runtime's resolved protocol: built-in Agent/Task subagents off by default (their
+ * 5-minute cache rewrites a 300–500k-token prompt after an idle gap; delegation goes through notrecode's agent.delegate),
+ * the CLI tools that cannot work in a headless turn removed (~1,900 prompt tokens per request), and the CLI's own
+ * nonessential network traffic off. Each has an opt-out on the runtime options; any other protocol is returned as is.
+ */
+export class ClaudeCliPolicy {
+  static apply(protocol: ExternalProtocol, options: ClaudeCliPolicyOptions): ExternalProtocol {
+    if (protocol.id !== claudeCodeProtocolId) return protocol
+    const disallowed = [
+      ...(options.claudeBuiltinSubagents === true ? [] : claudeSubagentToolNames),
+      ...(options.claudePruneTools === false ? [] : claudeUnusedTools),
+    ]
+    return {
+      ...protocol,
+      args: input => [...protocol.args(input), ...(disallowed.length === 0 ? [] : ['--disallowedTools', disallowed.join(',')])],
+      ...(options.claudeNonessentialTraffic === true
+        ? {}
+        : { environment: { ...protocol.environment, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' } }),
+    }
+  }
+}
+
 /**
  * The sandbox flags a `codex exec` turn runs under. Codex asks to escalate a write its sandbox refuses, and a headless
  * turn cannot answer that ask (`approval request failed`, owner r119): so only the mode that asks for nothing gets a

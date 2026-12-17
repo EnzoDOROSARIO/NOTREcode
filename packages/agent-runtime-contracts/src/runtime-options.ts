@@ -37,9 +37,25 @@ export const ExternalRuntimeOptions = Schema.Struct({
   keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /**
    * Claude Code only: answer a thread's turns on one warm `claude -p --input-format stream-json` under its keeper instead
-   * of a CLI per turn. Off by default until mid-turn steering and the session delivery checks pass.
+   * of a CLI per turn. Absent leaves a CLI per turn for a runtime built directly; the built-in agent-runtimes entry
+   * defaults it to true. False runs a CLI per turn.
    */
   claudeSessions: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Claude Code only: let the CLI's own Agent/Task subagents run inside a turn. Off by default because those subagents
+   * use a 5-minute prompt cache; delegation goes through notrecode's agent.delegate instead.
+   */
+  claudeBuiltinSubagents: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Claude Code only: disable the CLI's tools that cannot work in a headless turn (ScheduleWakeup, CronCreate, CronDelete,
+   * CronList, ReportFindings), about 1,900 prompt tokens saved per request. Default true.
+   */
+  claudePruneTools: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Claude Code only: let the CLI send nonessential network traffic (auto-update checks, telemetry, error reporting).
+   * Off by default (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1).
+   */
+  claudeNonessentialTraffic: Schema.optionalKey(Schema.Boolean),
   /** How long a warm session stays with nobody using it before it stops. Default 10 min. */
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a background task keeps an idle warm session alive at most. Default 4 h. */

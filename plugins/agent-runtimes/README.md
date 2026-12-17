@@ -179,11 +179,31 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    directories the turn handed it (pictures, an instructions scope). The CLI ledger never records a keeper's CLI, so
    the next boot re-attaches to it rather than stopping it.
 
-### Warm Claude Code sessions (`agent-runtimes.claudeSessions`, off by default)
+### Claude Code's tools and token diet
 
-With the setting on, a thread's Claude Code turns are answered by one warm `claude -p --input-format stream-json` kept
-under its own keeper between turns (`src/claude-session.ts`, plans/work/claude-runtime.md D1), instead of one CLI per
-turn. Its keeper is named by the thread, the account and the CLI's arguments (a resumed session aside): another
+A notrecode-driven `claude-code` turn runs Claude Code's own tools, with three defaults that keep its prompt cache stable
+and small:
+
+- **Its built-in `Agent`/`Task` subagents are off** (`--disallowedTools Agent,Task`). Those subagents run inside Claude
+  Code on a 5-minute prompt cache and carried 81 % of native Claude tokens: an idle gap of 5 minutes or more rewrites
+  their 300–500k-token prompt. Delegation goes through notrecode's `agent.delegate` MCP tool instead (served by the MCP
+  gateway, on by default), which starts a child thread on the native executor and reports cache use per step. Opt in to
+  Claude Code's subagents with `notre config set agent-runtimes.claudeBuiltinSubagents true`.
+- **Tools that cannot work in a headless turn are removed** (`ScheduleWakeup`, `CronCreate`, `CronDelete`, `CronList`,
+  `ReportFindings`): their wakeups and schedules live in a CLI process that ends with the turn, and findings need a host
+  that draws them. They cost about 1,900 prompt tokens on every request. Keep them with
+  `notre config set agent-runtimes.claudePruneTools false`.
+- **Nonessential traffic is off**: the CLI starts with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and
+  `DISABLE_AUTOUPDATER=1` (no update checks, telemetry or error reporting). Restore the CLI's own behaviour with
+  `notre config set agent-runtimes.claudeNonessentialTraffic true`.
+
+The user's own Claude settings stay in effect, so a main session keeps its 1 h prompt-cache retention.
+
+### Warm Claude Code sessions (`agent-runtimes.claudeSessions`, on by default)
+
+Warm sessions answer a thread's Claude Code turns on one `claude -p --input-format stream-json` kept under its own
+keeper between turns, instead of starting one CLI per turn; set `agent-runtimes.claudeSessions false` for a CLI per turn.
+Its keeper is named by the thread, the account and the CLI's arguments (a resumed session aside): another
 signature is another generation. A turn writes each pending message as its own stream-json line named by the message
 id, and settles at the `result` whose `user_message_uuids` lists them all. The keeper stops the session once nobody
 used it for `claudeIdleMs` (default 10 min), never while a background task runs unless that lasts past

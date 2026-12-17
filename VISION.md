@@ -55,6 +55,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 37. ◐ The product is called NOTREcode ("notre", our) everywhere a person reads its name: the README, the docs, the web UI, the CLI help and its version line. missing: the command, the environment variables, the home folder, the package names, the repository and the plugin panels still say notrecode until a deep rename moves them in safe steps, with the live home migrated after a backup.
 
 38. ○ Plugins compose from the active profile: a boot reads the plugin list the profile names, from a cached index, and loads only those; every plugin lives in its own folder with one anatomy (its entry, operations, settings, views, tests and evidence together); the apps and the runtime hold no plugin code and name no plugin. missing: all of it; the runtime still writes most plugin entries, the apps import plugins directly and list every plugin in generated tables.
+39. ✓ Claude Code turns keep their prompt cache stable and cheap: built-in Task/Agent subagents are off by default so delegation goes through `agent.delegate`, tools that cannot work in a headless turn are stripped and nonessential CLI traffic is off (each with an opt-out), and warm sessions are on by default with a 10-minute idle while the user's own 1-hour cache retention stays in effect. missing: none.
 
 ## 2. Operations and configuration
 

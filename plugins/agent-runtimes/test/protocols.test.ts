@@ -8,7 +8,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, McpGatewayServers, withProtocols } from '../src/index.ts'
-import { cliModel } from '../src/protocols.ts'
+import { ClaudeCliPolicy, cliModel } from '../src/protocols.ts'
 import { scratch, session, spawns } from './harness.ts'
 
 const eventsOf = (protocol: typeof claudeCodeProtocol, line: typeof Schema.Json.Type) => {
@@ -530,6 +530,39 @@ describe('claude code arguments', () => {
     }
     assert.strictEqual(modeOf(true), 'bypassPermissions')
     assert.strictEqual(modeOf(false), 'dontAsk')
+  })
+})
+
+describe('Claude Code’s token diet', () => {
+  const input = { prompt: 'hi', sessionId: null, fullAccess: false }
+  const disallowedOf = (options?: Parameters<typeof ClaudeCliPolicy.apply>[1]) => {
+    const args = ClaudeCliPolicy.apply(claudeCodeProtocol, options ?? {}).args(input)
+    const at = args.indexOf('--disallowedTools')
+    return at < 0 ? null : args[at + 1]
+  }
+
+  it('disables built-in subagents and tools that cannot work in a headless turn by default', () => {
+    assert.strictEqual(disallowedOf(), 'Agent,Task,ScheduleWakeup,CronCreate,CronDelete,CronList,ReportFindings')
+  })
+
+  it('keeps each set behind its opt-out: built-in subagents on, or unused tools kept', () => {
+    assert.strictEqual(disallowedOf({ claudeBuiltinSubagents: true }), 'ScheduleWakeup,CronCreate,CronDelete,CronList,ReportFindings')
+    assert.strictEqual(disallowedOf({ claudePruneTools: false }), 'Agent,Task')
+    assert.isNull(disallowedOf({ claudeBuiltinSubagents: true, claudePruneTools: false }))
+  })
+
+  it('turns nonessential traffic off by default and leaves it to the CLI when asked', () => {
+    const diet = ClaudeCliPolicy.apply(claudeCodeProtocol, {})
+    assert.deepStrictEqual(diet.environment, {
+      ...claudeCodeProtocol.environment,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      DISABLE_AUTOUPDATER: '1',
+    })
+    assert.deepStrictEqual(ClaudeCliPolicy.apply(claudeCodeProtocol, { claudeNonessentialTraffic: true }).environment, claudeCodeProtocol.environment)
+  })
+
+  it('leaves another CLI protocol untouched', () => {
+    assert.strictEqual(ClaudeCliPolicy.apply(codexProtocol, {}), codexProtocol)
   })
 })
 
