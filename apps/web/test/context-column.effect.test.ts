@@ -388,6 +388,56 @@ it.effect("draws a row's own actions beside it, running the page command on that
   }),
 )
 
+// Owner 2026-12-17: a long prompt wrapped beside "Run now" and "Cancel"; an action with an icon is that icon, named by its tip.
+it.effect("draws a row action that has an icon as the icon alone, its title its name and tip", () =>
+  Effect.gen(function* () {
+    const action = { primary: false, places: true, quiet: false } as const
+    const automations = card('triggers.automations', {
+      title: 'Automations',
+      rows: [
+        {
+          label: 'Check whether the land queue drained and post the failing test names',
+          detail: 'in 43m',
+          value: null,
+          state: null,
+          since: null,
+          new: false,
+          divider: null,
+          avatar: null,
+          open: null,
+          links: [],
+          actions: [
+            { ...action, id: 'run', title: 'Run now', icon: 'play', command: 'page.triggers.run', input: { triggerId: 'w1' } },
+            { ...action, id: 'cancel', title: 'Cancel', icon: 'close', command: 'page.triggers.cancel', input: { triggerId: 'w1' } },
+          ],
+        },
+      ],
+    })
+    const scene = yield* loaded([automations])
+    scene.expect(Locator.attr('data-context-row-action', 'run')).toHaveText('')
+    scene.expect(Locator.attr('data-context-row-action', 'run')).toHaveAttribute('aria-label', 'Run now')
+    scene.expect(Locator.attr('data-context-row-action', 'cancel')).toHaveAttribute('data-tip', 'Cancel')
+    scene.click(Locator.attr('data-context-row-action', 'cancel')).emitted(ContextColumnEvents.Ran({ command: 'triggers.cancel', input: { triggerId: 'w1' } }))
+  }),
+)
+
+// Owner 2026-12-17: "Open in editor" sat alone under the Where card's rows; it is the folder's own verb.
+it.effect('draws an action that names a fact on that fact’s row, and leaves the footer out when nothing else is in it', () =>
+  Effect.gen(function* () {
+    const where = card('host-open.where', {
+      title: 'Where',
+      facts: [{ label: 'Folder', value: 'ctx own workspace', icon: 'folder', tip: '/w/ctx', copy: '/w/ctx', open: null }],
+      actions: [
+        { id: 'open', title: 'Open in editor', icon: null, command: 'page.hostopen.open', input: {}, primary: false, places: true, quiet: false, beside: 'Folder' },
+      ],
+    })
+    const scene = yield* loaded([where])
+    scene.expect(Locator.inside(Locator.attr('data-context-fact', 'Folder'), Locator.attr('data-context-action', 'open'))).toHaveAttribute('aria-label', 'Open in editor')
+    scene.expect(Locator.attr('data-context-action')).toHaveCount(1)
+    scene.click(Locator.attr('data-context-action', 'open')).emitted(ContextColumnEvents.Ran({ command: 'hostopen.open', input: {} }))
+  }),
+)
+
 it.effect('a row with an avatar has one leading marker and says who and when under its words, as the panel does', () =>
   Effect.gen(function* () {
     const row = { detail: null, since: null, new: false, divider: null, open: null, links: [] }

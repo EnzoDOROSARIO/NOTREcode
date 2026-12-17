@@ -24,6 +24,7 @@ import { isNotExposed } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
+import { stackIcons } from '@notrecode/web-plugin/stack-card'
 
 /**
  * The thread's context column (owner round 39): t3code's and Claude's right-side cards beside the conversation. Every card
@@ -444,8 +445,27 @@ const styles = {
     touch: { opacity: 1 },
     phone: { width: '44px', height: '44px', opacity: 1 },
   }),
+  factActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25 }),
+  factAction: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    phone: { width: '44px', height: '44px' },
+  }),
   rule: css.class({ height: '1px', marginBlock: 0.5, marginInline: 1, backgroundColor: 'border' }),
   rows: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
+  // One rhythm with the facts and the Subagents rows: 28 px a line, the words in the page's small size, the detail under
+  // them a step smaller (Linear's issue sidebar, Zed's agent panel).
   row: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -453,11 +473,12 @@ const styles = {
     width: '100%',
     minHeight: '28px',
     paddingInline: 1,
+    paddingBlock: 0.5,
     border: 'none',
     borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg',
-    fontSize: 'xs',
+    fontSize: 'sm',
     textAlign: 'left',
     '&:is(button)': { cursor: 'pointer', _hover: { backgroundColor: 'bg-hover' } },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
@@ -480,6 +501,7 @@ const styles = {
   // The answer under a quote rule: a quiet 1 px hairline and 8 px to the words.
   rowDetail: css.class({
     color: 'fg-subtle',
+    fontSize: 'xs',
     // The rows' own type scale: the answer differs by ink and its rule, not by size, so the card keeps one rhythm.
     '[data-state="done"] &': {
       color: 'fg',
@@ -524,7 +546,7 @@ const styles = {
     phone: { minHeight: '44px', minWidth: '44px', marginTop: '-1.5', marginBottom: '-1.5' },
   }),
   // A narrow right column (`40m`, `2d`): the words keep the width and show whole in their tip when cut.
-  rowValue: css.class({ flex: 'none', minWidth: '24px', textAlign: 'right', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  rowValue: css.class({ flex: 'none', minWidth: '24px', textAlign: 'right', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   // A row's own actions (Run now, Cancel), quiet buttons beside its words; under the row when it itself opens a view.
   rowActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none' }),
   rowActionsUnder: css.class({ alignItems: 'center', gap: 0.5, marginTop: 0.25 }),
@@ -545,9 +567,11 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
   }),
+  /** A row action with an icon is the icon alone (Raycast's accessories): its name is its label and its tip. */
+  rowActionIcon: css.class({ justifyContent: 'center', width: '24px', paddingInline: 0, phone: { width: '44px' } }),
   rowValueInline: css.class({ fontVariantNumeric: 'tabular-nums' }),
   /** Who and when under a row's words ("coder · 40m"), as the panel's meta line: the name in ink, the rest quiet. */
-  rowMeta: css.class({ display: 'flex', alignItems: 'baseline', minWidth: 0, color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  rowMeta: css.class({ display: 'flex', alignItems: 'baseline', minWidth: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   rowMetaName: css.class({ color: 'fg', fontWeight: 'medium' }),
   // The transcript's decision row in the panel: the question muted, "✓ You answered · now", then the answer.
   decisionRow: css.class({ alignItems: 'flex-start', paddingBlock: 0.5 }),
@@ -881,13 +905,18 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
   const actionButtons = () =>
     rowActions.map(action => {
       const icon = iconOf(action.icon)
-      return h.button
+      const button = h.button
         .attr('type', 'button')
-        .class(classes(styles.rowAction, phoneTargets))
+        .class(classes(styles.rowAction, icon !== undefined && styles.rowActionIcon, phoneTargets))
         .attr('data-context-row-action', action.id)
         .attr('data-quiet', action.quiet ? '' : undefined)
         .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
-        .children(...(icon === undefined ? [] : [h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true')]), action.title)
+      return icon === undefined
+        ? button.children(action.title)
+        : button
+            .attr('aria-label', action.title)
+            .attr('data-tip', action.title)
+            .children(h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'))
     })
   const decisionChildren = () => [
     h.span
@@ -1088,8 +1117,9 @@ const cardView = (
     )
 }
 
-/** One property row: its label, its value (a press when it opens a view, the whole value on hover) and its copy. */
-const factView = (h: H, fact: Cards[number]['facts'][number], copied: string) => {
+/** One property row: its label, its value (a press when it opens a view, the whole value on hover), its copy and its own actions. */
+const factView = (h: H, fact: Cards[number]['facts'][number], options: { readonly copied: string; readonly actions: Cards[number]['actions'] }) => {
+  const copied = options.copied
   const icon = iconOf(fact.icon)
   const value = [icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), h.span.class(truncate).children(fact.value)]
   const tip = fact.tip ?? fact.value
@@ -1115,9 +1145,9 @@ const factView = (h: H, fact: Cards[number]['facts'][number], copied: string) =>
               .attr('data-tip-when', fact.tip === null ? 'cut' : undefined),
             { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: openFact.command, input: openFact.input, intent }) },
           ).children(...value),
-      fact.copy === null
-        ? h.span
-        : h.button
+      h.span.class(styles.factActions).children(
+        fact.copy !== null &&
+          h.button
             .attr('type', 'button')
             .class(styles.copy)
             .attr('data-context-copy', fact.label)
@@ -1125,6 +1155,19 @@ const factView = (h: H, fact: Cards[number]['facts'][number], copied: string) =>
             .attr('data-tip', copied === fact.label ? 'Copied' : 'Copy path')
             .on('click', ContextColumnMessage.PressedCopy({ label: fact.label, text: fact.copy }))
             .children(h.span.class(classes(styles.icon, copied === fact.label ? iconMasks.check : iconMasks.copy)).attr('aria-hidden', 'true')),
+        // The fact's own verbs (Open in editor on the folder), beside its copy: no footer button that belongs to nothing.
+        ...options.actions.map(action =>
+          Link.on(
+            h.button
+              .attr('type', 'button')
+              .class(classes(styles.factAction, phoneTargets))
+              .attr('data-context-action', action.id)
+              .attr('aria-label', action.title)
+              .attr('data-tip', action.title),
+            { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: action.command, input: action.input, intent }) },
+          ).children(h.span.class(classes(styles.icon, iconOf(action.icon) ?? stackIcons.external)).attr('aria-hidden', 'true')),
+        ),
+      ),
     )
 }
 
@@ -1233,6 +1276,10 @@ const actionView = (
   return h.span.class(styles.actionGroup).children(button, segment, menu)
 }
 
+/** A card's footer: its actions but those drawn on the row of the fact they name (`beside`). */
+const footerActions = (card: Cards[number]) =>
+  card.actions.filter(action => action.beside === undefined || !card.facts.some(fact => fact.label === action.beside))
+
 const bodyView = (
   h: H,
   card: Cards[number],
@@ -1247,6 +1294,8 @@ const bodyView = (
   },
 ) => {
   const shown = card.rows.slice(0, rowsShown)
+  const besideOf = (label: string) => card.actions.filter(action => action.beside === label)
+  const footer = footerActions(card)
   // A card whose body a plugin contributes (`context.card:<card>`) draws that body in place of its facts and rows.
   const contributed = slotItems(h, {
     slot: `context.card:${card.id}`,
@@ -1270,7 +1319,7 @@ const bodyView = (
               .children(...contributed),
           ]
         : [
-            ...card.facts.map(fact => factView(h, fact, options.copied)),
+            ...card.facts.map(fact => factView(h, fact, { copied: options.copied, actions: besideOf(fact.label) })),
             card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
             shown.length !== 0 &&
               h.ul
@@ -1280,11 +1329,11 @@ const bodyView = (
             card.rows.length > rowsShown && h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`),
           ]),
       // A card whose actions the phone sheet pins in its footer does not draw them a second time.
-      !(card.actions.length === 0 || options.pinned === card.id) &&
+      !(footer.length === 0 || options.pinned === card.id) &&
         h.div
           .class(styles.actions)
-          .attr('data-quiet', card.actions.every(action => action.quiet) ? '' : undefined)
-          .children(...card.actions.map(action => actionView(h, card, action, { scope: options.id, placing: options.placing, phone: options.phone }))),
+          .attr('data-quiet', footer.every(action => action.quiet) ? '' : undefined)
+          .children(...footer.map(action => actionView(h, card, action, { scope: options.id, placing: options.placing, phone: options.phone }))),
     )
 }
 
@@ -1630,12 +1679,12 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                   }),
                 ),
               // The first card's actions (what the strip named) sit in the sheet's footer: never cut by the first stop.
-              !(pinned === undefined || pinned.actions.length === 0) &&
+              !(pinned === undefined || footerActions(pinned).length === 0) &&
                 h.div
                   .class(styles.sheetFooter)
                   .attr('data-part', 'context-sheet-footer')
                   .children(
-                    ...pinned.actions.map(action =>
+                    ...footerActions(pinned).map(action =>
                       actionView(h, pinned, action, { scope: `context-sheet-${props.panel}-footer`, placing: model.placing, phone: true }),
                     ),
                   ),
