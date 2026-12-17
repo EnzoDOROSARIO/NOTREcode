@@ -1471,23 +1471,33 @@ const makeEngine = (options: {
       })
     })
 
-  const watch = (input: { readonly runId?: string; readonly after?: number; readonly fromNow?: boolean }) =>
+  const watch = (input: { readonly runId?: string; readonly threadId?: string; readonly after?: number; readonly fromNow?: boolean }) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before the first read, so an event committed in between still wakes the watcher.
         const subscription = yield* PubSub.subscribe(wake)
+        const limit = 256
+        // A thread's watch reads up to the journal's head, so the events of other threads move its cursor too.
+        const read = (after: number) =>
+          input.threadId === undefined || input.runId !== undefined
+            ? Effect.map(journal.events({ runId: input.runId, after, limit }), rows => ({ rows, next: rows.at(-1)?.seq ?? after }))
+            : Effect.gen(function* () {
+                const upto = yield* journal.latestSeq
+                const rows = yield* journal.threadEvents({ threadId: input.threadId ?? '', after, upto, limit })
+
+                return { rows, next: rows.length === limit ? (rows.at(-1)?.seq ?? upto) : upto }
+              })
         const page = (after: number) =>
           Effect.gen(function* () {
-            const rows = yield* journal.events({ runId: input.runId, after, limit: 256 })
-            const last = rows.at(-1)
-            if (last !== undefined) {
+            const { rows, next } = yield* read(after)
+            if (rows.length > 0) {
               const events = rows.map(row => ({ cursor: row.seq, runId: row.run_id, at: row.at, event: row.body }))
-              return [events, Option.some(last.seq)] as const
+              return [events, Option.some(next)] as const
             }
             // Writes from this process wake at once; writes from other processes are picked up by the poll.
             yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
 
-            return [[], Option.some(after)] as const
+            return [[], Option.some(next)] as const
           })
         const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
 

@@ -550,6 +550,39 @@ describe.concurrent('runs operations', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('a thread watch carries its runs and the runs they started, never another thread’s', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            const start = (runId: string, threadId: string, parentRunId?: string) =>
+              session.kernel.invoke(runsStart, {
+                kind: 'fixture.lines',
+                input: { path: file, lines: [runId] },
+                runId,
+                threadId,
+                ...(parentRunId === undefined ? {} : { parentRunId }),
+              })
+            yield* start('run-mine', 'thread-mine')
+            yield* start('run-other', 'thread-other')
+            yield* start('run-subagent', 'thread-subagent', 'run-mine')
+            const events = yield* Stream.runCollect(session.kernel.stream(runsWatch, { threadId: 'thread-mine' }).pipe(Stream.take(10)))
+            assert.deepStrictEqual([...new Set(events.map(entry => entry.runId))], ['run-mine', 'run-subagent'])
+            const after = events.at(-1)?.cursor ?? 0
+            const live = yield* Effect.forkChild(Stream.runCollect(session.kernel.stream(runsWatch, { threadId: 'thread-mine', after }).pipe(Stream.take(1))))
+            yield* start('run-other-2', 'thread-other')
+            yield* start('run-mine-2', 'thread-mine')
+            assert.deepStrictEqual(
+              (yield* Fiber.join(live)).map(entry => entry.runId),
+              ['run-mine-2'],
+            )
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('start validates the kind; list and get read the journal; the encoded boundary speaks JSON', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch

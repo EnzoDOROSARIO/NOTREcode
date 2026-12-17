@@ -501,9 +501,12 @@ export const runsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Lifecycle and activity events of one run (or of all runs), oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
+    'Lifecycle and activity events of one run, of one thread’s runs and the runs they started, or of all runs, oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(Schema.String).annotate({
+      description: 'Only the runs of this thread and the runs they started (its subagents); ignored when `runId` is given.',
+    }),
     after: Schema.optionalKey(Schema.Number),
     /** Without `after`: skip the journal's past and start with the next event. */
     fromNow: Schema.optionalKey(Schema.Boolean),
