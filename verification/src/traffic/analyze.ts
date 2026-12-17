@@ -8,7 +8,7 @@ import { Option, Schema } from 'effect'
  * carries, so a summary can name duplicate polls and unfilled `{threadId}` inputs without keeping what a person typed.
  */
 
-export type Direction = 'sent' | 'received'
+type Direction = 'sent' | 'received'
 
 /** One WebSocket frame, with its payload parsed for the wire fields and discarded: no content is kept. */
 export interface TrafficFrame {

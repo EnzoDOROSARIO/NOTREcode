@@ -180,7 +180,7 @@ Landed and queued on this line (one logical change per revision, each with a reg
 1. `vykwwnwz` **feat(verification): record redacted HAR and WebSocket traffic from a real web session** — the
    `record` command and artifact (`verification/src/traffic/*`, `verification/test/traffic.test.ts`).
 2. `olqwyzsl` **perf(transport): negotiate permessage-deflate on browser WebSocket listeners** — shared
-   `browserWebSocketOptions` (`threshold: 1024`) used by runtime server, shared-server daemon and transport `serve`
+   `browserWebSocketOptions` (`threshold: 1024`) used by the runtime server and transport `serve`
    (`packages/transport/test/websocket-compression.test.ts`).
 3. `pukxowsv` **fix(web): fill status item {threadId} inputs from the focused thread** — shared
    `StatusItems.input`, web status item follows `FocusedThread`; `goals.get`/`budgets.status`/`agent.context` send
