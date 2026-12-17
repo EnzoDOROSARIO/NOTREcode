@@ -122,6 +122,11 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.andThen(sql`ALTER TABLE delegations ADD COLUMN parent_run TEXT`, sql`CREATE INDEX delegations_parent_run ON delegations (parent_run)`),
     ),
   },
+  {
+    // When the coordinator was told a child's turn ended with its work still running: told once, its result follows.
+    id: '004-delegations-waiting',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE delegations ADD COLUMN waiting_at INTEGER`),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -137,6 +142,7 @@ const Row = Schema.Struct({
   reported_at: Schema.NullOr(Schema.Number),
   resumed_at: Schema.NullOr(Schema.Number),
   parent_run: Schema.NullOr(Schema.String),
+  waiting_at: Schema.NullOr(Schema.Number),
 })
 type Row = typeof Row.Type
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
@@ -527,8 +533,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const settled = yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
               const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+              // A turn that ended while its work still runs (a CLI's background task, the wake turn it starts) is not a result.
+              const live = yield* kernel
+                .invoke(runsList, { threadId: row.child_thread, states: ['queued', 'running', 'waiting', 'waitingApproval'], limit: 20 })
+                .pipe(
+                  Effect.map(runs => Option.fromUndefinedOr(runs.find(each => each.runId !== row.run_id))),
+                  Effect.orElseSucceed(() => Option.none()),
+                )
 
               return {
+                live,
+                waitingAt: row.waiting_at,
                 threadId: row.child_thread,
                 runId: row.run_id,
                 title: row.title,
@@ -555,6 +570,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               settled,
               child =>
                 Effect.gen(function* () {
+                  if (Option.isSome(child.live)) return []
                   if (!HandbackAdvice.due({ advice: handbackAdvice, state: child.state, answer: child.text, resumed: child.alreadyResumed })) return []
                   const advice = yield* HandbackAdvice.advise(kernel, { task: child.task, answer: child.text ?? '' })
                   if (Option.isNone(advice) || advice.value.verdict !== 'handback') return []
@@ -596,7 +612,23 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               { concurrency: 1 },
             )).flat(),
           )
-          const finished = settled.filter(child => !resumedRuns.has(child.runId))
+          const working = settled.flatMap(child => (Option.isSome(child.live) ? [{ ...child, live: child.live.value }] : []))
+          const finished = settled.filter(child => !resumedRuns.has(child.runId) && Option.isNone(child.live))
+          // The coordinator hears once that a child still works; the row follows the run that works now, so its end reports.
+          yield* Effect.forEach(
+            working,
+            child =>
+              Effect.gen(function* () {
+                const armed = yield* kernel
+                  .invoke(triggersCreate, reportTrigger({ parentId: input.parentThreadId, watched: [child.live.runId], each: false }))
+                  .pipe(Effect.mapError(failure('triggers.create')))
+                yield* sql`UPDATE delegations SET run_id = ${child.live.runId}, trigger_id = ${armed.id}, waiting_at = COALESCE(waiting_at, ${at})
+                  WHERE run_id = ${child.runId}`.pipe(Effect.mapError(storage('record waiting child')))
+              }),
+            { discard: true },
+          )
+          const announced = working.filter(child => child.waitingAt === null)
+          const waitingOn = (live: (typeof working)[number]['live']) => live.pendingWait?.reason?.label ?? `${live.kind} ${live.state}`
           /**
            * Only a child that finished is reported as a result. A child resumed by this wave hands its task back, so the
            * answer it left is not a result: its entry names the resume and says where the answer comes from. A child whose
@@ -604,36 +636,49 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
            * from (a child that hands back again after its resume reports that answer as it stands, also labelled).
            */
           const entry = (child: (typeof settled)[number]) =>
-            resumedRuns.has(child.runId)
-              ? `\n### ${child.title} — handed the task back; resumed once\nthread ${child.threadId}\n\nIt was started again with the task restated; the answer of that run is its result.`
-              : `\n### ${child.title} — ${child.state}${child.reason === null ? '' : ` (${child.reason})`}${child.alreadyResumed ? ' (handed the task back; resumed once)' : ''}\nthread ${child.threadId}\n\n${(child.text ?? '(no answer)').slice(0, 6_000)}`
+            Option.isSome(child.live)
+              ? `\n### ${child.title} — waiting (${waitingOn(child.live.value)})\nthread ${child.threadId}\n\nIts turn ended while its work still runs; its result is reported when that ends.\n\n${(child.text ?? '(no answer)').slice(0, 2_000)}`
+              : resumedRuns.has(child.runId)
+                ? `\n### ${child.title} — handed the task back; resumed once\nthread ${child.threadId}\n\nIt was started again with the task restated; the answer of that run is its result.`
+                : `\n### ${child.title} — ${child.state}${child.reason === null ? '' : ` (${child.reason})`}${child.alreadyResumed ? ' (handed the task back; resumed once)' : ''}\nthread ${child.threadId}\n\n${(child.text ?? '(no answer)').slice(0, 6_000)}`
           const turnRunId = rows.find(row => row.parent_run !== null)?.parent_run ?? undefined
           const reported = {
-            children: finished.map(child => ({
-              threadId: child.threadId,
-              runId: child.runId,
-              title: child.title,
-              state: child.state,
-              text: (child.text ?? '').slice(0, 2_000),
-              ...(child.reason === null ? {} : { reason: child.reason }),
-            })),
+            children: [
+              ...finished.map(child => ({
+                threadId: child.threadId,
+                runId: child.runId,
+                title: child.title,
+                state: child.state,
+                text: (child.text ?? '').slice(0, 2_000),
+                ...(child.reason === null ? {} : { reason: child.reason }),
+              })),
+              ...announced.map(child => ({
+                threadId: child.threadId,
+                runId: child.live.runId,
+                title: child.title,
+                state: 'waiting',
+                text: (child.text ?? '').slice(0, 2_000),
+                reason: waitingOn(child.live),
+              })),
+            ],
             resumed: settled.filter(child => resumedRuns.has(child.runId)).map(child => ({ threadId: child.threadId, title: child.title })),
           } satisfies DelegationResults
           const results: DelegationResults = turnRunId === undefined ? reported : { ...reported, turnRunId }
-          const text = [`Subagent result${finished.length === 1 ? '' : 's'} (${finished.length} reported):`, ...settled.map(entry)].join('\n')
-          const message = yield* kernel
-            .invoke(messagesSend, {
-              thread: input.parentThreadId,
-              parts: [
-                { _tag: 'Text', text },
-                {
-                  _tag: 'Extension',
-                  kind: 'delegation.results',
-                  data: results,
-                },
-              ],
-            })
-            .pipe(Effect.mapError(failure('messages.send')))
+          const told = settled.filter(child => Option.isNone(child.live) || child.waitingAt === null)
+          const text = [`Subagent result${finished.length === 1 ? '' : 's'} (${finished.length} reported):`, ...told.map(entry)].join('\n')
+          // A child whose work still runs, already announced, is followed silently: its own end reports.
+          const message =
+            told.length === 0
+              ? { id: '' }
+              : yield* kernel
+                  .invoke(messagesSend, {
+                    thread: input.parentThreadId,
+                    parts: [
+                      { _tag: 'Text', text },
+                      { _tag: 'Extension', kind: 'delegation.results', data: results },
+                    ],
+                  })
+                  .pipe(Effect.mapError(failure('messages.send')))
           const reportedIds = finished.map(child => child.runId)
           if (reportedIds.length > 0)
             yield* sql`UPDATE delegations SET reported_at = ${at} WHERE ${sql.in('run_id', reportedIds)}`.pipe(Effect.mapError(storage('record report')))

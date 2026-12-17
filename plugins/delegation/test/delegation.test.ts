@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun, agentsList } from '@notrecode/agent-loop'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { delegationChain } from '@notrecode/kernel/delegation'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
@@ -25,7 +25,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
-import { runsCancel, runsList, runsWatch } from '@notrecode/runs'
+import { awaitEvent, runKind, runsCancel, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -65,6 +65,15 @@ const router = (request: ModelRequest) => {
   if (text.includes('Nest one level')) {
     if (request.messages.at(-1)?.role === 'tool' || text.includes('Subagent result')) return { text: ['Nested delegation done.'] }
     return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: go one level deeper', agent: 'nested', title: 'outer' }] } }] }
+  }
+  // BACKGROUNDER leaves work running past its turn, as a Claude Code turn ending with a background task does.
+  if (request.system?.includes('BACKGROUNDER') === true)
+    return request.messages.at(-1)?.role === 'tool'
+      ? { text: ['Waiting on the background job; its end wakes me.'] }
+      : { toolCalls: [{ name: 'fixture_background', params: {} }] }
+  if (text.includes('Run it in the background')) {
+    if (request.messages.at(-1)?.role === 'tool' || text.includes('Subagent result')) return { text: ['Background delegated.'] }
+    return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: start the job', agent: 'backgrounder', title: 'bg' }] } }] }
   }
   if (request.system?.includes('AUDITOR') === true)
     return request.messages.at(-1)?.role === 'tool' ? { text: ['checked'] } : { toolCalls: [{ name: 'fixture_whoami', params: {} }] }
@@ -143,6 +152,7 @@ const session = <A, E>(
             { id: 'holder', model: 'scripted/default', systemPrompt: 'HOLDER: call the tool and wait.', tools: ['fixture.hold'] },
             { id: 'lead', model: 'scripted/default', systemPrompt: 'LEAD: delegate, then hold.', tools: ['agent.delegate', 'fixture.hold'] },
             { id: 'nested', model: 'scripted/default', systemPrompt: 'NESTED: delegate to a worker, then answer.', tools: ['agent.delegate'] },
+            { id: 'backgrounder', model: 'scripted/default', systemPrompt: 'BACKGROUNDER: start the job, then end.', tools: ['fixture.background'] },
           ],
         }),
       ],
@@ -201,6 +211,46 @@ const holdFixture = (released: Deferred.Deferred<void>) =>
       contribute(hold).impl({ name: 'fixture', strength: 'default', run: () => Deferred.await(released).pipe(Effect.as({ released: true })) }),
     ]),
   })
+
+const background = defineOperation({
+  id: 'fixture.background',
+  kind: 'mutation',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ runId: Schema.String }),
+})
+
+/** A tool call that leaves a run of its own on the caller's thread, waiting until the test signals `done`. */
+const backgroundFixture = definePlugin({
+  id: 'fixture.background',
+  version: '1.0.0',
+  operations: [background],
+  setup: Effect.succeed([
+    ...runKind({
+      kind: 'fixture.background',
+      description: 'Work that outlives the turn that started it.',
+      input: Schema.Struct({}),
+      output: WaitOutcome,
+      startOperation: null,
+      run: () => awaitEvent('done', { key: 'background' }),
+    }),
+    contribute(background).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const thread = invocation.scope.thread
+          // Started by the runtime, as a CLI's background run is, not by the agent's own grant.
+          yield* kernel
+            .invoke(runsStart, { kind: 'fixture.background', runId: 'fixture-background', input: {}, ...(thread === undefined ? {} : { threadId: thread }) })
+            .pipe(withInvocation({ participant: { id: 'automation:fixture', kind: 'automation' }, scope: invocation.scope, correlationId: invocation.correlationId }), Effect.orDie)
+
+          return { runId: 'fixture-background' }
+        }),
+    }),
+  ]),
+})
 
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
@@ -1176,5 +1226,54 @@ describe('a delegated model picks its runtime', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in).
     15_000,
+  )
+})
+
+describe('a child whose turn ends while its work still runs', () => {
+  // 2026-12-17: Claude Code executors ended their turn with "Waiting on remote run …; its completion notice wakes me" while
+  // a background task ran, and the coordinator was told they completed.
+  it.live(
+    'is reported once as waiting on that work, then as completed when the work ends',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // The trigger supervisor runs only while its stream is read.
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'background child' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const reportWith = (heading: string) =>
+              kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.filter(message => textOf(message).includes(heading)),
+                Stream.runHead,
+                Effect.map(Option.getOrThrow),
+                Effect.timeout('10 seconds'),
+              )
+            const resultsOf = (message: Message) =>
+              message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === 'delegation.results' ? [part.data] : []))
+
+            const waiting = yield* reportWith('### bg — waiting')
+            assert.include(textOf(waiting), 'Waiting on the background job')
+            assert.include(JSON.stringify(resultsOf(waiting)), '"state":"waiting"')
+            const [child] = yield* kernel.invoke(agentChildren, { threadId: thread.id })
+            assert.deepInclude(child, { runId: 'fixture-background', reported: false }, 'the child follows the work that still runs')
+
+            yield* kernel.invoke(runsSignal, { runId: 'fixture-background', event: 'done' })
+            const done = yield* reportWith('### bg — completed')
+            assert.include(JSON.stringify(resultsOf(done)), '"state":"completed"')
+            const reports = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages.filter(message => resultsOf(message).length > 0)
+            assert.lengthOf(reports, 2, 'told once that it waits, once that it finished')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [backgroundFixture],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
+    20_000,
   )
 })
