@@ -1960,7 +1960,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
         .attr('data-maximized', placement.maximized === true ? '' : undefined)
         .attr('aria-label', panel === undefined ? 'Empty group' : `${titleOf(panel)} group`)
-        .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
         .children(
           (floating === undefined
             ? header
@@ -2505,7 +2504,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-dock-pane', options.top ? 'top' : 'bottom')
         .attr('data-active-group', String(model.layout.active === group.id))
         .attr('aria-label', `${title} sidebar`)
-        .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
         .children(
           h.div
             .class(styles.dockHeader)

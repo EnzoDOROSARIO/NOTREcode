@@ -311,6 +311,21 @@ const mediaChanges = (query: string) =>
     return () => list.removeEventListener('change', listener)
   })
 
+/**
+ * A press anywhere in an unfocused group focuses it (VS Code's editor groups), from the document's capture phase: Effect UI
+ * hands a press only to the innermost element with a handler, so a group's own `pointerdown` never hears a press on a
+ * body that has one (a thread's timeline), and the page kept following the thread focused before.
+ */
+const groupPresses = callbackStream<string>(emit => {
+  const listener = (event: PointerEvent) => {
+    const group = event.target instanceof Element ? event.target.closest('[data-wb-group][data-active-group="false"]') : null
+    const id = group?.getAttribute('data-wb-group')
+    if (typeof id === 'string' && id !== '') emit(id)
+  }
+  document.addEventListener('pointerdown', listener, true)
+  return () => document.removeEventListener('pointerdown', listener, true)
+})
+
 const editable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
@@ -1343,6 +1358,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         ),
       ),
       Subscription.make('docklayout-keys', keyCommands(keyState).pipe(Stream.map(wrap))),
+      Subscription.make('docklayout-group-focus', groupPresses.pipe(Stream.map(group => wrap(LayoutMessage.FocusedGroup({ group }))))),
       // A press that becomes a drag keeps its listeners: a restart would drop the moves still waiting on the first load.
       Subscription.make(
         'docklayout-gesture',
