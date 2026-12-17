@@ -21,6 +21,7 @@ import { LandingQueueFiles } from './landing-fleet.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup } from './landing-setup.ts'
+import { landedElsewhere } from './landed-elsewhere.ts'
 import { requireMergeable } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
 
@@ -300,8 +301,10 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
       Effect.gen(function* () {
         const fleet = yield* fleetOf(deps)
         const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+        const page = LandingQueueFiles.historyRows({ ledger, limit: input.limit ?? 20, bookmark: input.bookmark })
+        const landed = fleet.repo === undefined ? [] : yield* landedElsewhere({ spawner: deps.spawner, repo: fleet.repo, rows: page.rows })
 
-        return LandingQueueFiles.historyRows({ ledger, limit: input.limit ?? 20, bookmark: input.bookmark })
+        return { rows: page.rows, total: page.total, landed }
       }),
   }),
   contribute(landingEnqueue).impl({ name: 'qadd', run: input => enqueueViaQadd(deps, input) }),

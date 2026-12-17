@@ -261,6 +261,8 @@ export type LandingHistoryRow = typeof LandingHistoryRow.Type
 const LandingHistory = Schema.Struct({
   rows: Schema.Array(LandingHistoryRow),
   total: Schema.Int,
+  /** Refused lines main@origin already holds under other commits (same patch or same titles): landed elsewhere. */
+  landed: Schema.Array(Schema.String),
 })
 type LandingHistory = typeof LandingHistory.Type
 
