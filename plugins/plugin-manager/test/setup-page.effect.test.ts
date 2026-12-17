@@ -1,14 +1,19 @@
 // @vitest-environment happy-dom
-import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
-import { Locator, Story } from '@effect/ui/testing'
+import { HtmlLocator, HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story, TestHost } from '@effect/ui/testing'
 import { afterEach, assert, describe, it } from '@effect/vitest'
 import type { OnboardingReport, OnboardingStepStatus } from '../src/contracts.ts'
 import { themeCatalog } from '@notrecode/themes'
-import { Effect } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { PageThemeHost } from '@notrecode/web-plugin/page-theme'
+import { type InvokeError, ResolutionError } from '@notrecode/kernel/errors'
+import { Deferred, Effect, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import {
   KeepSetupProject,
   LeaveSetup,
   LoadOnboarding,
+  Onboarding,
   OnboardingMessage,
   OnboardingNoDeps,
   PaintSetupTheme,
@@ -439,6 +444,61 @@ describe('the setup page', () => {
         .expect(page)
         .toHaveText(/The agent reads this project and explains it/u)
       assert.deepStrictEqual(readStart(), { project: '/work/acme', host: 'build-box' }, 'opening setup changes nothing')
+    }),
+  )
+
+  /** What the setup page reads before its theme screen; any other call fails as an unanswered one would. */
+  const answers = new Map<string, unknown>([
+    ['onboarding.status', given],
+    ['onboarding.place', { screen: 'theme', savedAt: 1 }],
+  ])
+  const unanswered = (operationId: string, message: string): InvokeError =>
+    new ResolutionError({ operationId, kind: 'MissingImpl', involved: ['setup-page test'], message, hint: `Answer ${operationId} in this test.` })
+
+  it.effect('a server that never answers a write does not keep the person on Saving… (#38)', () =>
+    Effect.gen(function* () {
+      const writes: Array<string> = []
+      const [saving, settling, placed] = yield* Effect.all([Deferred.make<void>(), Deferred.make<void>(), Deferred.make<void>()])
+      const client = KernelClient.of({
+        participant: { id: 'local', kind: 'human' },
+        invoke: operation => {
+          const answer = Schema.decodeUnknownEffect(operation.output)(answers.get(operation.id)).pipe(
+            Effect.mapError(error => unanswered(operation.id, error.message)),
+          )
+          return operation.id === 'onboarding.place' ? Effect.ensuring(answer, Deferred.succeed(placed, undefined)) : answer
+        },
+        // The setting may well be written: only the answer is missing.
+        invokeById: (operation, input) => {
+          if (operation !== 'config.set') return Effect.fail(unanswered(operation, 'not answered here'))
+          writes.push(JSON.stringify(input))
+          return Deferred.succeed(writes.length === 1 ? saving : settling, undefined).pipe(Effect.andThen(Effect.never))
+        },
+        stream: () => Stream.empty,
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(0),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      const theme = PageThemeHost.of({
+        stored: () => ({ mode: 'system', name: 'default' }),
+        paint: pick => Effect.succeed({ mode: pick.mode ?? 'system', name: pick.name ?? 'default' }),
+      })
+      const play = yield* HtmlPlay.make(Onboarding, { report: JSON.stringify(given), page: true, screen: 'theme' }).pipe(
+        Effect.provide(TestHost.layer()),
+        Effect.provideService(KernelClient, client),
+        Effect.provideService(PageThemeHost, theme),
+      )
+      yield* play.click(button(/^Dark/u))
+      yield* Deferred.await(saving)
+      yield* play.click(button('Finish later'))
+      yield* play.expect(button('Saving…')).toBeDisabled()
+      yield* TestClock.adjust('15 seconds')
+      yield* Deferred.await(settling)
+      yield* TestClock.adjust('15 seconds')
+      yield* Deferred.await(placed)
+      assert.deepStrictEqual(writes, ['{"key":"web.theme","value":{"mode":"dark","name":"default"}}', '{"key":"web.setupOpens","value":"never"}'])
     }),
   )
 })
