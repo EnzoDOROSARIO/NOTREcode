@@ -1135,7 +1135,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const readsDue = (stored: StoredAccount, state: AccountState, now: number) => {
     const effective = effectiveQuota(state, now)
     const exhausted = effective?.exhausted === true || (state.exhaustedUntil !== null && state.exhaustedUntil > now)
-    const statusDue = stale(state.auth?.checkedAt, deps.settings.statusTtlMs, now)
+    // A key that resolved keeps resolving until someone changes the store: its status is read once, then again only
+    // when asked (`accounts.status`) or after a provider refused it, instead of a keychain read per account every TTL.
+    const keyed = driverOf(stored.account) === null || (stored.account.kind === 'copilot' && stored.account.secret !== null)
+    const statusDue = !(keyed && state.auth?.state === 'authenticated') && stale(state.auth?.checkedAt, deps.settings.statusTtlMs, now)
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
     const readable =

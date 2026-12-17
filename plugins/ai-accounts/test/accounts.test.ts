@@ -589,6 +589,24 @@ describe('fresh readings without probe processes', () => {
   )
 })
 
+describe('API-key account statuses', () => {
+  // Owner 2026-12-17: Usage → Tools showed secrets.lookup 314 and secrets.backend.get 940 in a week, all from the
+  // status bar's refresh re-resolving every API key (a keychain process each) once its status passed the 5 minute TTL.
+  it.effect('a key that resolved is not resolved again by a refresh; an explicit status read still checks it', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:DS_KEY' })
+      const [first] = yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({ DS_KEY: sentinel }))
+      assert.strictEqual(first?.auth?.state, 'authenticated')
+      yield* TestClock.adjust(60 * minute)
+      const [later] = yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({}))
+      assert.deepStrictEqual(later?.auth, first?.auth, 'the refresh left the resolved key alone')
+      const asked = yield* kernel.invoke(accountsStatus, { account: 'ds' }).pipe(withEnv({}))
+      assert.strictEqual(asked.state, 'unauthenticated')
+    }),
+  )
+})
+
 describe('API-key accounts never expose the key', () => {
   it.effect('status checks the reference resolves; login, list, errors and spans never contain the value', () =>
     Effect.gen(function* () {
