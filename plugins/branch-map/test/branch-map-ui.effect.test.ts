@@ -309,6 +309,20 @@ describe('the Branch map panel', () => {
     }),
   )
 
+  it.effect('reads one map at a time: changes during a read ask for one more, and a moved view reads none', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.subscription('branchMapChanges', BranchMapMessage.Changed())
+      s.subscription('branchMapChanges', BranchMapMessage.Changed())
+      assert.strictEqual(s.pending.length, 1, 'the first read stays out; the changes wait for it')
+      assert.deepStrictEqual([...s.interrupted], [])
+      s.resolve(LoadBranchMap, loaded)
+      s.expectHas(LoadBranchMap.make({})).resolve(LoadBranchMap, loaded)
+      s.subscription('branchMapUrl', BranchMapMessage.ReadUrl({ ...branchMapUrl.defaults, view: '1,2,3' }))
+      assert.strictEqual(s.pending.length, 0)
+    }),
+  )
+
   it.effect('scene: an empty repository says how a branch gets onto the map', () =>
     Effect.gen(function* () {
       const s = yield* fresh()

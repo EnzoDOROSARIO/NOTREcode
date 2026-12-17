@@ -192,6 +192,8 @@ const finderKey = (input: {
 const BranchMapModel = Schema.Struct({
   snapshot: Schema.NullOr(BranchMapSnapshot),
   error: Schema.String,
+  reading: Schema.Boolean,
+  stale: Schema.Boolean,
   orientation: Orientation,
   selected: Schema.String,
   filter: Schema.String,
@@ -950,11 +952,23 @@ const select = (model: BranchMapModel, id: string) => {
 }
 const unfolded = (model: BranchMapModel, next: { readonly parked: boolean }) => (next.parked === model.parked ? {} : { parked: 'on' as const })
 
+type Step = Component.Step<BranchMapModel, BranchMapMessage, typeof IslandEvents.Type>
+
+/**
+ * One read at a time: `branchMap.read` runs jj for about a second, and a busy server's watches ask for a new one sooner,
+ * so cutting the read out for the next one left the server running jj nonstop. A change during a read reads once after it.
+ */
+const read = ($: Step) => ($.model.reading ? $.evolve({ stale: true }) : $.evolve({ reading: true, stale: false }).run(load))
+
+const settled = ($: Step) => ($.model.stale ? read($.evolve({ reading: false })) : $.evolve({ reading: false }))
+
 export const BranchMapNoDeps = BranchMapDef.make({
   init: $ =>
     $.set({
       snapshot: null,
       error: '',
+      reading: false,
+      stale: false,
       orientation: 'auto',
       selected: '',
       filter: '',
@@ -974,12 +988,13 @@ export const BranchMapNoDeps = BranchMapDef.make({
       highlight: 0,
     }).run(branchMapUrl.load(values => BranchMapMessage.ReadUrl(values))),
   update: {
-    Loaded: ($, { snapshot }) => $.evolve({ snapshot, error: '' }),
-    Failed: ($, { message }) => $.evolve({ error: message }),
-    Changed: $ => $.run(load),
-    ClickedRetry: $ => $.evolve({ error: '' }).run(load),
-    ReadUrl: ($, values) =>
-      $.evolve({
+    Loaded: ($, { snapshot }) => settled($.evolve({ snapshot, error: '' })),
+    Failed: ($, { message }) => settled($.evolve({ error: message })),
+    Changed: read,
+    ClickedRetry: $ => read($.evolve({ error: '' })),
+    // The map's own state rides in the URL (a pan saves `view`), and none of it changes what `branchMap.read` answers.
+    ReadUrl: ($, values) => {
+      const next = $.evolve({
         orientation: orientationOf(values.orientation),
         selected: values.branch,
         search: values.search,
@@ -990,7 +1005,9 @@ export const BranchMapNoDeps = BranchMapDef.make({
         onMain: values.onMain !== 'off',
         parked: values.parked === 'on',
         finder: values.search !== '' || $.model.finder,
-      }).run(load),
+      })
+      return $.model.snapshot === null ? read(next) : next
+    },
     Selected: ($, { id }) => $.evolve({ selected: id }).run(branchMapUrl.save({ branch: id })),
     Zoomed: ($, { percent }) => $.evolve({ zoom: percent }),
     Moved: ($, { view }) => $.evolve({ view }).run(branchMapUrl.save({ view }, 'replace')),
