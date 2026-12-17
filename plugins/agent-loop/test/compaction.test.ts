@@ -610,7 +610,11 @@ describe('a thread a CLI runtime answers', () => {
           yield* kernel.invoke(messagesSend, {
             thread: thread.id,
             parts: [
-              { _tag: 'Extension', kind: 'agent.step', data: { runId: 'cli-run', step: 1, promptThrough: 1, context: { tokens: 300, window: 1_000, compactAt: 670 } } },
+              {
+                _tag: 'Extension',
+                kind: 'agent.step',
+                data: { runId: 'cli-run', step: 1, promptThrough: 1, context: { tokens: 300, window: 1_000, compactAt: 670 } },
+              },
               { _tag: 'Text', text: 'cli answer' },
             ],
           })
@@ -622,7 +626,10 @@ describe('a thread a CLI runtime answers', () => {
           yield* say(thread.id, 'next question')
           yield* kernel.invoke(messagesSend, {
             thread: thread.id,
-            parts: [{ _tag: 'Extension', kind: 'agent.step', data: { runId: 'native-run', step: 1, promptThrough: 3 } }, { _tag: 'Text', text: 'native answer' }],
+            parts: [
+              { _tag: 'Extension', kind: 'agent.step', data: { runId: 'native-run', step: 1, promptThrough: 3 } },
+              { _tag: 'Text', text: 'native answer' },
+            ],
           })
           const native = yield* kernel.invoke(agentContext, { threadId: thread.id })
           assert.isAbove(native.window.used, 1_000, 'a native step after it meters the loop’s own prompt again')

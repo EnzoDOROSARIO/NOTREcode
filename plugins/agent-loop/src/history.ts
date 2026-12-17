@@ -47,9 +47,7 @@ export const StepMeta = Schema.Struct({
    * A CLI runtime's own context at this step (agent-runtimes): the prompt its latest request sent, and its compaction
    * window and threshold when the runtime knows them. The CLI compacts it, never this loop.
    */
-  context: Schema.optionalKey(
-    Schema.Struct({ tokens: Schema.Int, window: Schema.optionalKey(Schema.Int), compactAt: Schema.optionalKey(Schema.Int) }),
-  ),
+  context: Schema.optionalKey(Schema.Struct({ tokens: Schema.Int, window: Schema.optionalKey(Schema.Int), compactAt: Schema.optionalKey(Schema.Int) })),
 })
 export type StepMeta = typeof StepMeta.Type
 

@@ -47,7 +47,12 @@ describe('claude code stream-json', () => {
 
   it("reads the CLI's own context from a main-session request's usage, never a subagent's", () => {
     const usage = { input_tokens: 2, cache_read_input_tokens: 300_000, cache_creation_input_tokens: 1_200, output_tokens: 9 }
-    const line = (parent: string | null) => ({ type: 'assistant', session_id: 's1', parent_tool_use_id: parent, message: { content: [{ type: 'text', text: 'ok' }], usage } })
+    const line = (parent: string | null) => ({
+      type: 'assistant',
+      session_id: 's1',
+      parent_tool_use_id: parent,
+      message: { content: [{ type: 'text', text: 'ok' }], usage },
+    })
     assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line(null)), [
       { _tag: 'Context', tokens: 301_202 },
       { _tag: 'Text', text: 'ok' },
@@ -655,7 +660,8 @@ describe('Claude Code’s token diet', () => {
   })
 
   it('compacts against a 200k window unless the runtime names its own or the CLI default', () => {
-    const windowOf = (options: Parameters<typeof ClaudeCliPolicy.apply>[1]) => ClaudeCliPolicy.apply(claudeCodeProtocol, options).environment?.['CLAUDE_CODE_AUTO_COMPACT_WINDOW']
+    const windowOf = (options: Parameters<typeof ClaudeCliPolicy.apply>[1]) =>
+      ClaudeCliPolicy.apply(claudeCodeProtocol, options).environment?.['CLAUDE_CODE_AUTO_COMPACT_WINDOW']
     assert.strictEqual(windowOf({}), '200000')
     assert.strictEqual(windowOf({ claudeCompactWindow: 300_000 }), '300000')
     assert.strictEqual(windowOf({ claudeCompactWindow: 'auto' }), 'auto')
