@@ -100,3 +100,40 @@ Deliberate gaps left, written here: the pre-release break of the old `{ question
 policy; legacy stored rows and keys still read back); no 1–9 keyboard shortcuts or single-select auto-advance; batch
 proposals hidden; TUI steps through a batch question by question; Claude duplicate question texts collapse in its own
 answers map; Claude `AskUserQuestion` under a live full-access/`dontAsk` CLI is unverified (no tokens spent).
+
+## Follow-up: one form per thread, the parent agent first, a recommended default, rich content
+
+Owner asks (2026-12-17): questions asked while a form waits merge into one form and one inbox row per thread, across a
+parent and its subagents, in ask order; a subagent's question reaches its parent agent first, which answers or passes it
+up to the person, with its origin shown; an optional timeout applies a recommended option, marked on the form; question
+bodies and options render Markdown and sandboxed HTML.
+
+1. **t3code** `ChatComposer.tsx` (`pendingUserInputs`, `activePendingUserInput: pendingUserInputs[0]`) and
+   `ChatView.tsx` (`openQuestionCount: pendingUserInputs.length`): every pending input of a thread waits in one queue,
+   the oldest drawn in the one composer panel, the count shown beside it. No merge into one pager: one request at a
+   time.
+2. **dshfiles `@dshfiles/agent-questions`** (README "Design decisions", `src/parent-questions.ts`): a subagent asks its
+   direct parent (`ask_parent_question`), never the person; the parent answers (`answer_parent_question`) or escalates
+   by asking the person itself. Every child question names a recommended option, and expiry returns it to the child
+   (or writes a deferred Markdown file). The durable row is the answer transport; the inbox only wakes the parent. The
+   web profile's timed question shows a ticking countdown and a Recommended badge.
+3. **dshfiles `@dshfiles/user-questions`** (README "Markdown questions"): the question and each option description are
+   Markdown; a ` ```html preview <title> ` fence draws in `@dshfiles/html-render`'s sandboxed card
+   (`sandbox="allow-scripts"`, no same origin, a no-network CSP); a plain ` ```html ` fence or an unclosed preview fence
+   stays code; a Markdown option description draws under its button so a link stays a link.
+
+| Element                          | Best reference           | What notrecode had                                | Verdict                                                                                                           |
+| -------------------------------- | ------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Several asks waiting in a thread | t3code queue             | one card and one inbox row per ask                | adapt: one pager form in the newest waiting card (`questions.pending`), older cards show "Waiting"; one inbox row |
+| Live redraw                      | t3code store             | card read once at mount                           | adapt: `questions.watch` subscription, filtered by thread, debounced re-read                                      |
+| Subagent asks its parent first   | dshfiles agent-questions | relayed straight to the top thread for the person | copy: held by the parent thread, parent woken with ids, `answerSubagent` / `escalate`, window then the person     |
+| Where it came from               | dshfiles inbox           | inbox body line only                              | adapt: `Subagent · <thread title>` eyebrow on the form, `escalation { by, reason }` on the record                 |
+| Recommended option               | dshfiles timed question  | "(Recommended)" in the label by convention        | copy: `recommended: true`, accent badge, applied on timeout (`via: "recommended"`)                                |
+| Countdown                        | dshfiles timed question  | none                                              | skip for now: the badge and the timeout note carry it; a ticking timer is a follow-up                             |
+| Markdown body and descriptions   | dshfiles user-questions  | plain text                                        | copy: shared `markdownNodes` in the prose column; inline Markdown inside a row, block Markdown under it           |
+| HTML preview fences              | dshfiles html-render     | `preview` fields in a second copy of the sandbox  | copy: closed fences only, drawn in the one shared frame (`@notrecode/web-plugin/sandboxed-page`)                  |
+| Deferred Markdown file on expiry | dshfiles agent-questions | none                                              | skip: the timeout note tells the model what still needs the person                                                |
+
+Deliberate differences: the parent passes the same record up (`questions.escalate`) instead of asking a new question,
+so the subagent's wait and the person's answer stay one record; a recommendation is optional, and a question without one
+still expires.
