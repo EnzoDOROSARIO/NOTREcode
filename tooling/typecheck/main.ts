@@ -344,6 +344,7 @@ const program = Effect.gen(function* () {
       if (cacheFile !== undefined) yield* TypecheckState.restore({ workspaceFile: buildInfo, cacheFile })
       const passed = yield* typecheck({ root, config: configPath, buildInfo, checkers, extra })
       if (cacheFile !== undefined) yield* TypecheckState.save({ workspaceFile: buildInfo, cacheFile })
+
       return passed
     })
   if (options.extra.length > 0) {
