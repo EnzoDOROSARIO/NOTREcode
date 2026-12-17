@@ -94,15 +94,23 @@ describe('deriveBranches', () => {
     assert.strictEqual(byName.get('palette-scope')?.state, 'idle')
   })
 
-  it('reads a queued thread as landing and a landing settled after its tip as landed', () => {
-    const queued = deriveBranches({ revisions: graph, facts: { ...facts, waiting: null, landing: new Map([['t-row', { status: 'queued', at: 0 }]]) } })
-    assert.strictEqual(queued.find(branch => branch.name === 'Palette row plate')?.state, 'landing')
+  it('reads a queued bookmark as landing and a landing settled after its tip as landed, whatever thread holds it', () => {
+    const queued = deriveBranches({ revisions: graph, facts: { ...facts, landing: new Map([['palette-scope', { status: 'queued', at: 0 }]]) } })
+    assert.strictEqual(queued.find(branch => branch.name === 'palette-scope')?.state, 'landing')
     const landed = deriveBranches({
       revisions: graph,
-      facts: { working: null, waiting: null, landing: new Map([['t-jj', { status: 'landed', at: 200 * hour }]]) },
+      facts: {
+        working: null,
+        waiting: null,
+        landing: new Map([
+          ['fix-scope-chip', { status: 'landed', at: 200 * hour }],
+          ['palette-scope', { status: 'landed', at: 101 * hour }],
+        ]),
+      },
     })
-    // A conflict outranks the landing record: the work main holds is still drawn conflicted until it leaves the log.
-    assert.strictEqual(landed.find(branch => branch.name === 'Rebase vcs-jj')?.state, 'conflict')
+    assert.strictEqual(landed.find(branch => branch.name === 'fix-scope-chip')?.state, 'landed')
+    // Work added after the landing is not what landed: the branch stays idle.
+    assert.strictEqual(landed.find(branch => branch.name === 'palette-scope')?.state, 'idle')
   })
 
   it('times a branch from its oldest to its newest revision', () => {

@@ -25,9 +25,9 @@ import { stateColors } from './states.ts'
  * canvas (`./canvas.ts`) draws and moves; this component holds what a person decides — the orientation, the open branch,
  * the finder's search — in the panel's own URL state, and the details drawer and the ⌘K finder.
  *
- * It reads `branchMap.read` once, then again whenever a thread, a run, a landing or the inbox changes (their `watch`
- * subscriptions and the page's turn steps). jj has no change stream: a rewrite with no run, landing or thread change
- * behind it shows on the next of those, or on Refresh.
+ * It reads `branchMap.read` once, then again whenever a thread, a run or the inbox changes (their `watch` subscriptions
+ * and the page's turn steps). jj and the landing ledger have no change stream: a rewrite or a verdict with no run or
+ * thread change behind it shows on the next of those, or on Refresh.
  */
 
 const Orientation = Schema.Literals(['landscape', 'portrait'])
@@ -824,7 +824,7 @@ const displayPopover = BranchMapDef.fragment((h, model: BranchMapModel) => {
     )
 })
 
-const sourceWords = { runs: 'who is working', questions: 'who waits on you', integrations: 'what is landing', vcs: 'the revisions' } as const
+const sourceWords = { runs: 'who is working', questions: 'who waits on you', landing: 'what is landing', vcs: 'the revisions' } as const
 
 const select = (model: BranchMapModel, id: string) => ({ selected: id, request: id === '' ? model.request : fly(model, 'focus', id) })
 
@@ -917,7 +917,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
     Subscription.make(
       'branchMapChanges',
       Stream.merge(
-        changeSignals({ watch: ['threads.watch', 'runs.watch', 'integrations.watch', 'inbox.watch'] }),
+        changeSignals({ watch: ['threads.watch', 'runs.watch', 'inbox.watch'] }),
         pageTurns.steps.pipe(
           Stream.as(undefined),
           Stream.catchCause(() => Stream.empty),

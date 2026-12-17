@@ -10,7 +10,7 @@ landed.
 
 | Operation        | Kind  | What it does                                                                                                                                                                                         |
 | ---------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `branchMap.read` | query | Reads the JJ graph (`vcs.log`), joins who works (`runs.list`), who waits on the person (`questions.list`) and what lands (`integrations.list`), and returns branches with their state and revisions. |
+| `branchMap.read` | query | Reads the JJ graph (`vcs.log`), joins who works (`runs.list`), who waits on the person (`questions.list`) and which bookmark lands (`landing.queue`), and returns branches with their state and revisions. |
 
 A source the caller's grant does not cover, or whose owner is off, is reported `unavailable` and its branches are never
 read as idle: the panel names it. A git repository is refused with the next step. `windowDays` (1–90, default
@@ -32,7 +32,7 @@ run, landed (an integration settled at or after the tip), idle.
 5. Landscape or portrait; the choice, the picked branch and the finder live in the panel's URL state.
 6. Days read as a ruler at the edge and as notches on main; Display switches each on or off, kept in the panel's URL
    state. Dragging or clicking the canvas never selects text.
-7. The map reloads when threads, runs, integrations or the inbox change, and after each turn step.
+7. The map reloads when threads, runs or the inbox change, and after each turn step; the landing queue has no feed, so a verdict shows on the next of those or on Refresh.
 
 ## Limits
 

@@ -24,13 +24,13 @@ export interface GraphRevision {
   readonly immutable: boolean
 }
 
-/** What the other plugins said about each thread; a `null` source did not answer. */
+/** What the other plugins said about each thread and bookmark; a `null` source did not answer. */
 export interface ThreadFacts {
   /** Threads with a run queued or in progress. */
   readonly working: ReadonlySet<string> | null
   /** Threads waiting on the person, with the open question's text. */
   readonly waiting: ReadonlyMap<string, string> | null
-  /** Threads in the landing queue, and when a landed one settled. */
+  /** Bookmarks in the landing queue, and when a landed one settled. */
   readonly landing: ReadonlyMap<string, { readonly status: 'queued' | 'landed'; readonly at: number }> | null
 }
 
@@ -44,11 +44,21 @@ interface Marker {
 
 const isFresh = (revision: GraphRevision) => revision.empty && revision.description.trim() === ''
 
-const stateOf = (input: { readonly thread: string | null; readonly conflict: boolean; readonly tipAt: number; readonly facts: ThreadFacts }): BranchState => {
+const stateOf = (input: {
+  readonly thread: string | null
+  readonly bookmarks: ReadonlyArray<string>
+  readonly conflict: boolean
+  readonly tipAt: number
+  readonly facts: ThreadFacts
+}): BranchState => {
   const thread = input.thread
   if (thread !== null && input.facts.waiting?.has(thread) === true) return 'question'
   if (input.conflict) return 'conflict'
-  const landing = thread === null ? undefined : input.facts.landing?.get(thread)
+  const entries = input.bookmarks.flatMap(bookmark => {
+    const entry = input.facts.landing?.get(bookmark)
+    return entry === undefined ? [] : [entry]
+  })
+  const landing = entries.find(entry => entry.status === 'queued') ?? entries[0]
   if (landing?.status === 'queued') return 'landing'
   if (thread !== null && input.facts.working?.has(thread) === true) return 'working'
   if (landing?.status === 'landed' && landing.at >= input.tipAt) return 'landed'
@@ -140,7 +150,7 @@ export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphR
         parent: chain.parent === null ? null : idOf(chain.parent),
         forkAt: Math.min(...times),
         tipAt,
-        state: stateOf({ thread, conflict, tipAt, facts: input.facts }),
+        state: stateOf({ thread, bookmarks: marker.bookmarks, conflict, tipAt, facts: input.facts }),
         thread: thread === null ? null : { id: thread, title: marker.workspace?.label ?? thread },
         question,
         revisions,

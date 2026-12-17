@@ -53,7 +53,7 @@ const morning = {
     { source: 'vcs' as const, state: 'ok' as const, message: null },
     { source: 'runs' as const, state: 'ok' as const, message: null },
     { source: 'questions' as const, state: 'ok' as const, message: null },
-    { source: 'integrations' as const, state: 'ok' as const, message: null },
+    { source: 'landing' as const, state: 'ok' as const, message: null },
   ],
   branches: [
     branch('kq', 'palette-scope-chip', null, 'question', 30, 1, {

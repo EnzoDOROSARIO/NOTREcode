@@ -1,5 +1,5 @@
 import { questionsList } from '@notrecode/agent-loop/questions'
-import { integrationsList } from '@notrecode/integration-queue/contracts'
+import { type LandingQueueEntry, landingQueue } from '@notrecode/integration-queue/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -24,9 +24,22 @@ const defaultWindowDays = 14
 const revisionLimit = 1_000
 const day = 86_400_000
 
+/** The ledger writes its own local `YYYY-MM-DD HH:MM:SS`; a line it never saw counts as queued now. */
+const ledgerTime = (since: string | null, now: number) => {
+  const at = since === null ? Number.NaN : new Date(since.replace(' ', 'T')).getTime()
+  return Number.isNaN(at) ? now : at
+}
+
+/** A queue line still in flight reads as landing; a pushed one as landed when it settled; a refused or cancelled one says nothing. */
+const landingFact = (entry: LandingQueueEntry, now: number): ReadonlyArray<readonly [string, { readonly status: 'queued' | 'landed'; readonly at: number }]> => {
+  if (entry.status === 'queued' || entry.status === 'held' || entry.status === 'running') return [[entry.bookmark, { status: 'queued', at: ledgerTime(entry.since, now) }]]
+  if (entry.status === 'pushed') return [[entry.bookmark, { status: 'landed', at: ledgerTime(entry.since, now) }]]
+  return []
+}
+
 /**
- * The branch map's one read. `vcs.log` draws the graph; `runs.list`, `questions.list` and `integrations.list` say which
- * thread works, waits on the person or lands. Each of those three is optional: a plugin that is off, failed, or a read
+ * The branch map's one read. `vcs.log` draws the graph; `runs.list` and `questions.list` say which thread works or waits
+ * on the person, `landing.queue` which bookmark lands. Each of those three is optional: a plugin that is off, failed, or a read
  * the caller's grant does not cover leaves its states unknown and is reported, and the map still draws.
  */
 /** `notre branch-map`: one line per branch with its state and thread, then each source and whether it answered. */
@@ -96,11 +109,11 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
           })
         sources.push({ source: 'vcs', state: 'ok', message: null })
 
-        const [runs, questions, integrations] = yield* Effect.all(
+        const [runs, questions, queue] = yield* Effect.all(
           [
             optional('runs', 'runs.list', kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 })),
             optional('questions', 'questions.list', kernel.invoke(questionsList, { status: 'open', limit: 200 })),
-            optional('integrations', 'integrations.list', kernel.invoke(integrationsList, { limit: 500 })),
+            optional('landing', 'landing.queue', kernel.invoke(landingQueue, {})),
           ],
           { concurrency: 'unbounded' },
         )
@@ -114,18 +127,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
                     [question.threadId, question.relayThreadId].flatMap(thread => (thread == null ? [] : [[thread, question.question] as const])),
                   ),
                 ),
-          landing:
-            integrations === undefined
-              ? null
-              : new Map(
-                  integrations.flatMap((entry): ReadonlyArray<readonly [string, { readonly status: 'queued' | 'landed'; readonly at: number }]> =>
-                    entry.status === 'queued' || entry.status === 'running'
-                      ? [[entry.thread, { status: 'queued', at: entry.enqueuedAt }]]
-                      : entry.status === 'landed'
-                        ? [[entry.thread, { status: 'landed', at: entry.settledAt ?? entry.enqueuedAt }]]
-                        : [],
-                  ),
-                ),
+          landing: queue === undefined ? null : new Map(queue.flatMap(entry => landingFact(entry, now))),
         }
         const branches = withinWindow(deriveBranches({ revisions: log.revisions, facts }), now - windowDays * day)
         const trunk = log.landmarks.find(landmark => landmark.id === 'trunk')?.label ?? 'main'

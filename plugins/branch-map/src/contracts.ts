@@ -55,7 +55,7 @@ export type Branch = typeof Branch.Type
  * the states it decides are unknown, never "none" (unknown is not absent).
  */
 export const BranchSource = Schema.Struct({
-  source: Schema.Literals(['vcs', 'runs', 'questions', 'integrations']),
+  source: Schema.Literals(['vcs', 'runs', 'questions', 'landing']),
   state: Schema.Literals(['ok', 'unavailable']),
   message: Schema.NullOr(Schema.String),
 })
@@ -84,7 +84,7 @@ export const branchMapRead = defineOperation({
   id: 'branchMap.read',
   kind: 'query',
   description:
-    "Every agent's branch in a jj repository as one map: each branch's bookmark or workspace, the branch it is stacked on, its revisions main does not hold yet, its thread, and its state — waiting on a question, conflicted, landing, working, idle or landed — from `vcs.log`, `runs.list`, `questions.list` and `integrations.list`. A source that did not answer is reported, never read as empty. Read-only.",
+    "Every agent's branch in a jj repository as one map: each branch's bookmark or workspace, the branch it is stacked on, its revisions main does not hold yet, its thread, and its state — waiting on a question, conflicted, landing, working, idle or landed — from `vcs.log`, `runs.list`, `questions.list` and `landing.queue`. A source that did not answer is reported, never read as empty. Read-only.",
   input: Schema.Struct({
     root: Schema.optionalKey(Schema.String).annotate({ description: 'A repository folder; defaults to the thread’s project, else the server’s.' }),
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'Read the repository of this thread’s project.' }),
