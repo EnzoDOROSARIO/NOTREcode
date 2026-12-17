@@ -650,7 +650,7 @@ export const messagesSend = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. Runs only when the participant asked to post.',
+    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. To name a thread in a Text part, write `thread:<id>` (a run: `run:<id>`): the page draws it as that thread’s chip with its state, while a bare id becomes a chip only when it resolves. Runs only when the participant asked to post.',
   input: Schema.Struct({
     thread: Schema.String,
     parts: Schema.Array(MessagePart),
