@@ -556,6 +556,48 @@ describe('background tasks of a warm Claude Code session', () => {
       assert.lengthOf(yield* spawnsOf(files.spawns), 1)
     }),
   )
+
+  // Thread ae2be877 (2026-12-17): a wake run read the session from the line its watcher was armed at, so a turn the person
+  // sent while the task ran was posted again, and its result's usage recorded again (1,476M stored against 1,249M spent).
+  live('a wake run never posts or counts again a turn that ran while its task was running', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'a turn between' })
+          assert.strictEqual((yield* turn(thread.id, 'start BACKGROUND task')).state, 'completed')
+          assert.strictEqual((yield* turn(thread.id, 'a question meanwhile')).state, 'completed')
+          yield* fs.writeFileString(files.tasks, '')
+          yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: posted => posted.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+          yield* kernel.invoke(runsList, { threadId: thread.id }).pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced('100 millis'),
+              until: each => each.every(run => ['completed', 'failed', 'cancelled'].includes(run.state)),
+            }),
+            Effect.timeout('10 seconds'),
+          )
+          const posted = textOf(yield* messagesOf(thread.id))
+          assert.strictEqual(posted.split('echo: a question meanwhile').length - 1, 1, 'the turn in between is posted once')
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+          // Two results answer the two messages; the CLI's own turn for the task reports no usage of its own.
+          assert.deepInclude(
+            usage.groups.find(entry => entry.key === thread.id),
+            { calls: 2, inputTokens: 20 },
+          )
+        }),
+      )
+    }),
+  )
 })
 
 describe('Now on a warm Claude Code turn', () => {

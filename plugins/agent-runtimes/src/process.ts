@@ -834,14 +834,19 @@ export const runExternalProcess = <E>(
                 Ref.set(kill, attached.kill),
                 Effect.sync(() => request.register({ kill: attached.kill, pid: attached.childPid, kept: true })),
               ),
-            // A warm session's lines are this turn's from `after` on: none of them was applied by another server (S11 adds that).
+            // A warm session's lines are this turn's from `after` on, except, for a wake turn, the ones a turn of this server
+            // read since its watcher was armed: that turn posted them and recorded their usage (thread ae2be877, 2026-12-17).
             onLine:
               session === undefined
                 ? keptLine
                 : line =>
                     Effect.suspend(() => {
+                      const readByAnother = wake === undefined ? undefined : ClaudeSessions.lastRead({ keeperId, token: record.token })
                       readLine(line.seq)
-                      return keptLine({ ...line, replay: false }, unread !== undefined && line.seq <= printedBefore)
+                      return keptLine(
+                        { ...line, replay: readByAnother !== undefined && line.seq <= readByAnother },
+                        unread !== undefined && line.seq <= printedBefore,
+                      )
                     }),
           }).pipe(
             Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),
