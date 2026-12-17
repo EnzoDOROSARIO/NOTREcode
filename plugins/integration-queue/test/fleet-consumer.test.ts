@@ -503,6 +503,17 @@ describe('the landing consumer', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     )
 
+    it.live('counts a successor that handed the lease on to a live consumer as alive', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(owner => Effect.succeed(owner.startsWith('999 ')))
+        yield* h.succeed('888')
+        const handOn = h.t.fs.writeFileString(h.t.path.join(h.t.directory, 'consumer.lock', 'owner'), '999 here 0 landq run\n').pipe(Effect.orDie)
+        yield* Effect.forkScoped(Effect.delay(handOn, Duration.millis(200)))
+        assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.some('888'), alive: true })
+        assert.deepStrictEqual(yield* h.logs, ['log consumer handover: successor pid 888 took the lease after 0 s; handed it on to pid 999, alive at +1 s'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
     it.live('warns when no successor took the lease within the watch', () =>
       Effect.gen(function* () {
         const h = yield* handedOver(() => Effect.succeed(true))

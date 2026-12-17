@@ -380,13 +380,20 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     const left = watchSeconds - tookAfter
     if (left > 0) yield* Effect.sleep(Duration.seconds(left))
     const ownerAtEnd = yield* ownerNow
-    const alive = Option.isSome(successor) && ownerAtEnd.split(' ')[0] === successor.value && (yield* ports.ownerAlive(ownerAtEnd))
+    const pidAtEnd = ownerAtEnd.split(' ')[0] ?? ''
+    // A successor that re-execs again (main moved twice in a row) hands the lease on: a live later holder is a success.
+    const holderAtEnd = Option.isSome(successor) && pidAtEnd !== '' && pidAtEnd !== input.pid ? Option.some(pidAtEnd) : Option.none<string>()
+    const alive = Option.isSome(holderAtEnd) && (yield* ports.ownerAlive(ownerAtEnd))
     const at = `+${String(watchSeconds)} s`
+    const where = Option.match(holderAtEnd, {
+      onNone: () => '',
+      onSome: holder => (Option.contains(successor, holder) ? '' : `handed it on to pid ${holder}, `),
+    })
     const detail = Option.match(successor, {
       onNone: () => `WARNING consumer handover: no successor took the lease within ${at}; start one with bash landq.sh run`,
       onSome: pid =>
         alive
-          ? `consumer handover: successor pid ${pid} took the lease after ${String(tookAfter)} s; alive at ${at}`
+          ? `consumer handover: successor pid ${pid} took the lease after ${String(tookAfter)} s; ${where}alive at ${at}`
           : `WARNING consumer handover: successor pid ${pid} took the lease after ${String(tookAfter)} s; gone at ${at}; start one with bash landq.sh run`,
     })
     const line = yield* Ref.get(handoverLine)
