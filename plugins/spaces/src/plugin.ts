@@ -253,7 +253,7 @@ const exposureEntries = [
   {
     _tag: 'Internal',
     operation: spacesWatch.id,
-    reason: 'subscription: the space panel and `notre spaces watch` follow it; spaces.get returns the same tree once',
+    reason: 'subscription: the space panel follows it; spaces.get returns the same tree once',
   },
   {
     _tag: 'Internal',
