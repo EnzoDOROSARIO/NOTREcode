@@ -404,9 +404,10 @@ export const keyboardFlick: Stream.Stream<never> = Stream.callback<never>(() =>
 )
 
 /**
- * A press on a control in the composer's bar (the context ring, the model chip, ⋯) leaves the caret in the draft on a
- * phone: the bottom bar steps aside while the draft has it, so a blur on the press would bring the bar back, lift the
- * composer and land the release on whatever moved under the finger.
+ * A press on a control in the thread (the composer's context ring, model chip and ⋯, a timeline row's toggle) leaves the
+ * caret in the draft on a phone, as iOS leaves it: the bottom bar steps aside while the draft has it, so a blur on the
+ * press would bring the bar back, lift the composer and the timeline, and land the release on whatever moved under the
+ * finger.
  */
 export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
   Effect.acquireRelease(
@@ -414,10 +415,10 @@ export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
       const hold = (event: MouseEvent) => {
         const field = document.activeElement
         if (!(event.target instanceof Element) || !(field instanceof HTMLElement) || document.getElementById('phone-nav') === null) return
-        const card = field.closest('[id$="composer-card"]')
-        if (card === null || !field.matches('textarea, [contenteditable]:not([contenteditable="false"])')) return
+        const thread = field.closest('#thread-view')
+        if (thread === null || !field.matches('textarea, [contenteditable]:not([contenteditable="false"])')) return
         const control = event.target.closest('button')
-        if (control !== null && card.contains(control)) event.preventDefault()
+        if (control !== null && thread.contains(control)) event.preventDefault()
       }
       document.addEventListener('mousedown', hold, { capture: true })
       return hold

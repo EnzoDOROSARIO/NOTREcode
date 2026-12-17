@@ -29,7 +29,7 @@ const styles = {
       // The software keyboard takes the bottom of the screen while a field has the caret: the bar steps aside so the
       // composer keeps its room (Slack, Linear). It stays aside while the focus moves on inside the thread (the field's
       // form's Send or Add button): a bar coming back on that blur would move the button from under the press. The
-      // composer bar's other controls keep the caret in the draft on a press (`composerHold`), for the same reason.
+      // thread's other controls keep the caret in the draft on a press (`composerHold`), for the same reason.
       'body:has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus) &':
         {
           display: 'none',
