@@ -23,10 +23,10 @@ import { RunningWork } from './running-work.ts'
  *
  * The same island draws the turn's live view (`timeline.turn.live`): under the thread's Working row (or a thread
  * mirroring a CLI subagent, which runs no turn of its own), the long-running things it waits on that have no place of
- * their own — a host-attributed test runner, background commands, a subagent no turn lists and remote test runs — each
- * named with its clock and opening its own place (Host, the call, the subagent's thread, Runs). That live view is the
+ * their own — a host-attributed test runner, background commands and remote test runs — each named with its clock and
+ * opening its own place (Host, the call, Runs); a running subagent is the delegation plugin's banner, never a row here. That live view is the
  * one place they show (owner 2026-12-17): the composer's Working card keeps to the turn's current step. Every fact is
- * an operation's answer (`processes.list`, `host.processes`, `delegation.threadSubagents`,
+ * an operation's answer (`processes.list`, `host.processes`,
  * `delegation.threadBackgroundJobs`, `runs.list`), read on mount and every 2 s while the row works.
  */
 
@@ -197,13 +197,12 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
       Effect.map(raw => RunningWork.decoded(decode(raw))),
       Effect.orElseSucceed(() => null),
     )
-  const [processes, host, subagents, background, runs] = yield* Effect.all(
+  const [processes, host, background, runs] = yield* Effect.all(
     [
       call('processes.list', { thread: input.threadId }, RunningWork.decodeProcesses).pipe(Effect.map(value => value ?? [])),
       call('host.processes', { scope: 'notrecode', query: input.threadId, limit: 200 }, RunningWork.decodeHostProcesses).pipe(
         Effect.map(value => value?.processes ?? []),
       ),
-      call('delegation.threadSubagents', { threadId: input.threadId }, RunningWork.decodeSubagents).pipe(Effect.map(value => value?.rows ?? [])),
       call('delegation.threadBackgroundJobs', { threadId: input.threadId }, RunningWork.decodeBackgroundJobs).pipe(Effect.map(value => value?.rows ?? [])),
       call('runs.list', { threadId: input.threadId, states: activeRunStates, limit: 50 }, RunningWork.decodeRuns).pipe(Effect.map(value => value ?? [])),
     ],
@@ -218,7 +217,6 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
       now,
       processes,
       hostProcesses: host,
-      subagents,
       backgroundJobs: background,
       runs,
     }),

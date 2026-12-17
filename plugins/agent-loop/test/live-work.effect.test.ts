@@ -139,14 +139,6 @@ describe('the Working row', () => {
               open: { _tag: 'Panel', kind: 'host', params: {} },
             },
             {
-              id: 'subagent:r1',
-              kind: 'subagent',
-              name: 'suite',
-              detail: 'Run the tests',
-              startedAt: 5_000,
-              open: { _tag: 'Panel', kind: 'thread', params: { threadId: 'child-1' } },
-            },
-            {
               id: 'job:c1',
               kind: 'command',
               name: 'watch',
@@ -166,12 +158,11 @@ describe('the Working row', () => {
         }),
       )
       const row = Locator.attr('data-part', 'turn-work')
-      s.expect(row).toHaveText(/vitest1m 05s.*suite1m 01s.*watch56s.*Tests1m 04s/u)
+      s.expect(row).toHaveText(/vitest1m 05s.*watch56s.*Tests1m 04s/u)
       // The running mark is the light sweep on the name, not a spinner.
       s.expect(Locator.inside(Locator.attr('data-work-item', 'host:test:vitest'), Locator.attr('data-shimmer', ''))).toExist()
       s.expect(Locator.attr('data-work-item', 'host:test:vitest')).toHaveAttribute('data-tip', 'vitest run')
       s.click(Locator.attr('data-work-item', 'host:test:vitest')).emitted(IslandEvents.OpenPanel({ kind: 'host', params: {} }))
-      s.click(Locator.attr('data-work-item', 'subagent:r1')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-1' } }))
       s.click(Locator.attr('data-work-item', 'job:c1')).emitted(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'c1' } }))
       s.click(Locator.attr('data-work-item', 'run:tests-1')).emitted(IslandEvents.OpenPanel({ kind: 'runs', params: { runId: 'tests-1' } }))
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 126_000 }))
