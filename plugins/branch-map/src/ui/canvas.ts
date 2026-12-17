@@ -139,6 +139,8 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   let lastPercent = -1
   let frameRequest = 0
   let flight = 0
+  /** Where the running flight lands, or `null` when the camera is still. */
+  let flightTarget: Camera | null = null
 
   const viewport = document.createElement('div')
   viewport.tabIndex = 0
@@ -239,6 +241,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
 
   const flyTo = (target: Camera, ms = 380) => {
     cancelAnimationFrame(flight)
+    flightTarget = target
     // oxlint-disable-next-line antislop/no-passthrough-variable -- the flight reassigns `camera` each frame; it eases from where it started.
     const from = camera
     const start = performance.now()
@@ -249,6 +252,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       camera = { k: from.k + (target.k - from.k) * e, x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e }
       draw()
       if (p < 1) flight = requestAnimationFrame(step)
+      else flightTarget = null
     }
     flight = requestAnimationFrame(step)
   }
@@ -261,6 +265,8 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   /** Room for the widest drawn name, so Fit and the pan limits never cut one off. */
   let labelRoom = 0
   const margins = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom })
+  /** Where a branch being looked at sits: a little toward the live side. */
+  const focusAt = (): Point => (input.orientation === 'portrait' ? [0.4, 0.5] : [0.42, 0.5])
   const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds, margins()))
   /** Where a person's own move takes the camera: never past the whole map, never into empty space beside it. */
   const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins()))
@@ -851,8 +857,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       focus = request.id
       viewport.setAttribute('aria-activedescendant', `${prefix}-node-${request.id}`)
       const middle = middleOf(request.id)
-      if (middle !== undefined)
-        flyTo(centerOn(input.orientation, size(), middle, Math.max(camera.k, 1.1), input.orientation === 'portrait' ? [0.4, 0.5] : [0.42, 0.5]))
+      if (middle !== undefined) flyTo(centerOn(input.orientation, size(), middle, Math.max(camera.k, 1.1), focusAt()))
       const branch = byId.get(request.id)
       if (branch !== undefined) announce(describeBranch(branches, branch, now()))
     }
@@ -1056,10 +1061,25 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
   })
 
+  /**
+   * The open branch stays on screen when the viewport changes under it (the details open below the map on a phone): a
+   * flight toward it is re-aimed at the new size, and a branch the resize pushed off screen is flown back.
+   */
+  const keepSelectedInView = () => {
+    const middle = input.selected === '' ? undefined : middleOf(input.selected)
+    if (middle === undefined) return
+    const [sx, sy] = screenOf(middle)
+    const { width, height } = size()
+    const margin = 24
+    if (flightTarget === null && sx > margin && sx < width - margin && sy > margin && sy < height - margin) return
+    flyTo(centerOn(input.orientation, size(), middle, flightTarget?.k ?? camera.k, focusAt()))
+  }
+
   const resize = new ResizeObserver(() => {
     if (resolveOrientation(choice, size()) !== input.orientation) return update({ ...input, orientation: choice })
     sizeMinimap()
     if (!placed) place()
+    keepSelectedInView()
     schedule()
   })
   resize.observe(viewport)

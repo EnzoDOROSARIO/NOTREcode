@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type Branch, type BranchMapSnapshot, liveStates } from '../src/contracts.ts'
 import { labelRoomOf } from '../src/labels.ts'
-import { clampCamera, frame, layoutBranches, mapMargins, orient, type Orientation, type Point } from '../src/layout.ts'
+import { clampCamera, frame, layoutBranches, mapMargins, orient, type Orientation, type Point, toScreen } from '../src/layout.ts'
 import { type Edge, encodeView, repoKey } from '../src/opening.ts'
 import { attachCanvas, type CanvasEvent, type CanvasInput } from '../src/ui/canvas.ts'
 
@@ -146,9 +146,13 @@ const mount = (input: CanvasInput, box: { readonly width: number; readonly heigh
   const restoreCancel = setGlobal('cancelAnimationFrame', (id: number) => {
     frames.delete(id)
   })
+  const observers: Array<() => void> = []
   const restoreResize = setGlobal(
     'ResizeObserver',
     class {
+      constructor(callback: () => void) {
+        observers.push(callback)
+      }
       observe() {}
       disconnect() {}
     },
@@ -174,12 +178,20 @@ const mount = (input: CanvasInput, box: { readonly width: number; readonly heigh
     flush(at)
   }
   update(input)
+  /** The panel gives the canvas a new size, as a drawer opening beside or below it does. */
+  const resize = (next: { readonly width: number; readonly height: number }, at = performance.now()) => {
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: next.width })
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: next.height })
+    for (const observer of observers) observer()
+    flush(at)
+  }
   return {
     host,
     viewport,
     events,
     update,
     flush,
+    resize,
     detach: () => {
       canvas.detach()
       host.remove()
@@ -376,6 +388,30 @@ describe('the branch map edge chips', () => {
       assert.isNull(chipAt(host, 'remote'))
       assert.strictEqual(host.querySelector('[data-trunk-sync]')?.textContent, '= main@origin')
     })
+  })
+
+  it('keeps the open branch on screen when its details take the lower half of a phone', () => {
+    const snapshot = snapshotOf([branch('open', 'working', 3, 2), branch('other', 'idle', 4, 1)])
+    const segment = layoutOf(snapshot).segments.get('open')
+    if (segment === undefined) throw new Error('no segment for open')
+    const middle: Point = [(segment.x0 + segment.x1) / 2, (segment.y0 + segment.y1) / 2]
+    const phone = { width: 390, height: 800 }
+    const start = { ...inputFor(snapshot, 'portrait', cameraAt('portrait', middle, [195, 700], 1)), selected: 'open' }
+    withCanvas(
+      start,
+      ({ host, resize }) => {
+        const middleOnScreen = () => {
+          const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
+          const matrix = (match?.[1] ?? '').split(' ').map(Number)
+          return toScreen('portrait', { k: matrix[0] ?? 0, x: matrix[4] ?? 0, y: matrix[5] ?? 0 }, middle)
+        }
+        assert.isAbove(middleOnScreen()[1], 400, 'the branch starts below where the shrunk map ends')
+        resize({ width: 390, height: 400 }, performance.now() + 1000)
+        const [x, y] = middleOnScreen()
+        assert.isTrue(x > 0 && x < 390 && y > 0 && y < 400, `the open branch is at ${x},${y} in a 390×400 map`)
+      },
+      phone,
+    )
   })
 
   it('keeps Fit framing the whole viewport, not a gutter inset', () => {
