@@ -819,9 +819,7 @@ describe('the subagents of each running turn', () => {
                 return new Tracer.NativeSpan(options)
               },
             })
-            const column = yield* kernel
-              .invoke(delegationThreadSubagents, { threadId: thread.id })
-              .pipe(Effect.provideService(Tracer.Tracer, recording))
+            const column = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id }).pipe(Effect.provideService(Tracer.Tracer, recording))
             // Owner 2026-12-17: threads.model per child read the coordinator's 10k messages each refresh and melted serve.
             assert.notInclude(spans, 'op threads.model')
             assert.deepStrictEqual(
