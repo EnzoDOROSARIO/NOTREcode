@@ -566,9 +566,19 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 Effect.orElseSucceed(() => undefined),
               )
 
+      /**
+       * A handle's expiry, on a grid of half its lifetime: every read inside one half gets the same token, so the Media
+       * panel's 15 s refresh draws the same `src` and the browser keeps the picture it has (owner 2026-12-17: thumbnails
+       * flickered on every refresh, each read minting a new URL). A handle still lives between half and all of its TTL.
+       */
+      const expiryOf = (now: number) => {
+        const half = (settings.handleTtlSeconds * 1000) / 2
+        return (Math.floor(now / half) + 2) * half
+      }
+
       const handleFor = (artifact: Artifact) =>
         Effect.gen(function* () {
-          const expiresAt = (yield* Clock.currentTimeMillis) + settings.handleTtlSeconds * 1000
+          const expiresAt = expiryOf(yield* Clock.currentTimeMillis)
           const token = yield* handles.issue(artifact.id, expiresAt)
 
           return { token, path: `/artifacts/${encodeURIComponent(artifact.id)}?token=${encodeURIComponent(token)}`, expiresAt }

@@ -66,6 +66,12 @@ describe('artifacts.media', () => {
       assert.strictEqual(shot?.threadTitle, 'Fix the header')
       assert.deepStrictEqual([shot?.width, shot?.height, header?.width, header?.height], [1, 1, 2, 1], 'the pixel size comes from the image header')
       assert.match(shot?.src ?? '', /^\/artifacts\/sha256%3A[0-9a-f]{64}\?token=/u, 'a stored file carries a read handle path')
+      const again = yield* kernel.invoke(artifactsMedia, { thread: thread.id })
+      assert.deepStrictEqual(
+        again.items.map(item => item.src),
+        all.items.map(item => item.src),
+        'a read soon after draws the same handle, so a refreshed picture keeps its src',
+      )
       const named = all.items.find(item => item.name === 'after-desktop.png')
       assert.deepStrictEqual([named?.uri, named?.src, named?.messageId], ['docs/shots/after-desktop.png', null, reply.id], 'a workspace path has no handle')
       assert.strictEqual(all.items.find(item => item.name === 'a.webp')?.src, 'https://example.com/a.webp')
