@@ -2,7 +2,7 @@ import { CallerGrant } from '@notrecode/kernel/invocation'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Secrets } from '@notrecode/models'
-import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, type Result, Schema, type Scope, Semaphore } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, type Result, Schedule, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
@@ -141,8 +141,12 @@ export interface AccountsDeps {
 /** CLI reads running at once across accounts: each is a process start. */
 const refreshConcurrency = 4
 
-/** How often a handed-out sign-in is checked for its outcome: one status read, a CLI start of about half a second. */
-const signInRecheck = Duration.seconds(5)
+/**
+ * How often a handed-out sign-in is checked for its outcome, one status read (a CLI start of about half a second) each:
+ * every 5 s while a person is likely at the browser step, then every 30 s until `loginTimeout`. A refresh (the status
+ * bar's, when the page is shown again) reads a watched account at once.
+ */
+const signInRecheck = Schedule.spaced('5 seconds').pipe(Schedule.upTo({ duration: '2 minutes' }), Schedule.concat(Schedule.spaced('30 seconds')))
 
 /** The account use cases behind the `accounts.*` operations. Each one is called through the kernel by the plugin. */
 export const makeAccounts = (deps: AccountsDeps) => {
@@ -936,7 +940,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   /**
    * A sign-in line handed out runs elsewhere (a terminal, another machine's shell), so nothing tells this server when it
-   * finished: the CLI's status is read again every few seconds until it says signed in, for as long as a login may take.
+   * finished: the CLI's status is read again (`signInRecheck`) until it says signed in, for as long as a login may take.
    * The reading it records is what the account's card and routing see.
    */
   const awaitSignIn = (account: Account, driver: Driver) =>
@@ -946,8 +950,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
           Effect.andThen(
             status(account.id).pipe(
               Effect.orElseSucceed(() => null),
-              Effect.delay(signInRecheck),
-              Effect.repeat({ until: reading => reading?.state === 'authenticated' }),
+              Effect.repeat({ until: reading => reading?.state === 'authenticated', schedule: signInRecheck }),
+              Effect.delay('5 seconds'),
               Effect.timeout(deps.settings.loginTimeout),
               Effect.ignore,
               Effect.ensuring(Effect.sync(() => awaitingSignIn.delete(account.id))),
@@ -1142,7 +1146,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // every status TTL.
     const keyed = driverOf(stored.account) === null || (stored.account.kind === 'copilot' && stored.account.secret !== null)
     const statusTtl = keyed && state.auth?.state === 'authenticated' ? deps.settings.keyStatusTtlMs : deps.settings.statusTtlMs
-    const statusDue = stale(state.auth?.checkedAt, statusTtl, now)
+    const statusDue = awaitingSignIn.has(stored.account.id) || stale(state.auth?.checkedAt, statusTtl, now)
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
     const readable =

@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { pageShown } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
   AccountKind,
@@ -1213,6 +1214,8 @@ export const AccountStatusNoDeps = StatusDef.make({
   // A minute is the countdown's grain; the refresh re-reads only accounts whose reading outlived the plugin's quota TTL.
   subscriptions: () => [
     Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Ticked()))),
+    // Back from a terminal or another app (a sign-in finished there): the refresh reads a watched sign-in at once.
+    Subscription.make('shown', pageShown.pipe(Stream.map(() => Message.Ticked()))),
     Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
     // A write anywhere (the AI accounts panel, the CLI, an agent, another page) shows here at once: the accounts' own
     // writes, and the two settings the bar draws from.
