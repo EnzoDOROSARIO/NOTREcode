@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Redacted, Schema } from 'effect'
 import {
@@ -28,7 +29,7 @@ import {
 } from './secret-entries.ts'
 
 /**
- * Settings › Secrets: dshfiles' secret-catalog table over `secrets.list`. Name (sortable) with the variable, scope and
+ * The Secrets panel (Settings › Secrets links here): dshfiles' secret-catalog table over `secrets.list`. Name (sortable) with the variable, scope and
  * store under it, where it is used and when, a masked value revealed on demand, and copy, edit and delete per row; above
  * it the machine (this one or a paired server), the project folder, the scope (All, Project, Global, Local) and a
  * filter. Reveal and Copy call `secrets.reveal`, which only the owner, as a person, reaches; a revealed value hides
@@ -1003,6 +1004,7 @@ export const SecretsSettingsNoDeps = SecretsDef.make({
         return model.revealed !== null ? SecretsMessage.Hidden({ seq: model.revealed.seq }) : undefined
       })
       .children(
+        PanelParts.header(h, { title: 'Secrets', count: entries === null ? undefined : entries.length }),
         toolbar(h, model),
         h.label.class(classes(styles.filter, phoneTargets)).children(
           secretIcon(h, 'search'),
