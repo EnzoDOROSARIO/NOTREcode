@@ -132,6 +132,48 @@ describe('the Branch map panel', () => {
     }),
   )
 
+  it.effect('scene: idle and landed branches fold into one parked count, and the count unfolds them into the panel URL state', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .expect(Locator.attr('data-branch-map-parked'))
+        .toHaveText(/5\s*parked/)
+        .expect(Locator.attr('data-branch-map-parked'))
+        .toHaveAttribute('aria-pressed', 'false')
+        .click(Locator.attr('data-branch-map-parked'))
+        .expectExact(branchMapUrl.writing.make({ texts: { parked: 'on' }, mode: 'replace' }))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-parked'))
+        .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('scene: opening a parked branch from a stack row unfolds the parked branches so the map can fly there', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh({ branch: 'mr' })
+      s.resolve(LoadBranchMap, loaded)
+        .click(Locator.attr('data-branch-map-stack', 'mt'))
+        .expectExact(branchMapUrl.writing.make({ texts: { branch: 'mt', parked: 'on' }, mode: 'replace' }))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-parked'))
+        .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('scene: with nothing live off main, the map offers to show the parked branches', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      const quiet = morning.branches.filter(branch => branch.state === 'idle' || branch.state === 'landed').map(branch => ({ ...branch, parent: null }))
+      s.resolve(LoadBranchMap, BranchMapMessage.Loaded({ snapshot: { ...morning, branches: quiet } }))
+        .expect(Locator.attr('data-branch-map-quiet'))
+        .toHaveText(/Show 5 parked/)
+        .click(HtmlLocator.role('button', { name: 'Show 5 parked' }))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-quiet'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a picked branch opens its details — state, question, stack and revisions — and Open conversation opens its thread', () =>
     Effect.gen(function* () {
       const s = yield* fresh()

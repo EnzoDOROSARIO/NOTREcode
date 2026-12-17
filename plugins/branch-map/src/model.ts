@@ -170,3 +170,6 @@ export const withinWindow = (branches: ReadonlyArray<Branch>, since: number): Re
   }
   return branches.filter(branch => kept.has(branch.id))
 }
+
+/** The live branches and the stacks they stand on: what the map draws while parked work is folded away. */
+export const liveStacks = (branches: ReadonlyArray<Branch>): ReadonlyArray<Branch> => withinWindow(branches, Number.POSITIVE_INFINITY)

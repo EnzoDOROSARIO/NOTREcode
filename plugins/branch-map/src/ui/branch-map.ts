@@ -13,8 +13,9 @@ import { pageTurns } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Duration, Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
-import { type Branch, BranchMapSnapshot, branchMapRead, type BranchState, stateRank } from '../contracts.ts'
+import { type Branch, BranchMapSnapshot, branchMapRead, type BranchState, liveStates, stateRank } from '../contracts.ts'
 import { type FinderHit, type FinderLane, finderLanes, type FinderRange, finderRanges, parseQuery, search } from '../finder.ts'
+import { liveStacks } from '../model.ts'
 import { shortAge, stateLabels } from '../navigation.ts'
 import { attachCanvas, type CanvasEvent } from './canvas.ts'
 import { stateColors } from './states.ts'
@@ -47,8 +48,9 @@ export const branchMapUrl = PanelUrl.make({
     view: Schema.String,
     ruler: OnOff,
     onMain: OnOff,
+    parked: OnOff,
   },
-  defaults: { orientation: 'auto', branch: '', search: '', lane: 'all', range: 'any', view: '', ruler: 'on', onMain: 'on' },
+  defaults: { orientation: 'auto', branch: '', search: '', lane: 'all', range: 'any', view: '', ruler: 'on', onMain: 'on', parked: 'off' },
 })
 
 const orientationOf = (value: string): typeof Orientation.Type => (value === 'portrait' || value === 'landscape' ? value : 'auto')
@@ -75,6 +77,7 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
     view: Schema.String,
     ruler: Schema.String,
     onMain: Schema.String,
+    parked: Schema.String,
   },
   /** The canvas picked a branch (click, Enter, N), or `''` to close the drawer. */
   Selected: { id: Schema.String },
@@ -91,6 +94,7 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   ToggledDisplay: {},
   ToggledRuler: {},
   ToggledOnMain: {},
+  ToggledParked: {},
   /** A branch in the drawer's stack: open it and fly there. */
   ClickedStackRow: { id: Schema.String },
   OpenedFinder: {},
@@ -197,6 +201,8 @@ const BranchMapModel = Schema.Struct({
   display: Schema.Boolean,
   ruler: Schema.Boolean,
   onMain: Schema.Boolean,
+  /** Idle and landed branches drawn too; folded into one count by default. */
+  parked: Schema.Boolean,
   finder: Schema.Boolean,
   search: Schema.String,
   lane: Lane,
@@ -445,6 +451,19 @@ const offScreenOf = (model: BranchMapModel, state: BranchState): number =>
   state === 'question' || state === 'conflict' || state === 'landing' || state === 'working' ? model.offScreen[state] : 0
 
 const branchesOf = (model: BranchMapModel): ReadonlyArray<Branch> => model.snapshot?.branches ?? []
+const parkedCount = (model: BranchMapModel) => branchesOf(model).filter(branch => !liveStates.has(branch.state)).length
+
+/** One folded copy per read, so the canvas sees the same snapshot until the read or the fold changes. */
+const folded = new WeakMap<BranchMapSnapshot, BranchMapSnapshot>()
+const drawnOf = (model: BranchMapModel): BranchMapSnapshot | null => {
+  const snapshot = model.snapshot
+  if (snapshot === null || model.parked) return snapshot
+  const known = folded.get(snapshot)
+  if (known !== undefined) return known
+  const live = { ...snapshot, branches: [...liveStacks(snapshot.branches)] }
+  folded.set(snapshot, live)
+  return live
+}
 
 /** The finder's hits for this model, flat in the order they are drawn, with their groups. */
 const finderResults = (model: BranchMapModel) => {
@@ -513,6 +532,16 @@ const bar = BranchMapDef.fragment((h, model: BranchMapModel) => {
             ),
         ),
       ),
+      model.snapshot === null || parkedCount(model) === 0
+        ? []
+        : h.button
+            .attr('type', 'button')
+            .attr('data-branch-map-parked', '')
+            .attr('aria-pressed', String(model.parked))
+            .attr('data-tip', model.parked ? 'Fold the idle and landed branches away' : 'Draw the idle and landed branches too')
+            .class(styles.count)
+            .on('click', BranchMapMessage.ToggledParked())
+            .children(dot(h, 'idle'), h.b.class(styles.countNumber).children(String(parkedCount(model))), h.span.class(styles.countLabel).children('parked')),
       h.span.class(styles.hint).children(h.kbd.class(styles.kbd).children('N'), 'next waiting'),
       h.button
         .attr('type', 'button')
@@ -827,7 +856,13 @@ const displayPopover = BranchMapDef.fragment((h, model: BranchMapModel) => {
 
 const sourceWords = { runs: 'who is working', questions: 'who waits on you', landing: 'what is landing', vcs: 'the revisions' } as const
 
-const select = (model: BranchMapModel, id: string) => ({ selected: id, request: id === '' ? model.request : fly(model, 'focus', id) })
+/** Opening a branch flies there; a parked one unfolds the parked branches first, so the flight has somewhere to land. */
+const select = (model: BranchMapModel, id: string) => {
+  const target = branchesOf(model).find(branch => branch.id === id)
+  const parked = model.parked || (target !== undefined && !liveStates.has(target.state))
+  return { selected: id, parked, request: id === '' ? model.request : fly(model, 'focus', id) }
+}
+const unfolded = (model: BranchMapModel, next: { readonly parked: boolean }) => (next.parked === model.parked ? {} : { parked: 'on' as const })
 
 export const BranchMapNoDeps = BranchMapDef.make({
   init: $ =>
@@ -845,6 +880,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
       display: false,
       ruler: true,
       onMain: true,
+      parked: false,
       finder: false,
       search: '',
       lane: 'all',
@@ -866,6 +902,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
         view: values.view,
         ruler: values.ruler !== 'off',
         onMain: values.onMain !== 'off',
+        parked: values.parked === 'on',
         finder: values.search !== '' || $.model.finder,
       }).run(load),
     Selected: ($, { id }) => $.evolve({ selected: id }).run(branchMapUrl.save({ branch: id })),
@@ -892,7 +929,14 @@ export const BranchMapNoDeps = BranchMapDef.make({
       const onMain = !$.model.onMain
       return $.evolve({ onMain }).run(branchMapUrl.save({ onMain: onMain ? 'on' : 'off' }))
     },
-    ClickedStackRow: ($, { id }) => $.evolve(select($.model, id)).run(branchMapUrl.save({ branch: id })),
+    ToggledParked: $ => {
+      const parked = !$.model.parked
+      return $.evolve({ parked }).run(branchMapUrl.save({ parked: parked ? 'on' : 'off' }))
+    },
+    ClickedStackRow: ($, { id }) => {
+      const next = select($.model, id)
+      return $.evolve(next).run(branchMapUrl.save({ branch: id, ...unfolded($.model, next) }))
+    },
     OpenedFinder: $ => $.evolve({ finder: true, highlight: 0, legend: false, display: false }),
     ClosedFinder: $ => $.evolve({ finder: false, search: '', highlight: 0 }).run(branchMapUrl.save({ search: '' })),
     TypedSearch: ($, { value }) => $.evolve({ search: value, highlight: 0 }).run(branchMapUrl.save({ search: value }, 'replace')),
@@ -908,7 +952,8 @@ export const BranchMapNoDeps = BranchMapDef.make({
     PickedHit: ($, { index }) => {
       const hit = finderResults($.model).hits[index]
       if (hit === undefined) return $
-      return $.evolve({ ...select($.model, hit.branch), finder: false, search: '', highlight: 0 }).run(branchMapUrl.save({ branch: hit.branch, search: '' }))
+      const next = select($.model, hit.branch)
+      return $.evolve({ ...next, finder: false, search: '', highlight: 0 }).run(branchMapUrl.save({ branch: hit.branch, search: '', ...unfolded($.model, next) }))
     },
     Ignored: $ => $,
   },
@@ -963,6 +1008,14 @@ export const BranchMapNoDeps = BranchMapDef.make({
               marker: 'data-branch-map-empty',
             })
           : [],
+        model.snapshot !== null && !model.parked && branches.length > 0 && branches.every(branch => !liveStates.has(branch.state))
+          ? PanelParts.empty(h, {
+              icon: panelIcons.branch,
+              title: 'Nothing live off main',
+              action: { label: `Show ${parkedCount(model)} parked`, onPress: BranchMapMessage.ToggledParked() },
+              marker: 'data-branch-map-quiet',
+            })
+          : [],
         h.div
           .key('stage')
           .class(styles.stage)
@@ -975,7 +1028,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
               .class(styles.canvas)
               .onMount(
                 BranchMapCanvas({
-                  snapshot: model.snapshot,
+                  snapshot: drawnOf(model),
                   orientation: model.orientation,
                   selected: model.selected,
                   filter: model.filter,

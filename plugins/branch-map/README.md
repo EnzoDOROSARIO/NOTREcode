@@ -32,11 +32,13 @@ run, landed (an integration settled at or after the tip), idle.
 5. Auto by default: portrait in a panel taller than it is wide (the sidebar, a phone), landscape otherwise, turning again on resize; Landscape or Portrait pins it. The choice, the picked branch and the finder live in the panel's URL state.
 6. Days read as a ruler at the edge and as notches on main; Display switches each on or off, kept in the panel's URL
    state. Dragging or clicking the canvas never selects text.
-7. The map reloads when threads, runs or the inbox change, and after each turn step; the landing queue has no feed, so a verdict shows on the next of those or on Refresh.
+7. Idle and landed branches fold into one parked count in the bar; the count, opening a parked branch, or the "Show N
+   parked" action of an empty map unfolds them, kept in the panel's URL state.
+8. The map reloads when threads, runs or the inbox change, and after each turn step; the landing queue has no feed, so a verdict shows on the next of those or on Refresh.
 
 ## Limits
 
 1. There is no JJ change stream: a revision made outside a turn shows on the next reload.
 2. `vcs.log` has no files, so the finder has no files lane.
-3. Not built yet: drag-and-drop rebase, file-overlap arcs, "since you looked", folding copies, the parked band, older
+3. Not built yet: drag-and-drop rebase, file-overlap arcs, "since you looked", folding copies, older
    history on demand.
