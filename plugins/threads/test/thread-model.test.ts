@@ -11,10 +11,12 @@ describe('threads.model', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const root = yield* createThread(kernel, { title: 'Coordinator' })
-      const children = yield* Effect.forEach(Array.from({ length: 24 }, (_, index) => index), index =>
-        createThread(kernel, { title: `Subtask ${index}` }).pipe(
-          Effect.tap(child => kernel.invoke(threadsLink, { threadId: child.id, parentId: root.id, kind: 'delegation' })),
-        ),
+      const children = yield* Effect.forEach(
+        Array.from({ length: 24 }, (_, index) => index),
+        index =>
+          createThread(kernel, { title: `Subtask ${index}` }).pipe(
+            Effect.tap(child => kernel.invoke(threadsLink, { threadId: child.id, parentId: root.id, kind: 'delegation' })),
+          ),
       )
       const child = children[0]
       if (child === undefined) return yield* Effect.die('a child')
