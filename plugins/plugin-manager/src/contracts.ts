@@ -476,6 +476,8 @@ export const UpdateStatus = Schema.Struct({
   behind: Schema.Int,
   /** Local revisions the remote branch does not have: with `behind`, the history diverged. */
   ahead: Schema.Int,
+  /** Revisions the checkout holds that this server does not run yet (an update applied, or work landed in it): a restart runs them. */
+  restart: Schema.Int,
   /** The newest incoming revisions, at most 50; `behind` counts them all. */
   incoming: Schema.Array(IncomingRevision),
   /** Files the update changes, and whether it changes the dependencies (`pnpm-lock.yaml`), so `pnpm install` must run. */

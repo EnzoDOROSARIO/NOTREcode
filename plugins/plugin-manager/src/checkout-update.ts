@@ -78,6 +78,7 @@ const unavailableStatus = (unavailable: string): UpdateStatus => ({
   checkout: null,
   behind: 0,
   ahead: 0,
+  restart: 0,
   incoming: [],
   files: 0,
   installs: false,
@@ -228,10 +229,39 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       : `The checkout has uncommitted edits in ${nameSome(state.changed)}: commit or stash them (\`git stash\`), then Update.`
   }
 
+  /**
+   * The build stamp when a release binary carries one, else the checkout's own HEAD; `unknown` when neither answers.
+   * Read on the first ask and kept: a checkout that moves later does not change the code this process already runs.
+   */
+  const readVersion = Effect.fn('notrecode version read')(function* () {
+    const stamped = globalThis.NOTRE_SOURCE_COMMIT
+    // A release binary has no checkout: the repository it was built from, as its build stamp names it.
+    if (stamped !== undefined) return versionOf(stamped, globalThis.NOTRE_SOURCE_TIME ?? null, 'build', sourceRepository)
+    if (options.checkout === null || (yield* missingOf(options.checkout)) !== null) return versionOf(null, null, 'unknown', null)
+    const line = yield* git(options.checkout, ['log', '-1', `--format=%H${field}%cI`, 'HEAD']).pipe(Effect.option)
+    const [commit = '', time = ''] = Option.getOrElse(line, () => '')
+      .trim()
+      .split(field)
+    const repository = yield* repositoryOf(options.checkout)
+
+    return /^[0-9a-f]{40,64}$/u.test(commit) ? versionOf(commit, time === '' ? null : time, 'checkout', repository) : versionOf(null, null, 'unknown', null)
+  })
+
+  const version = yield* Effect.cached(readVersion())
+
   const statusIn = (directory: string, snapshot: boolean): Effect.Effect<UpdateStatus, ReturnType<typeof Store.failed>> =>
     Effect.gen(function* () {
       const vcs = yield* vcsOf(directory)
       const head = yield* git(directory, ['rev-parse', '--short=8', 'HEAD'])
+      const running = (yield* version).commit
+      // A commit the checkout does not hold (another clone's build) counts none rather than failing the read.
+      const restart =
+        running === null || running.startsWith(head)
+          ? 0
+          : yield* git(directory, ['rev-list', '--count', `${running}..HEAD`]).pipe(
+              Effect.map(Number),
+              Effect.orElseSucceed(() => 0),
+            )
       const known = yield* provide(run({ command: 'git', args: ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`], cwd: directory }))
       const repositoryUrl = yield* repositoryOf(directory)
       const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head, repositoryUrl }
@@ -243,6 +273,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
           checkout,
           commands,
           fetchedAt,
+          restart,
         } satisfies UpdateStatus
       const counts = yield* git(directory, ['rev-list', '--left-right', '--count', `HEAD...${tracking}`])
       const [ahead = 0, behind = 0] = counts.split(/\s+/u).map(Number)
@@ -260,6 +291,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         checkout,
         behind,
         ahead,
+        restart,
         incoming,
         files: incomingFiles.length,
         installs: incomingFiles.includes('pnpm-lock.yaml'),
@@ -368,26 +400,6 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     }
     return applied
   })
-
-  /**
-   * The build stamp when a release binary carries one, else the checkout's own HEAD; `unknown` when neither answers.
-   * Read on the first ask and kept: a checkout that moves later does not change the code this process already runs.
-   */
-  const readVersion = Effect.fn('notrecode version read')(function* () {
-    const stamped = globalThis.NOTRE_SOURCE_COMMIT
-    // A release binary has no checkout: the repository it was built from, as its build stamp names it.
-    if (stamped !== undefined) return versionOf(stamped, globalThis.NOTRE_SOURCE_TIME ?? null, 'build', sourceRepository)
-    if (options.checkout === null || (yield* missingOf(options.checkout)) !== null) return versionOf(null, null, 'unknown', null)
-    const line = yield* git(options.checkout, ['log', '-1', `--format=%H${field}%cI`, 'HEAD']).pipe(Effect.option)
-    const [commit = '', time = ''] = Option.getOrElse(line, () => '')
-      .trim()
-      .split(field)
-    const repository = yield* repositoryOf(options.checkout)
-
-    return /^[0-9a-f]{40,64}$/u.test(commit) ? versionOf(commit, time === '' ? null : time, 'checkout', repository) : versionOf(null, null, 'unknown', null)
-  })
-
-  const version = yield* Effect.cached(readVersion())
 
   return { status, fetch, apply, version: () => version }
 })

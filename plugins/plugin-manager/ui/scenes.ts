@@ -76,6 +76,7 @@ const upToDate: UpdateStatus = {
   },
   behind: 0,
   ahead: 0,
+  restart: 0,
   incoming: [],
   files: 0,
   installs: false,
