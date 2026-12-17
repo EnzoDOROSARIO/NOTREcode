@@ -97,13 +97,16 @@ const answerUsage = message =>
         subscription_type: 'max',
         rate_limits_available: true,
         // Claude Code's own usage read failed or was rate-limited: the plan has windows, the reply names none.
-        rate_limits: profile.usageMissing === true ? null : {
-          five_hour: { utilization: profile.fiveHour ?? 0, resets_at: profile.resetsAt ?? null },
-          seven_day: { utilization: profile.sevenDay ?? 0, resets_at: profile.resetsAt ?? null },
-          seven_day_opus: null,
-          extra_usage: profile.extra ?? null,
-          model_scoped: [{ display_name: 'Fable', utilization: 100, resets_at: profile.resetsAt ?? null }],
-        },
+        rate_limits:
+          profile.usageMissing === true
+            ? null
+            : {
+                five_hour: { utilization: profile.fiveHour ?? 0, resets_at: profile.resetsAt ?? null },
+                seven_day: { utilization: profile.sevenDay ?? 0, resets_at: profile.resetsAt ?? null },
+                seven_day_opus: null,
+                extra_usage: profile.extra ?? null,
+                model_scoped: [{ display_name: 'Fable', utilization: 100, resets_at: profile.resetsAt ?? null }],
+              },
       },
     },
   })

@@ -242,7 +242,9 @@ describe('accounts.login', () => {
         const fs = yield* FileSystem.FileSystem
         const where = yield* scratch
         const signedInFile = `${where.profilesRoot}.signed-in`
-        const { kernel } = yield* accountsKernel({ accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: false, signedInFile } }), probeTimeoutMs: 2_000 } })
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: false, signedInFile } }), probeTimeoutMs: 2_000 },
+        })
         yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
         const instructions = yield* kernel.invoke(accountsLogin, { account: 'cc-1' })
         assert.isNull(instructions.status)

@@ -46,7 +46,10 @@ const defaultProfiles = Effect.fn('default profiles')(function* (path: Path.Path
  * inherited `CLAUDE_CONFIG_DIR`: left in place it would point the CLI at the session that started the server.
  */
 const defaultProfileEnvironment = (environment: ProfileEnvironment): ProfileEnvironment =>
-  Record.map(Record.filter(environment, (value, key) => value === null || key === 'CLAUDE_CONFIG_DIR'), () => null)
+  Record.map(
+    Record.filter(environment, (value, key) => value === null || key === 'CLAUDE_CONFIG_DIR'),
+    () => null,
+  )
 
 const labels = {
   claude: 'Claude Code',

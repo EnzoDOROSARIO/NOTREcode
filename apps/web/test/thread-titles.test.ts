@@ -73,7 +73,11 @@ describe('the shell thread titles', () => {
         const messages = yield* threadListChanges.pipe(Stream.take(4), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
         assert.deepStrictEqual(
           messages.map(message =>
-            message._tag === 'ReceivedThreadTitles' ? message.threads.map(each => each.title) : message._tag === 'ThreadLeftList' ? `left ${message.threadId}` : message._tag,
+            message._tag === 'ReceivedThreadTitles'
+              ? message.threads.map(each => each.title)
+              : message._tag === 'ThreadLeftList'
+                ? `left ${message.threadId}`
+                : message._tag,
           ),
           [['Alpha', 'Beta'], ['Beta renamed', 'Alpha'], ['Beta renamed'], 'left a'],
         )

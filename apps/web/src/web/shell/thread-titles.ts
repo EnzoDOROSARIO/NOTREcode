@@ -13,7 +13,8 @@ interface Listed {
 const kept = 200
 
 /** `threads.list`'s order: the newest activity first, then the id. */
-const newestFirst = (left: Listed, right: Listed) => right.updatedAt - left.updatedAt || (right.threadId > left.threadId ? 1 : right.threadId < left.threadId ? -1 : 0)
+const newestFirst = (left: Listed, right: Listed) =>
+  right.updatedAt - left.updatedAt || (right.threadId > left.threadId ? 1 : right.threadId < left.threadId ? -1 : 0)
 
 const applied = (listed: ReadonlyArray<Listed>, event: ThreadsEvent): ReadonlyArray<Listed> => {
   if (event._tag === 'Snapshot') return event.threads.map(thread => ({ threadId: thread.id, title: thread.title, updatedAt: thread.updatedAt }))

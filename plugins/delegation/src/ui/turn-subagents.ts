@@ -929,7 +929,8 @@ type Step = Component.Step<Model, typeof TurnSubagentsMessage.Type, typeof Islan
  * One read at a time: every message of the thread and the 3 s poll ask for one, and `turnChildren` takes seconds on a busy
  * server, so cutting the read out for the next one (the page's invoke/cancel churn) never let one answer.
  */
-const read = ($: Step, model: Model) => (model.reading ? $.set({ ...model, stale: true }) : $.set({ ...model, reading: true, stale: false }).run(LoadTurnSubagents.make()))
+const read = ($: Step, model: Model) =>
+  model.reading ? $.set({ ...model, stale: true }) : $.set({ ...model, reading: true, stale: false }).run(LoadTurnSubagents.make())
 
 const settled = ($: Step, model: Model) => (model.stale ? read($, { ...model, reading: false }) : $.set({ ...model, reading: false }))
 
