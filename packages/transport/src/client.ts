@@ -64,6 +64,11 @@ export interface RequestOptions {
    * contract. Identical calls in flight then share one request, and the call does not end other joins as a write does.
    */
   readonly readOnly?: boolean
+  /**
+   * `invokeById` with `readOnly` only: keep the answer for `remembered`, so a view mounted again (a tab or panel switch)
+   * draws what it last read at once while it reads again. Kept for the page's life, the newest 128 calls.
+   */
+  readonly remember?: boolean
 }
 
 /** The server ended a stream because its consumer fell behind; the client resubscribes after `cursor`. */
@@ -102,6 +107,12 @@ export interface TransportClient {
    * as for every call.
    */
   readonly invokeById: (operation: string, input: Schema.Json, options?: RequestOptions) => Effect.Effect<Schema.Json, WireError | ClientError>
+  /**
+   * The last answer an `invokeById` call with `remember` got for this operation and input, or `undefined`. It may be
+   * stale, a write included: a view draws it while it reads again, never instead of reading. Absent on a client that
+   * remembers nothing (a scene, a playback).
+   */
+  readonly remembered?: (operation: string, input: Schema.Json) => Schema.Json | undefined
   /**
    * Survives reconnects: the client resubscribes with the `cursor` of the last element it received, so an operation
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
@@ -197,6 +208,8 @@ interface Shared {
 }
 
 const shareHistory = 128
+/** Answers kept for `remembered`: enough for every view of a page, never the whole session. */
+const rememberedAnswers = 128
 
 const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input)}`
 
@@ -654,6 +667,14 @@ export const connect = Effect.fn('client connect')(function* (
   // sent so far, up to `shareHistory`. Past that, the request takes no newcomer: the next caller opens its own.
   const queries = new Map<string, Shared>()
   const feeds = new Map<string, Shared>()
+  // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
+  const answers = new Map<string, Schema.Json>()
+  const remember = (key: string, answer: Schema.Json) => {
+    answers.delete(key)
+    answers.set(key, answer)
+    const oldest = answers.size > rememberedAnswers ? answers.keys().next() : undefined
+    if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
+  }
 
   const pump = (requests: Map<string, Shared>, key: string, shared: Shared, source: Stream.Stream<unknown, SharedError>) =>
     source.pipe(
@@ -746,13 +767,18 @@ export const connect = Effect.fn('client connect')(function* (
       })
       if (requestOptions?.readOnly !== true) queries.clear()
       if (requestOptions?.readOnly !== true || requestOptions.correlationId !== undefined || requestOptions.pin !== undefined) return run
+      const key = sharingKey(operation, input)
+      const keep = requestOptions.remember === true
       // The wire carries JSON and this call has no contract to decode with, so the shared answer is one already (`frame.output` above).
       // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
       // the assertion only names that fact for a call whose contract cannot.
-      return Stream.runHead(join({ requests: queries, key: sharingKey(operation, input), source: Stream.fromEffect(run), replay: true })).pipe(
+      return Stream.runHead(join({ requests: queries, key, source: Stream.fromEffect(run), replay: true })).pipe(
         Effect.map(answer => Option.getOrNull(answer) as Schema.Json),
+        Effect.tap(answer => Effect.sync(() => (keep ? remember(key, answer) : undefined))),
       )
     })
+
+  const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))
 
   /** One `Stream` request, resubscribed across reconnects and lags; elements are the server's encoded output. */
   const subscribe = (
@@ -830,6 +856,7 @@ export const connect = Effect.fn('client connect')(function* (
     participant: welcome.participant,
     invoke,
     invokeById,
+    remembered,
     stream,
     generations: SubscriptionRef.changes(generation).pipe(Stream.filter(Predicate.isNotUndefined)),
     status: SubscriptionRef.changes(status),
