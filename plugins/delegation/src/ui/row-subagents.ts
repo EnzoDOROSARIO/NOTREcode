@@ -114,6 +114,18 @@ const Model = Schema.Struct({
   now: Schema.Number,
 })
 
+// The line sits inside its parent's row: pointing at it shows this subagent's own work, never the parent's card
+// (owner 2026-12-17).
+const tipOf = (row: TurnChild) =>
+  [
+    row.name,
+    row.task === row.name ? '' : row.task,
+    row.current ?? row.result ?? '',
+    [row.model === null ? '' : SubagentLabels.shortModel(row.model), row.account ?? ''].filter(Boolean).join(' · '),
+  ]
+    .filter(Boolean)
+    .join('\n')
+
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
 export const RowSubagentsNoDeps = Def.make({
@@ -154,6 +166,7 @@ export const RowSubagentsNoDeps = Def.make({
                 .class(classes(styles.row, phoneTargets))
                 .attr('data-row-subagent', row.id)
                 .attr('data-state', row.state)
+                .attr('data-tip', tipOf(row))
                 .attr(
                   'aria-label',
                   `${row.name}, ${row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, ${SubagentLabels.elapsed(row, model.now)}: open it in a tab`,

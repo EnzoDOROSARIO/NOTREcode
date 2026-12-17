@@ -3195,8 +3195,6 @@ const makeThreadList = (compact: boolean) =>
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
           .attr('id', `row-${thread.id}`)
-          .on('mouseenter', ThreadListMessage.PointedRow({ thread: thread.id }))
-          .on('mouseleave', ThreadListMessage.LeftRow({ thread: thread.id }))
           .on('keydown', ({ key }) => closesOnEscape(thread.id, key), { preventDefault: true })
           // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
           // the browser's own menu: the row has nothing more to offer there.
@@ -3204,95 +3202,102 @@ const makeThreadList = (compact: boolean) =>
             preventDefault: true,
           })
           .children(
-            h.div.class(styles.rowMain).children(
-              // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
-              // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
-              ...(model.selecting && model.renaming?.threadId !== thread.id && thread.archivedAt === null
-                ? [
-                    h.label
-                      .attr('data-pick', thread.id)
-                      .class(styles.pickTarget)
-                      .children(
-                        h.input
-                          .attr('type', 'checkbox')
-                          .attr('id', `pick-${thread.id}`)
-                          .class(styles.pick)
-                          .attr('aria-label', `Select ${thread.title}`)
-                          .checked(model.selected.includes(thread.id))
-                          .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
-                      ),
-                  ]
-                : []),
-              ...rowBody(thread),
-              ...(model.renaming?.threadId === thread.id
-                ? []
-                : [
-                    // DSH's quick action on hover: Done in one press (Not done on a done row); the menu holds the rest.
-                    ...(thread.archivedAt !== null
-                      ? []
-                      : stateOf(thread.id) === 'failed' && model.facts[thread.id]?.done !== true
-                        ? [
-                            h.button
-                              .attr('type', 'button')
-                              .attr('tabindex', thread.id === rover ? undefined : '-1')
-                              .class(styles.dismiss)
-                              .attr('data-row-dismiss', thread.id)
-                              .attr('aria-label', `Dismiss: ${thread.title}`)
-                              .attr('data-tip', 'Mark done')
-                              .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: 'done' }))
-                              .children('Dismiss'),
-                          ]
+            // The row's own block is the hover target, not the item: the subagent lines a plugin draws under it
+            // (`thread.row.children`) are other threads, and pointing at one opened this row's card (owner 2026-12-17).
+            h.div
+              .class(styles.rowMain)
+              .attr('data-row-hover', thread.id)
+              .on('mouseenter', ThreadListMessage.PointedRow({ thread: thread.id }))
+              .on('mouseleave', ThreadListMessage.LeftRow({ thread: thread.id }))
+              .children(
+                // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
+                // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
+                ...(model.selecting && model.renaming?.threadId !== thread.id && thread.archivedAt === null
+                  ? [
+                      h.label
+                        .attr('data-pick', thread.id)
+                        .class(styles.pickTarget)
+                        .children(
+                          h.input
+                            .attr('type', 'checkbox')
+                            .attr('id', `pick-${thread.id}`)
+                            .class(styles.pick)
+                            .attr('aria-label', `Select ${thread.title}`)
+                            .checked(model.selected.includes(thread.id))
+                            .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
+                        ),
+                    ]
+                  : []),
+                ...rowBody(thread),
+                ...(model.renaming?.threadId === thread.id
+                  ? []
+                  : [
+                      // DSH's quick action on hover: Done in one press (Not done on a done row); the menu holds the rest.
+                      ...(thread.archivedAt !== null
+                        ? []
+                        : stateOf(thread.id) === 'failed' && model.facts[thread.id]?.done !== true
+                          ? [
+                              h.button
+                                .attr('type', 'button')
+                                .attr('tabindex', thread.id === rover ? undefined : '-1')
+                                .class(styles.dismiss)
+                                .attr('data-row-dismiss', thread.id)
+                                .attr('aria-label', `Dismiss: ${thread.title}`)
+                                .attr('data-tip', 'Mark done')
+                                .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: 'done' }))
+                                .children('Dismiss'),
+                            ]
+                          : [
+                              h.button
+                                .attr('type', 'button')
+                                .attr('tabindex', thread.id === rover ? undefined : '-1')
+                                .class(classes(styles.rowActions, styles.quickDone))
+                                .attr('data-row-done', thread.id)
+                                .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
+                                .on(
+                                  'click',
+                                  ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }),
+                                )
+                                .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                                .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
+                            ]),
+                      // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
+                      ...(childCount(thread.id) === 0
+                        ? []
                         : [
                             h.button
                               .attr('type', 'button')
                               .attr('tabindex', thread.id === rover ? undefined : '-1')
-                              .class(classes(styles.rowActions, styles.quickDone))
-                              .attr('data-row-done', thread.id)
-                              .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
-                              .on(
-                                'click',
-                                ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }),
+                              .class(styles.rowIcon)
+                              .attr('data-row-children', thread.id)
+                              .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
+                              .attr(
+                                'aria-label',
+                                `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childCount(thread.id)} subagent threads of ${thread.title}`,
                               )
-                              .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
-                              .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
+                              .attr('data-tip', 'Subagents')
+                              .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
+                              .children(
+                                h.span
+                                  .class(classes(iconMasks.chevronDown, model.expandedParents.includes(thread.id) ? styles.chevronUp : false))
+                                  .attr('aria-hidden', 'true'),
+                              ),
                           ]),
-                    // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
-                    ...(childCount(thread.id) === 0
-                      ? []
-                      : [
-                          h.button
-                            .attr('type', 'button')
-                            .attr('tabindex', thread.id === rover ? undefined : '-1')
-                            .class(styles.rowIcon)
-                            .attr('data-row-children', thread.id)
-                            .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
-                            .attr(
-                              'aria-label',
-                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childCount(thread.id)} subagent threads of ${thread.title}`,
-                            )
-                            .attr('data-tip', 'Subagents')
-                            .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
-                            .children(
-                              h.span
-                                .class(classes(iconMasks.chevronDown, model.expandedParents.includes(thread.id) ? styles.chevronUp : false))
-                                .attr('aria-hidden', 'true'),
-                            ),
-                        ]),
-                    MenuTrigger(h, {
-                      element: h.button
-                        .attr('type', 'button')
-                        .attr('id', `row-actions-${thread.id}`)
-                        .attr('tabindex', thread.id === rover ? undefined : '-1')
-                        .class(classes(styles.rowActions, styles.rowIcon))
-                        .attr('aria-label', `Thread actions for ${thread.title}`)
-                        .attr('data-tip', 'More actions')
-                        .attr('data-row-actions', thread.id)
-                        .ref(rowActionsRef(thread.id)),
-                      props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
-                      onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
-                    }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
-                  ]),
-            ),
+                      MenuTrigger(h, {
+                        element: h.button
+                          .attr('type', 'button')
+                          .attr('id', `row-actions-${thread.id}`)
+                          .attr('tabindex', thread.id === rover ? undefined : '-1')
+                          .class(classes(styles.rowActions, styles.rowIcon))
+                          .attr('aria-label', `Thread actions for ${thread.title}`)
+                          .attr('data-tip', 'More actions')
+                          .attr('data-row-actions', thread.id)
+                          .ref(rowActionsRef(thread.id)),
+                        props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
+                        onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
+                      }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+                    ]),
+              ),
             // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all.
             ...(parent === undefined && model.expandedParents.includes(thread.id) ? rowChildren(thread.id) : []),
           )

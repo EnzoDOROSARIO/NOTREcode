@@ -71,6 +71,22 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
+  // Owner 2026-12-17: pointing at a subagent line showed the parent thread's card.
+  it.effect("pointing at a line names the subagent's own task, current step, model and account", () =>
+    Effect.gen(function* () {
+      const mapping = child('cli-map', {
+        source: 'cli',
+        name: 'Map the plugin',
+        task: 'Map every route',
+        current: 'Run rg route',
+        model: 'haiku',
+        account: 'Claude Alex',
+      })
+      const s = yield* loaded({ working: true, rows: [mapping] })
+      s.expect(row('cli-map')).toHaveAttribute('data-tip', 'Map the plugin\nMap every route\nRun rg route\nhaiku · Claude Alex')
+    }),
+  )
+
   it.effect('a delegation opens its own thread; a CLI subagent too old to name its turn opens the parent thread', () =>
     Effect.gen(function* () {
       const s = yield* loaded({ working: true, rows })

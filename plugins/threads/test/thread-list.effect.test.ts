@@ -536,7 +536,7 @@ describe('the row hover card', () => {
           ],
         }),
       )
-      s.fire(Locator.attr('data-thread', 'a'), 'mouseenter')
+      s.fire(Locator.attr('data-row-hover', 'a'), 'mouseenter')
       s.subscription(Subscription.keyOf('row-rest', 'a'), ThreadListMessage.RestedOnRow({ thread: 'a' }))
       s.expect(Locator.attr('data-row-card', 'a')).toExist()
       // The card is placed against the whole row (its anchor), past the sidebar's edge, not over the row's buttons.
@@ -558,10 +558,20 @@ describe('the row hover card', () => {
     }),
   )
 
+  // Owner 2026-12-17: the subagent lines a plugin draws inside the row's item are other threads; pointing at one opened
+  // the parent's card. Only the row's own block listens for the pointer.
+  it.effect('scene: the row item around the subagent lines does not listen for the pointer', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3)])
+      s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
+      assert.throws(() => s.fire(Locator.attr('data-thread', 'a'), 'mouseenter'), /nothing handles/u)
+    }),
+  )
+
   it.effect('scene: a touch-only device never opens a row card', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3)])
-      s.fire(Locator.attr('data-thread', 'a'), 'mouseenter')
+      s.fire(Locator.attr('data-row-hover', 'a'), 'mouseenter')
       s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
     }),
   )
