@@ -24,32 +24,6 @@ export const subagentsPanel = {
 } satisfies UiContribution
 
 /**
- * The stack above the composer's one line for the working subagents ("3 subagents ↗", owner round 6, folded
- * in the subagents round 3): a jump to the list of the turn that delegated them. In `thread.composer.dock` under the
- * thread's processes (110) and above the goal (200).
- */
-export const subagentRowsItem = {
-  _tag: 'SlotItem',
-  plugin: 'delegation',
-  slot: 'thread.composer.dock',
-  id: 'delegation.rows',
-  rank: 120,
-  title: 'Subagents',
-  source: { _tag: 'Island', module: '@notrecode/delegation/ui/subagent-rows' },
-} satisfies UiContribution
-
-/**
- * The same link on the Working row's line while the delegating turn runs (subagents round 4): "Working 7s · 3 subagents
- * ↗"; the dock's own line speaks only once that turn is over.
- */
-export const subagentWorkingItem = {
-  ...subagentRowsItem,
-  slot: 'thread.composer.working',
-  id: 'delegation.working',
-  rank: 100,
-} satisfies UiContribution
-
-/**
  * DSH's per-turn subagent rows (owner item 2): under a finished turn, every subagent it started — a notrecode delegation
  * or the external CLI's own `Agent` call — with its state, its task and its outcome or elapsed time; a press opens it.
  */

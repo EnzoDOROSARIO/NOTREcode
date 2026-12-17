@@ -10,7 +10,6 @@
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/children": "./src/ui/children.ts",
-    "./ui/subagent-rows": "./src/ui/subagent-rows.ts",
     "./ui/row-subagents": "./src/ui/row-subagents.ts",
     "./ui/results-notice": "./src/ui/results-notice.ts",
     "./ui/turn-subagents": "./src/ui/turn-subagents.ts",

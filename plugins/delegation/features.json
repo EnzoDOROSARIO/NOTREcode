@@ -77,8 +77,8 @@
     },
     {
       "id": "stack-rows",
-      "title": "Reach a turn's subagents from above the composer",
-      "summary": "While a thread's subagents work, one quiet link above the composer (and on the Working line) names the turn's total and jumps to that turn's list; it hides while the list is on screen. Children delegated outside a turn open the Subagents panel instead. delegation.activity is the read the link draws, and an agent can call it too.",
+      "title": "Keep a running turn's subagents in sight above the composer",
+      "summary": "While a turn's subagents run, that turn's list of them stays pinned above the composer, so what the thread waits on is in sight without scrolling; it scrolls with the conversation again once they settle. delegation.activity is the read a row draws, and an agent can call it too.",
       "surfaces": ["web", "agent"],
       "operations": ["delegation.activity"],
       "proof": [
@@ -86,16 +86,6 @@
           "kind": "unit",
           "file": "plugins/delegation/test/delegation.test.ts",
           "test": "delegation.activity says what a working child is doing: its model, start, tool calls and latest message, and drops it once it settled"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/delegation/test/subagent-rows.effect.test.ts",
-          "test": "one plain link names the turn's total, with no spinner or running count of its own, and expands the list in place"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/delegation/test/subagent-rows.effect.test.ts",
-          "test": "it hides while the turn's own list is on screen and comes back once that list scrolls away"
         },
         {
           "kind": "screenshot",

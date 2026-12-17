@@ -14,8 +14,8 @@ import { openSession, pairedTools, platform, seeAttached, seeText, seeVisible, t
  *
  * 1. processes' row: Working, the command line, a duration that grows; unfolded, the output as it is written, Started by
  *    this thread, and Stop, which stops the process;
- * 2. delegation's line: "1 subagent ↗" (subagents round 7; owner 2026-12-16: the line expands the thread's subagents in
- *    place, active first, each row opening its own thread — never the separate Subagents page).
+ * 2. no delegation line while the child runs (owner 2026-12-17: one place per running thing; the child is its turn's
+ *    subagent list and the Subagents card).
  *
  * Screenshots under `apps/web/artifacts/stack-banners/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -157,7 +157,7 @@ const seeChange = (page: Page, selector: string, before: string) =>
 describe("web: DSH's process and subagent rows above the composer", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the thread’s process row and subagent line each come from their plugin: fold, duration, output, Stop, Subagents, Open',
+      'the thread’s process row comes from its plugin (fold, duration, output, Stop), and a running child adds no line of its own',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -174,7 +174,7 @@ describe("web: DSH's process and subagent rows above the composer", () => {
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'released').pipe(Effect.ignore))
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'stack-banners'), { recursive: true })
           const setup = yield* open(viewports[1]!)
-          const { thread, child, call } = yield* makeFixture(setup, scratch)
+          const { thread, call } = yield* makeFixture(setup, scratch)
           yield* Effect.promise(() => setup.close())
 
           for (const viewport of viewports) {
@@ -182,35 +182,33 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             yield* openThread(page, viewport, thread)
             const panel = `[data-thread-panel="${thread}"]`
             const processRow = `${panel} [data-process-row="${processName}"]`
-            const subagentRow = `${panel} [data-subagent-rows] [data-subagent-link]`
             yield* seeVisible(page, processRow, 30_000)
-            yield* seeVisible(page, subagentRow, 30_000)
 
-            // Folded: the command line and a duration that grows; the subagent line counts the working child.
+            // Folded: the command line and a duration that grows.
             assert.match(yield* innerText(page, `${processRow} [data-process-row-part="command"]`), /^i=0; while/u)
             const before = yield* innerText(page, `${processRow} [data-process-row-part="duration"]`)
             yield* seeChange(page, `${processRow} [data-process-row-part="duration"]`, before)
-            assert.strictEqual((yield* innerText(page, subagentRow)).trim(), '1 subagent')
+            // One place per running thing (owner 2026-12-17): the child is its turn's list and the Subagents card, never
+            // a dock line of its own.
+            assert.strictEqual(yield* Effect.promise(() => page.locator(`${panel} [data-subagent-rows]`).count()), 0)
 
-            // DSH's order: the process row, then the subagent row, each one line high.
             const processBox = yield* box(page, processRow)
-            const subagentBox = yield* box(page, subagentRow)
             assert.isNotNull(processBox)
-            assert.isNotNull(subagentBox)
-            if (processBox === null || subagentBox === null) return
-            assert.isBelow(processBox.y, subagentBox.y, 'the process row sits above the subagent row')
+            if (processBox === null) return
             const panelBox = yield* box(page, panel)
             assert.isNotNull(panelBox)
-            for (const each of [processBox, subagentBox])
-              assert.isAtMost(each.x + each.width, (panelBox?.x ?? 0) + (panelBox?.width ?? 0) + 1, 'a row fits its thread panel: its line is cut, never wider')
+            assert.isAtMost(
+              processBox.x + processBox.width,
+              (panelBox?.x ?? 0) + (panelBox?.width ?? 0) + 1,
+              'the row fits its thread panel: its line is cut, never wider',
+            )
 
             if (viewport.touch === true) {
               // A phone: the page never pans sideways, one line per row, and every control a 44 px target.
               const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
               assert.isAtMost(overflow, 0, `the page never pans sideways (${overflow} px)`)
               assert.isAtMost(processBox.height, 48, `the folded process row is one line (${processBox.height} px)`)
-              assert.isAtMost(subagentBox.height, 48, `the folded subagent row is one line (${subagentBox.height} px)`)
-              for (const control of [`${processRow} [data-process-row-action="toggle"]`, `${processRow} [data-process-row-action="open"]`, subagentRow]) {
+              for (const control of [`${processRow} [data-process-row-action="toggle"]`, `${processRow} [data-process-row-action="open"]`]) {
                 const target = yield* box(page, control)
                 assert.isAtLeast(target?.height ?? 0, 44, `${control} is a 44 px target`)
                 assert.isAtLeast(target?.width ?? 0, 44, `${control} is a 44 px target`)
@@ -236,15 +234,6 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             const listed = yield* decode(Listed, yield* call('processes.list', { thread }))
             assert.strictEqual(listed.find(each => each.name === processName)?.status, 'stopped')
 
-            // The subagent line expands the thread's subagents in place (no Subagents page); its row's ↗ opens the child's thread.
-            yield* Effect.promise(() => page.locator(subagentRow).click())
-            const inline = `${panel} [data-part="subagent-inline"]`
-            const childRow = `${inline} [data-subagent="${child.runId}"]`
-            yield* seeText(page, childRow, childTitle)
-            yield* paths.shoot(page, 'stack-banners/desktop-03-subagents.png')
-            yield* Effect.promise(() => page.locator(`${childRow} [data-part="subagent-open"]`).click())
-            yield* seeText(page, `[data-thread-panel="${child.threadId}"]`, latest)
-            yield* paths.shoot(page, 'stack-banners/desktop-04-child.png')
             yield* fs.writeFileString(gate, 'released')
             yield* Effect.promise(() => page.close())
           }

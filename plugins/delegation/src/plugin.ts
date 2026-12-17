@@ -46,12 +46,10 @@ import {
   callSubagentItems,
   resultsNoticeItem,
   rowSubagentsItem,
-  subagentRowsItem,
   subagentsCard,
   subagentsCardBody,
   backgroundJobsCard,
   subagentsPanel,
-  subagentWorkingItem,
   turnSubagentsItem,
   turnSubagentsLiveItem,
 } from './ui-metadata.ts'
@@ -178,20 +176,11 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
 }
 
 /**
- * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (the
- * subagent rows of the composer stack, the notices of its reports in the timeline).
+ * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (a turn's
+ * subagent list, the notices of its reports in the timeline).
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  const items = [
-    subagentRowsItem,
-    subagentWorkingItem,
-    resultsNoticeItem,
-    turnSubagentsItem,
-    turnSubagentsLiveItem,
-    rowSubagentsItem,
-    subagentsCardBody,
-    ...callSubagentItems,
-  ]
+  const items = [resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem, subagentsCardBody, ...callSubagentItems]
   if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentsCard, backgroundJobsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }

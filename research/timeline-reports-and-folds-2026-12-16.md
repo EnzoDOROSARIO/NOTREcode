@@ -29,7 +29,7 @@ monospace result excerpts, while the richer compact subagent rows never appeared
    head.
 4. **Failed calls inline** (`plugins/threads/src/ui/timeline.ts` `TimelineRead.shortError`, component rows): a failed
    call line reads `Failed · <short error>` after its command; a failed tool row carries `data-part="tool-error"`.
-5. **Subagents in place** (`plugins/delegation/src/ui/subagent-rows.ts`, `subagent-list.ts`): the dock line expands the
+5. **Subagents in place** (the subagent rows island, removed 2026-12-17, and `subagent-list.ts`): the dock line expands the
    thread's subagents in place — active first, recent five then Show more, each row opening its thread or its CLI call;
    `delegation.threadSubagents` returns running and finished counts. The Subagents panel is demoted (no line opens it).
 6. **Subagents card** (`plugins/delegation/src/ui/subagents-card.ts`, `context.card:<card>` slot body in the context
