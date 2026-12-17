@@ -84,8 +84,9 @@ describe('web: thread panel scroll', () => {
             await page.locator(tab(first)).click()
             await page.getByText('Paragraph 60. Reading an earlier reply.', { exact: true }).waitFor()
             assert.strictEqual(await scroll.evaluate(element => element.scrollTop), 0, 'switching back at the bottom stays pinned')
-            const threadOf = () => new URL(page.url()).searchParams.get('thread') ?? ''
-            const long = threadOf()
+            // The shell writes the focused thread to the URL from a subscription, after the pane already drew it.
+            await page.waitForURL(url => Boolean(url.searchParams.get('thread')))
+            const long = new URL(page.url()).searchParams.get('thread') ?? ''
             const current = page.locator(`${activeGroup} [data-part="thread-scroll"]`).first()
             await current.evaluate(element => {
               element.scrollTop = -500
