@@ -1,5 +1,5 @@
 import { type Branch, type BranchMapSnapshot, liveStates, stateRank, type TrunkSync } from '../contracts.ts'
-import { dayMarks } from '../days.ts'
+import { dayMarks, xOnMain } from '../days.ts'
 import { type Obstacle, placeLabels, type Tip, unitVector } from '../labels.ts'
 import {
   type Camera,
@@ -14,7 +14,6 @@ import {
   type Point,
   ray,
   resolveOrientation,
-  sideDirection,
   toScreen,
   toWorld,
   zoomAt,
@@ -44,10 +43,6 @@ export interface CanvasInput {
   readonly request: { readonly kind: 'none' | 'focus' | 'fit' | 'zoomIn' | 'zoomOut'; readonly id: string; readonly nonce: number }
   /** The view a person last left this panel on (`encodeView`), `''` for none: reopened when `restoredView` allows. */
   readonly saved: string
-  /** The ruler strip at the edge names the days and draws their midnights. */
-  readonly ruler: boolean
-  /** Notches on main, with the day names beside it when the ruler is off. */
-  readonly onMain: boolean
 }
 
 export type CanvasEvent =
@@ -73,15 +68,21 @@ let instances = 0
 
 const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
 
-/** main's name as a filled chip on its newest end, so the trunk is the first thing found on the map. */
-const trunkBadge = (input: { readonly name: string; readonly x: number; readonly y: number; readonly width: number }) =>
-  `<g data-trunk-badge><rect x="${input.x}" y="${input.y - 13}" width="${input.width}" height="18" rx="3" fill="${trunkColor}"/><text x="${input.x + input.width / 2}" y="${input.y}" text-anchor="middle" fill="var(--notre-color-bg)" font-size="12.5" font-weight="700">${escapeText(input.name)}</text></g>`
+/** A trunk head's name as a chip: local main filled, its remote outlined, so the two read apart at a glance. */
+const trunkBadge = (input: { readonly name: string; readonly x: number; readonly y: number; readonly width: number; readonly head: 'local' | 'remote' }) =>
+  input.head === 'local'
+    ? `<g data-trunk-badge="local"><rect x="${input.x}" y="${input.y - 13}" width="${input.width}" height="18" rx="3" fill="${trunkColor}"/><text x="${input.x + input.width / 2}" y="${input.y}" text-anchor="middle" fill="var(--notre-color-bg)" font-size="12.5" font-weight="700">${escapeText(input.name)}</text></g>`
+    : `<g data-trunk-badge="remote"><rect x="${input.x}" y="${input.y - 13}" width="${input.width}" height="18" rx="3" fill="var(--notre-color-bg)" stroke="${trunkColor}" stroke-width="1.5"/><text x="${input.x + input.width / 2}" y="${input.y}" text-anchor="middle" fill="${trunkColor}" font-size="12.5" font-weight="700">${escapeText(input.name)}</text></g>`
+
+const badgeWidthOf = (name: string) => Math.round(name.length * 7.6 + 14)
 
 /** Where local main stands against its remote, in the words of a git status line; nothing when that is unknown. */
-const syncText = (sync: TrunkSync | null) => {
+const syncText = (sync: TrunkSync | null, input: { readonly named: boolean } = { named: true }) => {
   if (sync === null) return null
   if (sync.ahead === 0 && sync.behind === 0) return `= ${sync.remote}`
-  return [sync.ahead > 0 ? `↑${sync.ahead}` : '', sync.behind > 0 ? `↓${sync.behind}` : '', sync.remote].filter(part => part !== '').join(' ')
+  return [sync.ahead > 0 ? `↑${sync.ahead}` : '', sync.behind > 0 ? `↓${sync.behind}` : '', input.named ? sync.remote : '']
+    .filter(part => part !== '')
+    .join(' ')
 }
 
 const syncPaint = `fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="600" font-variant-numeric="tabular-nums" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4"`
@@ -462,45 +463,40 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trunkColor}" stroke-opacity=".18" stroke-width="12" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trunkColor}" stroke-width="4" stroke-linecap="round"/>${arrow}`
   }
 
-  /** The day ruler and main's day notches, in screen space and only where they show, so a pan redraws a few short lines. */
+  /** The day ruler and main's midnight notches, in screen space and only where they show, so a pan redraws a few short lines. */
   const drawDays = (width: number, height: number): Array<string> => {
-    if (layout === null || !(input.ruler || input.onMain)) return []
+    if (layout === null) return []
     const marks = dayMarks({ layout, now: now(), floor: layout.bounds.left - 400 })
     const portrait = input.orientation === 'portrait'
-    const out: Array<string> = []
-    const main = screenOf([0, 0])
-    if (input.ruler)
-      out.push(
-        portrait
-          ? `<rect data-day-ruler="" x="0" y="0" width="124" height="${height}" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="124" x2="124" y1="0" y2="${height}" stroke="var(--notre-color-border)"/>`
-          : `<rect data-day-ruler="" x="0" y="0" width="${width}" height="28" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="0" x2="${width}" y1="28" y2="28" stroke="var(--notre-color-border)"/>`,
-      )
+    const out: Array<string> = [
+      portrait
+        ? `<rect data-day-ruler="" x="0" y="0" width="124" height="${height}" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="124" x2="124" y1="0" y2="${height}" stroke="var(--notre-color-border)"/>`
+        : `<rect data-day-ruler="" x="0" y="0" width="${width}" height="28" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="0" x2="${width}" y1="28" y2="28" stroke="var(--notre-color-border)"/>`,
+    ]
     for (const tick of marks.ticks) {
       const [sx, sy] = screenOf([tick.x, 0])
       const along = portrait ? sy : sx
       const edge = portrait ? height : width
       const inViewport = along > 0 && along < edge
       const near = sx > -10 && sx < width + 10 && sy > -10 && sy < height + 10
-      if (input.ruler && tick.midnight && inViewport)
+      if (tick.midnight && inViewport)
         out.push(
           portrait
             ? `<line data-day-midnight="" x1="124" x2="${width}" y1="${sy}" y2="${sy}" stroke="var(--notre-color-border)" stroke-dasharray="3 4"/>`
             : `<line data-day-midnight="" x1="${sx}" x2="${sx}" y1="28" y2="${height}" stroke="var(--notre-color-border)" stroke-dasharray="3 4"/>`,
         )
-      if (input.ruler && inViewport)
+      if (inViewport)
         out.push(
           portrait
             ? `<line data-day-tick="${tick.midnight ? 'midnight' : 'noon'}" x1="${tick.midnight ? 112 : 118}" x2="124" y1="${sy}" y2="${sy}" stroke="var(--notre-color-fg-muted)"/>`
             : `<line data-day-tick="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx}" x2="${sx}" y1="${tick.midnight ? 16 : 22}" y2="28" stroke="var(--notre-color-fg-muted)"/>`,
         )
-      if (near && (input.onMain || (input.ruler && tick.midnight))) {
-        const reach = tick.midnight ? 9 : 5
+      if (near && tick.midnight)
         out.push(
           portrait
-            ? `<line data-day-notch="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx - reach}" x2="${sx + reach}" y1="${sy}" y2="${sy}" stroke="${trunkColor}" stroke-width="${tick.midnight ? 2.5 : 1.5}" stroke-linecap="round"/>`
-            : `<line data-day-notch="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx}" x2="${sx}" y1="${sy - reach}" y2="${sy + reach}" stroke="${trunkColor}" stroke-width="${tick.midnight ? 2.5 : 1.5}" stroke-linecap="round"/>`,
+            ? `<line data-day-notch="midnight" x1="${sx - 9}" x2="${sx + 9}" y1="${sy}" y2="${sy}" stroke="${trunkColor}" stroke-width="2.5" stroke-linecap="round"/>`
+            : `<line data-day-notch="midnight" x1="${sx}" x2="${sx}" y1="${sy - 9}" y2="${sy + 9}" stroke="${trunkColor}" stroke-width="2.5" stroke-linecap="round"/>`,
         )
-      }
     }
     for (const day of marks.days) {
       const [fromX, fromY] = screenOf([day.startX, 0])
@@ -508,39 +504,73 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       const low = portrait ? toY : fromX
       const high = portrait ? fromY : toX
       const reach = portrait ? height : width
-      const wide = high - low
-      if (wide < 70 || high < 0 || low > reach) continue
-      if (input.ruler) {
-        const text = escapeText(day.label)
-        if (portrait) {
-          const y = Math.min(high - 8, height - 8)
-          if (y > 12)
-            out.push(`<text data-day-label="ruler" x="10" y="${y}" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
-        } else {
-          const widthOf = textWidth(day.label, 11.5)
-          const lead = Math.max(2, Math.min(Math.max(low, 0) + 6, high - widthOf - 6))
-          out.push(`<text data-day-label="ruler" x="${lead}" y="18" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
-        }
-        continue
-      }
-      if (!input.onMain) continue
+      if (high - low < 70 || high < 0 || low > reach) continue
       const text = escapeText(day.label)
       if (portrait) {
-        const visibleLow = Math.max(low, 0)
-        const visibleHigh = Math.min(high, height)
-        const y = Math.min(visibleHigh, Math.max(visibleLow, (low + high) / 2)) + 4
-        out.push(
-          `<text data-day-label="onMain" x="${main[0] - 14}" y="${y}" text-anchor="end" fill="${trunkColor}" opacity=".75" font-size="11" font-weight="600" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4">${text}</text>`,
-        )
-      } else {
-        const visibleLow = Math.max(low, 0)
-        const visibleHigh = Math.min(high, width)
-        const center = (visibleLow + visibleHigh) / 2
-        out.push(
-          `<text data-day-label="onMain" x="${center}" y="${main[1] + 24}" text-anchor="middle" fill="${trunkColor}" opacity=".75" font-size="11" font-weight="600" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4">${text}</text>`,
-        )
+        const y = Math.min(high - 8, height - 8)
+        if (y > 12)
+          out.push(`<text data-day-label="ruler" x="10" y="${y}" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
+        continue
       }
+      const widthOf = textWidth(day.label, 11.5)
+      const lead = Math.max(2, Math.min(Math.max(low, 0) + 6, high - widthOf - 6))
+      out.push(`<text data-day-label="ruler" x="${lead}" y="18" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
     }
+    return out
+  }
+
+  /**
+   * main and its remote where their heads sit on main, each a dot on the line and a chip beside it on the parked side:
+   * the filled `main` and the outlined `main@origin`, one chip with `= main@origin` when they are the same revision. A
+   * head off screen is held at the edge it lies past. Without the heads' times, one chip names main at its newest end.
+   * The live and parked sides are named at main's end.
+   */
+  const trunkMarks = (width: number, height: number): Array<string> => {
+    if (layout === null) return []
+    const portrait = input.orientation === 'portrait'
+    const [mx, my] = screenOf([layout.now, 0])
+    const name = input.snapshot?.trunk ?? 'main'
+    const trunkSync = input.snapshot?.trunkSync ?? null
+    const sides = portrait
+      ? `<text x="${mx - 8}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text x="${mx + 8}" y="18" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`
+      : `<text x="${mx + 12}" y="${my - 12}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text x="${mx + 12}" y="${my + 20}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`
+    const heads =
+      trunkSync === null || trunkSync.at === null || trunkSync.remoteAt === null ? null : { at: trunkSync.at, remoteAt: trunkSync.remoteAt, sync: trunkSync }
+    if (heads === null) {
+      const badgeWidth = badgeWidthOf(name)
+      const sync = syncText(trunkSync)
+      const [x, y] = portrait ? [mx - badgeWidth / 2, 42] : [mx + 30, my + 4]
+      return [
+        sides,
+        trunkBadge({ name, x, y, width: badgeWidth, head: 'local' }),
+        sync === null ? '' : `<text data-trunk-sync x="${x + badgeWidth + 8}" y="${y}" ${syncPaint}>${escapeText(sync)}</text>`,
+      ]
+    }
+    const pinned = ([x, y]: Point): Point => (portrait ? [x, Math.min(height - 12, Math.max(52, y))] : [Math.min(width - 12, Math.max(12, x)), y])
+    const local = pinned(screenOf([xOnMain({ layout, now: now(), at: heads.at }), 0]))
+    const same = heads.sync.ahead === 0 && heads.sync.behind === 0
+    const out = [sides]
+    const chip = (input: {
+      readonly at: Point
+      readonly name: string
+      readonly head: 'local' | 'remote'
+      readonly row: number
+      readonly after: string | null
+    }) => {
+      const badgeWidth = badgeWidthOf(input.name)
+      const [px, py] = input.at
+      const [x, y] = portrait ? [px + 12, py + 4 + input.row * 22] : [px - badgeWidth / 2, py + 26 + input.row * 22]
+      out.push(
+        `<circle cx="${px}" cy="${py}" r="5" fill="${input.head === 'local' ? trunkColor : 'var(--notre-color-bg)'}" stroke="${trunkColor}" stroke-width="2"/>`,
+        trunkBadge({ name: input.name, x, y, width: badgeWidth, head: input.head }),
+        input.after === null ? '' : `<text data-trunk-sync x="${x + badgeWidth + 8}" y="${y}" ${syncPaint}>${escapeText(input.after)}</text>`,
+      )
+    }
+    chip({ at: local, name, head: 'local', row: 0, after: same ? `= ${heads.sync.remote}` : syncText(heads.sync, { named: false }) })
+    if (same) return out
+    const remote = pinned(screenOf([xOnMain({ layout, now: now(), at: heads.remoteAt }), 0]))
+    const close = portrait ? Math.abs(remote[1] - local[1]) < 22 : Math.abs(remote[0] - local[0]) < badgeWidthOf(heads.sync.remote) + 60
+    chip({ at: remote, name: heads.sync.remote, head: 'remote', row: close ? 1 : 0, after: null })
     return out
   }
 
@@ -685,27 +715,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       if (focus === tip.id) out.push(`<circle cx="${tip.at[0]}" cy="${tip.at[1]}" r="13" fill="none" stroke="var(--notre-color-focus)" stroke-width="2.5"/>`)
     }
 
-    // main's name at its newest end as a filled badge, where it stands against its remote, and the two sides named beside it
-    const [mx, my] = screenOf([layout.now, 0])
-    const name = input.snapshot?.trunk ?? 'main'
-    const badgeWidth = Math.round(name.length * 7.6 + 14)
-    const sync = syncText(input.snapshot?.trunkSync ?? null)
-    if (input.orientation === 'portrait') {
-      out.push(
-        trunkBadge({ name, x: mx - badgeWidth / 2, y: 18, width: badgeWidth }),
-        `<text x="${mx - badgeWidth / 2 - 8}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text x="${mx + badgeWidth / 2 + 8}" y="18" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`,
-        sync === null ? '' : `<text data-trunk-sync x="${mx}" y="38" text-anchor="middle" ${syncPaint}>${escapeText(sync)}</text>`,
-      )
-    } else {
-      const [lx, ly] = sideDirection(input.orientation, -1)
-      const [px2, py2] = sideDirection(input.orientation, 1)
-      const nx = mx + 30
-      out.push(
-        trunkBadge({ name, x: nx, y: my + 4, width: badgeWidth }),
-        `<text x="${nx + lx * 20}" y="${my + ly * 20 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text x="${nx + px2 * 22}" y="${my + py2 * 22 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`,
-        sync === null ? '' : `<text data-trunk-sync x="${nx + badgeWidth + 8}" y="${my + 4}" ${syncPaint}>${escapeText(sync)}</text>`,
-      )
-    }
+    out.push(...trunkMarks(width, height))
     screen.innerHTML = out.join('')
     drawMinimap()
     drawChips()

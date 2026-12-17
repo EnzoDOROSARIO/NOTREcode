@@ -25,7 +25,7 @@ import { stateColors } from './states.ts'
 /**
  * The Branch map panel (approved mockup `research/branch-map-mockups-v5.html`): every agent's jj branch as one ray off
  * main, the live ones on one side and the parked ones on the other, coloured by what each needs from the person. The
- * canvas (`./canvas.ts`) draws and moves; this component holds what a person decides — the orientation, the open branch,
+ * canvas (`./canvas.ts`) draws and moves; this component holds what a person decides — the open branch, the parked fold,
  * the finder's search — in the panel's own URL state, and the details drawer and the ⌘K finder.
  *
  * It reads `branchMap.read` once, then again whenever a thread, a run or the inbox changes (their `watch` subscriptions
@@ -33,29 +33,24 @@ import { stateColors } from './states.ts'
  * thread change behind it shows on the next of those, or on Refresh.
  */
 
-const Orientation = Schema.Literals(['auto', 'landscape', 'portrait'])
 const Lane = Schema.Literals(finderLanes)
 const Range = Schema.Literals(['any', '24h', '7d', '30d'])
 const OnOff = Schema.Literals(['on', 'off'])
 
-/** The panel's address: a link, a reload and Back land on the same orientation, branch, search and day markers. Two panels keep their own. */
+/** The panel's address: a link, a reload and Back land on the same branch, search and view. Two panels keep their own. */
 export const branchMapUrl = PanelUrl.make({
   plugin: 'branch-map',
   fields: {
-    orientation: Schema.String,
     branch: Schema.String,
     search: Schema.String,
     lane: Schema.String,
     range: Schema.String,
     view: Schema.String,
-    ruler: OnOff,
-    onMain: OnOff,
     parked: OnOff,
   },
-  defaults: { orientation: 'auto', branch: '', search: '', lane: 'all', range: 'any', view: '', ruler: 'on', onMain: 'on', parked: 'off' },
+  defaults: { branch: '', search: '', lane: 'all', range: 'any', view: '', parked: 'off' },
 })
 
-const orientationOf = (value: string): typeof Orientation.Type => (value === 'portrait' || value === 'landscape' ? value : 'auto')
 const laneOf = (value: string): FinderLane => finderLanes.find(lane => lane === value) ?? 'all'
 const rangeOf = (value: string): FinderRange => finderRanges.find(range => range.id === value)?.id ?? 'any'
 
@@ -71,14 +66,11 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   ClickedRetry: {},
   /** The panel opened, or Back and Forward moved the address: these are the choices it names now. */
   ReadUrl: {
-    orientation: Schema.String,
     branch: Schema.String,
     search: Schema.String,
     lane: Schema.String,
     range: Schema.String,
     view: Schema.String,
-    ruler: Schema.String,
-    onMain: Schema.String,
     parked: Schema.String,
   },
   /** The canvas picked a branch (click, Enter, N), or `''` to close the drawer. */
@@ -91,11 +83,8 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   OpenedConversation: { id: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   ClickedCount: { state: Schema.String },
   ClickedZoom: { kind: Schema.Literals(['fit', 'zoomIn', 'zoomOut']) },
-  PickedOrientation: { orientation: Schema.String },
   ToggledLegend: {},
   ToggledMenu: { open: Schema.Boolean },
-  ToggledRuler: {},
-  ToggledOnMain: {},
   ToggledParked: {},
   /** A branch in the drawer's stack: open it and fly there. */
   ClickedStackRow: { id: Schema.String },
@@ -137,13 +126,11 @@ export class LoadBranchMap extends Command.Service<LoadBranchMap>()('branch-map/
 
 const CanvasArgs = Schema.Struct({
   snapshot: Schema.NullOr(BranchMapSnapshot),
-  orientation: Orientation,
+  orientation: Schema.Literal('auto'),
   selected: Schema.String,
   filter: Schema.String,
   request: Request,
   saved: Schema.String,
-  ruler: Schema.Boolean,
-  onMain: Schema.Boolean,
 })
 
 /** The canvas, while its host is on the page: it follows the args the view gives it and reports what a person did. */
@@ -194,7 +181,6 @@ const BranchMapModel = Schema.Struct({
   error: Schema.String,
   reading: Schema.Boolean,
   stale: Schema.Boolean,
-  orientation: Orientation,
   selected: Schema.String,
   filter: Schema.String,
   zoom: Schema.Number,
@@ -204,8 +190,6 @@ const BranchMapModel = Schema.Struct({
   legend: Schema.Boolean,
   /** The ⋯ menu is open. */
   menu: Schema.Boolean,
-  ruler: Schema.Boolean,
-  onMain: Schema.Boolean,
   /** Idle and landed branches drawn too; folded into one count by default. */
   parked: Schema.Boolean,
   finder: Schema.Boolean,
@@ -267,9 +251,6 @@ const styles = {
   /** A control the ⋯-less narrow bar leaves to the keyboard, the wheel and a pinch. */
   wideOnly: css.class({ paneCompact: { display: 'none' }, phone: { display: 'none' } }),
   more: css.class({ display: 'inline-flex' }),
-  menuHead: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
-  menuLabel: css.class({ flex: '1 1 auto', minWidth: 0 }),
-  menuCheck: css.class({ display: 'inline-flex', justifyContent: 'center', flex: 'none', width: '14px', color: 'fg-muted' }),
   wideKbd: css.class({
     marginInlineStart: '6px',
     fontFamily: 'mono',
@@ -540,32 +521,22 @@ const dot = BranchMapDef.fragment((h, state: BranchState) =>
   h.span.attr('aria-hidden', 'true').class(styles.dot).style({ backgroundColor: stateColors[state] }),
 )
 
-/** The ⋯ menu's rows: how the map is drawn, the keys, and a reload; the bar keeps only what is read or pressed often. */
-const menuValues = { ruler: 'ruler', onMain: 'onMain', legend: 'legend', refresh: 'refresh' } as const
-const orientationValue = (orientation: typeof Orientation.Type) => `orientation:${orientation}`
-const orientationLabels = { auto: 'Auto', landscape: 'Landscape', portrait: 'Portrait' } as const satisfies Record<typeof Orientation.Type, string>
+/** The ⋯ menu's rows: the keys and a reload; the bar keeps only what is read or pressed often. */
+const menuValues = { legend: 'legend', refresh: 'refresh' } as const
 
 const pickedMenu = (value: string): BranchMapMessage | undefined => {
-  if (value.startsWith('orientation:')) return BranchMapMessage.PickedOrientation({ orientation: value.slice('orientation:'.length) })
-  if (value === menuValues.ruler) return BranchMapMessage.ToggledRuler()
-  if (value === menuValues.onMain) return BranchMapMessage.ToggledOnMain()
   if (value === menuValues.legend) return BranchMapMessage.ToggledLegend()
   return value === menuValues.refresh ? BranchMapMessage.ClickedRetry() : undefined
 }
 
 const moreMenu = BranchMapDef.fragment((h, model: BranchMapModel) => {
-  const orientations = Orientation.literals.map(orientation => ({ value: orientationValue(orientation), label: orientationLabels[orientation] }))
-  const settings = [
-    { value: menuValues.ruler, label: 'Day ruler', checked: model.ruler },
-    { value: menuValues.onMain, label: 'Days on main', checked: model.onMain },
-  ]
   const actions = [
     { value: menuValues.legend, label: model.legend ? 'Hide keys and legend' : 'Keys and legend' },
     { value: menuValues.refresh, label: 'Refresh' },
   ]
   return Menu(h, {
     key: 'branch-map-more',
-    props: { open: model.menu, items: [...orientations, ...settings, ...actions], side: 'bottom', align: 'end' },
+    props: { open: model.menu, items: actions, side: 'bottom', align: 'end' },
     onEmit: {
       Picked: ({ value }) => pickedMenu(value),
       Highlighted: () => undefined,
@@ -575,8 +546,6 @@ const moreMenu = BranchMapDef.fragment((h, model: BranchMapModel) => {
       RequestedClose: () => BranchMapMessage.ToggledMenu({ open: false }),
     },
     view: menu => {
-      const mark = (indicator: ReturnType<typeof menu.checkboxItemIndicator>) =>
-        indicator === undefined ? h.span.class(styles.menuCheck) : indicator.children('✓')
       return h.span.class(styles.more).children(
         menu
           .trigger({ element: h.button })
@@ -592,29 +561,6 @@ const moreMenu = BranchMapDef.fragment((h, model: BranchMapModel) => {
             .popup(h.div.class(headerChip.popup))
             .attr('aria-label', 'Map options')
             .children(
-              menu.radioGroup({ element: h.div, value: orientationValue(model.orientation) }).children(
-                h.div.class(styles.menuHead).children('Orientation'),
-                ...orientations.map(option => {
-                  const indicator = menu.radioItemIndicator({ element: h.span.class(styles.menuCheck), value: option.value })
-                  return menu
-                    .radioItem({ element: h.div, value: option.value, closeOnClick: false })
-                    .attr('data-branch-map-orientation', option.value.slice('orientation:'.length))
-                    .class(headerChip.entry)
-                    .children(h.span.class(styles.menuLabel).children(option.label), mark(indicator))
-                }),
-              ),
-              h.div.class(headerChip.separator),
-              ...settings.map(setting =>
-                menu
-                  .checkboxItem({ element: h.div, value: setting.value, checked: setting.checked, closeOnClick: false })
-                  .attr('data-branch-map-day', setting.value)
-                  .class(headerChip.entry)
-                  .children(
-                    h.span.class(styles.menuLabel).children(setting.label),
-                    mark(menu.checkboxItemIndicator({ element: h.span.class(styles.menuCheck), value: setting.value })),
-                  ),
-              ),
-              h.div.class(headerChip.separator),
               ...actions.map(action =>
                 menu.item({ element: h.div, value: action.value }).attr('data-branch-map-action', action.value).class(headerChip.entry).children(action.label),
               ),
@@ -969,7 +915,6 @@ export const BranchMapNoDeps = BranchMapDef.make({
       error: '',
       reading: false,
       stale: false,
-      orientation: 'auto',
       selected: '',
       filter: '',
       zoom: 100,
@@ -978,8 +923,6 @@ export const BranchMapNoDeps = BranchMapDef.make({
       offScreen: { question: 0, conflict: 0, landing: 0, working: 0 },
       legend: false,
       menu: false,
-      ruler: true,
-      onMain: true,
       parked: false,
       finder: false,
       search: '',
@@ -995,14 +938,11 @@ export const BranchMapNoDeps = BranchMapDef.make({
     // The map's own state rides in the URL (a pan saves `view`), and none of it changes what `branchMap.read` answers.
     ReadUrl: ($, values) => {
       const next = $.evolve({
-        orientation: orientationOf(values.orientation),
         selected: values.branch,
         search: values.search,
         lane: laneOf(values.lane),
         range: rangeOf(values.range),
         view: values.view,
-        ruler: values.ruler !== 'off',
-        onMain: values.onMain !== 'off',
         parked: values.parked === 'on',
         finder: values.search !== '' || $.model.finder,
       })
@@ -1020,18 +960,8 @@ export const BranchMapNoDeps = BranchMapDef.make({
     },
     ClickedCount: ($, { state }) => $.evolve({ filter: $.model.filter === state ? '' : state }),
     ClickedZoom: ($, { kind }) => $.evolve({ request: fly($.model, kind) }),
-    PickedOrientation: ($, { orientation }) =>
-      $.evolve({ orientation: orientationOf(orientation) }).run(branchMapUrl.save({ orientation: orientationOf(orientation) })),
     ToggledLegend: $ => $.evolve({ legend: !$.model.legend, menu: false }),
     ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
-    ToggledRuler: $ => {
-      const ruler = !$.model.ruler
-      return $.evolve({ ruler }).run(branchMapUrl.save({ ruler: ruler ? 'on' : 'off' }))
-    },
-    ToggledOnMain: $ => {
-      const onMain = !$.model.onMain
-      return $.evolve({ onMain }).run(branchMapUrl.save({ onMain: onMain ? 'on' : 'off' }))
-    },
     ToggledParked: $ => {
       const parked = !$.model.parked
       return $.evolve({ parked }).run(branchMapUrl.save({ parked: parked ? 'on' : 'off' }))
@@ -1086,7 +1016,6 @@ export const BranchMapNoDeps = BranchMapDef.make({
     return h.section
       .attr('id', 'branch-map-panel')
       .attr('data-panel-page', '')
-      .attr('data-orientation', model.orientation)
       .class(styles.panel)
       .on('keydown', HtmlKeyboard.shortcuts([{ key: 'k', mod: true, whileTyping: true, message: BranchMapMessage.OpenedFinder() }]), { preventDefault: true })
       .children(
@@ -1134,13 +1063,11 @@ export const BranchMapNoDeps = BranchMapDef.make({
               .onMount(
                 BranchMapCanvas({
                   snapshot: drawnOf(model),
-                  orientation: model.orientation,
+                  orientation: 'auto',
                   selected: model.selected,
                   filter: model.filter,
                   request: model.request,
                   saved: model.view,
-                  ruler: model.ruler,
-                  onMain: model.onMain,
                 }).pipe(Mount.map(messageOf)),
               ),
             selected === undefined ? [] : drawer(h, model, selected),

@@ -48,11 +48,25 @@ const syncLimit = 500
 const syncOf = (kernel: KernelShape, log: typeof vcsLog.output.Type): Effect.Effect<TrunkSync | null> => {
   const local = log.landmarks.find(landmark => landmark.id === 'trunk')
   const remote = log.landmarks.find(landmark => landmark.id === 'trunk-remote')
-  if (local?.changeId == null || remote?.changeId == null) return Effect.succeed(null)
-  if (local.changeId === remote.changeId) return Effect.succeed({ remote: remote.label, ahead: 0, behind: 0 })
-  const count = (revset: string) => kernel.invoke(vcsLog, { root: log.root, revset, limit: syncLimit }).pipe(Effect.map(read => read.revisions.length))
-  return Effect.all([count(`${remote.label}..${local.label}`), count(`${local.label}..${remote.label}`)], { concurrency: 2 }).pipe(
-    Effect.map(([ahead, behind]) => ({ remote: remote.label, ahead, behind })),
+  const localId = local?.changeId
+  const remoteId = remote?.changeId
+  if (local === undefined || remote === undefined || localId == null || remoteId == null) return Effect.succeed(null)
+  const timeOf = (changeId: string, range: ReadonlyArray<{ readonly timestamp: number }> = []) =>
+    log.revisions.find(revision => revision.changeId === changeId)?.timestamp ??
+    (range.length === 0 ? null : Math.max(...range.map(revision => revision.timestamp)))
+  if (localId === remoteId) {
+    const at = timeOf(localId)
+    return Effect.succeed({ remote: remote.label, ahead: 0, behind: 0, at, remoteAt: at })
+  }
+  const range = (revset: string) => kernel.invoke(vcsLog, { root: log.root, revset, limit: syncLimit }).pipe(Effect.map(read => read.revisions))
+  return Effect.all([range(`${remote.label}..${local.label}`), range(`${local.label}..${remote.label}`)], { concurrency: 2 }).pipe(
+    Effect.map(([ahead, behind]) => ({
+      remote: remote.label,
+      ahead: ahead.length,
+      behind: behind.length,
+      at: timeOf(localId, ahead),
+      remoteAt: timeOf(remoteId, behind),
+    })),
     Effect.orElseSucceed(() => null),
   )
 }

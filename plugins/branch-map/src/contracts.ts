@@ -67,6 +67,10 @@ export const TrunkSync = Schema.Struct({
   remote: Schema.String,
   ahead: Schema.Int,
   behind: Schema.Int,
+  /** When local main's head was written (epoch ms), so the map puts it on main; `null` when the read did not list it. */
+  at: Schema.NullOr(Schema.Number),
+  /** The same for the remote trunk's head. */
+  remoteAt: Schema.NullOr(Schema.Number),
 })
 export type TrunkSync = typeof TrunkSync.Type
 

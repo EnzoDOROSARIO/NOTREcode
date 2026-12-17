@@ -75,8 +75,6 @@ const inputFor = (
     savedCamera === undefined
       ? ''
       : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation: orientation === 'auto' ? 'landscape' : orientation, repo: repoKey(snapshot.root) }),
-  ruler: true,
-  onMain: true,
 })
 
 const layoutOf = (snapshot: BranchMapSnapshot) =>
@@ -250,43 +248,18 @@ describe('the branch map edge chips', () => {
     })
   })
 
-  it('draws the day ruler and the notches on main, and switches each off on its own', () => {
+  it('always draws the day ruler, and marks main only at midnight with no day names on it', () => {
     const snapshot = daySnapshot()
     const view = cameraAt('landscape', [0, 0], [width / 2, height / 2], 5)
-    const forDays = (ruler: boolean, onMain: boolean): CanvasInput => ({ ...inputFor(snapshot, 'landscape', view), ruler, onMain })
-    const labels = (host: HTMLElement, kind: 'ruler' | 'onMain') =>
-      [...host.querySelectorAll(`[data-day-label="${kind}"]`)].map(element => element.textContent ?? '')
-
-    withCanvas(forDays(true, true), ({ host }) => {
-      assert.isNotNull(host.querySelector('[data-day-ruler]'))
-      assert.isAbove(host.querySelectorAll('[data-day-midnight]').length, 0)
-      assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
-      assert.isAbove(host.querySelectorAll('[data-day-notch="noon"]').length, 0)
-      assert.isTrue(labels(host, 'ruler').some(text => text.includes('Today · Dec 16')))
-      assert.isTrue(labels(host, 'ruler').some(text => text.includes('Yesterday · Dec 15')))
-      assert.strictEqual(host.querySelectorAll('[data-day-label="onMain"]').length, 0)
-    })
-
-    withCanvas(forDays(false, true), ({ host }) => {
-      assert.isNull(host.querySelector('[data-day-ruler]'))
-      assert.strictEqual(host.querySelectorAll('[data-day-midnight]').length, 0)
-      assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
-      assert.isTrue(labels(host, 'onMain').some(text => text.includes('Today · Dec 16')))
-    })
-
-    withCanvas(forDays(true, false), ({ host }) => {
+    withCanvas(inputFor(snapshot, 'landscape', view), ({ host }) => {
+      const labels = [...host.querySelectorAll('[data-day-label="ruler"]')].map(element => element.textContent ?? '')
       assert.isNotNull(host.querySelector('[data-day-ruler]'))
       assert.isAbove(host.querySelectorAll('[data-day-midnight]').length, 0)
       assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
       assert.strictEqual(host.querySelectorAll('[data-day-notch="noon"]').length, 0)
       assert.strictEqual(host.querySelectorAll('[data-day-label="onMain"]').length, 0)
-    })
-
-    withCanvas(forDays(false, false), ({ host }) => {
-      assert.isNull(host.querySelector('[data-day-ruler]'))
-      assert.strictEqual(host.querySelectorAll('[data-day-midnight]').length, 0)
-      assert.strictEqual(host.querySelectorAll('[data-day-notch]').length, 0)
-      assert.strictEqual(host.querySelectorAll('[data-day-label]').length, 0)
+      assert.isTrue(labels.some(text => text.includes('Today · Dec 16')))
+      assert.isTrue(labels.some(text => text.includes('Yesterday · Dec 15')))
     })
   })
 
@@ -356,17 +329,46 @@ describe('the branch map edge chips', () => {
     const snapshot = daySnapshot()
     const syncOf = (host: HTMLElement) => host.querySelector('[data-trunk-sync]')?.textContent ?? null
     for (const orientation of ['landscape', 'portrait'] as const) {
-      withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 1, behind: 3 } }, orientation), ({ host }) => {
+      withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 1, behind: 3, at: null, remoteAt: null } }, orientation), ({ host }) => {
         assert.strictEqual(host.querySelector('[data-trunk-badge]')?.textContent, 'main')
         assert.strictEqual(syncOf(host), '↑1 ↓3 main@origin')
       })
     }
-    withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 0, behind: 0 } }, 'landscape'), ({ host }) =>
+    withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 0, behind: 0, at: null, remoteAt: null } }, 'landscape'), ({ host }) =>
       assert.strictEqual(syncOf(host), '= main@origin'),
     )
     withCanvas(inputFor(snapshot, 'landscape'), ({ host }) => {
       assert.isNotNull(host.querySelector('[data-trunk-badge]'))
       assert.isNull(syncOf(host))
+    })
+  })
+
+  it('puts main and main@origin where their heads sit on main, and one chip when they are the same revision', () => {
+    const snapshot = daySnapshot()
+    const view = cameraAt('landscape', [0, 0], [width / 2, height / 2], 1)
+    const chipAt = (host: HTMLElement, head: 'local' | 'remote') => {
+      const rect = host.querySelector(`[data-trunk-badge="${head}"] rect`)
+      if (rect === null) return null
+      return { x: Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2, y: Number(rect.getAttribute('y')) }
+    }
+    const behind = { remote: 'main@origin', ahead: 0, behind: 2, at: localAt(15, 11), remoteAt: localAt(16, 12) }
+    withCanvas(inputFor({ ...snapshot, trunkSync: behind }, 'landscape', view), ({ host }) => {
+      const local = chipAt(host, 'local')
+      const remote = chipAt(host, 'remote')
+      assert.isNotNull(local)
+      assert.isNotNull(remote)
+      assert.strictEqual(host.querySelector('[data-trunk-badge="remote"]')?.textContent, 'main@origin')
+      assert.isBelow(local?.x ?? 0, remote?.x ?? 0, 'local main sits older on main than the remote it is behind')
+      assert.strictEqual(host.querySelector('[data-trunk-sync]')?.textContent, '↓2')
+    })
+    withCanvas(inputFor({ ...snapshot, trunkSync: behind }, 'portrait', cameraAt('portrait', [0, 0], [width / 2, height / 2], 1)), ({ host }) =>
+      assert.isAbove(chipAt(host, 'local')?.y ?? 0, chipAt(host, 'remote')?.y ?? 0, 'time runs up in portrait'),
+    )
+    const same = { remote: 'main@origin', ahead: 0, behind: 0, at: localAt(16, 12), remoteAt: localAt(16, 12) }
+    withCanvas(inputFor({ ...snapshot, trunkSync: same }, 'landscape', view), ({ host }) => {
+      assert.isNotNull(chipAt(host, 'local'))
+      assert.isNull(chipAt(host, 'remote'))
+      assert.strictEqual(host.querySelector('[data-trunk-sync]')?.textContent, '= main@origin')
     })
   })
 

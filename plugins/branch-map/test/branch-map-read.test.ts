@@ -177,7 +177,8 @@ describe('branchMap.read', () => {
   it.effect('counts where local main stands against main@origin, and leaves it unknown with no remote', () =>
     Effect.gen(function* () {
       const behind = yield* readWith({ vcs: 'jj', owners: [], behind: 2 })
-      assert.deepStrictEqual(behind.trunkSync, { remote: 'main@origin', ahead: 0, behind: 2 })
+      // The remote head is not in the work read: its time is the newest of the revisions only it holds.
+      assert.deepStrictEqual(behind.trunkSync, { remote: 'main@origin', ahead: 0, behind: 2, at: 300 * hour, remoteAt: 390 * hour })
       const local = yield* readWith({ vcs: 'jj', owners: [] })
       assert.isNull(local.trunkSync)
     }),

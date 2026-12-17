@@ -32,73 +32,18 @@ const loaded = BranchMapMessage.Loaded({ snapshot: morning })
 const more = 'branch-map-more'
 const opened = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: null })
 const picked = (value: string, checked?: boolean) => MenuEvents.Picked(checked === undefined ? { value } : { value, checked })
-const day = (name: 'ruler' | 'onMain') => Locator.attr('data-branch-map-day', name)
 
 describe('the Branch map panel', () => {
   it('is a panel kind drawn by the plugin’s island, keeping its choices in its own URL state', () => {
     assert.deepInclude(branchMapPanel, { plugin: 'branch-map', id: 'branch-map', multiple: true })
     assert.deepStrictEqual(branchMapPanel.source, { _tag: 'Island', module: '@notrecode/branch-map/ui/branch-map' })
     assert.strictEqual(Island.component, BranchMap)
-    assert.strictEqual(branchMapUrl.nameOf({ instance: 'p2', name: 'orientation' }), 'p.branch-map.p2.orientation')
-    assert.deepStrictEqual([branchMapUrl.defaults.ruler, branchMapUrl.defaults.onMain], ['on', 'on'])
-    // The map follows the panel's shape until a person picks an orientation.
-    assert.strictEqual(branchMapUrl.defaults.orientation, 'auto')
-    assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { onMain: 'off' } }), { 'p.branch-map.onMain': 'off' })
-    assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { ruler: 'on' } }), { 'p.branch-map.ruler': null })
+    assert.strictEqual(branchMapUrl.nameOf({ instance: 'p2', name: 'branch' }), 'p.branch-map.p2.branch')
+    assert.deepStrictEqual(Object.keys(branchMapUrl.defaults).sort(), ['branch', 'lane', 'parked', 'range', 'search', 'view'])
+    assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { parked: 'on' } }), { 'p.branch-map.parked': 'on' })
   })
 
-  it.effect('scene: the ⋯ menu switches each day marker off on its own and keeps the choice in the panel URL state', () =>
-    Effect.gen(function* () {
-      const s = yield* fresh()
-      s.resolve(LoadBranchMap, loaded)
-        .expect(Locator.attr('data-branch-map-more'))
-        .toHaveAttribute('aria-expanded', 'false')
-        .childEmit(Menu, more, opened)
-        .expect(Locator.attr('data-branch-map-more'))
-        .toHaveAttribute('aria-expanded', 'true')
-        .expect(day('ruler'))
-        .toHaveAttribute('aria-checked', 'true')
-        .expect(day('onMain'))
-        .toHaveAttribute('aria-checked', 'true')
-        .childEmit(Menu, more, picked('onMain', false))
-        .expectExact(branchMapUrl.writing.make({ texts: { onMain: 'off' }, mode: 'replace' }))
-        .resolve(branchMapUrl.writing, undefined)
-        .expect(day('onMain'))
-        .toHaveAttribute('aria-checked', 'false')
-        .expect(day('ruler'))
-        .toHaveAttribute('aria-checked', 'true')
-    }),
-  )
-
-  it.effect('scene: a link with a day marker off opens with its menu row unchecked', () =>
-    Effect.gen(function* () {
-      const s = yield* fresh({ ruler: 'off' })
-      s.resolve(LoadBranchMap, loaded)
-        .childEmit(Menu, more, opened)
-        .expect(day('ruler'))
-        .toHaveAttribute('aria-checked', 'false')
-        .expect(day('onMain'))
-        .toHaveAttribute('aria-checked', 'true')
-    }),
-  )
-
-  it.effect('two panels keep their own day markers: switching one off leaves the other on', () =>
-    Effect.gen(function* () {
-      const first = yield* fresh()
-      const second = yield* fresh()
-      first.resolve(LoadBranchMap, loaded)
-      second.resolve(LoadBranchMap, loaded)
-      first
-        .childEmit(Menu, more, opened)
-        .childEmit(Menu, more, picked('ruler', false))
-        .resolve(branchMapUrl.writing, undefined)
-        .expect(day('ruler'))
-        .toHaveAttribute('aria-checked', 'false')
-      second.childEmit(Menu, more, opened).expect(day('ruler')).toHaveAttribute('aria-checked', 'true')
-    }),
-  )
-
-  it.effect('scene: the bar is the counts, Find, the zoom group and ⋯; orientation, keys and Refresh live in the menu', () =>
+  it.effect('scene: the bar is the counts, Find, the zoom group and ⋯; the menu holds only keys and Refresh', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
@@ -107,8 +52,8 @@ describe('the Branch map panel', () => {
         .expect(HtmlLocator.role('group', { name: 'Zoom' }))
         .toExist()
         .childEmit(Menu, more, opened)
-        .expect(Locator.attr('data-branch-map-orientation', 'auto'))
-        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-branch-map-action'))
+        .toHaveCount(2)
         .childEmit(Menu, more, picked('legend'))
         .expect(Locator.attr('data-branch-map-legend'))
         .toExist()
@@ -332,21 +277,16 @@ describe('the Branch map panel', () => {
     }),
   )
 
-  // Writing-plugins rule 7: two panels of the kind keep their own orientation and their own open branch.
-  it.effect('two panels keep their own state: turning one to portrait and opening a branch leaves the other alone', () =>
+  // Writing-plugins rule 7: two panels of the kind keep their own open branch.
+  it.effect('two panels keep their own state: opening a branch in one leaves the other alone', () =>
     Effect.gen(function* () {
       const first = yield* fresh()
       const second = yield* fresh()
       first.resolve(LoadBranchMap, loaded)
       second.resolve(LoadBranchMap, loaded)
-      first
-        .childEmit(Menu, more, opened)
-        .childEmit(Menu, more, picked('orientation:portrait', true))
-        .resolve(branchMapUrl.writing, undefined)
-        .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'nv' })
-        .resolve(branchMapUrl.writing, undefined)
-      first.expect(Locator.attr('data-orientation', 'portrait')).toExist().expect(Locator.attr('data-branch-map-drawer', 'nv')).toExist()
-      second.expect(Locator.attr('data-orientation', 'auto')).toExist().expect(Locator.attr('data-branch-map-drawer')).toBeAbsent()
+      first.mounted(BranchMapCanvas, { _tag: 'Selected', id: 'nv' }).resolve(branchMapUrl.writing, undefined)
+      first.expect(Locator.attr('data-branch-map-drawer', 'nv')).toExist()
+      second.expect(Locator.attr('data-branch-map-drawer')).toBeAbsent()
     }),
   )
 })
