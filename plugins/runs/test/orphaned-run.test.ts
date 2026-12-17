@@ -13,9 +13,11 @@ import { runsCancel, runsGet, runsList, runsPlugin, type RunsOptions, runsRecove
 /**
  * A plugin that pauses the run before line `B` while armed, and lets the same plugin object (the run's pin) continue
  * once disarmed: the serving lifetime loads the identical plugin set, so recovery continues the run on its own plan.
+ * Line `hold` never passes, armed or not: a drive that reaches it rides for ever, like a CLI turn that works for hours.
  */
 const pauseAtB = Effect.gen(function* () {
   const paused = yield* Deferred.make<void>()
+  const held = yield* Deferred.make<void>()
   const state = { armed: true }
   const plugin = definePlugin({
     id: 'fixture-pause',
@@ -26,6 +28,10 @@ const pauseAtB = Effect.gen(function* () {
         band: 'outermost',
         wrap: next => input =>
           Effect.gen(function* () {
+            if (input.line === 'hold') {
+              yield* Deferred.succeed(held, undefined)
+              return yield* Effect.never
+            }
             if (state.armed && input.line === 'B') {
               yield* Deferred.succeed(paused, undefined)
               return yield* Effect.never
@@ -36,7 +42,7 @@ const pauseAtB = Effect.gen(function* () {
     ]),
   })
 
-  return { plugin, state, paused: Deferred.await(paused) }
+  return { plugin, state, paused: Deferred.await(paused), held: Deferred.await(held) }
 })
 
 /** One process lifetime on the shared journal, loading the plugins a run's pin names. */
@@ -86,7 +92,7 @@ const ownerLeaseOf = (db: string) =>
 const orphan = (
   db: string,
   file: string,
-  pause: { readonly plugin: Plugin<Services>; readonly state: { armed: boolean }; readonly paused: Effect.Effect<void> },
+  pause: { readonly plugin: Plugin<Services>; readonly state: { armed: boolean }; readonly paused: Effect.Effect<void>; readonly held: Effect.Effect<void> },
 ) =>
   Effect.gen(function* () {
     const first = yield* lifetime({ db, plugins: [pause.plugin] })
@@ -154,6 +160,32 @@ describe('a running run whose process ended', () => {
       const run = yield* server.kernel.invoke(runsGet, { runId: 'run-1' })
       assert.strictEqual(run.state, 'completed', run.reason ?? 'the resumed run completed without a reason')
       assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect('a lease that lapses while a recovery pass still rides a run it adopted resumes without waiting for the pass', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const pause = yield* pauseAtB
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* lifetime({ db, plugins: [pause.plugin] })
+          const fiber = yield* Effect.forkChild(first.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['hold'] }, runId: 'run-2' }))
+          yield* pause.held
+          yield* Fiber.interrupt(fiber)
+        }),
+      )
+      yield* Effect.scoped(orphan(db, file, pause))
+      yield* markLapsedLease(db)
+      const server = yield* lifetime({ db, runs: { timerPollInterval: '1 second' }, plugins: [pause.plugin] })
+      // The pass adopts run-2 and rides it for ever, so it never reports; run-1's lease is still live when it reads it.
+      yield* Effect.forkChild(server.kernel.invoke(runsRecover, {}))
+      const done = yield* settled(server.kernel)
+      yield* TestClock.adjust('1 minute')
+      yield* Fiber.join(done)
+      const run = yield* server.kernel.invoke(runsGet, { runId: 'run-1' })
+      assert.strictEqual(run.state, 'completed', run.reason ?? 'the resumed run completed without a reason')
+      assert.strictEqual((yield* server.kernel.invoke(runsGet, { runId: 'run-2' })).state, 'running')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
