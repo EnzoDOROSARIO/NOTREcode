@@ -72,6 +72,21 @@ describe('deriveBranches', () => {
     assert.deepStrictEqual(row?.thread, { id: 't-row', title: 'Palette row plate' })
   })
 
+  it('keeps a working or waiting workspace with no work yet on main as a live branch', () => {
+    const started = (live: ThreadFacts) =>
+      deriveBranches({
+        revisions: [...graph.slice(0, 1), revision('ah01', 'aa01', 107, { description: '', empty: true, workspaces: workspace('t-exec', 'Executor') })],
+        facts: live,
+      })
+    const working = started({ ...facts, working: new Set(['t-exec']) })
+    assert.deepStrictEqual(
+      working.map(branch => [branch.name, branch.state, branch.revisions.length]),
+      [['Executor', 'working', 1]],
+    )
+    assert.deepStrictEqual(started({ ...facts, waiting: new Map([['t-exec', 'Which file?']]) }).map(branch => branch.state), ['question'])
+    assert.deepStrictEqual(started(facts), [])
+  })
+
   it('stacks a branch on the branch its revisions continue', () => {
     assert.strictEqual(byName.get('Palette row plate')?.parent, 'change-ab02')
     assert.strictEqual(byName.get('palette-scope')?.parent, null)

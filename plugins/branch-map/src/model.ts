@@ -83,11 +83,15 @@ export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphR
     if (bookmarks.length > 0) mark(revision.commitId).bookmarks.push(...bookmarks)
     for (const workspace of revision.workspaces) {
       // A workspace's fresh working copy is where the next edit goes, not work: it marks the revision under it, and
-      // marks nothing when that is main (a workspace with no work yet).
+      // marks nothing when that is main (a workspace with no work yet) unless its thread works or waits: a subagent that
+      // just started, or whose edits jj has not snapshotted from another workspace, is live work all the same.
       let at: GraphRevision | undefined = revision
       while (at !== undefined && isFresh(at) && at.bookmarks.length === 0) at = firstParent(at)
-      if (at === undefined) continue
-      const marker = mark(at.commitId)
+      const thread = workspace.thread
+      const live = thread !== null && (input.facts.working?.has(thread) === true || input.facts.waiting?.has(thread) === true)
+      const tip = at ?? (live ? revision : undefined)
+      if (tip === undefined) continue
+      const marker = mark(tip.commitId)
       if (marker.workspace === null || (marker.workspace.thread === null && workspace.thread !== null)) marker.workspace = workspace
     }
   }
