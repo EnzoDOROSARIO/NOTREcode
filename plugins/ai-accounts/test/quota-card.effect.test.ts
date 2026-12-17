@@ -42,7 +42,7 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
 const Message = UiSchema.TaggedEnum({ Toggle: { account: Schema.String }, Budgets: { account: Schema.String } })
 const Def = Html.component({ name: 'CardHost', model: Schema.Struct({ toggled: Schema.String, budgets: Schema.String }), message: Message })
 
-const host = (shown: QuotaChip) =>
+const host = (shown: QuotaChip, updated?: boolean) =>
   Def.make({
     init: $ => $.set({ toggled: '', budgets: '' }),
     update: {
@@ -56,6 +56,7 @@ const host = (shown: QuotaChip) =>
           now,
           onToggleEnabled: Message.Toggle({ account: shown.id }),
           onBudgets: Message.Budgets({ account: shown.id }),
+          ...(updated === undefined ? {} : { updated }),
         }),
         h.output.attr('data-toggled-for', model.toggled).attr('data-budgets-for', model.budgets),
       ),
@@ -73,6 +74,27 @@ describe('the account card', () => {
         .toHaveText(/Weekly.*60% left/)
         .expect(Locator.attr('data-part', 'account-updated'))
         .toHaveText(/Updated 1m ago · \S+/)
+    }),
+  )
+
+  // Owner 2026-12-17: Mistral's credit read live but looked stuck: an amount nobody spent from stays flat without its age.
+  it.effect('scene: a card reading amounts says when it was read even where the cards say it once', () =>
+    Effect.gen(function* () {
+      const credit = {
+        id: 'api-credit',
+        label: 'API credit',
+        kind: 'monthly' as const,
+        usedPercent: 76,
+        resetsAt: null,
+        windowMinutes: null,
+        used: 19.37,
+        limit: 25.5,
+        currency: 'EUR',
+      }
+      const amounts = yield* HtmlScene.make(host(chip({ kind: 'api', provider: 'mistral', windows: [credit] }), false), {})
+      amounts.expect(Locator.attr('data-part', 'account-updated')).toHaveText(/Updated 1m ago · \S+/)
+      const percents = yield* HtmlScene.make(host(chip(), false), {})
+      percents.expect(Locator.attr('data-part', 'account-updated')).toBeAbsent()
     }),
   )
 

@@ -1009,7 +1009,11 @@ const quotaCard = <M>(
     readonly now: number
     readonly onToggleEnabled: M
     readonly onBudgets: M
-    /** Its own "Updated …" line: the cards say it once in their foot, and a card only when its reading lags (default on). */
+    /**
+     * Its own "Updated …" line: the cards say it once in their foot, and a card only when its reading lags (default on).
+     * A card that reads amounts (Mistral's credit in EUR) always says it: an amount nobody spent from stays flat, and only
+     * its age tells a live reading from a stale one (owner 2026-12-17).
+     */
     readonly updated?: boolean
   },
 ) => {
@@ -1087,7 +1091,7 @@ const quotaCard = <M>(
             ...(each.inUse ? ['In use by this thread'] : []),
             ...(each.working === 0 ? [] : [workingWords(each.working)]),
           ]),
-          ...(input.updated === false
+          ...(input.updated === false && !each.windows.some(window => window.used !== undefined)
             ? []
             : [
                 h.p
