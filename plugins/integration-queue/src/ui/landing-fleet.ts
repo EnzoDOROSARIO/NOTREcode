@@ -3,41 +3,72 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes } from '@notrecode/web-plugin/design'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Link } from '@notrecode/web-plugin/link'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { Clock, Context, Effect, Option, Schema, Stream } from 'effect'
+import { threadsSearch } from '@notrecode/threads/contracts'
+import { Clock, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import {
+  IntegrationEntry,
+  integrationsList,
+  integrationsRetry,
   LandingHistoryRow,
   LandingLogResult,
   LandingQueueEntry,
   LandingStatus,
+  landingDrop,
   landingFleetSetup,
   landingHistory,
   landingLog,
   landingQueue,
+  landingRequeue,
 } from '../contracts.ts'
 
 /**
- * The Fleet landing queue panel: the lead's `land-queue.txt` and its `ledger.tsv` as one screen, so the queue the shell
- * consumer drains is visible where the rest of the work lives. It replicates the landing queue screens a fleet owner
- * already knows (GitHub's merge queue, Buildkite's queue, the integration queue beside it): the rows read top to bottom
- * in the order the consumer works them — running lanes, then the line, then what the ledger settled — and every row keeps
- * one right-hand verdict. Nothing here decides or lands anything: the consumer owns that.
+ * The Landing list: one row per line, whatever its source, read top down the way the consumer works it — Landing now
+ * (the lanes), Next (the line in order), Needs attention (a refusal its owner has to fix), Recent (what settled). A line
+ * the gate saw several times is still one row: its attempts are marks on the row (GitHub's run attempts, Buildkite's
+ * retries), oldest first, and the row opens into their history. A machine that failed the batch is never painted like
+ * a refusal: it has its own amber mark and word, because the queue retries it and its owner has nothing to fix.
+ *
+ * Every row names its owner — the agent thread a `queued by=` event or the thread entry names — as a link that opens
+ * the thread (Cmd/Ctrl-click: a background tab), and carries the writes its state allows: Requeue a settled fleet line,
+ * Drop a waiting one (asked first), Retry a parked thread entry, and the gate Log of a refusal. With `source: 'all'` the
+ * thread workspaces' own queue (`integrations.list`) joins the fleet's in the same sections; the Threads filter of the
+ * Landing panel keeps that queue's full controls (reorder, cancel).
  */
 
+const LandingSource = Schema.Literals(['all', 'fleet'])
+type LandingSource = typeof LandingSource.Type
+
+const LinkIntentSchema = Schema.Literals(['current', 'newTab', 'split'])
+
+/** An owner a `by=` names, resolved to the thread it is: its full id and its title. */
+const Owner = Schema.Struct({ id: Schema.String, title: Schema.String })
+const Owners = Schema.Record(Schema.String, Owner)
+
 export const LandingFleetMessage = UiSchema.TaggedEnum({
-  Loaded: { entries: Schema.Array(LandingQueueEntry), history: Schema.Array(LandingHistoryRow), now: Schema.Number },
+  Loaded: {
+    entries: Schema.Array(LandingQueueEntry),
+    history: Schema.Array(LandingHistoryRow),
+    threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
+    now: Schema.Number,
+  },
+  OwnersSeen: { owners: Owners },
   Setup: { queue: Schema.String, ledger: Schema.String },
   Failed: { message: Schema.String },
-  Toggled: { bookmark: Schema.String },
+  Toggled: { key: Schema.String },
+  ToggledCheck: { key: Schema.String },
   Refresh: {},
   Drafted: { field: Schema.Literals(['queue', 'ledger']), value: Schema.String },
   Save: {},
@@ -51,7 +82,17 @@ export const LandingFleetMessage = UiSchema.TaggedEnum({
   ToggledLog: { bookmark: Schema.String },
   LogLoaded: { bookmark: Schema.String, result: LandingLogResult },
   LogFailed: { bookmark: Schema.String, message: Schema.String },
+  OpenedOwner: { by: Schema.String, intent: Schema.optionalKey(LinkIntentSchema) },
+  Requeue: { bookmark: Schema.String },
+  AskedDrop: { bookmark: Schema.String },
+  ConfirmedDrop: { bookmark: Schema.String },
+  KeptLine: {},
+  RetryThread: { id: Schema.String },
+  /** A write answered: the panel reads the queue again and says what changed. */
+  Acted: { notice: Schema.String },
+  ActFailed: { message: Schema.String },
 })
+type Msg = typeof LandingFleetMessage.Type
 
 /** The verdict column's pieces, as whole classes: YumCSS class strings can collide, so a state never overrides another. */
 const verdictBase = {
@@ -67,11 +108,12 @@ const verdictBase = {
   whiteSpace: 'nowrap',
 } as const
 
+const markBase = { display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'xs', boxSizing: 'border-box' } as const
+
 /** Every verdict keeps one label weight; only the colour says how the line ended, and only the sha is muted mono. */
 const styles = {
   /** The panel is its own size container: rows follow the pane's width, not the window's. */
   page: css.class({ containerType: 'inline-size' }),
-  verdict: css.class(verdictBase, { color: 'fg' }),
   verdictRunning: css.class(verdictBase, { color: 'accent-ink' }),
   verdictPushed: css.class(verdictBase, { color: 'success-ink' }),
   verdictRefused: css.class(verdictBase, { color: 'danger-ink' }),
@@ -144,6 +186,18 @@ const styles = {
     fontWeight: 'medium',
     color: 'fg',
   }),
+  /** A thread entry's name is its title: prose, not a branch. */
+  title: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    flex: '0 1 auto',
+    minWidth: 0,
+    maxWidth: '100%',
+    overflow: 'hidden',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    color: 'fg',
+  }),
   bookmarkFull: css.class({
     minWidth: 0,
     overflow: 'hidden',
@@ -166,9 +220,11 @@ const styles = {
     maxWidth: '100%',
     boxSizing: 'border-box',
     paddingInlineStart: '24px',
+    paneNarrow: { paddingInlineStart: 0 },
   }),
   icon: css.class({ flex: 'none' }),
   iconNeutral: css.class({ color: 'fg-subtle' }),
+  iconRunning: css.class({ color: 'accent-ink' }),
   iconPushed: css.class({ color: 'success-ink' }),
   iconRefused: css.class({ color: 'danger-ink' }),
   iconWarning: css.class({ color: 'warning-ink' }),
@@ -220,6 +276,7 @@ const styles = {
     minWidth: 0,
     maxWidth: '100%',
     paddingInlineStart: '24px',
+    paneNarrow: { paddingInlineStart: 0 },
     display: 'flex',
     flexDirection: 'column',
     gap: 0.25,
@@ -247,40 +304,6 @@ const styles = {
     phone: { minHeight: '28px' },
     touch: { minHeight: '28px' },
   }),
-  logLink: css.class({
-    flex: 'none',
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: '24px',
-    paddingInline: 0.25,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'accent-ink',
-    font: 'inherit',
-    fontFamily: 'mono',
-    fontSize: 'xs',
-    textDecorationLine: 'underline',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-1px' },
-    phone: { minHeight: '28px', minWidth: '44px' },
-    touch: { minHeight: '28px', minWidth: '44px' },
-  }),
-  caret: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    width: '10px',
-    height: '10px',
-    backgroundColor: 'currentColor',
-    maskImage:
-      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E\")",
-    maskRepeat: 'no-repeat',
-    maskPosition: 'center',
-    maskSize: 'contain',
-    transitionProperty: 'transform',
-    transitionDuration: 'fast',
-  }),
-  caretOpen: css.class({ transform: 'rotate(90deg)' }),
   /** The closed check: two lines, wrapped, so the reason stays readable in a narrow dock. */
   checkClip: css.class({
     minWidth: 0,
@@ -333,6 +356,100 @@ const styles = {
     phone: { paddingInline: 1.5 },
   }),
   groupCount: css.class({ fontVariantNumeric: 'tabular-nums' }),
+  /** The attempt marks: one small square per gate run, oldest first, so a line's history reads in one glance. */
+  attempts: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none', margin: 0, padding: 0, listStyle: 'none' }),
+  mark: css.class(markBase, { backgroundColor: 'fg-subtle' }),
+  markPushed: css.class(markBase, { backgroundColor: 'success-ink' }),
+  markRefused: css.class(markBase, { backgroundColor: 'danger-ink' }),
+  /** A machine failure is hollow amber: the queue retried it, so it never reads as the owner's red. */
+  markHost: css.class(markBase, { borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'warning-ink' }),
+  markRunning: css.class(markBase, { backgroundColor: 'accent-ink' }),
+  markWaiting: css.class(markBase, { borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'fg-subtle' }),
+  attemptsToggle: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: 'none',
+    minHeight: '20px',
+    paddingInline: 0.25,
+    marginInlineStart: '-2px',
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-1px' },
+    phone: { minHeight: '28px' },
+    touch: { minHeight: '28px' },
+  }),
+  /** The owner: the thread's title as a quiet link, its words truncated before the facts beside it. */
+  owner: css.class({
+    display: 'inline-block',
+    flex: '0 1 auto',
+    minWidth: 0,
+    maxWidth: '24ch',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { color: 'fg', textDecorationLine: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    paneNarrow: { maxWidth: '16ch' },
+  }),
+  ownerPlain: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: 'xs',
+    color: 'fg-muted',
+  }),
+  source: css.class({
+    flex: 'none',
+    paddingInline: 0.5,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontSize: '2xs',
+    fontWeight: 'medium',
+    lineHeight: 'tight',
+  }),
+  /** The row's writes: quiet text buttons after the facts, never above the verdict. */
+  actions: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, paddingInlineStart: '24px', paneNarrow: { paddingInlineStart: 0 } }),
+  again: css.class({ fontSize: 'xs', color: 'danger-ink', fontWeight: 'medium', whiteSpace: 'nowrap' }),
+  history: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    margin: 0,
+    paddingInlineStart: '24px',
+    listStyle: 'none',
+    paneNarrow: { paddingInlineStart: 0 },
+  }),
+  historyRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    color: 'fg-muted',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  historyText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   setup: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, maxWidth: '560px', minWidth: 0 }),
   setupActions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
   hint: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0, maxWidth: '560px' }),
@@ -363,55 +480,83 @@ const styles = {
   }),
 }
 
-/** One row the panel draws, from the queue file or from the ledger's settled verdicts. */
-interface FleetRow {
-  readonly status: LandingStatus
-  readonly bookmark: string
-  readonly id: string | null
+/** One gate run of a line: what the ledger (or the thread entry) said about it. */
+interface Attempt {
+  readonly state: LandingStatus
   readonly at: string | null
-  /** Its place in the queue file (`1` first), or the index of a verdict read from the ledger. */
-  readonly seq: number
-  readonly lane: number | null
-  readonly lander: string | null
+  readonly atMs: number | null
   readonly gate: string | null
+  readonly reds: ReadonlyArray<string>
   readonly firstRed: string | null
   readonly sha: string | null
   readonly gateMillis: number | null
+  readonly lane: number | null
+  readonly lander: string | null
   readonly detail: string | null
 }
 
-/** The fields the failing-check line needs, whatever side of the queue the row came from. */
+type Section = 'now' | 'next' | 'attention' | 'recent'
+
+/** One row: a fleet bookmark or a thread entry, with every attempt the panel knows, oldest first. */
+interface Line {
+  readonly key: string
+  readonly source: 'fleet' | 'thread'
+  readonly name: string
+  /** The fleet bookmark the writes and the log name; null on a thread entry. */
+  readonly bookmark: string | null
+  /** The thread entry's id, for Retry; null on a fleet line. */
+  readonly entry: string | null
+  readonly state: LandingStatus
+  readonly position: number | null
+  readonly by: string | null
+  readonly attempts: ReadonlyArray<Attempt>
+  readonly current: Attempt
+}
+
+/** The fields the failing-check line needs. */
 interface CheckedRow {
-  readonly status: LandingStatus
+  readonly state: LandingStatus
   readonly detail: string | null
   readonly gate: string | null
+  readonly reds: ReadonlyArray<string>
   readonly firstRed: string | null
 }
 
-/** The one word the right-hand column says for a row. */
-const verdictOf = (row: FleetRow): string => {
-  switch (row.status) {
+const openStates = new Set<LandingStatus>(['running', 'queued', 'held'])
+
+const sectionOf = (line: Line): Section => {
+  if (line.state === 'running') return 'now'
+  if (line.state === 'queued' || line.state === 'held') return 'next'
+  if (line.state === 'refused' || line.state === 'host-failed') return 'attention'
+  return 'recent'
+}
+
+const sectionTitles = { now: 'Landing now', next: 'Next', attention: 'Needs attention', recent: 'Recent' } satisfies Record<Section, string>
+
+/** The one word the right-hand column says for a line. */
+const verdictOf = (line: Line, place: number): string => {
+  switch (line.state) {
     case 'running':
       return 'Landing'
     case 'pushed':
-      return 'Pushed'
+      return line.source === 'thread' ? 'Landed' : 'Pushed'
     case 'refused':
       return 'Refused'
     case 'host-failed':
-      return 'Host failed'
+      return 'Machine failed'
     case 'cancelled':
-      return 'Cancelled'
+      return 'Dropped'
     case 'held':
-      return `Held #${String(row.seq)}`
+      return `Held #${String(place)}`
     default:
-      return `#${String(row.seq)}`
+      return `#${String(place)}`
   }
 }
 
-const glyphOf = (status: LandingStatus): readonly [string, string] => {
-  switch (status) {
+const glyphOf = (state: LandingStatus): readonly [string, string] => {
+  switch (state) {
     case 'running':
-      return [panelIcons.bolt, styles.iconNeutral]
+      return [panelIcons.bolt, styles.iconRunning]
     case 'pushed':
       return [panelIcons.check, styles.iconPushed]
     case 'refused':
@@ -424,8 +569,8 @@ const glyphOf = (status: LandingStatus): readonly [string, string] => {
 }
 
 /** One class per verdict, never two that set the same property: a YumCSS class string is not a cascade layer. */
-const verdictClass = (status: LandingStatus): string => {
-  switch (status) {
+const verdictClass = (state: LandingStatus): string => {
+  switch (state) {
     case 'running':
       return styles.verdictRunning
     case 'pushed':
@@ -437,12 +582,38 @@ const verdictClass = (status: LandingStatus): string => {
     case 'queued':
     case 'held':
       return styles.verdictPosition
-    case 'cancelled':
-      return styles.verdictSettled
     default:
-      return styles.verdict
+      return styles.verdictSettled
   }
 }
+
+const markClass = (state: LandingStatus): string => {
+  switch (state) {
+    case 'pushed':
+      return styles.markPushed
+    case 'refused':
+      return styles.markRefused
+    case 'host-failed':
+      return styles.markHost
+    case 'running':
+      return styles.markRunning
+    case 'queued':
+    case 'held':
+      return styles.markWaiting
+    default:
+      return styles.mark
+  }
+}
+
+const stateWords = {
+  queued: 'queued',
+  held: 'held',
+  running: 'landing',
+  pushed: 'pushed',
+  refused: 'refused',
+  'host-failed': 'machine failed',
+  cancelled: 'dropped',
+} satisfies Record<LandingStatus, string>
 
 const clipAssertion = (text: string): string => {
   const line = text.split(' > ').at(-1) ?? text
@@ -455,36 +626,43 @@ interface FailingCheck {
   readonly full: string
 }
 
-/** The failing check a refused row keeps inline: the gate and the first failure in plain words, never a raw payload.
- * Opening the row swaps the assertion for the whole first red (its file and suite chain included), and the Log control
- * beside it opens the gate log on demand. The opened text wraps, so a phone never scrolls sideways. */
+/** The failing check a refused line keeps inline: the gate, the other red gates and the first failure in plain words,
+ * never a raw payload; a machine failure says what the machine did, never a gate. Opening it shows the whole first red. */
 const failingCheck = (row: CheckedRow): FailingCheck => {
-  if (row.status !== 'refused' && row.status !== 'host-failed') return { short: '', full: '' }
+  if (row.state !== 'refused' && row.state !== 'host-failed') return { short: '', full: '' }
   const detail = row.detail?.trim() ?? ''
-  if (row.status === 'host-failed') {
-    const text = detail === '' ? 'The host failed the batch.' : detail
+  if (row.state === 'host-failed') {
+    const text = detail === '' ? 'The machine failed the batch.' : detail
 
     return { short: text, full: text }
   }
+  const gate = row.gate ?? row.reds[0] ?? 'checks'
+  const others = row.reds.filter(red => red !== gate)
+  const also = others.length === 0 ? '' : ` (also ${others.join(', ')})`
   if (row.firstRed !== null) {
-    const gate = row.gate ?? 'checks'
-
-    return { short: `${gate} failed — ${clipAssertion(row.firstRed)}`, full: `${gate} failed — ${row.firstRed}` }
+    return { short: `${gate} failed${also} — ${clipAssertion(row.firstRed)}`, full: `${gate} failed${also} — ${row.firstRed}` }
   }
   if (detail.startsWith('CONFLICTS')) {
     const conflicts = `Merge conflict — ${detail.slice('CONFLICTS'.length).trim()}`
 
     return { short: conflicts, full: conflicts }
   }
-  if (detail === '')
-    return { short: 'The lander refused the batch and the ledger carries no reason.', full: 'The lander refused the batch and the ledger carries no reason.' }
-  if (detail.startsWith('NOT_PUSHED') || detail.includes('gate=') || detail.includes('first={')) {
-    const gate = row.gate ?? 'checks'
-
-    return { short: `${gate} failed`, full: `${gate} failed` }
-  }
+  if (detail === '') return { short: 'Refused, and the ledger carries no reason.', full: 'Refused, and the ledger carries no reason.' }
+  if (detail.startsWith('NOT_PUSHED') || detail.includes('gate=') || detail.includes('first={'))
+    return { short: `${gate} failed${also}`, full: `${gate} failed${also}` }
 
   return { short: detail, full: detail }
+}
+
+/** The earlier refusal this one repeats (same gate, same first red): its owner's fix did not take. */
+const repeatOf = (line: Line): number | null => {
+  const last = line.attempts.at(-1)
+  if (last === undefined || last.state !== 'refused' || last.firstRed === null) return null
+  const earlier = line.attempts
+    .slice(0, -1)
+    .findLastIndex(attempt => attempt.state === 'refused' && attempt.gate === last.gate && attempt.firstRed === last.firstRed)
+
+  return earlier === -1 ? null : earlier + 1
 }
 
 /** The ledger's `YYYY-MM-DD HH:MM:SS` as a millisecond stamp in the reader's own zone. */
@@ -495,8 +673,7 @@ const ledgerTime = (at: string | null): number | null => {
   return Number.isNaN(parsed) ? null : parsed
 }
 
-const relativeTime = (at: string | null, now: number): string | null => {
-  const atMs = ledgerTime(at)
+const relativeTime = (atMs: number | null, now: number): string | null => {
   if (atMs === null) return null
   const minutes = Math.floor(Math.max(0, now - atMs) / 60_000)
   if (minutes < 1) return 'just now'
@@ -546,10 +723,176 @@ const gateMillisOf = (detail: string | null): number | null => {
   return (minutes * 60 + Number.parseInt(match[2], 10)) * 1_000
 }
 
-const logPanel = (
-  h: Html.H<typeof LandingFleetMessage.Type>,
-  input: { readonly bookmark: string; readonly log: LandingLogResult | undefined; readonly error: string },
-) => {
+/** `thread-6d23cd3a-…`, `thread-6d23cd3a` or `6d23cd3a`: the thread id or prefix a `by=` names; null for a person. */
+const threadRef = (by: string): string | null => {
+  const id = by.startsWith('thread-') ? by.slice('thread-'.length) : by
+
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/u.test(id) ? id : null
+}
+
+/** What the owner cell says: the thread's title once resolved, its short id until then, a person's own name. */
+const ownerLabel = (by: string, owners: Readonly<Record<string, typeof Owner.Type>>): string => {
+  const owner = owners[by]
+  if (owner !== undefined) return owner.title === '' ? `thread ${owner.id.slice(0, 8)}` : owner.title
+  const ref = threadRef(by)
+
+  return ref === null ? by : `thread ${ref.slice(0, 8)}`
+}
+
+const queueAttempt = (entry: LandingQueueEntry): Attempt => ({
+  state: entry.status,
+  at: entry.since,
+  atMs: ledgerTime(entry.since),
+  gate: entry.gate,
+  reds: entry.reds,
+  firstRed: entry.firstRed,
+  sha: entry.sha,
+  gateMillis: gateMillisOf(entry.detail),
+  lane: entry.lane,
+  lander: entry.lander,
+  detail: entry.detail,
+})
+
+const historyAttempt = (row: LandingHistoryRow): Attempt => ({
+  state: row.verdict,
+  at: row.at,
+  atMs: ledgerTime(row.at),
+  gate: row.gate,
+  reds: row.reds,
+  firstRed: row.firstRed,
+  sha: row.sha,
+  gateMillis: row.gateSeconds === null ? null : row.gateSeconds * 1_000,
+  lane: row.lane,
+  lander: row.lander,
+  detail: row.detail,
+})
+
+/** How many attempt marks a row keeps: the newest ones, enough to see a loop without crowding a 320 px row. */
+const attemptLimit = 8
+
+/** The fleet's lines: each bookmark once, its settled verdicts (oldest first) then its open entry, if any. */
+const fleetLines = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow>): ReadonlyArray<Line> => {
+  const settled = new Map<string, Array<LandingHistoryRow>>()
+  for (const row of history.toReversed()) settled.set(row.bookmark, [...(settled.get(row.bookmark) ?? []), row])
+  const lines = new Map<string, Line>()
+  for (const entry of entries) {
+    const past = (settled.get(entry.bookmark) ?? []).map(historyAttempt)
+    const open = openStates.has(entry.status)
+    // A file line the ledger already settled is that verdict, already in the history; a line it never saw waits.
+    const attempts = open ? [...past, queueAttempt(entry)] : past.length === 0 ? [queueAttempt(entry)] : past
+    const current = attempts.at(-1) ?? queueAttempt(entry)
+    lines.set(entry.bookmark, {
+      key: `fleet:${entry.bookmark}`,
+      source: 'fleet',
+      name: entry.bookmark,
+      bookmark: entry.bookmark,
+      entry: null,
+      state: current.state,
+      position: open ? entry.position : null,
+      by: entry.by,
+      attempts: attempts.slice(-attemptLimit),
+      current,
+    })
+  }
+  for (const [bookmark, rows] of settled) {
+    if (lines.has(bookmark)) continue
+    const attempts = rows.map(historyAttempt)
+    const current = attempts.at(-1)
+    if (current === undefined) continue
+    lines.set(bookmark, {
+      key: `fleet:${bookmark}`,
+      source: 'fleet',
+      name: bookmark,
+      bookmark,
+      entry: null,
+      state: current.state,
+      position: null,
+      by: rows.at(-1)?.by ?? null,
+      attempts: attempts.slice(-attemptLimit),
+      current,
+    })
+  }
+
+  return [...lines.values()]
+}
+
+const threadState = (entry: IntegrationEntry): LandingStatus => {
+  switch (entry.status) {
+    case 'running':
+      return 'running'
+    case 'queued':
+      return 'queued'
+    case 'landed':
+      return 'pushed'
+    case 'cancelled':
+    case 'skipped':
+      return 'cancelled'
+    default:
+      return 'refused'
+  }
+}
+
+const stamp = (millis: number): string => {
+  const date = new Date(millis)
+  const pad = (value: number) => String(value).padStart(2, '0')
+
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+/** A thread workspace's entry as a line: its thread is its owner and its name, its failed checks its reds. */
+const threadLine = (entry: IntegrationEntry, owners: Readonly<Record<string, typeof Owner.Type>>, position: number | null): Line => {
+  const state = threadState(entry)
+  const atMs = entry.settledAt ?? entry.startedAt ?? entry.enqueuedAt
+  const current: Attempt = {
+    state,
+    at: stamp(atMs),
+    atMs,
+    gate: entry.failedChecks[0] ?? null,
+    reds: entry.failedChecks,
+    firstRed: state === 'refused' && entry.status !== 'conflicted' ? (entry.note?.split('\n')[0] ?? null) : null,
+    sha: null,
+    gateMillis: entry.settledAt === null || entry.startedAt === null ? null : entry.settledAt - entry.startedAt,
+    lane: null,
+    lander: null,
+    detail: entry.status === 'conflicted' ? `CONFLICTS ${entry.conflicts.join(' ')}` : entry.note,
+  }
+  const owner = owners[entry.thread]
+
+  return {
+    key: `thread:${entry.id}`,
+    source: 'thread',
+    name: owner !== undefined && owner.title !== '' ? owner.title : (entry.description ?? `thread ${entry.thread.slice(0, 8)}`),
+    bookmark: null,
+    entry: entry.id,
+    state,
+    position,
+    by: entry.thread,
+    attempts: [current],
+    current,
+  }
+}
+
+/** Every line of the sources this panel shows, each in its section and in the order a person reads it. */
+const sectionsOf = (model: Model): ReadonlyArray<readonly [Section, ReadonlyArray<Line>]> => {
+  const waiting = (model.threads ?? [])
+    .filter(entry => entry.status === 'queued')
+    .toSorted((left, right) => (left.order ?? left.enqueuedAt) - (right.order ?? right.enqueuedAt))
+  const threads = (model.threads ?? []).map(entry => threadLine(entry, model.owners, entry.status === 'queued' ? waiting.indexOf(entry) + 1 : null))
+  const lines = [...fleetLines(model.entries ?? [], model.history ?? []), ...threads]
+  const newest = (left: Line, right: Line) => (right.current.atMs ?? 0) - (left.current.atMs ?? 0)
+  const of = (section: Section) => lines.filter(line => sectionOf(line) === section)
+
+  return [
+    ['now', of('now').toSorted((left, right) => (left.current.lane ?? 0) - (right.current.lane ?? 0))],
+    ['next', of('next').toSorted((left, right) => (left.position ?? 0) - (right.position ?? 0) || newest(right, left))],
+    ['attention', of('attention').toSorted(newest)],
+    ['recent', of('recent').toSorted(newest).slice(0, recentLimit)],
+  ]
+}
+
+const recentLimit = 12
+
+const logPanel = (h: Html.H<Msg>, input: { readonly bookmark: string; readonly log: LandingLogResult | undefined; readonly error: string }) => {
   if (input.error !== '') return h.p.class(panelClasses.error).attr('data-fleet-log-error', input.bookmark).children(input.error)
   if (input.log === undefined) return h.p.class(panelClasses.note).attr('data-fleet-log-loading', input.bookmark).children('Reading the log…')
   const log = input.log
@@ -578,49 +921,89 @@ const logPanel = (
     )
 }
 
-const rowView = (h: Html.H<typeof LandingFleetMessage.Type>, input: { readonly row: FleetRow; readonly model: Model; readonly now: number }) => {
-  const { row, model, now } = input
-  const expanded = model.expanded.includes(row.bookmark)
-  const logOpen = model.openLogs.includes(row.bookmark)
-  const check = failingCheck(row)
-  const verdict = verdictOf(row)
-  const [glyph, tone] = glyphOf(row.status)
-  const atMs = ledgerTime(row.at)
-  const relative = relativeTime(row.at, now)
-  const elapsed = row.status === 'running' && atMs !== null ? TextKit.elapsed({ since: atMs, now }) : null
-  const laneText =
-    row.status === 'running'
-      ? [row.lane === null ? '' : `lane ${String(row.lane)}`, row.lander ?? '', elapsed ?? ''].filter(part => part !== '').join(' · ')
-      : (row.status === 'refused' || row.status === 'host-failed' || row.status === 'pushed') && (row.lane !== null || row.lander !== null)
-        ? [row.lane === null ? '' : `lane ${String(row.lane)}`, row.lander ?? ''].filter(part => part !== '').join(' · ')
-        : ''
-  const gateText = row.status === 'pushed' && row.gateMillis !== null ? TextKit.duration({ millis: row.gateMillis }) : null
-  const sha = row.status === 'pushed' ? row.sha : null
+/** What one attempt says in the history list and in its mark's tip. */
+const attemptText = (attempt: Attempt, index: number, now: number): string =>
+  [
+    `#${String(index + 1)}`,
+    stateWords[attempt.state],
+    attempt.state === 'refused' ? (attempt.gate ?? attempt.reds[0] ?? '') : '',
+    attempt.state === 'host-failed' ? (attempt.detail ?? '') : '',
+    attempt.gateMillis === null ? '' : TextKit.duration({ millis: attempt.gateMillis }),
+    attempt.lander ?? '',
+    relativeTime(attempt.atMs, now) ?? '',
+  ]
+    .filter(part => part !== '')
+    .join(' · ')
+
+const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: number; readonly model: Model; readonly now: number }) => {
+  const { line, place, model, now } = input
+  const current = line.current
+  const expanded = model.expanded.includes(line.key)
+  const checkOpen = model.openChecks.includes(line.key)
+  const logOpen = line.bookmark !== null && model.openLogs.includes(line.bookmark)
+  const check = failingCheck({ state: line.state, detail: current.detail, gate: current.gate, reds: current.reds, firstRed: current.firstRed })
+  const repeat = repeatOf(line)
+  const [glyph, tone] = glyphOf(line.state)
+  const elapsed = line.state === 'running' && current.atMs !== null ? TextKit.elapsed({ since: current.atMs, now }) : null
+  const relative = line.state === 'running' ? null : relativeTime(current.atMs, now)
+  const laneText = [current.lane === null ? '' : `lane ${String(current.lane)}`, current.lander ?? '', elapsed ?? ''].filter(part => part !== '').join(' · ')
+  const gateText = line.state === 'pushed' && current.gateMillis !== null ? TextKit.duration({ millis: current.gateMillis }) : null
+  const sha = line.state === 'pushed' ? current.sha : null
   const copied = sha !== null && model.copied === sha
-  const bookmark = bookmarkParts(row.bookmark)
-  const meta = row.status === 'running' ? null : relative
-  const metaInFacts = row.status === 'pushed' || row.status === 'refused' || row.status === 'host-failed'
-  const showCheck = check.short !== ''
-  const dot = h.span.class(styles.factDot).attr('aria-hidden', 'true').children('·')
-  const metaEl =
-    meta === null
+  const bookmark = bookmarkParts(line.name)
+  const dot = () => h.span.class(styles.factDot).attr('aria-hidden', 'true').children('·')
+  const busy = model.busy === line.key
+  const facts = [
+    line.attempts.length > 1 || expanded
+      ? h.button
+          .attr('type', 'button')
+          .attr('data-fleet-attempts', String(line.attempts.length))
+          .attr('aria-expanded', expanded ? 'true' : 'false')
+          .attr('aria-label', `${String(line.attempts.length)} attempts`)
+          .class(styles.attemptsToggle)
+          .on('click', () => LandingFleetMessage.Toggled({ key: line.key }))
+          .children(
+            h.ol
+              .class(styles.attempts)
+              .attr('aria-hidden', 'true')
+              .children(
+                ...line.attempts.map((attempt, index) =>
+                  h.li
+                    .class(markClass(attempt.state))
+                    .attr('data-fleet-attempt', attempt.state)
+                    .attr('data-tip', attemptText(attempt, index, now)),
+                ),
+              ),
+            String(line.attempts.length),
+          )
+      : null,
+    line.by === null
+      ? null
+      : (model.owners[line.by] ?? null) !== null || threadRef(line.by) !== null
+        ? Link.on(
+            h.button
+              .attr('type', 'button')
+              .attr('data-fleet-owner', line.by)
+              .attr('data-tip', `Open ${ownerLabel(line.by, model.owners)}`)
+              .class(styles.owner),
+            { as: 'button', activate: intent => LandingFleetMessage.OpenedOwner({ by: line.by ?? '', intent }) },
+          ).children(ownerLabel(line.by, model.owners))
+        : h.span.class(styles.ownerPlain).attr('data-fleet-owner', line.by).children(line.by),
+    relative === null
       ? null
       : h.span
           .class(styles.meta)
           .attr('data-fleet-meta', '')
-          .attr('data-tip', row.at ?? '')
-          .children(meta)
-  const laneEl = h.span
-    .class(styles.lane)
-    .attr('data-fleet-lane', '')
-    .attr('data-fleet-elapsed', elapsed ?? '')
-    .children(laneText)
-  const gateEl = h.span
-    .class(styles.meta)
-    .attr('data-fleet-gate', '')
-    .attr('data-tip', 'gate time')
-    .children(gateText ?? '')
-  const shaEl =
+          .attr('data-tip', current.at ?? '')
+          .children(relative),
+    laneText === ''
+      ? null
+      : h.span
+          .class(line.state === 'running' ? styles.lane : classes(styles.lane, styles.factGroupNarrowHidden))
+          .attr('data-fleet-lane', '')
+          .attr('data-fleet-elapsed', elapsed ?? '')
+          .children(laneText),
+    gateText === null ? null : h.span.class(styles.meta).attr('data-fleet-gate', '').attr('data-tip', 'gate time').children(gateText),
     sha === null
       ? null
       : h.span
@@ -636,16 +1019,25 @@ const rowView = (h: Html.H<typeof LandingFleetMessage.Type>, input: { readonly r
               .class(styles.copy)
               .on('click', () => LandingFleetMessage.CopySha({ sha }))
               .children(copied ? 'Copied' : 'Copy'),
-          )
-  const hasAfterMeta = laneText !== '' || gateText !== null || sha !== null
-  const showFacts = (metaInFacts && metaEl !== null) || hasAfterMeta
+          ),
+  ].filter(fact => fact !== null)
+  const requeue = line.source === 'fleet' && (line.state === 'refused' || line.state === 'host-failed' || line.state === 'cancelled')
+  const drop = line.source === 'fleet' && (line.state === 'queued' || line.state === 'held')
+  const retry = line.source === 'thread' && (line.state === 'refused' || line.state === 'cancelled')
+  const log = line.bookmark !== null && line.state === 'refused'
+  const action = (marker: string, label: string, message: Msg) =>
+    Button(h, { props: { type: 'button', disabled: busy }, onPress: message })
+      .attr('data-fleet-action', marker)
+      .class(buttonClasses.ghostXs)
+      .children(label)
 
   return h.li
     .class(styles.row, styles.rowAlign)
-    .attr('data-fleet-row', row.bookmark)
-    .attr('data-fleet-state', row.status)
-    .attr('data-fleet-open', expanded || logOpen ? '' : undefined)
-    .attr('data-fleet-id', row.id ?? '')
+    .attr('data-fleet-row', line.name)
+    .attr('data-fleet-key', line.key)
+    .attr('data-fleet-source', line.source)
+    .attr('data-fleet-state', line.state)
+    .attr('data-fleet-open', expanded || logOpen || checkOpen ? '' : undefined)
     .children(
       h.div
         .class(styles.body)
@@ -658,117 +1050,117 @@ const rowView = (h: Html.H<typeof LandingFleetMessage.Type>, input: { readonly r
               h.div.class(styles.name).children(
                 h.span.class(styles.icon, tone, glyph).attr('data-fleet-glyph', '').attr('aria-hidden', 'true'),
                 h.span
-                  .class(styles.bookmark)
-                  .attr('data-tip', row.bookmark)
+                  .class(line.source === 'fleet' ? styles.bookmark : styles.title)
+                  .attr('data-tip', line.name)
                   .children(
-                    h.span.class(styles.bookmarkFull).attr('data-fleet-bookmark-full', '').children(row.bookmark),
+                    h.span.class(styles.bookmarkFull).attr('data-fleet-bookmark-full', '').children(line.name),
                     h.span
                       .class(styles.bookmarkShort)
                       .attr('data-fleet-bookmark-short', '')
                       .attr('aria-hidden', 'true')
                       .children(
                         h.span
-                          .class(bookmark.tail === '' ? styles.bookmarkOnly : styles.bookmarkHead)
+                          .class(bookmark.tail === '' || line.source === 'thread' ? styles.bookmarkOnly : styles.bookmarkHead)
                           .attr('data-fleet-bookmark-head', '')
-                          .children(bookmark.head),
-                        bookmark.tail !== '' && h.span.class(styles.bookmarkTail).attr('data-fleet-bookmark-tail', '').children('…', bookmark.tail),
+                          .children(line.source === 'thread' ? line.name : bookmark.head),
+                        bookmark.tail !== '' &&
+                          line.source === 'fleet' &&
+                          h.span.class(styles.bookmarkTail).attr('data-fleet-bookmark-tail', '').children('…', bookmark.tail),
                       ),
                   ),
+                model.source === 'all' &&
+                  h.span
+                    .class(styles.source)
+                    .attr('data-fleet-source-chip', line.source)
+                    .children(line.source === 'fleet' ? 'Fleet' : 'Thread'),
               ),
-              !metaInFacts && metaEl,
-              h.span
-                .class(verdictClass(row.status))
-                .attr('data-fleet-verdict', '')
-                .children(verdict, showCheck && h.span.class(styles.caret, expanded || logOpen ? styles.caretOpen : false).attr('aria-hidden', 'true')),
+              h.span.class(verdictClass(line.state)).attr('data-fleet-verdict', '').children(verdictOf(line, place)),
             ),
-          showFacts &&
+          facts.length > 0 &&
             h.div
               .class(styles.facts)
               .attr('data-fleet-facts', '')
-              .children(
-                metaInFacts && metaEl,
-                laneText !== '' &&
-                  h.span
-                    .class(row.status === 'running' ? styles.factGroup : styles.factGroupNarrowHidden)
-                    .children(metaInFacts && metaEl !== null && dot, laneEl),
-                gateText !== null && h.span.class(styles.factGroup).children(((metaInFacts && metaEl !== null) || laneText !== '') && dot, gateEl),
-                shaEl !== null &&
-                  h.span.class(styles.factGroup).children(((metaInFacts && metaEl !== null) || laneText !== '' || gateText !== null) && dot, shaEl),
-              ),
-          showCheck &&
+              .children(...facts.flatMap((fact, index) => (index === 0 ? [fact] : [h.span.class(styles.factGroup).children(dot(), fact)]))),
+          check.short !== '' &&
             h.div.class(styles.checkWrap).children(
               h.div.class(styles.checkLine).children(
                 !logOpen &&
                   h.button
                     .attr('type', 'button')
-                    .attr('data-fleet-check', row.bookmark)
-                    .attr('aria-expanded', expanded ? 'true' : 'false')
+                    .attr('data-fleet-check', line.name)
+                    .attr('aria-expanded', checkOpen ? 'true' : 'false')
                     .attr('data-tip', check.full)
                     .class(styles.check)
-                    .on('click', () => LandingFleetMessage.Toggled({ bookmark: row.bookmark }))
-                    .children(h.span.class(expanded ? styles.checkFull : styles.checkClip).children(expanded ? check.full : check.short)),
-                h.button
-                  .attr('type', 'button')
-                  .attr('data-fleet-log', row.bookmark)
-                  .attr('aria-expanded', logOpen ? 'true' : 'false')
-                  .class(styles.logLink)
-                  .on('click', () => LandingFleetMessage.ToggledLog({ bookmark: row.bookmark }))
-                  .children(logOpen ? 'Hide log' : 'Log'),
+                    .on('click', () => LandingFleetMessage.ToggledCheck({ key: line.key }))
+                    .children(h.span.class(checkOpen ? styles.checkFull : styles.checkClip).children(checkOpen ? check.full : check.short)),
               ),
-              logOpen && logPanel(h, { bookmark: row.bookmark, log: model.logs[row.bookmark], error: model.logErrors[row.bookmark] ?? '' }),
+              repeat !== null &&
+                h.span
+                  .class(styles.again)
+                  .attr('data-fleet-repeat', String(repeat))
+                  .children(`Same failure as attempt ${String(repeat)}`),
+              logOpen &&
+                line.bookmark !== null &&
+                logPanel(h, { bookmark: line.bookmark, log: model.logs[line.bookmark], error: model.logErrors[line.bookmark] ?? '' }),
             ),
+          expanded &&
+            h.ol
+              .class(styles.history)
+              .attr('data-fleet-history', line.key)
+              .children(
+                ...line.attempts.map((attempt, index) =>
+                  h.li
+                    .class(styles.historyRow)
+                    .attr('data-fleet-history-row', attempt.state)
+                    .children(
+                      h.span.class(markClass(attempt.state)).attr('aria-hidden', 'true'),
+                      h.span.class(styles.historyText).children(attemptText(attempt, index, now)),
+                    ),
+                ),
+              ),
+          (requeue || drop || retry || log) &&
+            h.div
+              .class(styles.actions)
+              .attr('data-fleet-actions', '')
+              .children(
+                log &&
+                  line.bookmark !== null &&
+                  Button(h, { props: { type: 'button' }, onPress: LandingFleetMessage.ToggledLog({ bookmark: line.bookmark }) })
+                    .attr('data-fleet-log', line.bookmark)
+                    .attr('aria-expanded', logOpen ? 'true' : 'false')
+                    .class(buttonClasses.ghostXs)
+                    .children(logOpen ? 'Hide log' : 'Log'),
+                requeue && line.bookmark !== null && action('requeue', 'Requeue', LandingFleetMessage.Requeue({ bookmark: line.bookmark })),
+                drop && line.bookmark !== null && action('drop', 'Drop', LandingFleetMessage.AskedDrop({ bookmark: line.bookmark })),
+                retry && line.entry !== null && action('retry', 'Retry', LandingFleetMessage.RetryThread({ id: line.entry })),
+              ),
         ),
     )
 }
 
-/** What a row carries whatever side of the queue it came from: the two reads are flattened to one shape before drawing. */
-const queueRow = (entry: LandingQueueEntry): FleetRow => ({
-  status: entry.status,
-  bookmark: entry.bookmark,
-  id: entry.id,
-  at: entry.since,
-  seq: entry.position,
-  lane: entry.lane,
-  lander: entry.lander,
-  gate: entry.gate,
-  firstRed: entry.firstRed,
-  sha: entry.sha,
-  gateMillis: gateMillisOf(entry.detail),
-  detail: entry.detail,
-})
-
-const historyRow = (row: LandingHistoryRow, index: number): FleetRow => ({
-  status: row.verdict,
-  bookmark: row.bookmark,
-  id: null,
-  at: row.at,
-  seq: index,
-  lane: row.lane,
-  lander: row.lander,
-  gate: row.gate,
-  firstRed: row.firstRed,
-  sha: row.sha,
-  gateMillis: row.gateSeconds === null ? null : row.gateSeconds * 1_000,
-  detail: row.detail,
-})
-
-/** Newest first, by the ledger's own `YYYY-MM-DD HH:MM:SS`, which sorts as text. */
-const byTimeDesc = (left: FleetRow, right: FleetRow): number => (right.at ?? '').localeCompare(left.at ?? '')
-
-const groupRow = (h: Html.H<typeof LandingFleetMessage.Type>, id: string, title: string, count: number) =>
+const groupRow = (h: Html.H<Msg>, id: Section, count: number) =>
   h.li
     .class(styles.group)
     .attr('data-fleet-group', id)
-    .children(h.span.children(title), h.span.class(styles.groupCount).children(String(count)))
+    .children(h.span.children(sectionTitles[id]), h.span.class(styles.groupCount).children(String(count)))
 
 const Model = Schema.Struct({
+  source: LandingSource,
   entries: Schema.NullOr(Schema.Array(LandingQueueEntry)),
   history: Schema.NullOr(Schema.Array(LandingHistoryRow)),
+  threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
+  owners: Owners,
   error: Schema.String,
+  notice: Schema.String,
+  /** The line a write is in flight for; `''` when none. */
+  busy: Schema.String,
   setup: Schema.NullOr(Schema.Struct({ queue: Schema.String, ledger: Schema.String })),
   setupError: Schema.String,
   saving: Schema.Boolean,
+  /** Lines whose attempt history this instance opened. */
   expanded: Schema.Array(Schema.String),
+  /** Lines whose failing check this instance opened whole. */
+  openChecks: Schema.Array(Schema.String),
   now: Schema.Number,
   copied: Schema.String,
   copiedCommand: Schema.String,
@@ -787,37 +1179,83 @@ const isUnconfigured = (error: unknown) => {
   return Option.isSome(decoded) && decoded.value._tag === 'LandingQueueUnavailable' && decoded.value.message === 'the fleet landing queue is not configured'
 }
 
-/** `landing.queue` plus `landing.history`: what runs and waits, and what the ledger settled. */
-const read = Effect.fn('fleet queue read')(function* (client: Context.Service.Shape<typeof KernelClient>) {
+/** How many settled verdicts one read asks for: enough for a day of attempts to group into their lines. */
+const historyLimit = 120
+
+/** `landing.queue` plus `landing.history` (and `integrations.list` for All): what runs, waits and settled. */
+const read = Effect.fn('landing lines read')(function* (client: Context.Service.Shape<typeof KernelClient>, withThreads: boolean) {
   const queue = yield* Effect.result(client.invoke(landingQueue, {}))
+  const threads = withThreads ? yield* client.invoke(integrationsList, { limit: 200 }).pipe(Effect.orElseSucceed(() => null)) : null
 
   if (queue._tag === 'Failure') {
     if (!isUnconfigured(queue.failure)) {
       return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(queue.failure)}).` })
     }
+    // With All, an unconfigured fleet still lists the thread workspaces' queue; the Fleet filter draws the setup form.
+    if (withThreads && threads !== null)
+      return LandingFleetMessage.Loaded({ entries: [], history: [], threads: [...threads], now: yield* Clock.currentTimeMillis })
     const setup = yield* Effect.result(client.invoke(landingFleetSetup, {}))
 
     return setup._tag === 'Success'
       ? LandingFleetMessage.Setup({ queue: setup.success.queue, ledger: setup.success.ledger })
       : LandingFleetMessage.Setup({ queue: '', ledger: '' })
   }
-  const history = yield* Effect.result(client.invoke(landingHistory, { limit: 8 }))
+  const history = yield* Effect.result(client.invoke(landingHistory, { limit: historyLimit }))
 
   if (history._tag === 'Failure') {
     return LandingFleetMessage.Failed({ message: `The fleet queue could not be read (${describeError(history.failure)}).` })
   }
 
-  const now = yield* Clock.currentTimeMillis
-
-  return LandingFleetMessage.Loaded({ entries: [...queue.success], history: [...history.success.rows], now })
+  return LandingFleetMessage.Loaded({
+    entries: [...queue.success],
+    history: [...history.success.rows],
+    threads: threads === null ? null : [...threads],
+    now: yield* Clock.currentTimeMillis,
+  })
 })
 
 export class LoadLandingFleet extends Command.Service<LoadLandingFleet>()('landing-fleet/Load', {
-  args: {},
+  args: { threads: Schema.Boolean },
   success: LandingFleetMessage,
   mode: 'switch',
 }) {
-  static readonly layer = this.toLayer(Effect.map(KernelClient, client => () => read(client)))
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ threads }: { readonly threads: boolean }) =>
+          read(client, threads),
+    ),
+  )
+}
+
+/** Each `by=` that names a thread, resolved to its id and title through `threads.search` (an id or its unique prefix). */
+export class LoadOwners extends Command.Service<LoadOwners>()('landing-fleet/Owners', {
+  args: { refs: Schema.Array(Schema.String) },
+  success: LandingFleetMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ refs }: { readonly refs: ReadonlyArray<string> }) =>
+          Effect.forEach(
+            refs,
+            by => {
+              const ref = threadRef(by)
+              if (ref === null) return Effect.succeed([])
+              return client.invoke(threadsSearch, { query: ref, limit: 1, includeArchived: true }).pipe(
+                Effect.map(found => {
+                  const thread = found.hits[0]?.thread
+                  return thread === undefined || !thread.id.startsWith(ref) ? [] : [[by, { id: thread.id, title: thread.title }] as const]
+                }),
+                Effect.orElseSucceed(() => []),
+              )
+            },
+            { concurrency: 4 },
+          ).pipe(Effect.map(pairs => LandingFleetMessage.OwnersSeen({ owners: Object.fromEntries(pairs.flat()) }))),
+    ),
+  )
 }
 
 export class SaveFleetSetup extends Command.Service<SaveFleetSetup>()('landing-fleet/Save', {
@@ -882,18 +1320,129 @@ export class LoadFleetLog extends Command.Service<LoadFleetLog>()('landing-fleet
   )
 }
 
-const Def = Html.component({ name: 'FleetLandingQueue', model: Model, message: LandingFleetMessage, events: IslandEvents })
+/** `landing.requeue`: the line goes to the back of the queue under the owner that queued it last. */
+export class RequeueFleetLine extends Command.Service<RequeueFleetLine>()('landing-fleet/Requeue', {
+  args: { bookmark: Schema.String },
+  success: LandingFleetMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ bookmark }: { readonly bookmark: string }) =>
+          client.invoke(landingRequeue, { bookmark }).pipe(
+            Effect.match({
+              onSuccess: () => LandingFleetMessage.Acted({ notice: `Queued again: ${bookmark} waits at the back of the line.` }),
+              onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
+            }),
+          ),
+    ),
+  )
+}
+
+/** Dropping a waiting line is the person's decision, asked in the page dialog. */
+export class AskDropFleetLine extends Command.Service<AskDropFleetLine>()('landing-fleet/AskDrop', {
+  args: { bookmark: Schema.String },
+  success: LandingFleetMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      PageDialog,
+      dialogs =>
+        ({ bookmark }: { readonly bookmark: string }) =>
+          askPerson<Msg>(dialogs, {
+            plugin: 'integration-queue',
+            title: `Drop ${bookmark}?`,
+            body: 'It leaves the queue and nothing of it lands; Requeue puts it back at the end of the line.',
+            confirmLabel: 'Drop the line',
+            tone: 'danger',
+            yes: LandingFleetMessage.ConfirmedDrop({ bookmark }),
+            no: LandingFleetMessage.KeptLine(),
+            busy: message => LandingFleetMessage.ActFailed({ message }),
+          }),
+    ),
+  )
+}
+
+export class DropFleetLine extends Command.Service<DropFleetLine>()('landing-fleet/Drop', {
+  args: { bookmark: Schema.String },
+  success: LandingFleetMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ bookmark }: { readonly bookmark: string }) =>
+          client.invoke(landingDrop, { bookmark }).pipe(
+            Effect.match({
+              onSuccess: () => LandingFleetMessage.Acted({ notice: `Dropped: ${bookmark} left the queue.` }),
+              onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
+            }),
+          ),
+    ),
+  )
+}
+
+/** `integrations.retry`: a parked or cancelled thread entry queues again at the back of its line. */
+export class RetryThreadLine extends Command.Service<RetryThreadLine>()('landing-fleet/RetryThread', {
+  args: { id: Schema.String },
+  success: LandingFleetMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ id }: { readonly id: string }) =>
+          client.invoke(integrationsRetry, { id }).pipe(
+            Effect.match({
+              onSuccess: () => LandingFleetMessage.Acted({ notice: 'Queued again: the thread waits at the back of its line.' }),
+              onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
+            }),
+          ),
+    ),
+  )
+}
+
+/** The owners a read named that the panel has not resolved yet. */
+const unresolved = (
+  model: Model,
+  entries: ReadonlyArray<LandingQueueEntry>,
+  history: ReadonlyArray<LandingHistoryRow>,
+  threads: ReadonlyArray<IntegrationEntry> | null,
+) => [
+  ...new Set(
+    [...entries.map(entry => entry.by), ...history.map(row => row.by), ...(threads ?? []).map(entry => entry.thread)].filter(
+      (by): by is string => by !== null && !(by in model.owners) && threadRef(by) !== null,
+    ),
+  ),
+]
+
+const Def = Html.component({
+  name: 'FleetLandingQueue',
+  props: Schema.Struct({ source: LandingSource }),
+  model: Model,
+  message: LandingFleetMessage,
+  events: IslandEvents,
+})
+
+const toggled = (list: ReadonlyArray<string>, key: string): ReadonlyArray<string> => (list.includes(key) ? list.filter(each => each !== key) : [...list, key])
 
 export const LandingFleetNoDeps = Def.make({
   init: $ =>
     $.set({
+      source: $.props.source,
       entries: null,
       history: null,
+      threads: null,
+      owners: {},
       error: '',
+      notice: '',
+      busy: '',
       setup: null,
       setupError: '',
       saving: false,
       expanded: [],
+      openChecks: [],
       now: 0,
       copied: '',
       copiedCommand: '',
@@ -902,19 +1451,22 @@ export const LandingFleetNoDeps = Def.make({
       openLogs: [],
       logs: {},
       logErrors: {},
-    }).run(LoadLandingFleet.make()),
+    }).run(LoadLandingFleet.make({ threads: $.props.source === 'all' })),
   subscriptions: $ => {
-    const running = ($.model.entries ?? []).some(row => row.status === 'running')
+    const running = ($.model.entries ?? []).some(row => row.status === 'running') || ($.model.threads ?? []).some(entry => entry.status === 'running')
 
     return running ? [Subscription.make('tick', wallSeconds.pipe(Stream.map(now => LandingFleetMessage.Ticked({ now }))))] : []
   },
   update: {
-    Loaded: ($, { entries, history, now }) =>
-      $.evolve({
+    Loaded: ($, { entries, history, threads, now }) => {
+      const refs = unresolved($.model, entries, history, threads)
+      const next = $.evolve({
         entries,
         history,
+        threads,
         now,
         error: '',
+        busy: '',
         setup: null,
         setupError: '',
         saving: false,
@@ -923,7 +1475,11 @@ export const LandingFleetNoDeps = Def.make({
         openLogs: [],
         logs: {},
         logErrors: {},
-      }),
+      })
+
+      return refs.length === 0 ? next : next.run(LoadOwners.make({ refs }))
+    },
+    OwnersSeen: ($, { owners }) => $.evolve({ owners: { ...$.model.owners, ...owners } }),
     Setup: ($, { queue, ledger }) =>
       $.evolve({
         entries: null,
@@ -940,7 +1496,7 @@ export const LandingFleetNoDeps = Def.make({
         logs: {},
         logErrors: {},
       }),
-    Failed: ($, { message }) => $.evolve({ error: message, setup: null, saving: false, copied: '', copiedCommand: '' }),
+    Failed: ($, { message }) => $.evolve({ error: message, setup: null, saving: false, busy: '', copied: '', copiedCommand: '' }),
     Drafted: ($, { field, value }) =>
       $.model.setup === null
         ? $
@@ -954,42 +1510,46 @@ export const LandingFleetNoDeps = Def.make({
       $.model.setup === null
         ? $
         : $.evolve({ saving: true, setupError: '' }).run(SaveFleetSetup.make({ queue: $.model.setup.queue, ledger: $.model.setup.ledger })),
-    Saved: $ => $.evolve({ saving: false, setup: null, setupError: '' }).run(LoadLandingFleet.make()),
+    Saved: $ => $.evolve({ saving: false, setup: null, setupError: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
     SaveFailed: ($, { message }) => $.evolve({ saving: false, setupError: message }),
     CopySha: ($, { sha }) => $.evolve({ copied: '' }).run(CopyFleetSha.make({ sha })),
     Copied: ($, { sha, ok }) => $.evolve({ copied: ok ? sha : '' }),
     CopySetup: ($, { text }) => $.evolve({ copiedCommand: '' }).run(CopyFleetCommand.make({ text })),
     SetupCopied: ($, { text, ok }) => $.evolve({ copiedCommand: ok ? text : '' }),
     Ticked: ($, { now }) => $.evolve({ now }),
-    Toggled: ($, { bookmark }) =>
-      $.evolve({
-        expanded: $.model.expanded.includes(bookmark) ? $.model.expanded.filter(open => open !== bookmark) : [...$.model.expanded, bookmark],
-      }),
+    Toggled: ($, { key }) => $.evolve({ expanded: toggled($.model.expanded, key) }),
+    ToggledCheck: ($, { key }) => $.evolve({ openChecks: toggled($.model.openChecks, key) }),
     ToggledLog: ($, { bookmark }) => {
       const open = $.model.openLogs.includes(bookmark)
-      const next = $.evolve({ openLogs: open ? $.model.openLogs.filter(each => each !== bookmark) : [...$.model.openLogs, bookmark] })
+      const next = $.evolve({ openLogs: toggled($.model.openLogs, bookmark) })
       if (open || bookmark in $.model.logs || ($.model.logErrors[bookmark] ?? '') !== '') return next
-      const row = [...($.model.entries ?? []).map(queueRow), ...($.model.history ?? []).map(historyRow)].find(candidate => candidate.bookmark === bookmark)
+      const line = fleetLines($.model.entries ?? [], $.model.history ?? []).find(candidate => candidate.bookmark === bookmark)
 
-      return next.run(LoadFleetLog.make({ bookmark, gate: row?.gate ?? '' }))
+      return next.run(LoadFleetLog.make({ bookmark, gate: line?.current.gate ?? '' }))
     },
     LogLoaded: ($, { bookmark, result }) => $.evolve({ logs: { ...$.model.logs, [bookmark]: result }, logErrors: { ...$.model.logErrors, [bookmark]: '' } }),
     LogFailed: ($, { bookmark, message }) => $.evolve({ logErrors: { ...$.model.logErrors, [bookmark]: message } }),
-    Refresh: $ => $.evolve({ error: '', setupError: '', copied: '' }).run(LoadLandingFleet.make()),
+    OpenedOwner: ($, { by, intent }) => {
+      const owner = $.model.owners[by]
+      if (owner === undefined) return $
+
+      return $.emit(IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: owner.id, title: owner.title } }, intent ?? 'current')))
+    },
+    Requeue: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ busy: `fleet:${bookmark}`, notice: '' }).run(RequeueFleetLine.make({ bookmark }))),
+    AskedDrop: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ notice: '' }).run(AskDropFleetLine.make({ bookmark }))),
+    ConfirmedDrop: ($, { bookmark }) => $.evolve({ busy: `fleet:${bookmark}` }).run(DropFleetLine.make({ bookmark })),
+    KeptLine: $ => $,
+    RetryThread: ($, { id }) => ($.model.busy !== '' ? $ : $.evolve({ busy: `thread:${id}`, notice: '' }).run(RetryThreadLine.make({ id }))),
+    Acted: ($, { notice }) => $.evolve({ notice, error: '', busy: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
+    ActFailed: ($, { message }) => $.evolve({ busy: '', notice: message }),
+    Refresh: $ => $.evolve({ error: '', setupError: '', copied: '', notice: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
   },
   view: (h, model) => {
     const entries = model.entries
     const history = model.history
     const now = model.now === 0 ? WallClock.currentTimeMillis() : model.now
-    const rows: ReadonlyArray<FleetRow> = (entries ?? []).map(queueRow)
-    const running = rows.filter(row => row.status === 'running').toSorted((left, right) => (left.lane ?? 0) - (right.lane ?? 0) || left.seq - right.seq)
-    const queued = rows.filter(row => row.status === 'queued')
-    // A line the file still holds but the ledger already settled (a refusal the consumer has not popped) belongs with the
-    // verdicts, never above "Queued #2"; a settled bookmark the file still holds is not listed twice.
-    const inQueue = new Set(rows.map(row => row.bookmark))
-    const settled = rows.filter(row => row.status !== 'running' && row.status !== 'queued')
-    const recent = [...settled, ...(history ?? []).filter(row => !inQueue.has(row.bookmark)).map(historyRow)].toSorted(byTimeDesc).slice(0, 8)
-    const live = running.length + queued.length
+    const sections = entries === null || history === null ? [] : sectionsOf(model).filter(([, lines]) => lines.length > 0)
+    const live = sections.filter(([name]) => name === 'now' || name === 'next').reduce((sum, [, lines]) => sum + lines.length, 0)
     const setup = model.setup
     const setupReady = setup !== null && setup.queue.trim() !== '' && setup.ledger.trim() !== '' && !model.saving
     const command = fleetCommand(
@@ -1064,11 +1624,14 @@ export const LandingFleetNoDeps = Def.make({
             h.span.class(panelClasses.grip).attr('data-grip', 'tab').attr('aria-hidden', 'true').children(h.span.class(gripGlyph).attr('data-grip-glyph', '')),
             h.div.class(panelClasses.heading).children(
               h.div.class(panelClasses.titleRow, styles.titleRow).children(
-                h.h1.attr('data-panel-title', '').class(panelClasses.title).children('Fleet queue'),
+                h.h1
+                  .attr('data-panel-title', '')
+                  .class(panelClasses.title)
+                  .children(model.source === 'all' ? 'Landing queue' : 'Fleet queue'),
                 entries !== null &&
                   h.span
                     .attr('data-panel-count', String(live))
-                    .attr('data-tip', 'Landing now and queued')
+                    .attr('data-tip', 'Landing now and next')
                     .attr('aria-label', `${String(live)} in the queue`)
                     .class(panelClasses.count)
                     .children(String(live)),
@@ -1086,12 +1649,13 @@ export const LandingFleetNoDeps = Def.make({
               ),
             ),
           ),
+        model.notice === '' ? [] : h.p.attr('data-fleet-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         setup !== null
           ? setupForm
           : model.error === ''
             ? entries === null || history === null
-              ? PanelParts.loading(h, { label: 'Reading the fleet queue', marker: 'data-fleet-loading' })
-              : entries.length === 0 && history.length === 0
+              ? PanelParts.loading(h, { label: 'Reading the landing queue', marker: 'data-fleet-loading' })
+              : sections.length === 0
                 ? PanelParts.empty(h, {
                     icon: panelIcons.branch,
                     marker: 'data-fleet-empty',
@@ -1101,16 +1665,10 @@ export const LandingFleetNoDeps = Def.make({
                 : h.ul
                     .class(panelClasses.list)
                     .children(
-                      ...(running.length === 0
-                        ? []
-                        : [groupRow(h, 'running', 'Landing now', running.length), ...running.map(row => rowView(h, { row, model, now }))]),
-                      ...(queued.length === 0
-                        ? []
-                        : [
-                            groupRow(h, 'queued', 'Queued', queued.length),
-                            ...queued.map((row, index) => rowView(h, { row: { ...row, seq: index + 1 }, model, now })),
-                          ]),
-                      ...(recent.length === 0 ? [] : [groupRow(h, 'recent', 'Recent', recent.length), ...recent.map(row => rowView(h, { row, model, now }))]),
+                      ...sections.flatMap(([name, lines]) => [
+                        groupRow(h, name, lines.length),
+                        ...lines.map((line, index) => rowView(h, { line, place: index + 1, model, now })),
+                      ]),
                     )
             : h.div.attr('data-fleet-error', '').children(
                 PanelParts.error(h, {
@@ -1125,5 +1683,19 @@ export const LandingFleetNoDeps = Def.make({
 })
 
 export const LandingFleet = LandingFleetNoDeps.pipe(
-  Component.provide([LoadLandingFleet.layer, SaveFleetSetup.layer, CopyFleetSha.layer, CopyFleetCommand.layer, LoadFleetLog.layer], { local: true }),
+  Component.provide(
+    [
+      LoadLandingFleet.layer,
+      LoadOwners.layer,
+      SaveFleetSetup.layer,
+      CopyFleetSha.layer,
+      CopyFleetCommand.layer,
+      LoadFleetLog.layer,
+      RequeueFleetLine.layer,
+      AskDropFleetLine.layer.pipe(Layer.provide(PageDialog.layer)),
+      DropFleetLine.layer,
+      RetryThreadLine.layer,
+    ],
+    { local: true },
+  ),
 )

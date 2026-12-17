@@ -10,24 +10,32 @@ import { LandingFleet } from './landing-fleet.ts'
 
 /**
  * The Landing queue panel: one panel over the two landing sources — the thread workspaces this installation queues
- * (`integrations.*` / `ui/queue`) and the fleet queue the lead's consumer drains from its files (`landing.*` /
- * `ui/landing-fleet`). The source is a filter the panel keeps in its own URL state (`section=threads|fleet`), so a link
- * lands on the same view and two panels of the kind keep independent filters. The old Fleet panel id
- * (`integration-queue-fleet`) is an alias of this kind in `ui-metadata.ts`, so saved layouts and links still open.
+ * (`integrations.*` / `ui/queue`) and the fleet queue the lead's consumer drains from its ledger (`landing.*` /
+ * `ui/landing-fleet`). All (the default) draws both as one list of lines in the same Now / Next / Needs attention /
+ * Recent sections; Threads keeps the workspace queue's full controls (reorder, cancel), Fleet the fleet's lines alone.
+ * The filter is the panel's own URL state (`section=all|threads|fleet`), so a link lands on the same view and two panels
+ * of the kind keep independent filters. The old Fleet panel id (`integration-queue-fleet`) is an alias of this kind in
+ * `ui-metadata.ts`, so saved layouts and links still open.
  */
 
 /** The source filter in this panel's URL state (`p.integration-queue.<panel>.section`). */
 const landingPanelUrl = PanelUrl.make({
   plugin: 'integration-queue',
   fields: { section: Schema.String },
-  defaults: { section: 'threads' },
+  defaults: { section: 'all' },
 })
 
+type Section = 'all' | 'threads' | 'fleet'
+
+const sectionOf = (value: string): Section => (value === 'threads' || value === 'fleet' ? value : 'all')
+
 const LandingPanelMessage = UiSchema.TaggedEnum({
-  /** The source the address bar names: `threads` or `fleet`. */
+  /** The source the address bar names: `all`, `threads` or `fleet`. */
   ReadUrl: { section: Schema.String },
   Picked: { section: Schema.String },
-  /** A child panel's upward event: this filter bar owns none. */
+  /** A child list asked the page to run a command (open an owner thread): the panel passes it up. */
+  RanCommand: { command: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) },
+  /** Any other upward event of a child: this filter bar owns none. */
   Noop: {},
 })
 
@@ -56,17 +64,20 @@ const styles = {
 const Def = Html.component({ name: 'LandingPanel', model: Model, message: LandingPanelMessage, events: IslandEvents })
 
 const LandingPanelNoDeps = Def.make({
-  init: $ => $.set({ section: 'threads' }).run(landingPanelUrl.load(values => LandingPanelMessage.ReadUrl({ section: values.section }))),
+  init: $ => $.set({ section: 'all' }).run(landingPanelUrl.load(values => LandingPanelMessage.ReadUrl({ section: values.section }))),
   update: {
-    ReadUrl: ($, { section }) => $.evolve({ section: section === 'fleet' ? 'fleet' : 'threads' }),
+    ReadUrl: ($, { section }) => $.evolve({ section: sectionOf(section) }),
     Picked: ($, { section }) => $.evolve({ section }).run(landingPanelUrl.save({ section })),
+    RanCommand: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     Noop: $ => $,
   },
   subscriptions: () => [
     Subscription.make('landingUrl', landingPanelUrl.changes.pipe(Stream.map(values => LandingPanelMessage.ReadUrl({ section: values.section })))),
   ],
   view: (h, model) => {
-    const section = model.section === 'fleet' ? 'fleet' : 'threads'
+    const section = sectionOf(model.section)
+    const forward = (event: IslandEvents) =>
+      event._tag === 'RunCommand' ? LandingPanelMessage.RanCommand({ command: event.command, input: event.input }) : LandingPanelMessage.Noop()
     return h.div
       .attr('data-landing-panel', '')
       .class(styles.root)
@@ -75,6 +86,7 @@ const LandingPanelNoDeps = Def.make({
           PanelParts.segmented(h, {
             label: 'Landing queue source',
             options: [
+              { value: 'all', label: 'All' },
               { value: 'threads', label: 'Threads' },
               { value: 'fleet', label: 'Fleet' },
             ],
@@ -87,9 +99,9 @@ const LandingPanelNoDeps = Def.make({
           .class(styles.view)
           .attr('data-landing-view', section)
           .children(
-            section === 'fleet'
-              ? LandingFleet(h, { key: 'fleet', props: {}, onEmit: () => LandingPanelMessage.Noop() })
-              : Queue(h, { key: 'threads', props: {}, onEmit: () => LandingPanelMessage.Noop() }),
+            section === 'threads'
+              ? Queue(h, { key: 'threads', props: {}, onEmit: forward })
+              : LandingFleet(h, { key: section, props: { source: section }, onEmit: forward }),
           ),
       )
   },

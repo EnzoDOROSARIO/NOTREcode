@@ -1,26 +1,32 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { panelIcons } from '@notrecode/web-plugin/panel'
 import { Effect } from 'effect'
-import type { LandingHistoryRow, LandingQueueEntry } from '../src/contracts.ts'
+import type { IntegrationEntry, LandingHistoryRow, LandingQueueEntry } from '../src/contracts.ts'
 import {
+  AskDropFleetLine,
   CopyFleetCommand,
   CopyFleetSha,
+  DropFleetLine,
   LandingFleetMessage,
   LandingFleetNoDeps,
   LoadFleetLog,
   LoadLandingFleet,
+  LoadOwners,
+  RequeueFleetLine,
+  RetryThreadLine,
   SaveFleetSetup,
 } from '../src/ui/landing-fleet.ts'
 import { queuePanel } from '../src/ui-metadata.ts'
 import LandingIsland from '../src/ui/landing.ts'
 
 /**
- * The Fleet landing queue panel: the lead's `land-queue.txt` and its `ledger.tsv` as the page shows them. What it must
- * never get wrong: the running lanes are on top and the line follows it, every row keeps one verdict on the right, a
- * refusal shows its first failing check inline (whole when opened) and never sits above "Queued #2", and two panels keep
- * their own folds.
+ * The Landing list: the fleet's queue and ledger (and, with All, the thread workspaces' queue) as the page shows them.
+ * What it must never get wrong: one row per line whatever its attempts, Landing now on top and Next in order under it,
+ * a refusal under Needs attention (never above "#2") with its first failing check inline, a machine failure told apart
+ * from a refusal, every row's owner a link to its thread, and two panels keep their own folds.
  */
 
 /** The fixed moment every scene draws from: 2m05s after the 23:30:00 ledger stamps. */
@@ -101,9 +107,9 @@ const historyRefused: LandingHistoryRow = {
 
 const opened = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow> = []) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+    const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
 
-    return s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [...entries], history: [...history], now }))
+    return s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [...entries], history: [...history], threads: null, now }))
   })
 
 const row = (bookmark: string) => Locator.attr('data-fleet-row', bookmark)
@@ -138,9 +144,11 @@ describe('Fleet landing queue panel', () => {
       s.expect(Locator.text('The lane gating this batch', { exact: false })).toBeAbsent()
       s.expect(Locator.text('Popped top first', { exact: false })).toBeAbsent()
       s.expect(Locator.attr('data-fleet-why')).toBeAbsent()
-      assert.deepStrictEqual(order(s), ['l-r124-alpha', 'l-r124-hmrb56', 'l-r124-boardcli', 'l-r124-zeta', 'l-r124-delta'])
-      s.expect(Locator.attr('data-fleet-group', 'running')).toHaveText('Landing now1')
-      s.expect(Locator.attr('data-fleet-group', 'queued')).toHaveText('Queued2')
+      assert.deepStrictEqual(order(s), ['l-r124-alpha', 'l-r124-hmrb56', 'l-r124-boardcli', 'l-r124-delta', 'l-r124-zeta'])
+      s.expect(Locator.attr('data-fleet-group', 'now')).toHaveText('Landing now1')
+      s.expect(Locator.attr('data-fleet-group', 'next')).toHaveText('Next2')
+      s.expect(Locator.attr('data-fleet-group', 'attention')).toHaveText('Needs attention1')
+      s.expect(Locator.attr('data-fleet-group', 'recent')).toHaveText('Recent1')
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('lane 1 · mac-1 · 2m 05s')
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveAttribute('data-fleet-elapsed', '2m 05s')
       // A running row's elapsed time replaces the last-event stamp.
@@ -338,7 +346,7 @@ describe('Fleet landing queue panel', () => {
       const empty = yield* opened([])
       empty.expect(Locator.attr('data-fleet-empty')).toHaveText(/The queue is empty[\s\S]*Nothing is queued to land yet/u)
       const failed = yield* Effect.gen(function* () {
-        const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+        const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
 
         return s.resolve(LoadLandingFleet, LandingFleetMessage.Failed({ message: 'the queue’s ledger could not be read at /fleet/ledger.tsv' }))
       })
@@ -356,7 +364,7 @@ describe('Fleet landing queue panel', () => {
 
   it.effect('scene: an unconfigured fleet draws its setup form prefilled, and Save sends both paths together', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+      const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
       s.resolve(LoadLandingFleet, LandingFleetMessage.Setup({ queue: '/fleet/land-queue.txt', ledger: '/fleet/ledger.tsv' }))
         .expect(Locator.attr('data-fleet-setup'))
         .toExist()
@@ -384,12 +392,12 @@ describe('Fleet landing queue panel', () => {
         .expectExact(SaveFleetSetup.make({ queue: '/fleet/land-queue.txt', ledger: '/fleet/ledger.tsv' }))
         .resolve(SaveFleetSetup, LandingFleetMessage.Saved())
       // Saving reloads the queue; once it answers, the setup form is gone.
-      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [alpha], history: [], now }))
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [alpha], history: [], threads: null, now }))
       s.expect(Locator.attr('data-fleet-setup')).toBeAbsent()
       s.expect(row('l-r124-hmrb56')).toExist()
 
       // Save waits until both paths are present.
-      const blank = yield* HtmlScene.make(LandingFleetNoDeps, {})
+      const blank = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
       blank
         .resolve(LoadLandingFleet, LandingFleetMessage.Setup({ queue: '', ledger: '/fleet/ledger.tsv' }))
         .expect(Locator.attr('data-fleet-save'))
@@ -404,10 +412,10 @@ describe('Fleet landing queue panel', () => {
 
   it.effect('scene: the error hint carries the copyable command prefilled with the last form values', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+      const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
       s.resolve(LoadLandingFleet, LandingFleetMessage.Setup({ queue: '/fleet/q.txt', ledger: '/fleet/l.tsv' }))
       s.click(Locator.attr('data-fleet-refresh'))
-        .expectExact(LoadLandingFleet.make({}))
+        .expectExact(LoadLandingFleet.make({ threads: false }))
         .resolve(LoadLandingFleet, LandingFleetMessage.Failed({ message: 'the queue file is gone' }))
       const command = `notre config set integration-queue.fleet '{"queue":"/fleet/q.txt","ledger":"/fleet/l.tsv"}'`
       s.expect(Locator.attr('data-fleet-hint-command')).toExist()
@@ -416,6 +424,165 @@ describe('Fleet landing queue panel', () => {
         .expectExact(CopyFleetCommand.make({ text: command }))
         .resolve(CopyFleetCommand, LandingFleetMessage.SetupCopied({ text: command, ok: true }))
       s.expect(Locator.attr('data-fleet-copy-command')).toHaveAttribute('data-tip', 'Copied')
+    }),
+  )
+  it.effect('scene: one row per line: three attempts of a branch are one row with three marks, its history one click away', () =>
+    Effect.gen(function* () {
+      const attempt = (input: Partial<LandingHistoryRow> & Pick<LandingHistoryRow, 'n' | 'at' | 'verdict'>): LandingHistoryRow => ({
+        bookmark: 'fix/mistral-reasoning-fallback-b8f7186b',
+        lane: 1,
+        lander: 'cachyos',
+        gateSeconds: null,
+        gateText: null,
+        gate: null,
+        sha: null,
+        firstRed: null,
+        reds: [],
+        by: 'thread-b8f7186b',
+        detail: '',
+        ...input,
+      })
+      const lint = 'effect-antislop(separate-yields-from-the-return): Put a blank line between the last `yield*` and the `return`'
+      const history = [
+        attempt({ n: 1475, at: '2026-12-08 23:29:01', verdict: 'pushed', sha: fullSha, gateSeconds: 111, gateText: '1m51s' }),
+        attempt({ n: 1474, at: '2026-12-08 23:25:06', verdict: 'refused', gate: 'lint', reds: ['lint'], firstRed: lint }),
+        attempt({ n: 1473, at: '2026-12-08 23:21:48', verdict: 'refused', gate: 'lint', reds: ['lint', 'fmt'], firstRed: lint }),
+      ]
+      const s = (yield* opened([], history)).resolve(LoadOwners, LandingFleetMessage.OwnersSeen({ owners: {} }))
+      s.expect(row('fix/mistral-reasoning-fallback-b8f7186b')).toHaveCount(1)
+      s.expect(Locator.inside(row('fix/mistral-reasoning-fallback-b8f7186b'), Locator.attr('data-fleet-verdict'))).toHaveText('Pushed')
+      assert.deepStrictEqual(
+        s.all(Locator.attr('data-fleet-attempt')).map(node => node.attrs?.['data-fleet-attempt']),
+        ['refused', 'refused', 'pushed'],
+      )
+      s.expect(Locator.attr('data-fleet-history')).toBeAbsent()
+      s.click(Locator.attr('data-fleet-attempts', '3'))
+        .expect(Locator.attr('data-fleet-history-row'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-fleet-history', 'fleet:fix/mistral-reasoning-fallback-b8f7186b'))
+        .toHaveText(/#1 · refused · lint[\s\S]*#2 · refused · lint[\s\S]*#3 · pushed · 1m 51s/u)
+      // A line refused twice the same way says so: its owner's fix did not take.
+      const stuck = (yield* opened([], history.slice(1))).resolve(LoadOwners, LandingFleetMessage.OwnersSeen({ owners: {} }))
+      stuck.expect(Locator.attr('data-fleet-group', 'attention')).toHaveText('Needs attention1')
+      stuck.expect(Locator.attr('data-fleet-repeat', '1')).toHaveText('Same failure as attempt 1')
+      stuck.expect(Locator.attr('data-fleet-check', 'fix/mistral-reasoning-fallback-b8f7186b')).toHaveText(/^lint failed — effect-antislop/u)
+    }),
+  )
+
+  it.effect('scene: a machine failure is told apart from a refusal, and a line it requeued keeps its place in Next', () =>
+    Effect.gen(function* () {
+      const hostFailed: LandingHistoryRow = {
+        ...historyRefused,
+        n: 20,
+        at: '2026-12-08 23:20:00',
+        bookmark: 'l-hot-default',
+        verdict: 'host-failed',
+        gate: null,
+        reds: [],
+        firstRed: null,
+        detail: 'lander mac-1 answered nothing (ssh 255)',
+      }
+      const requeued = entry({ position: 1, id: '', bookmark: 'l-hot-default', status: 'queued' })
+      const s = yield* opened([requeued], [hostFailed])
+      s.expect(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-verdict'))).toHaveText('#1')
+      assert.deepStrictEqual(
+        s.all(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-attempt'))).map(node => node.attrs?.['data-fleet-attempt']),
+        ['host-failed', 'queued'],
+      )
+      const settled = yield* opened([], [hostFailed, historyRefused])
+      settled.expect(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-verdict'))).toHaveText('Machine failed')
+      settled.expect(Locator.attr('data-fleet-check', 'l-hot-default')).toHaveText('lander mac-1 answered nothing (ssh 255)')
+      settled.expect(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-log'))).toBeAbsent()
+      settled.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
+      settled.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-log'))).toExist()
+      const glyph = (bookmark: string) => settled.get(Locator.inside(row(bookmark), Locator.attr('data-fleet-glyph')))?.attrs?.['class'] ?? ''
+      assert.include(glyph('l-hot-default'), panelIcons.box)
+      assert.notInclude(glyph('l-hot-default'), panelIcons.xCircle)
+    }),
+  )
+
+  it.effect('scene: the owner is a link to its thread, Cmd-click opens it in a background tab, a person stays plain text', () =>
+    Effect.gen(function* () {
+      const owned = entry({ position: 1, id: '', bookmark: 'l-hot-default', status: 'queued', by: 'thread-edd97ec6' })
+      const person = entry({ position: 2, id: '', bookmark: 'l-lead-line', status: 'queued', by: 'lead' })
+      const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [owned, person], history: [], threads: null, now }))
+        .expectExact(LoadOwners.make({ refs: ['thread-edd97ec6'] }))
+        .expect(Locator.attr('data-fleet-owner', 'thread-edd97ec6'))
+        .toHaveText('thread edd97ec6')
+        .resolve(
+          LoadOwners,
+          LandingFleetMessage.OwnersSeen({ owners: { 'thread-edd97ec6': { id: 'edd97ec6-9940-4ba2-ad0e-8db35b393750', title: 'Hot default' } } }),
+        )
+      s.expect(Locator.attr('data-fleet-owner', 'thread-edd97ec6')).toHaveText('Hot default')
+      // A person who queued a line is named, never offered as a thread to open.
+      s.expect(Locator.attr('data-fleet-owner', 'lead')).toHaveText('lead')
+      s.expect(Locator.attr('data-tip', 'Open lead')).toBeAbsent()
+      s.expect(Locator.attr('data-fleet-owner', 'thread-edd97ec6')).toHaveAttribute('data-tip', 'Open Hot default')
+      const pointer = { button: 0, shift: false, ctrl: false, alt: false, meta: false, pointerType: 'mouse' }
+      s.fire(Locator.attr('data-fleet-owner', 'thread-edd97ec6'), 'click', { ...pointer, meta: true }).emitted(
+        IslandEvents.RunCommand({
+          command: 'thread.open',
+          input: { threadId: 'edd97ec6-9940-4ba2-ad0e-8db35b393750', title: 'Hot default', newTab: true, background: true },
+        }),
+      )
+    }),
+  )
+
+  it.effect('scene: Requeue a refused line, Drop a waiting one after asking, and the list reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([alpha], [historyRefused])
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'drop'))).toBeAbsent()
+      s.click(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue')))
+        .expectExact(RequeueFleetLine.make({ bookmark: 'l-r124-delta' }))
+        .resolve(RequeueFleetLine, LandingFleetMessage.Acted({ notice: 'Queued again: l-r124-delta waits at the back of the line.' }))
+        .expectExact(LoadLandingFleet.make({ threads: false }))
+      s.expect(Locator.attr('data-fleet-notice')).toHaveText('Queued again: l-r124-delta waits at the back of the line.')
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [alpha], history: [historyRefused], threads: null, now }))
+      s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-action', 'requeue'))).toBeAbsent()
+      s.click(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-action', 'drop')))
+        .expectExact(AskDropFleetLine.make({ bookmark: 'l-r124-hmrb56' }))
+        .resolve(AskDropFleetLine, LandingFleetMessage.ConfirmedDrop({ bookmark: 'l-r124-hmrb56' }))
+        .expectExact(DropFleetLine.make({ bookmark: 'l-r124-hmrb56' }))
+        .resolve(DropFleetLine, LandingFleetMessage.ActFailed({ message: 'l-r124-hmrb56 is running its gate' }))
+      s.expect(Locator.attr('data-fleet-notice')).toHaveText('l-r124-hmrb56 is running its gate')
+    }),
+  )
+
+  it.effect('scene: All lists the thread workspaces beside the fleet in the same sections, each with its source and its own write', () =>
+    Effect.gen(function* () {
+      const threadEntry = (input: Partial<IntegrationEntry> & Pick<IntegrationEntry, 'id' | 'status'>): IntegrationEntry => ({
+        thread: '6d23cd3a-1111-4222-8333-944445555666',
+        project: '/fleet/notre-live-proj',
+        base: 'main',
+        target: '/fleet/notre-live-proj#main',
+        attempts: 1,
+        runId: null,
+        description: 'Quota freshness',
+        requestedBy: { id: 'alice', kind: 'human', installation: null },
+        enqueuedAt: baseTime,
+        startedAt: null,
+        settledAt: null,
+        checkRunId: null,
+        conflicts: [],
+        failedChecks: [],
+        note: null,
+        ...input,
+      })
+      const parked = threadEntry({ id: 'e1', status: 'refused', failedChecks: ['tests'], note: 'tests: 1 failed', settledAt: baseTime + 60_000 })
+      const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'all' })
+      s.expectExact(LoadLandingFleet.make({ threads: true }))
+        .resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [gamma, alpha], history: [], threads: [parked], now }))
+        .expectExact(LoadOwners.make({ refs: ['6d23cd3a-1111-4222-8333-944445555666'] }))
+        .resolve(LoadOwners, LandingFleetMessage.OwnersSeen({ owners: {} }))
+      s.expect(Locator.attr('data-panel-header')).toHaveText(/Landing queue/u)
+      assert.deepStrictEqual(order(s), ['l-r124-alpha', 'l-r124-hmrb56', 'Quota freshness'])
+      s.expect(Locator.inside(row('Quota freshness'), Locator.attr('data-fleet-source-chip'))).toHaveText('Thread')
+      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-source-chip'))).toHaveText('Fleet')
+      s.expect(Locator.attr('data-fleet-check', 'Quota freshness')).toHaveText('tests failed — tests: 1 failed')
+      s.click(Locator.inside(row('Quota freshness'), Locator.attr('data-fleet-action', 'retry')))
+        .expectExact(RetryThreadLine.make({ id: 'e1' }))
+        .resolve(RetryThreadLine, LandingFleetMessage.ActFailed({ message: 'Quota freshness is already queued' }))
     }),
   )
 })
