@@ -219,7 +219,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
           yield* fs.writeFileString(path.join(input.directory, 'down', host.name), `${String(yield* seconds)} ssh ${String(ran.code)}\n`).pipe(Effect.ignore)
         }
-        yield* each(lines, line => input.verdicts.hostFailed(line.seq, line.branch, why))
+        yield* each(lines, line => input.verdicts.hostFailed(line.seq, line.branch, why, lines.length))
         break
       }
       // One lane pushes at a time: the other lane's push moves a base this output was verified against.

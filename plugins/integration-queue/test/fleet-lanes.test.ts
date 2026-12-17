@@ -66,8 +66,13 @@ describe('fleet lanes', () => {
     assert.deepStrictEqual(LaneRules.recorded(records, 'a', 1000), Option.some('an earlier gate selected 1200 files'))
     assert.deepStrictEqual(LaneRules.recorded(records, 'b', 1000), Option.some('an earlier gate ran the whole project'))
     assert.isTrue(Option.isNone(LaneRules.recorded(records, 'x2', 1000)))
-    const rows = LedgerFormat.rows('5\t2026-12-13 10:00:00\td\thost-failed\tgate over its 900 s budget\n')
-    assert.strictEqual(LaneRules.timeouts(rows, 5), 1)
+    const rows = LedgerFormat.rows(
+      '5\t2026-12-13 10:00:00\td\tqueued\trequeued after a timeout in a batch of 6: the next batch takes at most 3\n' +
+        '6\t2026-12-13 10:00:00\te\tqueued\trequeued after a timeout in a batch of 2: the next batch takes at most 1\n',
+    )
+    assert.deepStrictEqual(LaneRules.splitCapped(['1:a', '5:d', '2:b', '3:c', '4:x'], rows), ['1:a', '5:d', '2:b'])
+    assert.deepStrictEqual(LaneRules.splitCapped(['6:e', '1:a'], rows), ['6:e'])
+    assert.deepStrictEqual(LaneRules.splitCapped(['1:a', '2:b'], rows), ['1:a', '2:b'])
   })
 
   it('sizes a batch by the gate time its lines last took, one line always going', () => {
@@ -91,16 +96,19 @@ describe('fleet lanes', () => {
     assert.strictEqual(LaneRules.gateSeconds(records, 'nothing'), 0)
   })
 
-  it.effect('skips a running or related line and stops before one that timed out', () =>
+  it.effect('skips a running or related line, and a line that timed out rides selected in a batch half its last one', () =>
     run(
       Effect.gen(function* () {
-        const { lanes, write } = yield* fixture({ related: ['c b'], full: 'a 2 0\nd 1 0\ne 1 0\n' })
+        const { lanes, write } = yield* fixture({ related: ['c b'], full: 'a 2 0\nd 1 0\ne 1 0\nh 1 0\n' })
         yield* write('lane1', 'host-a\t100\t2:b\n')
-        yield* write('ledger.tsv', '5\t2026-12-13 10:00:00\td\thost-failed\tgate over its 900 s budget\n')
+        yield* write(
+          'ledger.tsv',
+          '5\t2026-12-13 10:00:00\td\thost-failed\tgate over its 900 s budget\n5\t2026-12-13 10:00:00\td\tqueued\trequeued after a timeout in a batch of 4: the next batch takes at most 2\n',
+        )
         const text = yield* lanes.next({ queued: ['1:a', '2:b', '3:c', '5:d', '6:e'], lander: none, exclude: none, filesHost: none })
-        assert.strictEqual(text, 'selected\n1:a\n')
-        const head = yield* lanes.next({ queued: ['5:d', '6:e'], lander: none, exclude: none, filesHost: none })
-        assert.strictEqual(head, 'full timed out before\n5:d\n')
+        assert.strictEqual(text, 'selected\n1:a\n5:d\n')
+        const head = yield* lanes.next({ queued: ['5:d', '6:e', '9:h'], lander: none, exclude: none, filesHost: none })
+        assert.strictEqual(head, 'selected\n5:d\n6:e\n')
         const toolchain = yield* fixture({ full: 'f 1 1\n' })
         assert.strictEqual(yield* toolchain.lanes.next({ queued: ['7:f', '8:g'], lander: none, exclude: none, filesHost: none }), 'full toolchain files\n7:f\n')
       }),

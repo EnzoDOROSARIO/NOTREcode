@@ -1,6 +1,5 @@
 import { Array, Effect, Option } from 'effect'
 import type { makeLandingGuard } from './landing-guard.ts'
-import { LaneRules } from './landing-lanes.ts'
 import type { makeLandingLedger } from './landing-ledger.ts'
 
 /**
@@ -8,15 +7,34 @@ import type { makeLandingLedger } from './landing-ledger.ts'
  * decision as `landq.sh record_verdicts`, `host_failed` and `timed_out`. The last `VERDICT agent-imp-<branch>` line of
  * the output decides: PUSHED is pushed, NO_TIP is already on main, READY is requeued when the push failed (the reason is
  * known) and an infrastructure refusal through the guard when it did not, HOST_FAILED and a missing verdict after a
- * budget kill are host failures (requeued twice, then refused; a timeout requeues alone once, then refuses as too big),
- * a missing verdict otherwise is infrastructure, and any other kind is a refusal unless the guard excuses it as main's red.
+ * budget kill are host failures (requeued twice, then refused), a missing verdict otherwise is infrastructure, and any
+ * other kind is a refusal unless the guard excuses it as main's red. A gate past its budget is slow, not red (plan item
+ * 51, after bors-ng and Zuul's window halving): every line of a batch requeues with half the batch as its next cap, a
+ * lone line requeues selected, and only a third lone timeout refuses, naming the fleet, never the line's size.
  */
 
 type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
 type Guard = Effect.Success<ReturnType<typeof makeLandingGuard>>
 
-/** The shell's `TOO_BIG`. */
-export const tooBig = 'too big for the gate: split it or verify with test:remote and direct-push'
+const lone = 'requeued after a timeout'
+const loneTimeoutsBeforeRefusal = 2
+const capPattern = /the next batch takes at most (\d+)$/u
+
+export class TimeoutRules {
+  /** The cap the last timeout left on a line: half the batch it timed out in, none when it never timed out in one. */
+  static cap(details: ReadonlyArray<string>) {
+    return Option.map(
+      Array.findLast(details, detail => capPattern.test(detail)),
+      detail => Number(capPattern.exec(detail)?.[1] ?? '1'),
+    )
+  }
+
+  /** The requeue detail after a timeout in a batch of `size` lines. */
+  static requeue(size: number) {
+    if (size <= 1) return lone
+    return `requeued after a timeout in a batch of ${String(size)}: the next batch takes at most ${String(Math.ceil(size / 2))}`
+  }
+}
 
 interface Verdict {
   readonly kind: string
@@ -48,16 +66,19 @@ export const makeLandingVerdicts = (input: {
 }) => {
   const { ledger } = input
 
-  /** `host_failed`: a host failure requeues twice, then refuses; a gate past its budget goes to `timed_out`. */
-  const hostFailed = Effect.fn('landing verdicts host failed')(function* (seq: number, branch: string, why: string) {
+  /** `host_failed`: a host failure requeues twice, then refuses; a gate past its budget splits its batch (`TimeoutRules`). */
+  const hostFailed = Effect.fn('landing verdicts host failed')(function* (seq: number, branch: string, why: string, batchSize = 1) {
     const rows = yield* ledger.rows
     if (why.startsWith('gate over its')) {
-      const before = LaneRules.timeouts(rows, seq)
       yield* ledger.append(seq, branch, 'host-failed', why)
-      if (before >= 1) return yield* ledger.append(seq, branch, 'refused', `${tooBig} (${why}, twice)`)
-      return yield* ledger.append(seq, branch, 'queued', 'requeued alone after a timeout')
+      const lonesBefore = Array.filter(rows, row => row.seq === seq && row.state === 'queued' && row.detail === lone).length
+      if (batchSize <= 1 && lonesBefore >= loneTimeoutsBeforeRefusal) {
+        return yield* ledger.append(seq, branch, 'refused', `gate over its budget 3 times alone: a fleet problem, not the line (${why})`)
+      }
+      return yield* ledger.append(seq, branch, 'queued', TimeoutRules.requeue(batchSize))
     }
-    if (Array.filter(rows, row => row.seq === seq && row.state === 'host-failed').length < 2) {
+    const hostFailures = Array.filter(rows, row => row.seq === seq && row.state === 'host-failed' && !row.detail.startsWith('gate over its'))
+    if (hostFailures.length < 2) {
       yield* ledger.append(seq, branch, 'host-failed', why)
       return yield* ledger.append(seq, branch, 'queued', 'requeued after a host failure')
     }
@@ -96,10 +117,10 @@ export const makeLandingVerdicts = (input: {
       else if (kind === 'READY') {
         if (batch.pushWhy !== '') yield* ledger.append(seq, branch, 'queued', `verified commit not pushed: ${batch.pushWhy}; re-gating`)
         else yield* infra(seq, branch, 'READY from the lander with no push', batch.lander)
-      } else if (kind === 'HOST_FAILED') yield* hostFailed(seq, branch, detail)
+      } else if (kind === 'HOST_FAILED') yield* hostFailed(seq, branch, detail, batch.lines.length)
       else if (kind === 'NO_TIP') yield* ledger.append(seq, branch, 'pushed', 'already on main')
       else if (kind === '') {
-        if (batch.over !== '') yield* hostFailed(seq, branch, batch.over)
+        if (batch.over !== '') yield* hostFailed(seq, branch, batch.over, batch.lines.length)
         else yield* infra(seq, branch, 'no verdict from the lander', batch.lander)
       } else if (!(yield* excuse(seq, branch, `${kind} ${detail}`))) yield* ledger.append(seq, branch, 'refused', `${kind} ${detail}`)
     }

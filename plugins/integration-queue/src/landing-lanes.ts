@@ -1,15 +1,17 @@
 import { Array, Clock, Effect, FileSystem, Option, Path } from 'effect'
 import { GateFitRules, GateFits, type GateFit } from './landing-fit.ts'
 import { LedgerFormat, type LedgerRow } from './landing-ledger.ts'
+import { TimeoutRules } from './landing-verdicts.ts'
 
 /**
  * Dispatch, batch composition (integration-queue-step2 S8a): the next batch a lane takes, decision for decision as
  * `landq.sh next_batch_filtered`. The FIFO prefix of queued lines (held excuses aside), at most `batch` lines, never a
  * line a lane is gating or one related to it (one is an ancestor of the other), never one whose files meet the running
  * batch's (second lane); a heavy line ends the prefix before it and is a batch of one when it heads the queue. Heavy:
- * timed out before, an earlier gate ran it full or selected more than `heavySelected` files, or its own diff trips the
- * toolchain rule or changes more than `heavyChanged` files. Facts a lander's clone answers come through the transport.
- * The `local` last-resort host is no candidate here (owner, 2026-12-13: it has no lander.conf and can never land).
+ * an earlier gate ran it full or selected more than `heavySelected` files, or its own diff trips the toolchain rule or
+ * changes more than `heavyChanged` files. A line that timed out is never heavy for it: its batch is cut to the cap the
+ * timeout left (`TimeoutRules`, half the batch it timed out in), and it stays selected. Facts a lander's clone answers
+ * come through the transport. The `local` last-resort host is no candidate here (owner, 2026-12-13: it has no lander.conf and can never land).
  */
 
 interface LaneTransport {
@@ -40,9 +42,19 @@ export interface BatchBudget {
 }
 
 export class LaneRules {
-  /** `timeouts_of`: how many times this entry's gate went over its budget. */
-  static timeouts(rows: ReadonlyArray<LedgerRow>, seq: number) {
-    return Array.filter(rows, row => row.seq === seq && row.state === 'host-failed' && row.detail.startsWith('gate over its')).length
+  /** The prefix the smallest timeout cap among its own lines allows (the bisection of a batch that ran past its budget). */
+  static splitCapped(candidates: ReadonlyArray<string>, rows: ReadonlyArray<LedgerRow>) {
+    const out: Array<string> = []
+    let cap = Number.POSITIVE_INFINITY
+    for (const line of candidates) {
+      const seq = Number(line.slice(0, line.indexOf(':')))
+      const own = TimeoutRules.cap(Array.filter(rows, row => row.seq === seq).map(row => row.detail))
+      if (Option.isSome(own)) cap = Math.min(cap, Math.max(1, own.value))
+      if (out.length >= cap) break
+      out.push(line)
+    }
+
+    return out
   }
 
   /** The last gate time this branch took, from `gates.jsonl`'s records (0 when no record names it). */
@@ -226,7 +238,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
         )
       : undefined
     const busy = Option.isSome(readHost) ? yield* running() : []
-    const picked: Array<string> = []
+    let picked: Array<string> = []
     let seen = 0
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- FIFO: the scan stops at the batch size, so later lines are never asked about
     scan: for (const line of options.queued) {
@@ -250,13 +262,12 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     }
     if (Array.isReadonlyArrayEmpty(picked)) return ''
     const rows = LedgerFormat.rows(Option.getOrElse(yield* read(path.join(input.directory, 'ledger.tsv')), () => ''))
+    picked = LaneRules.splitCapped(picked, rows)
     const records = Option.getOrElse(yield* read(path.join(input.directory, 'gates.jsonl')), () => '')
     const heavy = new Map<string, string>()
     const note = (branch: string, why: string) => {
       if (!heavy.has(branch)) heavy.set(branch, why)
     }
-    for (const line of picked)
-      if (LaneRules.timeouts(rows, Number(line.slice(0, line.indexOf(':')))) >= 1) note(line.slice(line.indexOf(':') + 1), 'timed out before')
     for (const line of picked) {
       const branch = line.slice(line.indexOf(':') + 1)
       Option.map(LaneRules.recorded(records, branch, settings.heavySelected), why => note(branch, why))

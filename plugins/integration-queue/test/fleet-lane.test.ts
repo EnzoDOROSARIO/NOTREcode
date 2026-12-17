@@ -204,7 +204,7 @@ describe('fleet lane', () => {
     ),
   )
 
-  it.live('past its budget the gate is told to land what it has, then ended after the grace, and the line requeues alone', () =>
+  it.live('past its budget the gate is told to land what it has, then ended after the grace, and the line requeues selected', () =>
     live(
       Effect.gen(function* () {
         const { lane, scenario, events, sent } = yield* fixture
@@ -212,7 +212,7 @@ describe('fleet lane', () => {
         yield* (yield* lane({ selected: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 4, branch: 'l-d' }])
         assert.deepStrictEqual(yield* events(4), [
           'host-failed gate over its 1 s budget (selected), after landing what it had',
-          'queued requeued alone after a timeout',
+          'queued requeued after a timeout',
         ])
         assert.isTrue(sent.some(remote => remote.endsWith("/landq.deadline'")))
         assert.isTrue(sent.some(remote => remote.includes('/tmp/land-git.lock/pid')))

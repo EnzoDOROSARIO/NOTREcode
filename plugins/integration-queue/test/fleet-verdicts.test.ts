@@ -4,7 +4,7 @@ import { Array, Effect, FileSystem, Option, type Path, type Scope } from 'effect
 import { TestClock } from 'effect/testing'
 import { makeLandingGuard } from '../src/landing-guard.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
-import { makeLandingVerdicts, tooBig, VerdictRules } from '../src/landing-verdicts.ts'
+import { makeLandingVerdicts, TimeoutRules, VerdictRules } from '../src/landing-verdicts.ts'
 
 /**
  * Verdict recording in TypeScript makes `landq.sh record_verdicts`' decisions (integration-queue-step2 S6a), on a
@@ -99,7 +99,7 @@ describe('fleet verdicts', () => {
     ),
   )
 
-  it.effect('requeues a host failure twice, then refuses it; a budget kill requeues alone once, then refuses as too big', () =>
+  it.effect('requeues a host failure twice, then refuses it', () =>
     run(
       Effect.gen(function* () {
         const { verdicts, events } = yield* fixture(false)
@@ -114,15 +114,42 @@ describe('fleet verdicts', () => {
           'queued requeued after a host failure',
           'refused host failed three times: ssh 255',
         ])
+      }),
+    ),
+  )
+
+  it.effect('a batch past its budget splits: every line requeues with half the batch as its cap, never alone in full mode', () =>
+    run(
+      Effect.gen(function* () {
+        const { verdicts, events } = yield* fixture(false)
+        const over = 'gate over its 900 s budget (selected), after landing what it had'
+        yield* verdicts.record({ output: '', lines, pushWhy: '', over, lander: 'h' })
+        for (const { seq } of lines) {
+          assert.deepStrictEqual(yield* events(seq), [`host-failed ${over}`, 'queued requeued after a timeout in a batch of 4: the next batch takes at most 2'])
+        }
+        assert.deepStrictEqual(TimeoutRules.cap((yield* events(1)).map(event => event.slice(event.indexOf(' ') + 1))), Option.some(2))
+        assert.isTrue(Option.isNone(TimeoutRules.cap(['requeued after a host failure'])))
+      }),
+    ),
+  )
+
+  it.effect('a lone line past its budget re-gates twice and is refused the third time as a fleet problem, never as too big', () =>
+    run(
+      Effect.gen(function* () {
+        const { verdicts, events } = yield* fixture(false)
         const over = 'gate over its 900 s budget (selected), after landing what it had'
         yield* verdicts.record({ output: '', lines: lines.slice(1, 2), pushWhy: '', over, lander: 'h' })
         yield* verdicts.hostFailed(2, 'l-b', over)
         assert.deepStrictEqual(yield* events(2), [
           `host-failed ${over}`,
-          'queued requeued alone after a timeout',
+          'queued requeued after a timeout',
           `host-failed ${over}`,
-          `refused ${tooBig} (${over}, twice)`,
+          'queued requeued after a timeout',
         ])
+        yield* verdicts.hostFailed(2, 'l-b', over)
+        const third = yield* events(2)
+        assert.strictEqual(third.at(-1), `refused gate over its budget 3 times alone: a fleet problem, not the line (${over})`)
+        assert.isFalse(third.some(event => event.includes('too big') || event.includes('alone after')))
       }),
     ),
   )

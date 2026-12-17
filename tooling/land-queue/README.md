@@ -46,7 +46,9 @@ verdict or sat in its own wait.
    pay its run: its own diff touches the lockfile or the test toolchain (the selector's full-suite rule) or changes more
    than `LANDQ_HEAVY_CHANGED` files (150, about the p99 of a main commit), an earlier gate of it selected more than
    `LANDQ_HEAVY_SELECTED` unit files (1000: 5 of the 6 recorded gates over 600 s, 27 of the 553 under it, gates.jsonl
-   2026-12-13) or the whole project, or it timed out before. Its gate passes `LAND_SHARD_ABOVE=0`, so land-git shards
+   2026-12-13) or the whole project. A gate past its budget is slow, not red: every line of that batch requeues with
+   half the batch as its cap (bors-ng's split, Zuul's halved window), stays selected, and only a third lone timeout
+   refuses it, as a fleet problem. Its gate passes `LAND_SHARD_ABOVE=0`, so land-git shards
    every unit file it selects over the fleet (`tooling/land-shard/shard-unit.ts`).
    _How a batch is priced:_ a line the records name costs its own last gate (`gateSeconds` in `gates.jsonl`); a fresh
    line costs `120 + 2 x changed files` seconds (the selector reaches roughly two test files per changed file through
