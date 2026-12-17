@@ -464,6 +464,18 @@ it.effect('draws a row action that has an icon as the icon alone, its title its 
     scene.expect(Locator.attr('data-context-row-action', 'run')).toHaveAttribute('aria-label', 'Run now')
     scene.expect(Locator.attr('data-context-row-action', 'cancel')).toHaveAttribute('data-tip', 'Cancel')
     scene.click(Locator.attr('data-context-row-action', 'cancel')).emitted(ContextColumnEvents.Ran({ command: 'triggers.cancel', input: { triggerId: 'w1' } }))
+
+    // Owner 2026-12-17: at some widths the actions jumped left of the words. They are the row grid's last cell, after the
+    // line that holds the words, whatever its width.
+    scene.expect(Locator.inside(Locator.attr('data-part', 'context-row-actions'), Locator.attr('data-context-row-action', 'run'))).toExist()
+
+    // Pressing the words reads the whole prompt; pressing again folds it back.
+    const words = Locator.attr('data-part', 'context-row-words')
+    scene.expect(words).toHaveAttribute('aria-expanded', 'false')
+    scene.click(words)
+    scene.expect(words).toHaveAttribute('aria-expanded', 'true')
+    scene.click(words)
+    scene.expect(words).toHaveAttribute('aria-expanded', 'false')
   }),
 )
 

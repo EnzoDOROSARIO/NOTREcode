@@ -102,6 +102,8 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   /** A fact's copy button: its whole value (a folder's path) onto the clipboard. */
   PressedCopy: { label: Schema.String, text: Schema.String },
   Copied: { label: Schema.String, copied: Schema.Boolean },
+  /** A row that opens nothing pressed on its words: they unfold whole (an automation's long prompt), or fold back. */
+  ToggledRow: { row: Schema.String },
   /** A panel action's chevron: the menu of places the dock has opens under it, or closes (`''`). */
   PressedPlace: { action: Schema.String },
   /** A place picked in that menu: the action's command runs with `to` set. */
@@ -139,6 +141,8 @@ const ContextColumnModel = Schema.Struct({
   placing: Schema.String,
   /** The fact whose value was just copied, so its button says so. */
   copied: Schema.String,
+  /** The rows whose words are unfolded whole (`rowKey`), by a press on them. */
+  unfolded: Schema.Array(Schema.String),
   /** The run card was answering a question in place: once it stops, the folded card's count is read again. */
   answeredInPlace: Schema.Boolean,
   /** The folded strip's card that floats beside it (VS Code's activity bar peek), `''` for none. */
@@ -584,8 +588,21 @@ const styles = {
   // A narrow right column (`40m`, `2d`): the words keep the width and show whole in their tip when cut.
   rowValue: css.class({ flex: 'none', minWidth: '24px', textAlign: 'right', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   // A row's own actions (Run now, Cancel), quiet buttons beside its words; under the row when it itself opens a view.
-  rowActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none' }),
-  rowActionsUnder: css.class({ alignItems: 'center', gap: 0.5, marginTop: 0.25 }),
+  rowActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none', paddingInlineEnd: '8px' }),
+  rowWithActions: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', minWidth: 0 }),
+  /** A row's words as their own press when the row opens nothing: the row's look, no button chrome. */
+  rowTextPress: css.class({
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '2px' },
+  }),
+  /** Unfolded words: every line, wrapped wherever it must. */
+  rowWhole: css.class({ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }),
   rowAction: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -909,8 +926,16 @@ const avatarView = (h: H, avatar: { readonly id: string; readonly name: string }
     .children(h.span.attr('aria-hidden', 'true').children(avatar.name.slice(0, 1)), h.span.class(srOnly).children(avatar.name))
 }
 
-/** One row of a card: its mark, its words, a live timer or its value, and a press when the card names one. */
-const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
+/** A row's name in the column's state: its card and its words, which stay put from one read to the next. */
+const rowKey = (card: string, row: Cards[number]['rows'][number]) => `${card}\u0000${row.label}`
+
+/**
+ * One row of a card: its mark, its words, a live timer or its value, and a press when the card names one. A row that
+ * opens nothing unfolds its words whole on a press. Its own actions always end the line, outside its press, so a long
+ * label is cut before them and they never move (owner 2026-12-17: Run now and Cancel jumped left of the words).
+ */
+const rowView = (h: H, row: Cards[number]['rows'][number], place: { readonly now: number; readonly key: string; readonly unfolded: ReadonlyArray<string> }) => {
+  const now = place.now
   const tone = markTone(row.state)
   const linked = row.links.length > 0
   const value = timerOf(row.since, now) ?? row.value ?? ''
@@ -936,8 +961,8 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
   // The transcript's order: who answered, then the rest of the value (its age).
   const [who = '', ...after] = value === '' || linked ? [] : value.split(' · ')
   const open = row.open
-  const rowActions = row.actions ?? []
-  const actionsInline = open === null && !decision && rowActions.length !== 0
+  const rowActions = decision ? [] : (row.actions ?? [])
+  const unfolded = place.unfolded.includes(place.key)
   const actionButtons = () =>
     rowActions.map(action => {
       const icon = iconOf(action.icon)
@@ -954,6 +979,16 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
             .attr('data-tip', action.title)
             .children(h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'))
     })
+  // A row that opens nothing: its words are their own press, which unfolds them whole.
+  const words =
+    open === null
+      ? h.button
+          .attr('type', 'button')
+          .class(classes(styles.rowText, styles.rowTextPress))
+          .attr('data-part', 'context-row-words')
+          .attr('aria-expanded', String(unfolded))
+          .on('click', ContextColumnMessage.ToggledRow({ row: place.key }))
+      : h.span.class(styles.rowText)
   const decisionChildren = () => [
     h.span
       .class(classes(styles.markCell, styles.decisionMarkCell))
@@ -991,15 +1026,19 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
           ),
         ...(row.state === null ? [] : [h.span.class(srOnly).children(row.state)]),
         row.avatar === null ? null : avatarView(h, row.avatar),
-        h.span.class(styles.rowText).children(
+        words.children(
           // One line each, cut with an ellipsis and whole in the tip, so the value column stays one straight edge.
           h.span
-            .class(row.detail === null ? styles.rowClamp : classes(styles.rowLabel, styles.rowClamp))
-            .attr('data-tip', row.label)
+            .class(classes(row.detail !== null && styles.rowLabel, unfolded ? styles.rowWhole : styles.rowClamp))
+            .attr('data-tip', unfolded ? undefined : row.label)
             .attr('data-tip-when', 'cut')
             .children(row.label),
           row.detail !== null &&
-            h.span.class(classes(styles.rowDetail, truncate)).attr('data-tip', row.detail).attr('data-tip-when', 'cut').children(row.detail),
+            h.span
+              .class(classes(styles.rowDetail, unfolded ? styles.rowWhole : truncate))
+              .attr('data-tip', unfolded ? undefined : row.detail)
+              .attr('data-tip-when', 'cut')
+              .children(row.detail),
           !(!withMeta || linked || value === '') &&
             h.span
               .class(styles.rowMeta)
@@ -1013,14 +1052,8 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
               .class(styles.rowValue)
               .attr('data-part', 'context-row-value')
               .children(timerOf(row.since, now) ?? row.value ?? ''),
-        actionsInline && h.span.class(styles.rowActions).children(...actionButtons()),
       ]
-  return h.li.attr('data-state', tone).children(
-    row.divider !== null &&
-      h.div
-        .class(styles.divider)
-        .attr('data-part', 'context-row-divider')
-        .children(h.span.class(styles.dividerLabel).children(row.divider), h.span.class(styles.dividerLine).attr('aria-hidden', 'true')),
+  const line =
     open === null
       ? h.div.class(classes(styles.row, decision && styles.decisionRow)).children(...children)
       : Link.on(
@@ -1031,7 +1064,23 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
             .attr('data-context-row-open', '')
             .attr('data-list-row', ''),
           { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: open.command, input: open.input, intent }) },
-        ).children(...children),
+        ).children(...children)
+  return h.li.attr('data-state', tone).children(
+    row.divider !== null &&
+      h.div
+        .class(styles.divider)
+        .attr('data-part', 'context-row-divider')
+        .children(h.span.class(styles.dividerLabel).children(row.divider), h.span.class(styles.dividerLine).attr('aria-hidden', 'true')),
+    // The row and its own actions in one grid: the row takes what is left and cuts its words, the actions keep the end.
+    rowActions.length === 0
+      ? line
+      : h.div.class(styles.rowWithActions).children(
+          line,
+          h.span
+            .class(styles.rowActions)
+            .attr('data-part', 'context-row-actions')
+            .children(...actionButtons()),
+        ),
     // The work a row names, under its words and outside its press: a commit id reads as a link and is one.
     row.links.length !== 0 &&
       h.ul
@@ -1074,6 +1123,7 @@ const cardView = (
     readonly id: string
     readonly placing: string
     readonly copied: string
+    readonly unfolded: ReadonlyArray<string>
     readonly phone: boolean
     readonly pinned: string
     readonly single: boolean
@@ -1327,6 +1377,7 @@ const bodyView = (
     readonly now: number
     readonly placing: string
     readonly copied: string
+    readonly unfolded: ReadonlyArray<string>
     readonly phone: boolean
     readonly pinned: string
   },
@@ -1363,7 +1414,7 @@ const bodyView = (
               h.ul
                 .class(styles.rows)
                 .attr('data-list', '')
-                .children(...shown.map(row => rowView(h, row, options.now))),
+                .children(...shown.map(row => rowView(h, row, { now: options.now, key: rowKey(card.id, row), unfolded: options.unfolded }))),
             card.rows.length > rowsShown && h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`),
           ]),
       // A card whose actions the phone sheet pins in its footer does not draw them a second time.
@@ -1448,6 +1499,7 @@ const cardsView = (
       id: options.id,
       placing: model.placing,
       copied: model.copied,
+      unfolded: model.unfolded,
       phone: options.phone,
       pinned: options.pinned ?? '',
       single: options.single ?? false,
@@ -1537,6 +1589,7 @@ const stripIconView = (
               id: options.id,
               placing: model.placing,
               copied: model.copied,
+              unfolded: model.unfolded,
               phone: options.phone,
               pinned: '',
               single: true,
@@ -1771,6 +1824,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       sheetTall: false,
       placing: '',
       copied: '',
+      unfolded: [],
       answeredInPlace: false,
       peek: '',
       widest: null,
@@ -1844,6 +1898,8 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     PressedPlace: ($, { action }) => $.evolve({ placing: action }),
     PressedCopy: ($, { label, text }) => $.run(CopyFact.make({ label, text })),
     Copied: ($, { label, copied }) => $.evolve({ copied: copied ? label : '' }),
+    ToggledRow: ($, { row }) =>
+      $.evolve({ unfolded: $.model.unfolded.includes(row) ? $.model.unfolded.filter(each => each !== row) : [...$.model.unfolded, row] }),
     OpenedSheet: ($, { open }) => $.evolve({ sheet: open, sheetTall: false }).run(focusSheet(open)),
     ToggledSheet: $ => $.evolve({ sheetTall: !$.model.sheetTall }),
     PressedKey: $ => {
