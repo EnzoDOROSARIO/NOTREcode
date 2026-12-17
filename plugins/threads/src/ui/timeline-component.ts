@@ -774,25 +774,23 @@ const styles = {
     boxShadow: 'popover',
     outline: 'none',
   }),
-  previewImage: css.class({
-    display: 'block',
-    width: '100%',
-    maxHeight: '240px',
-    objectFit: 'contain',
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-  }),
-  previewEmpty: css.class({
+  /**
+   * One box for the read, the picture and the reason it could not be read: the card has its final size from its first
+   * frame, so it is placed once instead of again when the picture decodes (an img has no size until then).
+   */
+  previewFrame: css.class({
     display: 'grid',
     placeItems: 'center',
-    height: '180px',
+    height: '240px',
     paddingInline: 2,
+    overflow: 'hidden',
     borderRadius: 'md',
     backgroundColor: 'bg-muted',
     color: 'fg-muted',
     fontSize: 'sm',
     textAlign: 'center',
   }),
+  previewImage: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }),
   previewName: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
   /** Under a message: its time and Copy, quiet until the message is hovered or focused (always on touch and the last answer). */
@@ -1559,10 +1557,11 @@ export const Timeline = TimelineDef.make({
       const src = uri === '' ? '' : sourceOf(facts, uri)
       const problem = facts.unreadable[uri]
       const name = model.preview.name
+      const frame = h.div.class(styles.previewFrame).attr('data-part', 'image-preview-frame')
       const image = () => {
-        if (problem !== undefined) return h.div.class(styles.previewEmpty).attr('role', 'alert').children(problem)
-        if (src === '') return h.div.class(styles.previewEmpty).attr('aria-busy', 'true').children('Reading the image…')
-        return h.img.class(styles.previewImage).attr('src', src).attr('alt', name)
+        if (problem !== undefined) return frame.attr('role', 'alert').children(problem)
+        if (src === '') return frame.attr('aria-busy', 'true').children('Reading the image…')
+        return frame.children(h.img.class(styles.previewImage).attr('src', src).attr('alt', name))
       }
       return [image(), h.p.class(styles.previewName).attr('data-part', 'image-preview-name').children(name)]
     }

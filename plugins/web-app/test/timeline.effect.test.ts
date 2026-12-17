@@ -570,6 +570,8 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
         'data:image/png;base64,iVBORw0KGgo=',
       )
       s.expect(Locator.attr('data-part', 'image-preview-name')).toHaveText('picker.png')
+      // The picture sits in the box the read and the reason share, so the card keeps its size and its place as it decodes.
+      s.expect(Locator.inside(Locator.attr('data-part', 'image-preview-frame'), Locator.attr('alt', 'picker.png'))).toExist()
       s.click(ref('shots/picker.png')).emitted(TimelineEvents.OpenedImage({ uri: 'shots/picker.png' }))
     }),
   )
@@ -584,6 +586,7 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
       s.expect(ref('/etc/shot.png')).toHaveText('/etc/shot.png')
       s.focus(ref('/etc/shot.png')).emitted(TimelineEvents.PreviewedImage({ uri: '/etc/shot.png' }))
       s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m9-0-1', reason: 'trigger-focus' }))
+      s.expect(Locator.attr('data-part', 'image-preview-frame')).toHaveAttribute('role', 'alert')
       s.expect(Locator.inside(Locator.attr('data-image-preview', '/etc/shot.png'), Locator.attr('role', 'alert'))).toHaveText(/outside the workspace/u)
     }),
   )
