@@ -369,6 +369,8 @@ describe('the Leftovers panel', () => {
   it.effect('scene: a row’s own verb previews that copy alone, whatever else is selected', () =>
     Effect.gen(function* () {
       const s = yield* opened()
+      s.expect(Locator.attr('data-row-action', 'land')).toExist()
+      s.expect(Locator.text('keeps a bookmark')).toBeAbsent()
       s.click(Locator.attr('data-select', safeCopy.id))
         .resolve(url.writing, undefined)
         .click(Locator.attr('data-row-action', 'land'))

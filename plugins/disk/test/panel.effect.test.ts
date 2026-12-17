@@ -150,6 +150,16 @@ describe('Storage on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a thread kept from reclaim says why in its meta line, with no second note beside its actions', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      const busy = { ...thread('t9', 'Still writing', 2 * gib, 2 * gib), state: 'idle' as const, blocked: 'written 2 min ago' }
+      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [busy] }, focus: '' }))
+      scene.expect(Locator.attr('data-disk-thread', 't9')).toHaveCount(1)
+      scene.expect(Locator.text('settles 10 min after its last write')).toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a long run of stale records names the first few and counts the rest', () =>
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})

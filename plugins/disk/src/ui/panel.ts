@@ -256,16 +256,6 @@ export class ForgetGone extends Command.Service<ForgetGone>()('disk-island/Forge
   )
 }
 
-/** How long a write keeps a workspace out of reclaim: the server's own `disk.liveWriteMs`, in the row's words. */
-const liveWriteMinutes = 10 * 60_000
-
-const reclaimWords = (state: DiskThread['state']): string => {
-  if (state === 'running') return 'reclaim at end of turn'
-  if (state === 'idle') return `settles ${String(Math.round(liveWriteMinutes / 60_000))} min after its last write`
-  if (state === 'unknown') return 'no writer recorded, so it is treated as in use'
-  return 'reclaim now'
-}
-
 const styles = {
   summary: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   headline: css.class({
@@ -442,7 +432,6 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
             .class(styles.linkButton)
             .on('click', DiskMessage.ClickedReview({ path: thread.path }))
             .children('Leftovers'),
-          thread.blocked === null ? h.span : h.span.class(styles.never).children(reclaimWords(thread.state)),
         ),
       ),
     )

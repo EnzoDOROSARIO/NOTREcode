@@ -419,8 +419,6 @@ const styles = {
     fontFamily: 'mono',
     fontSize: 'xs',
   }),
-  verbCell: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25, minWidth: 0 }),
-  consequence: css.class({ color: 'fg-muted', fontSize: '3xs', whiteSpace: 'nowrap' }),
   copyIcon: css.class({ flex: 'none', paneTable: { display: 'none' }, phone: { display: 'none' } }),
   // On a desktop the facts are the row's own columns; on a narrow pane they are one muted line, the work first.
   facts: css.class({
@@ -820,18 +818,12 @@ const verbConsequences = {
   remove: 'deletes the folder; cannot be undone',
 } as const
 
-/** The verb's consequence in two words, under it in the row: Land and Remove must never look alike. */
-const verbNotes = { land: 'keeps a bookmark', abandon: 'undoable', rescue: 'copies them out', remove: 'cannot be undone' } as const
-
 /** The row's own action, as GitHub's trash-and-`⋯`: the one verb its state points at, then the drawer. */
 const rowActions = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
   const verb = verbFor(item, Reasons.of(item))
   const open = model.expanded === item.id
   return h.div.class(styles.actions).children(
-    verb !== undefined &&
-      h.span
-        .class(styles.verbCell)
-        .children(verbButton(h, model, item, verb), h.span.attr('data-consequence', verb).class(styles.consequence).children(verbNotes[verb])),
+    verb !== undefined && verbButton(h, model, item, verb),
     Button(h, { props: { type: 'button' }, onPress: PanelMessage.ToggledExpand({ id: open ? '' : item.id }) })
       .attr('data-row-action', 'expand')
       .attr('aria-label', `${open ? 'Hide' : 'Show'} what ${item.title} holds`)
