@@ -142,7 +142,8 @@ export const contextUpdatedRow = {
 /**
  * The open thread's share of the context window, and of its input the provider cache served, on a terminal status line.
  * Whole percents: a decimal costs two columns nobody acts on, and at 80 columns the chip dropped from the line. A window
- * share that rounds to 0% draws nothing, so an idle fresh thread shows no number to act on.
+ * share that rounds to 0% draws nothing, so an idle fresh thread shows no number to act on. Offered off (owner
+ * 2026-12-17): the composer's meter already shows both shares under the thread, so a bar adds it back only on request.
  */
 export const contextStatusItem = {
   _tag: 'StatusItem',
@@ -151,6 +152,7 @@ export const contextStatusItem = {
   title: 'Context',
   query: { operation: 'agent.context', input: { threadId: '{threadId}', summary: true }, field: 'window.percent' },
   label: ['ctx {window.percent}% · cache {cache.hitPercent}%', 'ctx {window.percent}%'],
+  hiddenByDefault: true,
 } satisfies UiContribution
 
 /** The line under each finished agent turn (`turnSummary.footer`). */

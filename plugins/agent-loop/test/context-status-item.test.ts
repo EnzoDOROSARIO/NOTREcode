@@ -18,6 +18,10 @@ describe('the context status item', () => {
     expect(contextStatusItem.query.input).toEqual({ threadId: '{threadId}' })
   })
 
+  it('is offered off, since the composer meter already shows both shares', () => {
+    expect(contextStatusItem.hiddenByDefault).toBe(true)
+  })
+
   it('drops the decimal that cost the chip its room at 80 columns', () => {
     expect(text(1.1, null)).toBe('ctx 1%')
   })
