@@ -96,8 +96,8 @@ it.live(
           kernel: cluster.kernel,
           command: {
             workerId: 'worker-1',
-            binary: process.execPath,
-            args: ['-e', 'require("fs").writeFileSync("recording.txt", "recorded")'],
+            binary: 'sh',
+            args: ['-c', 'printf recorded > recording.txt'],
             workspace: workspace.root,
           },
           stdout: () => Effect.void,
