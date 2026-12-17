@@ -10,9 +10,17 @@ import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './m
  * one is exposed on every channel from `plugin.ts` (agent tool, MCP, `notre workstream …`, palette).
  */
 
+export const ThreadWorkPlacement = Schema.Literals(['none', 'banner', 'card', 'both'])
+export type ThreadWorkPlacement = typeof ThreadWorkPlacement.Type
+
 export const WorkstreamOptions = Schema.Struct({
   roots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1), Schema.isMaxLength(20))).annotate({
     description: 'Folders, relative to the repository root, whose markdown files may be work files. Default ["plans"].',
+  }),
+  threadWork: Schema.optionalKey(ThreadWorkPlacement).annotate({
+    description:
+      'Where a thread shows the work it moves: `banner` (the folded line above the composer), `card` (the context column), `both` or `none`. Default both.',
+    default: 'both',
   }),
 })
 export type WorkstreamOptions = typeof WorkstreamOptions.Type

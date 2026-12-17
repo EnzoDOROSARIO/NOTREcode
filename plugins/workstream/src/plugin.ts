@@ -66,7 +66,7 @@ import { WorkstreamRecap } from './recap.ts'
 import { WorkstreamRepo } from './repo.ts'
 import { makeBoardCacheStore, readCachedBoardRevisions } from './board-cache.ts'
 import { makeLinkStore, migrations } from './store.ts'
-import { workCard, workOpenCommand, workPanel, threadWorkChip } from './ui-metadata.ts'
+import { threadWorkChip, threadWorkEntries, workOpenCommand, workPanel } from './ui-metadata.ts'
 
 const itemLines = {
   each: 'items',
@@ -1625,7 +1625,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             }),
         }),
         whenLoaded(exposures),
-        contributeUi({ plugin: 'workstream', entries: [workPanel, workCard, workOpenCommand, threadWorkChip] }),
+        contributeUi({ plugin: 'workstream', entries: [workPanel, ...threadWorkEntries(options.threadWork ?? 'both'), workOpenCommand, threadWorkChip] }),
       ]
     }),
   })
