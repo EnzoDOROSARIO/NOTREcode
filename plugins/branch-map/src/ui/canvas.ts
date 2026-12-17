@@ -269,7 +269,8 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   const focusAt = (): Point => (input.orientation === 'portrait' ? [0.4, 0.5] : [0.42, 0.5])
   const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds, margins()))
   /** Where a person's own move takes the camera: never past the whole map, never into empty space beside it. */
-  const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins()))
+  const reach = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom, share: 1 })
+  const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins(), reach()))
 
   /** The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. */
   const place = () => {

@@ -233,12 +233,19 @@ export const fitCap = 1
 /**
  * The margins Fit and the pan limits keep: room for the widest branch name on every side a name runs to, and the day
  * ruler's band. Landscape names run along their ray, right and up or down; portrait names run level, left of a live tip
- * and right of a parked one. One side never takes more than a third of the viewport.
+ * and right of a parked one. For Fit one side never takes more than a third of the viewport; the pan limits take the
+ * whole name (`share: 1`), so a narrow panel too can be dragged until the outermost name shows.
  */
-export const mapMargins = (input: { readonly orientation: Orientation; readonly viewport: Viewport; readonly labelRoom: number }): Margins => {
-  const across = Math.min(input.labelRoom, input.viewport.width / 3)
+export const mapMargins = (input: {
+  readonly orientation: Orientation
+  readonly viewport: Viewport
+  readonly labelRoom: number
+  readonly share?: number
+}): Margins => {
+  const share = input.share ?? 1 / 3
+  const across = Math.min(input.labelRoom, input.viewport.width * share)
   if (input.orientation === 'portrait') return { left: Math.max(across, rulerBand.portrait + 16), right: Math.max(pad, across), top: 60, bottom: pad }
-  const rise = Math.max(pad, Math.min(input.labelRoom * k45, input.viewport.height / 3))
+  const rise = Math.max(pad, Math.min(input.labelRoom * k45, input.viewport.height * share))
   return { left: pad, right: Math.max(pad, across), top: Math.max(rise, rulerBand.landscape + 16), bottom: rise }
 }
 
@@ -264,8 +271,8 @@ export const frame = (orientation: Orientation, viewport: Viewport, bounds: Boun
 
 /**
  * The camera held to the map: never zoomed out past Fit, and never panned so far that the map leaves the viewport. On
- * an axis where the map fits, it stays inside the margins; on an axis where it overflows, it reaches the margins, so the
- * outermost names still show.
+ * an axis where the map fits, it stays inside the `reach` margins; on an axis where it overflows, it reaches them, so the
+ * outermost names still show. Fit's zoom comes from `margins`.
  */
 export const clampCamera = (
   orientation: Orientation,
@@ -273,14 +280,15 @@ export const clampCamera = (
   bounds: Bounds,
   camera: Camera,
   margins: Margins = marginsOf(orientation, viewport),
+  reach: Margins = margins,
 ): Camera => {
   const box = screenBox(orientation, bounds)
   const k = Math.max(camera.k, frame(orientation, viewport, bounds, margins).k)
   const within = (value: number, one: number, other: number) => Math.min(Math.max(one, other), Math.max(Math.min(one, other), value))
   return {
     k,
-    x: within(camera.x, margins.left - box.x0 * k, viewport.width - margins.right - box.x1 * k),
-    y: within(camera.y, margins.top - box.y0 * k, viewport.height - margins.bottom - box.y1 * k),
+    x: within(camera.x, reach.left - box.x0 * k, viewport.width - reach.right - box.x1 * k),
+    y: within(camera.y, reach.top - box.y0 * k, viewport.height - reach.bottom - box.y1 * k),
   }
 }
 

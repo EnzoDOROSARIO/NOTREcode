@@ -225,6 +225,21 @@ describe('Fit and the pan limits', () => {
       else assert.isAtMost(high, phone.width - 120, 'the parked names right of the rightmost tips still show')
     }
   })
+
+  it('lets a map in a narrow rail be dragged until the widest name shows whole', () => {
+    const layout = layoutBranches(morning)
+    const rail = { width: 216, height: 686 }
+    const labelRoom = 200
+    const margins = mapMargins({ orientation: 'portrait', viewport: rail, labelRoom })
+    const reach = mapMargins({ orientation: 'portrait', viewport: rail, labelRoom, share: 1 })
+    const fitted = frame('portrait', rail, layout.bounds, margins)
+    for (const x of [-1e5, 1e5]) {
+      const held = clampCamera('portrait', rail, layout.bounds, { ...fitted, x }, margins, reach)
+      const across = [toScreen('portrait', held, [0, layout.bounds.top])[0], toScreen('portrait', held, [0, layout.bounds.bottom])[0]]
+      if (x > 0) assert.isAtLeast(Math.min(...across), labelRoom - 1e-6, 'the live names left of the leftmost tips show whole')
+      else assert.isAtMost(Math.max(...across), rail.width - labelRoom + 1e-6, 'the parked names right of the rightmost tips show whole')
+    }
+  })
 })
 
 describe('clampCamera', () => {
