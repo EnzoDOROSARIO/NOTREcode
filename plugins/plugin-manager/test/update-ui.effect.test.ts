@@ -5,11 +5,23 @@ import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import type { ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { InstallationVersion, UpdateStatus, type IncomingRevision, type UpdateCheckout } from '../src/contracts.ts'
 import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
-import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, LoadVersion, RestartServer, UpdateNotrecodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
+import {
+  ApplyUpdate,
+  AskUpdate,
+  FetchUpdates,
+  LoadStatus,
+  LoadUptime,
+  LoadVersion,
+  RestartServer,
+  UpdateNotrecodeNoDeps,
+  UpdateMessage,
+  uptimeFact,
+} from '../src/ui/update.ts'
 import { scratch, session } from './harness.ts'
 import scenes from '../ui/scenes.ts'
 
@@ -84,7 +96,10 @@ const installed: InstallationVersion = {
 }
 
 /** The panel as it opens: the version read answered, so a scene starts from what the installation runs. */
-const panel = () => Effect.map(HtmlScene.make(UpdateNotrecodeNoDeps, {}), s => s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: installed })))
+const panel = (options: { readonly uptime: ServerUptime | null } = { uptime: null }) =>
+  Effect.map(HtmlScene.make(UpdateNotrecodeNoDeps, {}), s =>
+    s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: installed })).resolve(LoadUptime, UpdateMessage.LoadedUptime(options)),
+  )
 
 describe('Update NOTREcode', () => {
   it.effect(
@@ -493,6 +508,22 @@ describe('Update NOTREcode', () => {
     }),
   )
 
+  it.effect('version line: how long the server has served and the restarts and reloads since its cold start', () =>
+    Effect.gen(function* () {
+      const uptime = { since: now - (3 * 60 + 5) * 60_000, restarts: 1, reloads: 12 }
+      const s = yield* panel({ uptime })
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-uptime'))
+        .toHaveText('up 3h 05m · 1 restart · 12 reloads')
+      const unknown = yield* panel()
+      unknown
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-uptime'))
+        .toBeAbsent()
+      assert.strictEqual(uptimeFact({ uptime: { since: now - 42_000, restarts: 0, reloads: 0 }, now }), 'up 42s')
+    }),
+  )
+
   /** The scenes the viewer photographs decode as the operations' own outputs and draw through the panel's messages. */
   it.effect('scene fixtures: the populated scene leads with its version and lists its four revisions', () =>
     Effect.gen(function* () {
@@ -505,6 +536,7 @@ describe('Update NOTREcode', () => {
       const waiting = Schema.decodeUnknownSync(UpdateStatus)(output('installation.updates'))
       const s = yield* HtmlScene.make(UpdateNotrecodeNoDeps, {})
       s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version }))
+        .resolve(LoadUptime, UpdateMessage.LoadedUptime({ uptime: null }))
         .resolve(LoadStatus, UpdateMessage.Loaded({ status: waiting, now }))
         .expect(Locator.attr('id', 'update-version'))
         .toHaveText(/^Running NOTREcode 0\.3\.0/)

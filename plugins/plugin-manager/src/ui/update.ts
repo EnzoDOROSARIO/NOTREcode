@@ -14,7 +14,7 @@ import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { InstallationVersion, installationVersion, type IncomingRevision, UpdateApplied, UpdateStatus } from '../contracts.ts'
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { RestartFailure, serveRestart, ServeRestarted } from '@notrecode/runtime-contracts/serve-restart'
+import { RestartFailure, serveRestart, ServeRestarted, ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
 
 /**
  * Update NOTREcode (owner round 9, ported from dshfiles' Settings › Update DSH): the revisions the checkout notrecode runs
@@ -31,6 +31,8 @@ import { RestartFailure, serveRestart, ServeRestarted } from '@notrecode/runtime
 export const UpdateMessage = UiSchema.TaggedEnum({
   /** `installation.version`, or `null` when that read failed: the panel then leads with the status alone. */
   LoadedVersion: { version: Schema.NullOr(InstallationVersion) },
+  /** `runtime.info`'s uptime, or `null` when this page's server records none or the read failed. */
+  LoadedUptime: { uptime: Schema.NullOr(ServerUptime) },
   /** `now` is the clock at the answer, so "fetched 3 h ago" reads against the same moment in every render. */
   Loaded: { status: UpdateStatus, now: Schema.Int },
   /** The same answer the rail badge reads (`updatePanel.badge`), as it changes: the panel never shows another count. */
@@ -109,6 +111,27 @@ export class LoadVersion extends Command.Service<LoadVersion>()('update-island/L
         client.invoke(installationVersion, {}).pipe(
           Effect.map(version => UpdateMessage.LoadedVersion({ version })),
           Effect.orElseSucceed(() => UpdateMessage.LoadedVersion({ version: null })),
+        )
+    }),
+  )
+}
+
+const decodeUptime = Schema.decodeUnknownEffect(Schema.Struct({ uptime: Schema.NullOr(ServerUptime) }))
+
+/** `runtime.info`: how long the server has served and the updates it took in since its cold start. */
+export class LoadUptime extends Command.Service<LoadUptime>()('update-island/LoadUptime', {
+  args: {},
+  success: UpdateMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invokeById('runtime.info', {}).pipe(
+          Effect.flatMap(decodeUptime),
+          Effect.map(info => UpdateMessage.LoadedUptime({ uptime: info.uptime })),
+          Effect.orElseSucceed(() => UpdateMessage.LoadedUptime({ uptime: null })),
         )
     }),
   )
@@ -301,6 +324,7 @@ const styles = {
 
 const UpdateModel = Schema.Struct({
   version: Schema.NullOr(InstallationVersion),
+  uptime: Schema.NullOr(ServerUptime),
   status: Schema.NullOr(UpdateStatus),
   now: Schema.Int,
   /** What the panel is waiting on: `''` at rest. */
@@ -468,6 +492,16 @@ const versionView = UpdateDef.fragment((h, model: UpdateModel, version: Installa
   )
 })
 
+/** `up 3h 05m · 1 restart · 12 reloads`: a count that is zero is left out. */
+export const uptimeFact = (options: { readonly uptime: ServerUptime; readonly now: number }): string =>
+  [
+    `up ${TextKit.elapsed({ since: options.uptime.since, now: options.now })}`,
+    options.uptime.restarts === 0 ? null : TextKit.plural({ count: options.uptime.restarts, one: 'restart' }),
+    options.uptime.reloads === 0 ? null : TextKit.plural({ count: options.uptime.reloads, one: 'reload' }),
+  ]
+    .filter(part => part !== null)
+    .join(' · ')
+
 const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) =>
   h.p
     .class(styles.version)
@@ -487,6 +521,12 @@ const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: Installa
       version.releasedAt === null || model.now === 0
         ? []
         : h.span.class(styles.versionFact).children(TextKit.age({ now: model.now, at: Date.parse(version.releasedAt), style: 'detail' })),
+      model.uptime === null || model.now === 0
+        ? []
+        : h.span
+            .class(styles.versionFact)
+            .attr('id', 'update-uptime')
+            .children(uptimeFact({ uptime: model.uptime, now: model.now })),
     ),
 )
 
@@ -576,12 +616,14 @@ const appliedView = UpdateDef.fragment((h, model: UpdateModel, applied: UpdateAp
 
 export const UpdateNotrecodeNoDeps = UpdateDef.make({
   init: $ =>
-    $.set({ version: null, status: null, now: 0, busy: 'read', error: '', applied: null, restarted: null, restartFailure: null }).run(
+    $.set({ version: null, uptime: null, status: null, now: 0, busy: 'read', error: '', applied: null, restarted: null, restartFailure: null }).run(
       LoadVersion.make(),
+      LoadUptime.make(),
       LoadStatus.make(),
     ),
   update: {
     LoadedVersion: ($, { version }) => $.evolve({ version }),
+    LoadedUptime: ($, { uptime }) => $.evolve({ uptime }),
     Loaded: ($, { status, now }) => $.evolve({ status, now, busy: '', error: '' }),
     // A press in flight answers for itself; a background answer never overwrites what it is about to say.
     Refreshed: ($, { status, now }) => ($.model.busy === '' ? $.evolve({ status, now }) : $.evolve({})),
@@ -627,6 +669,7 @@ export const UpdateNotrecodeNoDeps = UpdateDef.make({
 export const UpdateNotrecode = UpdateNotrecodeNoDeps.pipe(
   Component.provide([
     LoadVersion.layer,
+    LoadUptime.layer,
     LoadStatus.layer,
     FetchUpdates.layer,
     ApplyUpdate.layer,
