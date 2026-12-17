@@ -537,6 +537,8 @@ describe('the row hover card', () => {
       s.fire(Locator.attr('data-thread', 'a'), 'mouseenter')
       s.subscription(Subscription.keyOf('row-rest', 'a'), ThreadListMessage.RestedOnRow({ thread: 'a' }))
       s.expect(Locator.attr('data-row-card', 'a')).toExist()
+      // The card is placed against the whole row (its anchor), past the sidebar's edge, not over the row's buttons.
+      s.expect(Locator.attr('data-thread', 'a')).toHaveAttribute('id', 'row-a')
       s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('deepseek-v4.1-flash · opencode-go-mathias')
       s.expect(Locator.inside(Locator.attr('data-row-card-line', 'model'), Locator.attr('data-maker', 'opencode'))).toExist()
       s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText(/Running · 5s/u)

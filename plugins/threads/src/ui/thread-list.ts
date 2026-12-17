@@ -2874,9 +2874,12 @@ const makeThreadList = (compact: boolean) =>
           props: {
             open,
             triggerId: `select-${model.card}`,
+            // Placed against the whole row, past the sidebar's edge: against the row's title it covered the row's own
+            // buttons and took their clicks (owner 2026-12-17).
+            anchor: `row-${model.card}`,
             side: 'inline-end',
             align: 'start',
-            sideOffset: 8,
+            sideOffset: 16,
             collisionPadding: 8,
             positionMethod: 'fixed',
           },
@@ -3074,6 +3077,7 @@ const makeThreadList = (compact: boolean) =>
           .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
+          .attr('id', `row-${thread.id}`)
           .on('mouseenter', ThreadListMessage.PointedRow({ thread: thread.id }))
           .on('mouseleave', ThreadListMessage.LeftRow({ thread: thread.id }))
           .on('keydown', ({ key }) => closesOnEscape(thread.id, key), { preventDefault: true })
