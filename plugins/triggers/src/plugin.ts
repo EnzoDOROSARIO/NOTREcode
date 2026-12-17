@@ -52,7 +52,7 @@ import { armLanding, landingSource } from './sources/landing.ts'
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
 import { type Json, Template } from './template.ts'
-import { cancelTriggerCommand, remindCommand, runTriggerCommand, threadAutomationsCard, threadRemindersItem, triggersPanel } from './ui-metadata.ts'
+import { cancelTriggerCommand, remindCommand, runTriggerCommand, threadRemindersItem, triggersPanel } from './ui-metadata.ts'
 import { TimeSchedule } from './time-schedule.ts'
 import { expandWake } from './wake.ts'
 import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
@@ -792,7 +792,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         // The page's "Remind me" rows and command: the shell lists them only while this plugin is on.
         contributeUi({
           plugin: 'triggers',
-          entries: [remindCommand, runTriggerCommand, cancelTriggerCommand, threadRemindersItem, threadAutomationsCard, triggersPanel],
+          entries: [remindCommand, runTriggerCommand, cancelTriggerCommand, threadRemindersItem, triggersPanel],
         }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[

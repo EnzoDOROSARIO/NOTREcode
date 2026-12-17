@@ -74,34 +74,6 @@ export const threadRemindersItem = {
 } satisfies UiContribution
 
 /**
- * The thread's automations in the right context column (t3code's and Claude's right-side cards): what each armed
- * trigger will do (its prompt or title) and when it next fires, with the same Run now and Cancel actions as the dock
- * row. A thread with nothing armed shows no card.
- */
-export const threadAutomationsCard = {
-  _tag: 'ContextCard',
-  plugin: 'triggers',
-  id: 'automations',
-  title: 'Automations',
-  icon: 'clock',
-  rank: 320,
-  query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true } },
-  // The header's count is the number alone, as the other cards' (owner 2026-12-17: "Automations · 1 automation"); a phone's
-  // strip names the card before a bare count.
-  summary: ['{count}'],
-  // The prompt keeps the row's width and wraps to two lines, when it fires under it; Run now and Cancel are icons at its
-  // end (Raycast's accessories), so a long prompt never wraps beside two words.
-  rows: {
-    label: ['{title}'],
-    detail: ['{nextText}', '{summary}'],
-    actions: [
-      { id: 'run', title: 'Run now', icon: 'play', command: 'page.triggers.run', input: { triggerId: '{id}' } },
-      { id: 'cancel', title: 'Cancel', icon: 'close', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },
-    ],
-  },
-} satisfies UiContribution
-
-/**
  * The Triggers panel: every trigger this installation has, not one thread's, with each one's history. `rail: true` gives
  * it a tab in the left rail; the palette opens it in the main area (`opensIn: 'main'`). Settings › Triggers keeps only the
  * plugin's configuration (`TriggersConfig`: supervision, reconcile cadence, loop depth, webhooks).
