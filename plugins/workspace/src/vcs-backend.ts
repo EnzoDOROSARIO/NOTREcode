@@ -52,7 +52,7 @@ export interface VcsBackend {
   readonly reachedBase: (repo: VcsRepository, options?: { readonly ignoreWorkingCopy?: boolean }) => Effect.Effect<boolean, VcsBackendError>
   /** The working copy's own identity: its change id and its commit id. */
   readonly revision: (repo: { readonly cwd: string }) => Effect.Effect<{ readonly changeId: string; readonly commitId: string }, VcsBackendError>
-  /** What changed against `base`, working copy and untracked files included, as a display list. */
+  /** What changed since the working copy left `base` (its fork point), working copy and untracked files included, as a display list. */
   readonly changedFiles: (
     repo: VcsRepository,
     options?: { readonly ignoreWorkingCopy?: boolean },

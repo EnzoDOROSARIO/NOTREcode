@@ -70,9 +70,13 @@ export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBa
 
       return { changeId, commitId }
     }),
+  // From where the workspace left its base, not from the base's tip: a base that moved on is not this workspace's change.
   changedFiles: (repo, options) =>
     Effect.map(
-      jj.text(['diff', '--summary', '--from', repo.base, '--to', '@'], { cwd: repo.cwd, ignoreWorkingCopy: options?.ignoreWorkingCopy === true }),
+      jj.text(['diff', '--summary', '--from', `fork_point((${repo.base}) | @)`, '--to', '@'], {
+        cwd: repo.cwd,
+        ignoreWorkingCopy: options?.ignoreWorkingCopy === true,
+      }),
       output => FileChanges.fromJjSummary(output).map(file => ({ ...file, additions: null, deletions: null })),
     ),
   exactChangedFiles: ({ cwd }, from) => Effect.map(jj.text(['diff', '--summary', '--from', from, '--to', '@'], { cwd }), FileChanges.exactFromJjSummary),

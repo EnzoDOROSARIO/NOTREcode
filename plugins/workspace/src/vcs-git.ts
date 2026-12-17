@@ -48,7 +48,9 @@ export const gitVcsBackend = (git: Git): VcsBackend => ({
   revision: ({ cwd }) => Effect.map(git.head(cwd), head => ({ changeId: head, commitId: head })),
   changedFiles: repo =>
     Effect.gen(function* () {
-      const tracked = FileChanges.fromGitNameStatus(yield* git.text(['diff', '--name-status', '-M', repo.base], { cwd: repo.cwd }))
+      // From where the branch left its base, as `reachedBase` reads it: a base that moved on is not this branch's change.
+      const forkPoint = yield* git.text(['merge-base', repo.base, 'HEAD'], { cwd: repo.cwd })
+      const tracked = FileChanges.fromGitNameStatus(yield* git.text(['diff', '--name-status', '-M', forkPoint], { cwd: repo.cwd }))
       const untracked = (yield* untrackedFiles(git, repo.cwd)).map(path => ({ path, status: FileChanges.statusOf('A') }))
 
       return [...tracked, ...untracked].map(file => ({ ...file, additions: null, deletions: null }))

@@ -85,7 +85,20 @@ describe('the VCS backend seam', () => {
     () =>
       Effect.gen(function* () {
         const repo = yield* initRepo
-        yield* contract(jjVcsBackend(repo.jj), { root: repo.root, base: 'main' }, { tracksEveryPath: true })
+        const backend = jjVcsBackend(repo.jj)
+        yield* contract(backend, { root: repo.root, base: 'main' }, { tracksEveryPath: true })
+
+        // The base moves on after the workspace left it: its new files are not the workspace's change (the Changes card
+        // counted 811 files on a workspace with nothing to land).
+        const fs = yield* FileSystem.FileSystem
+        // The snapshot's revision: the empty working copy above it is dropped once another revision is edited.
+        const work = yield* repo.jj.text(['log', '--no-graph', '-r', '@-', '-T', 'change_id'], { cwd: repo.root })
+        yield* repo.jj.text(['new', 'main', '-m', 'feat: the base moves on'], { cwd: repo.root })
+        yield* fs.writeFileString(`${repo.root}/base-only.txt`, 'landed elsewhere\n')
+        yield* repo.jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: repo.root })
+        yield* repo.jj.text(['new', work.trim()], { cwd: repo.root })
+        const changed = yield* backend.changedFiles({ cwd: repo.root, base: 'main' })
+        assert.deepStrictEqual(changed.map(file => file.path).toSorted(), ['README.md', 'work.txt'])
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
     60_000,
   )
@@ -100,6 +113,15 @@ describe('the VCS backend seam', () => {
         // A thread's worktree is on its own branch, so the base branch stays where it was: what `workspaces.create` makes.
         yield* repo.git.text(['checkout', '-b', 'thread-seam'], { cwd: repo.root })
         yield* contract(gitVcsBackend(repo.git), { root: repo.root, base: 'main' }, { tracksEveryPath: false })
+
+        // The base moves on after the branch left it: its new files are not the branch's change.
+        yield* repo.git.text(['checkout', 'main'], { cwd: repo.root })
+        yield* fs.writeFileString(`${repo.root}/base-only.txt`, 'landed elsewhere\n')
+        yield* repo.git.text(['add', '-A'], { cwd: repo.root })
+        yield* repo.git.text(['commit', '-m', 'feat: the base moves on'], { cwd: repo.root })
+        yield* repo.git.text(['checkout', 'thread-seam'], { cwd: repo.root })
+        const changed = yield* gitVcsBackend(repo.git).changedFiles({ cwd: repo.root, base: 'main' })
+        assert.deepStrictEqual(changed.map(file => file.path).toSorted(), ['README.md', 'work.txt'])
 
         // A squash merge lands the same content on main under another commit: the thread's work reached its base.
         yield* repo.git.text(['checkout', 'main'], { cwd: repo.root })
