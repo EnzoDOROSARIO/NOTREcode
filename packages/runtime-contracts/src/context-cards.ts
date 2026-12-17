@@ -15,9 +15,9 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
 type JsonObject = typeof JsonObject.Type
 
 /**
- * Templates over a JSON answer (`{run.summary}`, `{count} running`): the first whose every field fills is drawn. A path
- * may carry `|plural:one|many` (`{counts.waiting|plural:question waits|questions wait}`), which writes the number and
- * the form that agrees with it.
+ * Templates over a JSON answer (`{run.summary}`, `{count} running`, `{0.status}` for a list's first entry): the first whose
+ * every field fills is drawn. A path may carry `|plural:one|many` (`{counts.waiting|plural:question waits|questions wait}`),
+ * which writes the number and the form that agrees with it.
  */
 const Templates = Schema.NonEmptyArray(Schema.NonEmptyString)
 
@@ -247,7 +247,7 @@ const passes = (check: Check | undefined, answer: Schema.Json): boolean => {
 
 const textOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '')
 
-const templateToken = /\{([A-Za-z_][A-Za-z0-9_.]*)(?:\|plural:([^|{}]+)\|([^|{}]+))?\}/gu
+const templateToken = /\{([A-Za-z0-9_][A-Za-z0-9_.]*)(?:\|plural:([^|{}]+)\|([^|{}]+))?\}/gu
 
 /** The first template whose every `{field}` fills from `values`, or null. */
 const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Json, count: number): string | null => {
@@ -264,7 +264,7 @@ const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Jso
   return null
 }
 
-const whole = /^\{([A-Za-z_][A-Za-z0-9_.]*)\}$/u
+const whole = /^\{([A-Za-z0-9_][A-Za-z0-9_.]*)\}$/u
 
 /** A command input whose string values `{field}`, at any depth, are fields of `values` (left out when missing), the rest kept. */
 const inputOf = (template: Schema.Json, values: Schema.Json): JsonObject => {

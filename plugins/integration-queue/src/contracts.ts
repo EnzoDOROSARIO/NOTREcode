@@ -440,6 +440,9 @@ export const integrationsList = defineOperation({
     thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
     target: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
     status: Schema.optionalKey(Schema.Array(IntegrationStatus).check(Schema.isMaxLength(8))),
+    dismissed: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: '`false`: only entries nobody dismissed (`integrations.dismiss`); `true`: only dismissed ones.' }),
+    ),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
   }),
   output: Schema.Array(IntegrationEntry),
@@ -499,6 +502,19 @@ export const integrationsMove = defineOperation({
   }),
   output: Schema.Array(IntegrationEntry),
   error: IntegrationError,
+})
+
+export const integrationsDismiss = defineOperation({
+  id: 'integrations.dismiss',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Dismisses the settled integrations of one thread (a failed, refused or conflicted landing the thread’s Landing card keeps showing): each stays in `integrations.list` and the queue history, only out of the card. A new enqueue of the thread dismisses them too. Answers the entries it dismissed. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
+  }),
+  output: Schema.Array(IntegrationEntry),
+  error: IntegrationStorageFailure,
 })
 
 const ReadDefaults = { limit: 20 } as const
@@ -639,6 +655,7 @@ export const operations = [
   integrationsWatch,
   integrationsRetry,
   integrationsMove,
+  integrationsDismiss,
   landingQueue,
   landingHistory,
   landingEnqueue,

@@ -212,6 +212,7 @@ installation.version
 instructions.list
 instructions.resolve
 integrations.cancel
+integrations.dismiss
 integrations.enqueue
 integrations.list
 integrations.move
