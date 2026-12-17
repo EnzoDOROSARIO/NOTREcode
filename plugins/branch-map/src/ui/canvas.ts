@@ -4,6 +4,7 @@ import { type Obstacle, placeLabels, type Tip, unitVector } from '../labels.ts'
 import {
   type Camera,
   centerOn,
+  clampCamera,
   frame,
   type Layout,
   layoutBranches,
@@ -239,6 +240,8 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   }
 
   const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds))
+  /** Where a person's own move takes the camera: never past the whole map, never into empty space beside it. */
+  const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next))
 
   /** The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. */
   const place = () => {
@@ -801,7 +804,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     if (request.kind === 'fit') flyTo(fitAll())
     if (request.kind === 'zoomIn' || request.kind === 'zoomOut') {
       const { width, height } = size()
-      camera = zoomAt(camera, [width / 2, height / 2], request.kind === 'zoomIn' ? 1.4 : 1 / 1.4)
+      camera = held(zoomAt(camera, [width / 2, height / 2], request.kind === 'zoomIn' ? 1.4 : 1 / 1.4))
       movedByHand()
       schedule()
     }
@@ -850,8 +853,11 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     event => {
       event.preventDefault()
       const box = viewport.getBoundingClientRect()
-      if (event.ctrlKey || event.metaKey) camera = zoomAt(camera, [event.clientX - box.left, event.clientY - box.top], Math.exp(-event.deltaY * 0.0105))
-      else camera = { ...camera, x: camera.x - event.deltaX, y: camera.y - event.deltaY }
+      camera = held(
+        event.ctrlKey || event.metaKey
+          ? zoomAt(camera, [event.clientX - box.left, event.clientY - box.top], Math.exp(-event.deltaY * 0.0105))
+          : { ...camera, x: camera.x - event.deltaX, y: camera.y - event.deltaY },
+      )
       movedByHand()
       schedule()
     },
@@ -882,7 +888,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const dy = event.clientY - pan.y
     if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true
     if (!pan.moved) return
-    camera = { ...camera, x: camera.x + dx, y: camera.y + dy }
+    camera = held({ ...camera, x: camera.x + dx, y: camera.y + dy })
     pan.x = event.clientX
     pan.y = event.clientY
     movedByHand()
@@ -901,7 +907,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
     if (released.pill !== '') {
       const [cx, cy] = released.pill.split(',').map(Number)
-      camera = zoomAt(camera, [cx ?? 0, cy ?? 0], 2.2)
+      camera = held(zoomAt(camera, [cx ?? 0, cy ?? 0], 2.2))
       schedule()
       return
     }
@@ -917,7 +923,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const inside =
       event.offsetX >= miniRect.x && event.offsetX <= miniRect.x + miniRect.w && event.offsetY >= miniRect.y && event.offsetY <= miniRect.y + miniRect.h
     // Outside the slider: jump there, then keep dragging from the new place.
-    if (!inside) camera = centerOn(input.orientation, size(), miniMap().from([event.offsetX, event.offsetY]), camera.k)
+    if (!inside) camera = held(centerOn(input.orientation, size(), miniMap().from([event.offsetX, event.offsetY]), camera.k))
     miniDrag = [event.offsetX, event.offsetY]
     mini.setPointerCapture(event.pointerId)
     schedule()
@@ -927,7 +933,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const map = miniMap()
     const dx = ((event.offsetX - miniDrag[0]) / map.k) * camera.k
     const dy = ((event.offsetY - miniDrag[1]) / map.k) * camera.k
-    camera = { ...camera, x: camera.x - dx, y: camera.y - dy }
+    camera = held({ ...camera, x: camera.x - dx, y: camera.y - dy })
     miniDrag = [event.offsetX, event.offsetY]
     movedByHand()
     schedule()
@@ -951,7 +957,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     if (direction !== undefined) {
       event.preventDefault()
       if (event.shiftKey) {
-        camera = { ...camera, x: camera.x - direction[0] * 120, y: camera.y - direction[1] * 120 }
+        camera = held({ ...camera, x: camera.x - direction[0] * 120, y: camera.y - direction[1] * 120 })
         movedByHand()
         return schedule()
       }

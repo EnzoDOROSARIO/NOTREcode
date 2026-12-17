@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { type Branch, type BranchMapSnapshot, liveStates } from '../src/contracts.ts'
-import { frame, layoutBranches, orient, type Orientation, type Point } from '../src/layout.ts'
+import { clampCamera, frame, layoutBranches, orient, type Orientation, type Point } from '../src/layout.ts'
 import { type Edge, encodeView, repoKey } from '../src/opening.ts'
 import { attachCanvas, type CanvasEvent, type CanvasInput } from '../src/ui/canvas.ts'
 
@@ -299,6 +299,32 @@ describe('the branch map edge chips', () => {
           `${orientation} names today`,
         )
       })
+  })
+
+  it('stops a wheel pan or zoom-out at the map instead of drifting into empty space', () => {
+    const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
+    const layout = layoutOf(snapshot)
+    const fitted = frame('landscape', { width, height }, layout.bounds)
+    withCanvas(inputFor(snapshot, 'landscape', fitted), ({ host, viewport, flush }) => {
+      const transform = () => {
+        const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
+        const matrix = (match?.[1] ?? '').split(' ').map(Number)
+        return { k: matrix[0] ?? 0, x: matrix[4] ?? 0, y: matrix[5] ?? 0 }
+      }
+      const wheel = (init: WheelEventInit) => {
+        viewport.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }))
+        flush(performance.now())
+      }
+      const before = transform()
+      wheel({ deltaX: 100_000 })
+      const pannedLeft = transform()
+      const expected = clampCamera('landscape', { width, height }, layout.bounds, { ...before, x: before.x - 100_000 })
+      assert.closeTo(pannedLeft.x, expected.x, 1e-6, 'a pan stops at the map')
+      assert.closeTo(pannedLeft.y, expected.y, 1e-6)
+      assert.isAbove(pannedLeft.x, -width, 'a pan stops at the map')
+      wheel({ deltaY: 5_000, ctrlKey: true })
+      assert.closeTo(transform().k, fitted.k, 1e-6, 'a zoom-out stops at the whole map')
+    })
   })
 
   it('keeps Fit framing the whole viewport, not a gutter inset', () => {

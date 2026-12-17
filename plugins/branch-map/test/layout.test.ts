@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { placeLabels, segmentDistance, type Tip } from '../src/labels.ts'
 import {
+  clampCamera,
   frame,
   joint,
   type Layout,
@@ -195,6 +196,46 @@ describe('orientation', () => {
         assert.isTrue(x >= -1 && x <= viewport.width + 1 && y >= -1 && y <= viewport.height + 1, `${orientation} ${x},${y}`)
       }
     }
+  })
+})
+
+describe('clampCamera', () => {
+  const layout = layoutBranches(morning)
+  const viewport = { width: 1280, height: 720 }
+  const corners = [
+    [layout.bounds.left, layout.bounds.top],
+    [layout.bounds.right, layout.bounds.bottom],
+  ] as const
+
+  it('keeps Fit as it is and never zooms out past it', () => {
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      const fitted = frame(orientation, viewport, layout.bounds)
+      assert.deepStrictEqual(clampCamera(orientation, viewport, layout.bounds, fitted), fitted)
+      assert.closeTo(clampCamera(orientation, viewport, layout.bounds, { ...fitted, k: fitted.k / 4 }).k, fitted.k, 1e-9)
+    }
+  })
+
+  it('stops a pan that would leave the map beside the viewport, at any zoom', () => {
+    for (const orientation of ['landscape', 'portrait'] as const)
+      for (const k of [frame(orientation, viewport, layout.bounds).k, 2.5])
+        for (const [x, y] of [
+          [-1e5, 0],
+          [1e5, 0],
+          [0, -1e5],
+          [0, 1e5],
+        ] as const) {
+          const held = clampCamera(orientation, viewport, layout.bounds, { k, x, y })
+          const screen = corners.map(corner => toScreen(orientation, held, corner))
+          const [x0, x1] = [Math.min(screen[0]![0], screen[1]![0]), Math.max(screen[0]![0], screen[1]![0])]
+          const [y0, y1] = [Math.min(screen[0]![1], screen[1]![1]), Math.max(screen[0]![1], screen[1]![1])]
+          // Margins as Fit leaves them: 220 px at the now end (right in landscape, top in portrait), 40 px elsewhere.
+          const [left, right, top, bottom] = orientation === 'landscape' ? [40, 220, 40, 40] : [40, 40, 220, 40]
+          const label = `${orientation} k=${k} pushed ${x},${y}`
+          const along = (low: number, high: number, start: number, end: number, size: number) =>
+            high - low > size - start - end ? low <= start + 1e-6 && high >= size - end - 1e-6 : low >= start - 1e-6 && high <= size - end + 1e-6
+          assert.isTrue(along(x0, x1, left, right, viewport.width), `${label}: x ${x0}..${x1}`)
+          assert.isTrue(along(y0, y1, top, bottom, viewport.height), `${label}: y ${y0}..${y1}`)
+        }
   })
 })
 

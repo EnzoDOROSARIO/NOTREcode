@@ -223,6 +223,25 @@ export const frame = (orientation: Orientation, viewport: Viewport, bounds: Boun
   }
 }
 
+/**
+ * The camera held to the map: never zoomed out past the whole map, and never panned so far that the map leaves the
+ * viewport. On an axis where the map fits, it stays inside the viewport with the same margins as `frame`; on an axis
+ * where it overflows, the viewport stays inside the map.
+ */
+export const clampCamera = (orientation: Orientation, viewport: Viewport, bounds: Bounds, camera: Camera, pad = 40, padEnd = 220): Camera => {
+  const a = orient(orientation, [bounds.left, bounds.top])
+  const b = orient(orientation, [bounds.right, bounds.bottom])
+  const [ox0, ox1, oy0, oy1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])]
+  const [padRight, padTop] = orientation === 'portrait' ? [pad, padEnd] : [padEnd, pad]
+  const k = Math.max(camera.k, frame(orientation, viewport, bounds, pad, padEnd).k)
+  const within = (value: number, one: number, other: number) => Math.min(Math.max(one, other), Math.max(Math.min(one, other), value))
+  return {
+    k,
+    x: within(camera.x, pad - ox0 * k, viewport.width - padRight - ox1 * k),
+    y: within(camera.y, padTop - oy0 * k, viewport.height - pad - oy1 * k),
+  }
+}
+
 /** Screen unit vectors: along a ray on `side`, and away from main toward `side`. */
 export const rayDirection = (orientation: Orientation, side: Side): Point => orient(orientation, [k45, side * k45])
 export const sideDirection = (orientation: Orientation, side: Side): Point => orient(orientation, [0, side])
