@@ -705,7 +705,17 @@ export class ComposerEditor extends HTMLElement {
       this.#render(next)
       this.setSelectionRange(start + text.length, start + text.length)
       this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }))
+      this.#revealCaret(start + text.length)
     }
+  }
+
+  /** A rebuilt draft gets no scroll from the browser, so the field scrolls itself until the caret at `index` shows. */
+  #revealCaret(index: number) {
+    if (this.scrollHeight <= this.clientHeight) return
+    const caret = this.caretRect(index)
+    const box = this.getBoundingClientRect()
+    if (caret.bottom > box.bottom) this.scrollTop += caret.bottom - box.bottom
+    else if (caret.top < box.top) this.scrollTop -= box.top - caret.top
   }
 
   readonly #onInput = () => {
