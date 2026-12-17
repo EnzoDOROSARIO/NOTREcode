@@ -193,15 +193,25 @@ export const changesCard = {
   // A narrow pane's header shows its own "↑ 2 to land" beside the strip; a phone folds that chip into its ⋯, so only a
   // phone's strip says it too (round 44 council: once per screen).
   strip: 'phone',
+  // GitHub's merge box says what holds, never a bare count (owner 2026-12-17: "To land 0 into main", "Files 811"): what
+  // lands and where while there is some, "Up to date with main" once there is none, and the files only beside work to land.
   facts: [
     { label: 'Branch', value: ['{branch}'], icon: 'branch' },
     {
       label: 'To land',
-      value: ['{ahead} into {base}'],
+      value: ['{ahead|plural:revision|revisions} into {base}'],
       icon: 'merge',
+      when: { field: 'ahead' },
       open: { command: 'page.panel.open', input: { kind: 'vcs-history', params: { threadId: '{threadId}' } } },
     },
-    { label: 'Files', value: ['{files}'], icon: 'file', open: { command: 'page.panel.open', input: { kind: 'review', params: { threadId: '{threadId}' } } } },
+    { label: 'To land', value: ['Up to date with {base}'], icon: 'merge', when: { field: 'ahead', equals: 0 } },
+    {
+      label: 'Files',
+      value: ['{files|plural:file|files} changed'],
+      icon: 'file',
+      when: { field: 'ahead' },
+      open: { command: 'page.panel.open', input: { kind: 'review', params: { threadId: '{threadId}' } } },
+    },
   ],
   actions: [
     { id: 'land', title: 'Land', icon: 'arrowUp', command: 'page.workspace.land', input: {}, when: { field: 'ahead' }, primary: true },

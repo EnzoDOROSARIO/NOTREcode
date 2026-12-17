@@ -38,6 +38,11 @@ describe('workspaces.changes', () => {
           ['graph'],
           'nothing to land or review',
         )
+        // Owner 2026-12-17: "To land 0 into main" said nothing; a workspace with nothing to land says it is up to date.
+        assert.deepStrictEqual(
+          idle?.facts.filter(fact => fact.label !== 'Branch').map(fact => [fact.label, fact.value]),
+          [['To land', 'Up to date with main']],
+        )
 
         yield* fs.writeFileString(path.join(workspace.path, 'a.txt'), 'a\n')
         yield* fs.writeFileString(path.join(workspace.path, 'b.txt'), 'b\n')
@@ -61,8 +66,8 @@ describe('workspaces.changes', () => {
         assert.deepStrictEqual(
           card?.facts.filter(fact => fact.label !== 'Branch').map(fact => [fact.label, fact.value]),
           [
-            ['To land', '1 into main'],
-            ['Files', '2'],
+            ['To land', '1 revision into main'],
+            ['Files', '2 files changed'],
           ],
         )
       }).pipe(Effect.provide(services)),
