@@ -218,6 +218,8 @@ run                                the consumer: the lease and the loop (the lau
 landers                            each candidate probed now: can-land, stale (older land-git.sh), skipped, never-lands
 refused [<branch>]                 the branches with a refusal note, or one branch's note (its verdict, gate-log
                                    directory and repro); exit 1 while any is unresolved
+log <seq>                          every red step's full log from the entry's last refusal, task records as plain
+                                   text, and the gate-log folder; a refused row names it (`full reds: landq.sh log <seq>`)
 stats [args]                       landq.conf's stats_cmd with the arguments appended
 ```
 

@@ -55,6 +55,12 @@ export class VerdictRules {
 
     return { kind: line.value.trim().split(/\s+/u)[2] ?? '', detail: line.value.split(' ').slice(3).join(' ').slice(0, 300) }
   }
+
+  /** A refusal row: a gate's reds are cut to 300 characters, so it names where the full output is. */
+  static refusal(input: { readonly seq: number; readonly kind: string; readonly detail: string }) {
+    if (!/(?:^|\s)gate=/u.test(input.detail)) return `${input.kind} ${input.detail}`
+    return `${input.kind} (full reds: landq.sh log ${String(input.seq)}) ${input.detail}`
+  }
 }
 
 export const makeLandingVerdicts = (input: {
@@ -122,7 +128,7 @@ export const makeLandingVerdicts = (input: {
       else if (kind === '') {
         if (batch.over !== '') yield* hostFailed(seq, branch, batch.over, batch.lines.length)
         else yield* infra(seq, branch, 'no verdict from the lander', batch.lander)
-      } else if (!(yield* excuse(seq, branch, `${kind} ${detail}`))) yield* ledger.append(seq, branch, 'refused', `${kind} ${detail}`)
+      } else if (!(yield* excuse(seq, branch, `${kind} ${detail}`))) yield* ledger.append(seq, branch, 'refused', VerdictRules.refusal({ seq, kind, detail }))
     }
   })
 

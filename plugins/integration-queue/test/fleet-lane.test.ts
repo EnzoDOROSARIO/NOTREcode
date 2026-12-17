@@ -198,7 +198,7 @@ describe('fleet lane', () => {
         const { fs, path, root, lane, scenario, events } = yield* fixture
         yield* scenario('refused')
         yield* (yield* lane()).land('selected', [{ seq: 3, branch: 'l-c' }])
-        assert.deepStrictEqual(yield* events(3), ['refused NOT_PUSHED agent-imp-l-c gate=tests first=reds'])
+        assert.deepStrictEqual(yield* events(3), ['refused NOT_PUSHED (full reds: landq.sh log 3) agent-imp-l-c gate=tests first=reds'])
         assert.strictEqual((yield* fs.readFileString(path.join(root, 'gates.jsonl'))).trim(), '{"v":1,"verdict":"NOT_PUSHED"}')
       }),
     ),

@@ -67,7 +67,7 @@ describe('fleet verdicts', () => {
         yield* verdicts.record({ output, lines, pushWhy: 'main-moved', over: '', lander: 'host-a' })
         assert.deepStrictEqual(yield* events(1), ['pushed abc123 gate 2m'])
         assert.deepStrictEqual(yield* events(2), ['pushed already on main'])
-        assert.deepStrictEqual(yield* events(3), ['refused NOT_PUSHED agent-imp-l-c gate=tests first=reds'])
+        assert.deepStrictEqual(yield* events(3), ['refused NOT_PUSHED (full reds: landq.sh log 3) agent-imp-l-c gate=tests first=reds'])
         assert.deepStrictEqual(yield* events(4), ['queued verified commit not pushed: main-moved; re-gating'])
         assert.deepStrictEqual(
           (yield* ledger.rows).map(row => row.seq),

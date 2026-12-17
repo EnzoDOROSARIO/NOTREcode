@@ -9,6 +9,7 @@ import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
 import { capture, makeLandingHostSteps, output } from './landing-host-steps.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
+import { readRedLog } from './landing-red-log.ts'
 import { makePostMergeJob, type PostMergeRevertInput } from './post-merge.ts'
 import { makeRefusedNotes, RefusedNote } from './refused.ts'
 
@@ -48,6 +49,7 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
   landq.sh landers                            probe each candidate and print whether it can land, and why not
   landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
+  landq.sh log <seq>                          the full output of each red step of an entry's last refusal, and its gate log folder
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)`
@@ -222,6 +224,19 @@ const program = Effect.gen(function* () {
     const path = yield* Path.Path
     yield* Console.log(branches.map(name => `${name} (${RefusedNote.file({ path, directory: config.directory, branch: name })})`).join('\n'))
     return yield* new LedgerRefused({ hint: 'Read one with `landq.sh refused <branch>`; the note names the gate log and the repro.' })
+  }
+
+  if (command === 'log') {
+    const seq = Number(rest[0])
+    if (!Number.isInteger(seq))
+      return yield* new LedgerUsage({ message: 'usage: landq.sh log <seq>', hint: 'The seq is the first column of `landq.sh status --all`.' })
+    const text = yield* readRedLog({ rows: yield* ledger.rows, seq, state: config.state })
+    if (Option.isNone(text)) {
+      yield* Console.log(`landq: entry ${String(seq)} has no refusal or host failure`)
+      return yield* new LedgerRefused({ hint: 'Read `landq.sh status --all` for its state.' })
+    }
+    yield* Console.log(text.value)
+    return
   }
 
   if (command === 'post-merge') {
