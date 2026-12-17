@@ -101,6 +101,12 @@ export const Lineage = {
     return { shown, hidden: input.nodes.length - shown.length }
   },
   running: (node: Node) => node.state === 'working' || node.state === 'waiting',
+  /**
+   * The models a read asks for: the current thread's (a person may switch it), and each other one not yet known. A
+   * sub-thread's model is set when it starts, so the list's every open no longer asks again for twenty of them.
+   */
+  modelReads: (input: { readonly ids: ReadonlyArray<string>; readonly current: string; readonly known: ReadonlySet<string> }) =>
+    input.ids.filter(id => id === input.current || !input.known.has(id)),
   /** The glyph a row wears: its state, or done once its work ended; nothing while nobody knows (never Idle). */
   status: (node: Node): Node['state'] | 'done' => (node.state === 'idle' && node.endedAt !== null ? 'done' : node.state),
   /** How long it has worked (to `now` while it runs) or worked (to its end); `''` when no start is on record. */
@@ -118,6 +124,9 @@ export class Load extends Command.Service<Load>()('threads-breadcrumb/Load', { a
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+      const known = new Map<string, Node['model']>()
+      // The first read draws the closed bar: the thread and its ancestors. The list's opens read the family.
+      const reads = { opened: false }
 
       return () =>
         threadId === ''
@@ -126,26 +135,31 @@ export class Load extends Command.Service<Load>()('threads-breadcrumb/Load', { a
               Effect.flatMap(tree => {
                 const nodes = nodesOf(tree)
                 const lineage = Lineage.of(nodes, threadId)
-                const ids = [
-                  ...new Set(
-                    lineage === null
-                      ? [threadId]
-                      : [lineage.current, ...lineage.ancestors.slice(-1), ...lineage.siblings, ...lineage.children].map(node => node.id),
-                  ),
-                ].slice(0, familyReads)
+                const drawn = lineage === null ? [] : [lineage.current, ...lineage.ancestors]
+                const listed = lineage === null || !reads.opened ? drawn : [...drawn, ...lineage.siblings, ...lineage.children]
+                reads.opened = true
+                const ids = [...new Set([threadId, ...listed.map(node => node.id)])].slice(0, familyReads)
                 const facts = client.invoke(threadsFacts, { threads: ids }).pipe(
                   Effect.map(read => new Map(read.facts.map(each => [each.thread, each]))),
                   Effect.orElseSucceed(() => new Map<string, Pick<Node, 'state' | 'host' | 'startedAt' | 'endedAt'>>()),
                 )
                 const models = Effect.forEach(
-                  ids,
+                  Lineage.modelReads({ ids, current: threadId, known: new Set(known.keys()) }),
                   id =>
                     client.invoke(threadsModel, { thread: id }).pipe(
                       Effect.map(read => [id, read.current === null ? null : { model: read.current.model, provider: read.current.provider }] as const),
-                      Effect.orElseSucceed(() => [id, null] as const),
+                      // A read that failed stays unknown, so the next one asks again.
+                      Effect.orElseSucceed(() => [id, undefined] as const),
                     ),
                   { concurrency: 4 },
-                ).pipe(Effect.map(entries => new Map(entries)))
+                ).pipe(
+                  Effect.tap(entries =>
+                    Effect.sync(() => {
+                      for (const [id, model] of entries) if (model !== undefined) known.set(id, model)
+                    }),
+                  ),
+                  Effect.as(known),
+                )
                 return Effect.all([facts, models]).pipe(
                   Effect.map(([factsOf, modelOf]) =>
                     Message.Loaded({

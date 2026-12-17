@@ -19,6 +19,13 @@ const node = (id: string, parent: string | null) => ({
 })
 const family = [node('root', null), node('a', 'root'), node('b', 'root'), node('a1', 'a'), node('a1x', 'a1'), node('a1y', 'a1')]
 
+describe('the thread breadcrumb model reads', () => {
+  // Owner 2026-12-17: the page's socket sent threads.model for twenty threads on every open of the family list.
+  it('asks for the current thread every time and for another one only until it is known', () => {
+    assert.deepStrictEqual(Lineage.modelReads({ ids: ['a', 'root', 'b', 'a1'], current: 'a', known: new Set(['a', 'root', 'b']) }), ['a', 'a1'])
+  })
+})
+
 describe('the thread breadcrumb lineage', () => {
   it('names a sub-thread’s parent, its siblings and its own sub-threads', () => {
     const lineage = Lineage.of(family, 'a')
