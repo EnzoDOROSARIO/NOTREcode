@@ -76,6 +76,17 @@ const markLapsedLease = (db: string) =>
     ),
   )
 
+/** The old server marked the run handed over (`runs.handover`) before it died without reaching the step boundary. */
+const markHandedOver = (db: string) =>
+  Effect.scoped(
+    Effect.flatMap(Layer.build(SqlitePlatform.node({ filename: db })), context =>
+      SqlClient.SqlClient.pipe(
+        Effect.provideContext(context),
+        Effect.flatMap(sql => sql`UPDATE runs SET handed_over = 1 WHERE run_id = 'run-1'`),
+      ),
+    ),
+  )
+
 /** The run row as the dead process left it, read on a short-lived connection of its own. */
 const ownerLeaseOf = (db: string) =>
   Effect.scoped(
@@ -189,6 +200,39 @@ describe('a running run whose process ended', () => {
       assert.strictEqual(run.state, 'completed', run.reason ?? 'the resumed run completed without a reason')
       assert.strictEqual((yield* server.kernel.invoke(runsGet, { runId: 'run-2' })).state, 'running')
     }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect(
+    'a handed-over run whose lease lapses resumes even while the recovery pass is full of runs it rides',
+    () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const pause = yield* pauseAtB
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* lifetime({ db, plugins: [pause.plugin] })
+            const fiber = yield* Effect.forkChild(
+              first.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['hold'] }, runId: 'run-0' }),
+            )
+            yield* pause.held
+            yield* Fiber.interrupt(fiber)
+          }),
+        )
+        yield* Effect.scoped(orphan(db, file, pause))
+        yield* markLapsedLease(db)
+        yield* markHandedOver(db)
+        const server = yield* lifetime({ db, runs: { timerPollInterval: '1 second' }, plugins: [pause.plugin] })
+        // run-0 lists first and takes the pass's only slot for good: the pass never reaches run-1, so only the lapse sweep can.
+        yield* Effect.forkChild(server.kernel.invoke(runsRecover, { concurrency: 1 }))
+        const done = yield* settled(server.kernel)
+        yield* TestClock.adjust('1 minute')
+        yield* Fiber.join(done)
+        const run = yield* server.kernel.invoke(runsGet, { runId: 'run-1' })
+        assert.strictEqual(run.state, 'completed', run.reason ?? 'the resumed run completed without a reason')
+        assert.strictEqual((yield* server.kernel.invoke(runsGet, { runId: 'run-0' })).state, 'running')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+
+    20_000,
   )
 
   it.effect('a run left running with its lease released (owner NULL) is resumed by the serving process', () =>

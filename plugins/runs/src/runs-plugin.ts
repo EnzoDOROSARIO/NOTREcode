@@ -1692,11 +1692,15 @@ const makeEngine = (options: {
     Effect.gen(function* () {
       const { scope, parked: parkedLegacy } = yield* recoveryScope
       const stranded = yield* journal.listRuns({ states: ['queued', 'running'], scope, limit: 1000 })
-      for (const row of stranded) options.drivers.recovering.add(row.run_id)
+      // A row joins `recovering` when the pass reaches it, not when it is listed: a row still waiting behind runs the
+      // pass rides for hours stays visible to the lapse sweep, so a lease that lapses meanwhile is resumed there.
       const results = yield* Effect.forEach(
         stranded,
         row =>
-          resumeStranded(row).pipe(
+          Effect.suspend(() => {
+            options.drivers.recovering.add(row.run_id)
+            return resumeStranded(row)
+          }).pipe(
             Effect.map(recoveredAs(row.run_id)),
             Effect.tap(awaitLease),
             Effect.catch(failedAs(row.run_id)),
