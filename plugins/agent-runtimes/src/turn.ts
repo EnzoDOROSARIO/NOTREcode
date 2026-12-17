@@ -1729,7 +1729,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * process exists. A drive that finds an intent it did not write is replaying a turn whose CLI may already have run,
      * so it reports that uncertainty instead of starting a second CLI — an absent report, a 502 or a dead pid prove
      * nothing about a side effect that already happened. A fenced intent with no committed launch is proof that nothing
-     * ran, and says so; it still starts nothing here: `runs.retry` starts such a turn again as a new run.
+     * ran: this drive dispatches again under a new intent, as the drive that died (a `notre ops run` that did not wait
+     * exited with it, a restart stopped it) would have.
      */
     let dispatched: ExternalTurnIntent | null = null
     const dispatchRecord = kernel.invoke(runsRecord, { runId }).pipe(
@@ -1753,10 +1754,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return dispatched
         }
         const earlier = yield* dispatchRecord
-        if (Option.isSome(earlier.intent))
-          return yield* ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch })
-            ? ExternalReceipt.lostDispatch(earlier.intent.value)
-            : ExternalReceipt.neverLaunched(earlier.intent.value)
+        if (Option.isSome(earlier.intent) && ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch }))
+          return yield* ExternalReceipt.lostDispatch(earlier.intent.value)
         const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced })
         yield* scope.record(intentStep, intent)
 
@@ -1769,9 +1768,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * left did not dispatch, so the launch is that dispatch's.
      */
     const authorizeLaunch = Effect.gen(function* () {
-      const intent = dispatched === null ? (yield* dispatchRecord).intent : Option.some(dispatched)
+      const recorded = (yield* dispatchRecord).intent
+      const intent = dispatched === null ? recorded : Option.some(dispatched)
       if (Option.isNone(intent))
         return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: 'no dispatch intent' })
+      // A later drive that dispatched again owns the turn: a drive still alive past its lease never launches beside it.
+      if (!Option.exists(recorded, each => each.nonce === intent.value.nonce)) return yield* ExternalReceipt.lostDispatch(intent.value)
       yield* scope.record(launchStep, { nonce: intent.value.nonce })
       const kept = yield* dispatchRecord
       if (!Option.exists(kept.launch, launch => launch.nonce === intent.value.nonce))

@@ -116,17 +116,6 @@ export class ExternalReceipt {
     return Schema.decodeUnknownOption(ExternalWarmTurn)(data)
   }
 
-  /**
-   * A drive found a dispatch whose CLI provably never started (a fenced intent with no launch). It starts nothing on its
-   * own (a recovery never re-dispatches): Retry starts the turn again as a new run.
-   */
-  static neverLaunched(intent: ExternalTurnIntent): ExternalAgentFailure {
-    return new ExternalAgentFailure({
-      message: `this ${intent.agent} turn was dispatched (intent ${intent.nonce}) but its CLI never started, so nothing ran`,
-      hint: `Retry the turn (\`notre runs retry <runId>\`, or Retry on the thread): it starts again as a new run on the same thread and session.`,
-    })
-  }
-
   /** The intent a run recorded, or none: a record entry that is not one is ignored, like any other foreign entry. */
   static readIntent(data: typeof Schema.Json.Type): Option.Option<ExternalTurnIntent> {
     return Option.filter(Schema.decodeUnknownOption(ExternalTurnIntent)(data), (intent: ExternalTurnIntent) => intent.nonce !== '')
