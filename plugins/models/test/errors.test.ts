@@ -36,6 +36,23 @@ describe('a model failure reads as words', () => {
     assert.notInclude(error.message, 'Response/Part')
   })
 
+  it('a 402 reads as spent quota, so routing holds the account until its reset', () => {
+    const error = mapped(new AiError.UnknownError({ description: 'Payment Required', http: { response: { status: 402, headers: {} }, body: '{}' } }))
+    assert.strictEqual(error.reason, 'quota')
+  })
+
+  it('a 429 naming spent credit reads as quota, not a rate limit', () => {
+    const body = '{"object":"error","message":"You have exceeded your monthly API credit quota","type":"invalid_request_error"}'
+    const error = mapped(new AiError.RateLimitError({ http: { response: { status: 429, headers: {} }, body } }))
+    assert.strictEqual(error.reason, 'quota')
+  })
+
+  it('a plain 429 stays a rate limit', () => {
+    const body = '{"object":"error","message":"Requests rate limit exceeded"}'
+    const error = mapped(new AiError.RateLimitError({ http: { response: { status: 429, headers: {} }, body } }))
+    assert.strictEqual(error.reason, 'rate-limited')
+  })
+
   it('a tool the turn did not offer is named, with the tool to enable', () => {
     const error = mapped(new AiError.ToolNotFoundError({ toolName: 'fs_read', availableTools: ['shell_run'] }))
     assert.include(error.message, 'fs_read')

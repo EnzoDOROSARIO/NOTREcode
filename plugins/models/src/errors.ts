@@ -84,8 +84,29 @@ const outputSuffix = (reason: OutputFailure): string => {
 const contextLengthPattern =
   /prompt is too long|input is too long|context[ _-]?length|maximum context|too many tokens|reduce the length|exceeds? (?:the )?(?:model'?s? )?context/i
 
+/**
+ * Provider wording for spent credit. Mistral answers 402, or 429 with these words, and the OpenAI-compatible SDK reads
+ * both as something else, so routing kept sending turns to an account whose API credit was gone.
+ */
+const spentPattern = /quota|credit|billing|payment|spending limit|insufficient[ _-]?(?:funds|balance)/i
+
+const isSpent = (reason: AiError.AiErrorReason) => {
+  const status = statusOf(reason)
+  if (status === 402) return true
+  const body = 'http' in reason ? (reason.http?.body ?? '') : ''
+  const description = 'description' in reason ? (reason.description ?? '') : ''
+
+  return status === 429 && spentPattern.test(`${body} ${description}`)
+}
+
 const classify = (reason: AiError.AiErrorReason, target: Target): Classified => {
   const fallbackHint = `configure a fallback chain starting with ${target.model} in models.fallbacks`
+  const quotaExhausted = (): Classified => ({
+    kind: 'quota',
+    message: `${target.provider} quota is exhausted`,
+    hint: `Add credits, switch the account, or ${fallbackHint}.`,
+  })
+  if (isSpent(reason)) return quotaExhausted()
   return Match.value(reason).pipe(
     Match.tag('RateLimitError', (): Classified => ({
       kind: 'rate-limited',
@@ -118,11 +139,7 @@ const classify = (reason: AiError.AiErrorReason, target: Target): Classified => 
       message: `${target.provider} rejected the credentials (${authentication.kind})`,
       hint: `Check the secret the ${target.provider} account references in models.accounts.`,
     })),
-    Match.tag('QuotaExhaustedError', (): Classified => ({
-      kind: 'quota',
-      message: `${target.provider} quota is exhausted`,
-      hint: `Add credits, switch the account, or ${fallbackHint}.`,
-    })),
+    Match.tag('QuotaExhaustedError', quotaExhausted),
     Match.tag('ContentPolicyError', (policy): Classified => ({
       kind: 'content-policy',
       message: `${target.provider} refused the content: ${policy.description}`,
