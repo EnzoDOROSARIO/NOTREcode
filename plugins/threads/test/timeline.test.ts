@@ -317,7 +317,10 @@ describe('timeline', () => {
     const mailer = { id: 'mail:agent:lead', kind: 'automation', installation: null } as const
     const text = 'Message mail-1 from agent:lead:\n\nLanded.\n\nAnswer it with agents_send { "replyTo": "mail-1", "body": "…" }.'
     const items = rows(input({ messages: [message(1, mailer, [{ _tag: 'Text', text }])] }))
-    assert.deepStrictEqual(items.map(item => item._tag), ['User'])
+    assert.deepStrictEqual(
+      items.map(item => item._tag),
+      ['User'],
+    )
     assert.strictEqual(items[0]?._tag === 'User' ? items[0].text : undefined, text)
   })
 })
