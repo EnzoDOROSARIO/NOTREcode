@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -27,6 +28,12 @@ const morning = Schema.decodeUnknownSync(BranchMapSnapshot)(populated?.ok === tr
 
 const loaded = BranchMapMessage.Loaded({ snapshot: morning })
 
+/** The ⋯ menu, opened and picked as the kit reports it. */
+const more = 'branch-map-more'
+const opened = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: null })
+const picked = (value: string, checked?: boolean) => MenuEvents.Picked(checked === undefined ? { value } : { value, checked })
+const day = (name: 'ruler' | 'onMain') => Locator.attr('data-branch-map-day', name)
+
 describe('the Branch map panel', () => {
   it('is a panel kind drawn by the plugin’s island, keeping its choices in its own URL state', () => {
     assert.deepInclude(branchMapPanel, { plugin: 'branch-map', id: 'branch-map', multiple: true })
@@ -40,38 +47,38 @@ describe('the Branch map panel', () => {
     assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { ruler: 'on' } }), { 'p.branch-map.ruler': null })
   })
 
-  it.effect('scene: Display switches each day marker off on its own and keeps the choice in the panel URL state', () =>
+  it.effect('scene: the ⋯ menu switches each day marker off on its own and keeps the choice in the panel URL state', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
-        .expect(Locator.attr('data-branch-map-display-options'))
-        .toBeAbsent()
-        .click(Locator.attr('data-branch-map-display'))
-        .expect(Locator.attr('data-branch-map-display-options'))
-        .toExist()
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
-        .toExist()
-        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: true }))
-        .toExist()
-        .click(HtmlLocator.role('checkbox', { name: 'On main' }))
+        .expect(Locator.attr('data-branch-map-more'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .childEmit(Menu, more, opened)
+        .expect(Locator.attr('data-branch-map-more'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .expect(day('ruler'))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(day('onMain'))
+        .toHaveAttribute('aria-checked', 'true')
+        .childEmit(Menu, more, picked('onMain', false))
         .expectExact(branchMapUrl.writing.make({ texts: { onMain: 'off' }, mode: 'replace' }))
         .resolve(branchMapUrl.writing, undefined)
-        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: false }))
-        .toExist()
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
-        .toExist()
+        .expect(day('onMain'))
+        .toHaveAttribute('aria-checked', 'false')
+        .expect(day('ruler'))
+        .toHaveAttribute('aria-checked', 'true')
     }),
   )
 
-  it.effect('scene: a link with a day marker off opens with its checkbox off', () =>
+  it.effect('scene: a link with a day marker off opens with its menu row unchecked', () =>
     Effect.gen(function* () {
       const s = yield* fresh({ ruler: 'off' })
       s.resolve(LoadBranchMap, loaded)
-        .click(Locator.attr('data-branch-map-display'))
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: false }))
-        .toExist()
-        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: true }))
-        .toExist()
+        .childEmit(Menu, more, opened)
+        .expect(day('ruler'))
+        .toHaveAttribute('aria-checked', 'false')
+        .expect(day('onMain'))
+        .toHaveAttribute('aria-checked', 'true')
     }),
   )
 
@@ -82,15 +89,31 @@ describe('the Branch map panel', () => {
       first.resolve(LoadBranchMap, loaded)
       second.resolve(LoadBranchMap, loaded)
       first
-        .click(Locator.attr('data-branch-map-display'))
-        .click(HtmlLocator.role('checkbox', { name: 'Ruler' }))
+        .childEmit(Menu, more, opened)
+        .childEmit(Menu, more, picked('ruler', false))
         .resolve(branchMapUrl.writing, undefined)
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: false }))
+        .expect(day('ruler'))
+        .toHaveAttribute('aria-checked', 'false')
+      second.childEmit(Menu, more, opened).expect(day('ruler')).toHaveAttribute('aria-checked', 'true')
+    }),
+  )
+
+  it.effect('scene: the bar is the counts, Find, the zoom group and ⋯; orientation, keys and Refresh live in the menu', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .expect(HtmlLocator.role('heading', { name: 'Branch map' }))
+        .toBeAbsent()
+        .expect(HtmlLocator.role('group', { name: 'Zoom' }))
         .toExist()
-      second
-        .click(Locator.attr('data-branch-map-display'))
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
+        .childEmit(Menu, more, opened)
+        .expect(Locator.attr('data-branch-map-orientation', 'auto'))
+        .toHaveAttribute('aria-checked', 'true')
+        .childEmit(Menu, more, picked('legend'))
+        .expect(Locator.attr('data-branch-map-legend'))
         .toExist()
+        .childEmit(Menu, more, picked('refresh'))
+        .resolve(LoadBranchMap, loaded)
     }),
   )
 
@@ -122,9 +145,11 @@ describe('the Branch map panel', () => {
         .toBeAbsent()
         .mounted(BranchMapCanvas, { _tag: 'OffScreen', counts: { question: 0, conflict: 1, landing: 0, working: 2 } })
         .expect(Locator.attr('data-branch-count-off', 'conflict'))
-        .toHaveText('(1 off-screen)')
+        .toHaveText('+1')
+        .expect(Locator.attr('data-branch-count', 'conflict'))
+        .toHaveAttribute('aria-label', '1 conflicted, 1 off-screen')
         .expect(Locator.attr('data-branch-count-off', 'working'))
-        .toHaveText('(2 off-screen)')
+        .toHaveText('+2')
         .expect(Locator.attr('data-branch-count-off', 'question'))
         .toBeAbsent()
         .mounted(BranchMapCanvas, { _tag: 'Moved', view: '0.700~-120~300~36000000~landscape~abc' })
@@ -286,7 +311,8 @@ describe('the Branch map panel', () => {
       first.resolve(LoadBranchMap, loaded)
       second.resolve(LoadBranchMap, loaded)
       first
-        .click(Locator.attr('data-branch-map-orientation', 'portrait'))
+        .childEmit(Menu, more, opened)
+        .childEmit(Menu, more, picked('orientation:portrait', true))
         .resolve(branchMapUrl.writing, undefined)
         .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'nv' })
         .resolve(branchMapUrl.writing, undefined)

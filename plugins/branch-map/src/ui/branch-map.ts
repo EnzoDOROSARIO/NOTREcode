@@ -8,7 +8,9 @@ import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Link } from '@notrecode/web-plugin/link'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { pageTurns } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
@@ -91,7 +93,7 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   ClickedZoom: { kind: Schema.Literals(['fit', 'zoomIn', 'zoomOut']) },
   PickedOrientation: { orientation: Schema.String },
   ToggledLegend: {},
-  ToggledDisplay: {},
+  ToggledMenu: { open: Schema.Boolean },
   ToggledRuler: {},
   ToggledOnMain: {},
   ToggledParked: {},
@@ -198,7 +200,8 @@ const BranchMapModel = Schema.Struct({
   view: Schema.String,
   offScreen: OffScreenCounts,
   legend: Schema.Boolean,
-  display: Schema.Boolean,
+  /** The ⋯ menu is open. */
+  menu: Schema.Boolean,
   ruler: Schema.Boolean,
   onMain: Schema.Boolean,
   /** Idle and landed branches drawn too; folded into one count by default. */
@@ -224,8 +227,7 @@ const styles = {
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
   }),
-  title: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold', whiteSpace: 'nowrap' }),
-  counts: css.class({ display: 'inline-flex', gap: 0.25 }),
+  counts: css.class({ display: 'inline-flex', flexWrap: 'nowrap', gap: 0.25, minWidth: 0 }),
   count: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -241,14 +243,36 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-active' },
+    '&[data-zero="true"]': { color: 'fg-subtle' },
+    '&[data-zero="true"] > span[aria-hidden]': { opacity: 0.4 },
     phone: { minHeight: '44px' },
   }),
   countNumber: css.class({ fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums' }),
-  countLabel: css.class({ color: 'fg-muted', phone: { display: 'none' }, paneNarrow: { display: 'none' } }),
-  countOff: css.class({ color: 'fg-subtle', phone: { display: 'none' }, paneNarrow: { display: 'none' } }),
+  countLabel: css.class({ color: 'fg-muted', phone: { display: 'none' }, paneCompact: { display: 'none' } }),
+  countOff: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', phone: { display: 'none' }, paneCompact: { display: 'none' } }),
   dot: css.class({ display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round' }),
   spacer: css.class({ flex: '1 1 auto' }),
-  zoom: css.class({ minWidth: '44px', textAlign: 'center', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  zoom: css.class({ minWidth: '40px', textAlign: 'center', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', paneCompact: { display: 'none' }, phone: { display: 'none' } }),
+  zoomGroup: css.class({ display: 'inline-flex', alignItems: 'center' }),
+  /** A control the ⋯-less narrow bar leaves to the keyboard, the wheel and a pinch. */
+  wideOnly: css.class({ paneCompact: { display: 'none' }, phone: { display: 'none' } }),
+  more: css.class({ display: 'inline-flex' }),
+  menuHead: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  menuLabel: css.class({ flex: '1 1 auto', minWidth: 0 }),
+  menuCheck: css.class({ display: 'inline-flex', justifyContent: 'center', flex: 'none', width: '14px', color: 'fg-muted' }),
+  wideKbd: css.class({
+    marginInlineStart: '6px',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'xs',
+    color: 'fg-muted',
+    paneCompact: { display: 'none' },
+    phone: { display: 'none' },
+  }),
   kbd: css.class({
     fontFamily: 'mono',
     fontSize: 'xs',
@@ -259,7 +283,6 @@ const styles = {
     borderRadius: 'xs',
     color: 'fg-muted',
   }),
-  hint: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-muted', fontSize: 'xs', phone: { display: 'none' } }),
   notice: css.class({ margin: 0, paddingBlock: 0.5, paddingInline: 1.5, color: 'fg-muted', fontSize: 'xs' }),
   stage: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minHeight: '240px', overflow: 'hidden' }),
   canvas: css.class({ position: 'relative', flex: '1 1 auto', minWidth: 0, backgroundColor: 'bg', userSelect: 'none' }),
@@ -394,35 +417,6 @@ const styles = {
     textOverflow: 'ellipsis',
   }),
   empty: css.class({ margin: 0, padding: 1.75, color: 'fg-muted', fontSize: 'sm' }),
-  displayPopover: css.class({
-    position: 'absolute',
-    zIndex: 3,
-    top: '8px',
-    right: '8px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.5,
-    width: '240px',
-    maxWidth: 'calc(100% - 16px)',
-    padding: 1.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-  }),
-  check: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 1,
-    minHeight: '28px',
-    color: 'fg',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    phone: { minHeight: '44px' },
-  }),
   legend: css.class({
     position: 'absolute',
     zIndex: 3,
@@ -502,106 +496,170 @@ const dot = BranchMapDef.fragment((h, state: BranchState) =>
   h.span.attr('aria-hidden', 'true').class(styles.dot).style({ backgroundColor: stateColors[state] }),
 )
 
+/** The ⋯ menu's rows: how the map is drawn, the keys, and a reload; the bar keeps only what is read or pressed often. */
+const menuValues = { ruler: 'ruler', onMain: 'onMain', legend: 'legend', refresh: 'refresh' } as const
+const orientationValue = (orientation: typeof Orientation.Type) => `orientation:${orientation}`
+const orientationLabels = { auto: 'Auto', landscape: 'Landscape', portrait: 'Portrait' } as const satisfies Record<typeof Orientation.Type, string>
+
+const pickedMenu = (value: string): BranchMapMessage | undefined => {
+  if (value.startsWith('orientation:')) return BranchMapMessage.PickedOrientation({ orientation: value.slice('orientation:'.length) })
+  if (value === menuValues.ruler) return BranchMapMessage.ToggledRuler()
+  if (value === menuValues.onMain) return BranchMapMessage.ToggledOnMain()
+  if (value === menuValues.legend) return BranchMapMessage.ToggledLegend()
+  return value === menuValues.refresh ? BranchMapMessage.ClickedRetry() : undefined
+}
+
+const moreMenu = BranchMapDef.fragment((h, model: BranchMapModel) => {
+  const orientations = Orientation.literals.map(orientation => ({ value: orientationValue(orientation), label: orientationLabels[orientation] }))
+  const settings = [
+    { value: menuValues.ruler, label: 'Day ruler', checked: model.ruler },
+    { value: menuValues.onMain, label: 'Days on main', checked: model.onMain },
+  ]
+  const actions = [
+    { value: menuValues.legend, label: model.legend ? 'Hide keys and legend' : 'Keys and legend' },
+    { value: menuValues.refresh, label: 'Refresh' },
+  ]
+  return Menu(h, {
+    key: 'branch-map-more',
+    props: { open: model.menu, items: [...orientations, ...settings, ...actions], side: 'bottom', align: 'end' },
+    onEmit: {
+      Picked: ({ value }) => pickedMenu(value),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => BranchMapMessage.ToggledMenu({ open: true }),
+      RequestedClose: () => BranchMapMessage.ToggledMenu({ open: false }),
+    },
+    view: menu => {
+      const mark = (indicator: ReturnType<typeof menu.checkboxItemIndicator>) => (indicator === undefined ? h.span.class(styles.menuCheck) : indicator.children('✓'))
+      return h.span.class(styles.more).children(
+        menu
+          .trigger({ element: h.button })
+          .attr('type', 'button')
+          .attr('data-branch-map-more', '')
+          .attr('aria-label', 'Map options')
+          .attr('data-tip', 'Map options')
+          .attr('data-tip-side', 'bottom')
+          .class(buttonClasses.ghostSm)
+          .children(h.span.attr('aria-hidden', 'true').children('⋯')),
+        menu.positioner(h.div.class(headerChip.positioner)).children(
+          menu
+            .popup(h.div.class(headerChip.popup))
+            .attr('aria-label', 'Map options')
+            .children(
+              menu.radioGroup({ element: h.div, value: orientationValue(model.orientation) }).children(
+                h.div.class(styles.menuHead).children('Orientation'),
+                ...orientations.map(option => {
+                  const indicator = menu.radioItemIndicator({ element: h.span.class(styles.menuCheck), value: option.value })
+                  return menu
+                    .radioItem({ element: h.div, value: option.value, closeOnClick: false })
+                    .attr('data-branch-map-orientation', option.value.slice('orientation:'.length))
+                    .class(headerChip.entry)
+                    .children(h.span.class(styles.menuLabel).children(option.label), mark(indicator))
+                }),
+              ),
+              h.div.class(headerChip.separator),
+              ...settings.map(setting =>
+                menu
+                  .checkboxItem({ element: h.div, value: setting.value, checked: setting.checked, closeOnClick: false })
+                  .attr('data-branch-map-day', setting.value)
+                  .class(headerChip.entry)
+                  .children(
+                    h.span.class(styles.menuLabel).children(setting.label),
+                    mark(menu.checkboxItemIndicator({ element: h.span.class(styles.menuCheck), value: setting.value })),
+                  ),
+              ),
+              h.div.class(headerChip.separator),
+              ...actions.map(action =>
+                menu.item({ element: h.div, value: action.value }).attr('data-branch-map-action', action.value).class(headerChip.entry).children(action.label),
+              ),
+            ),
+        ),
+      )
+    },
+  })
+})
+
+/**
+ * The bar, after GitKraken's and VS Code's graph toolbars and Linear's view header: the state counts lead (what needs
+ * the person), then Find, the zoom group and one ⋯ for how the map is drawn. The panel title already names the map.
+ */
 const bar = BranchMapDef.fragment((h, model: BranchMapModel) => {
   const branches = branchesOf(model)
+  const parked = parkedCount(model)
   return h.div
     .attr('data-branch-map-bar', '')
     .class(styles.bar)
     .children(
-      h.h1.class(styles.title).children('Branch map'),
       h.div.class(styles.counts).children(
-        ...counted.map(state =>
-          h.button
+        ...counted.map(state => {
+          const count = branches.filter(branch => branch.state === state).length
+          const off = offScreenOf(model, state)
+          return h.button
             .key(state)
             .attr('type', 'button')
             .attr('data-branch-count', state)
+            .attr('data-zero', String(model.snapshot !== null && count === 0))
             .attr('aria-pressed', String(model.filter === state))
+            .attr('aria-label', `${count} ${stateLabels[state]}${off > 0 ? `, ${off} off-screen` : ''}`)
             .attr('data-tip', `Show what is ${stateLabels[state]}`)
             .class(styles.count)
             .on('click', BranchMapMessage.ClickedCount({ state }))
             .children(
               dot(h, state),
-              h.b.class(styles.countNumber).children(model.snapshot === null ? '?' : String(branches.filter(branch => branch.state === state).length)),
+              h.b.class(styles.countNumber).children(model.snapshot === null ? '?' : String(count)),
               h.span.class(styles.countLabel).children(stateLabels[state]),
-              offScreenOf(model, state) > 0
-                ? h.span
-                    .attr('data-branch-count-off', state)
-                    .class(styles.countOff)
-                    .children(`(${offScreenOf(model, state)} off-screen)`)
-                : [],
-            ),
-        ),
+              off > 0 ? h.span.attr('data-branch-count-off', state).attr('aria-hidden', 'true').class(styles.countOff).children(`+${off}`) : [],
+            )
+        }),
+        model.snapshot === null || parked === 0
+          ? []
+          : h.button
+              .attr('type', 'button')
+              .attr('data-branch-map-parked', '')
+              .attr('aria-pressed', String(model.parked))
+              .attr('aria-label', `${parked} parked`)
+              .attr('data-tip', model.parked ? 'Fold the idle and landed branches away' : 'Draw the idle and landed branches too')
+              .class(styles.count)
+              .on('click', BranchMapMessage.ToggledParked())
+              .children(dot(h, 'idle'), h.b.class(styles.countNumber).children(String(parked)), h.span.class(styles.countLabel).children('parked')),
       ),
-      model.snapshot === null || parkedCount(model) === 0
-        ? []
-        : h.button
-            .attr('type', 'button')
-            .attr('data-branch-map-parked', '')
-            .attr('aria-pressed', String(model.parked))
-            .attr('data-tip', model.parked ? 'Fold the idle and landed branches away' : 'Draw the idle and landed branches too')
-            .class(styles.count)
-            .on('click', BranchMapMessage.ToggledParked())
-            .children(dot(h, 'idle'), h.b.class(styles.countNumber).children(String(parkedCount(model))), h.span.class(styles.countLabel).children('parked')),
-      h.span.class(styles.hint).children(h.kbd.class(styles.kbd).children('N'), 'next waiting'),
-      h.button
-        .attr('type', 'button')
-        .attr('data-branch-map-find', '')
-        .attr('data-tip', 'Find a branch or revision (⌘K)')
-        .class(buttonClasses.secondarySm)
-        .on('click', BranchMapMessage.OpenedFinder())
-        .children('Find', h.kbd.class(styles.kbd).children('⌘K')),
       h.span.class(styles.spacer),
       h.button
         .attr('type', 'button')
-        .attr('aria-label', 'Zoom out')
+        .attr('data-branch-map-find', '')
+        .attr('aria-label', 'Find')
+        .attr('data-tip', 'Find a branch or revision (⌘K)')
         .class(buttonClasses.ghostSm)
-        .on('click', BranchMapMessage.ClickedZoom({ kind: 'zoomOut' }))
-        .children('−'),
-      h.span.attr('data-branch-map-zoom', '').class(styles.zoom).children(`${model.zoom}%`),
-      h.button
-        .attr('type', 'button')
-        .attr('aria-label', 'Zoom in')
-        .class(buttonClasses.ghostSm)
-        .on('click', BranchMapMessage.ClickedZoom({ kind: 'zoomIn' }))
-        .children('+'),
-      h.button
-        .attr('type', 'button')
-        .attr('data-branch-map-fit', '')
-        .class(buttonClasses.ghostSm)
-        .on('click', BranchMapMessage.ClickedZoom({ kind: 'fit' }))
-        .children('Fit'),
-      PanelParts.segmented(h, {
-        label: 'Orientation',
-        value: model.orientation,
-        options: [
-          { value: 'auto', label: 'Auto' },
-          { value: 'landscape', label: 'Landscape' },
-          { value: 'portrait', label: 'Portrait' },
-        ],
-        onPick: orientation => BranchMapMessage.PickedOrientation({ orientation }),
-        marker: 'data-branch-map-orientation',
-      }),
-      h.button
-        .attr('type', 'button')
-        .attr('data-branch-map-display', '')
-        .attr('aria-label', 'Display')
-        .attr('aria-expanded', String(model.display))
-        .class(buttonClasses.ghostSm)
-        .on('click', BranchMapMessage.ToggledDisplay())
-        .children('Display'),
-      h.button
-        .attr('type', 'button')
-        .attr('aria-label', 'Legend and keys')
-        .attr('aria-expanded', String(model.legend))
-        .class(buttonClasses.ghostSm)
-        .on('click', BranchMapMessage.ToggledLegend())
-        .children('?'),
-      h.button
-        .attr('type', 'button')
-        .attr('data-branch-map-refresh', '')
-        .class(buttonClasses.ghostSm)
-        .on('click', BranchMapMessage.ClickedRetry())
-        .children('Refresh'),
+        .on('click', BranchMapMessage.OpenedFinder())
+        .children('Find', h.kbd.class(styles.wideKbd).children('⌘K')),
+      h.div
+        .attr('role', 'group')
+        .attr('aria-label', 'Zoom')
+        .class(styles.zoomGroup)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('aria-label', 'Zoom out')
+            .class(`${buttonClasses.ghostSm} ${styles.wideOnly}`)
+            .on('click', BranchMapMessage.ClickedZoom({ kind: 'zoomOut' }))
+            .children('−'),
+          h.span.attr('data-branch-map-zoom', '').class(styles.zoom).children(`${model.zoom}%`),
+          h.button
+            .attr('type', 'button')
+            .attr('aria-label', 'Zoom in')
+            .class(`${buttonClasses.ghostSm} ${styles.wideOnly}`)
+            .on('click', BranchMapMessage.ClickedZoom({ kind: 'zoomIn' }))
+            .children('+'),
+          h.button
+            .attr('type', 'button')
+            .attr('data-branch-map-fit', '')
+            .attr('data-tip', 'Fit the map (0)')
+            .class(buttonClasses.ghostSm)
+            .on('click', BranchMapMessage.ClickedZoom({ kind: 'fit' }))
+            .children('Fit'),
+        ),
+      moreMenu(h, model),
     )
 })
 
@@ -833,27 +891,6 @@ const legend = BranchMapDef.fragment(h => {
     )
 })
 
-const displayPopover = BranchMapDef.fragment((h, model: BranchMapModel) => {
-  const check = (options: { readonly day: string; readonly label: string; readonly checked: boolean; readonly toggle: BranchMapMessage }) =>
-    h.label.class(styles.check).children(
-      options.label,
-      h.input
-        .attr('data-branch-map-day', options.day)
-        .attr('type', 'checkbox')
-        .checked(options.checked)
-        .on('change', () => options.toggle),
-    )
-  return h.div
-    .attr('data-branch-map-display-options', '')
-    .attr('role', 'dialog')
-    .attr('aria-label', 'Display options')
-    .class(styles.displayPopover)
-    .children(
-      check({ day: 'ruler', label: 'Ruler', checked: model.ruler, toggle: BranchMapMessage.ToggledRuler() }),
-      check({ day: 'onMain', label: 'On main', checked: model.onMain, toggle: BranchMapMessage.ToggledOnMain() }),
-    )
-})
-
 const sourceWords = { runs: 'who is working', questions: 'who waits on you', landing: 'what is landing', vcs: 'the revisions' } as const
 
 /** Opening a branch flies there; a parked one unfolds the parked branches first, so the flight has somewhere to land. */
@@ -877,7 +914,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
       view: '',
       offScreen: { question: 0, conflict: 0, landing: 0, working: 0 },
       legend: false,
-      display: false,
+      menu: false,
       ruler: true,
       onMain: true,
       parked: false,
@@ -919,8 +956,8 @@ export const BranchMapNoDeps = BranchMapDef.make({
     ClickedZoom: ($, { kind }) => $.evolve({ request: fly($.model, kind) }),
     PickedOrientation: ($, { orientation }) =>
       $.evolve({ orientation: orientationOf(orientation) }).run(branchMapUrl.save({ orientation: orientationOf(orientation) })),
-    ToggledLegend: $ => $.evolve({ legend: !$.model.legend, display: false }),
-    ToggledDisplay: $ => $.evolve({ display: !$.model.display, legend: false }),
+    ToggledLegend: $ => $.evolve({ legend: !$.model.legend, menu: false }),
+    ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
     ToggledRuler: $ => {
       const ruler = !$.model.ruler
       return $.evolve({ ruler }).run(branchMapUrl.save({ ruler: ruler ? 'on' : 'off' }))
@@ -937,7 +974,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
       const next = select($.model, id)
       return $.evolve(next).run(branchMapUrl.save({ branch: id, ...unfolded($.model, next) }))
     },
-    OpenedFinder: $ => $.evolve({ finder: true, highlight: 0, legend: false, display: false }),
+    OpenedFinder: $ => $.evolve({ finder: true, highlight: 0, legend: false, menu: false }),
     ClosedFinder: $ => $.evolve({ finder: false, search: '', highlight: 0 }).run(branchMapUrl.save({ search: '' })),
     TypedSearch: ($, { value }) => $.evolve({ search: value, highlight: 0 }).run(branchMapUrl.save({ search: value }, 'replace')),
     PickedLane: ($, { lane }) => $.evolve({ lane: laneOf(lane), highlight: 0 }).run(branchMapUrl.save({ lane: laneOf(lane) }, 'replace')),
@@ -1041,7 +1078,6 @@ export const BranchMapNoDeps = BranchMapDef.make({
             selected === undefined ? [] : drawer(h, model, selected),
             model.finder ? finder(h, model) : [],
             model.legend ? legend(h) : [],
-            model.display ? displayPopover(h, model) : [],
           ),
         model.snapshot === null && model.error === ''
           ? PanelParts.loading(h, { label: 'Reading the branches', rows: 2, marker: 'data-branch-map-loading' })

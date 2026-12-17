@@ -26,11 +26,13 @@ run, landed (an integration settled at or after the tip), idle.
 1. Pan with the wheel or a drag, zoom with ctrl/⌘+wheel, +/− or `[` `]`; 0 fits, F zooms to the focused branch.
 2. Arrows move spatially, Alt+arrows walk the stack (parent, child, siblings), Enter opens the details drawer, O opens
    the branch's conversation, N jumps to the next branch waiting on you (cheapest to unblock first).
-3. The counts in the bar narrow the map to one state; the minimap shows and moves the view.
+3. The bar is the state counts (each narrows the map to its state), Find, the zoom group and a ⋯ menu for orientation,
+   day markers, keys and Refresh; in a panel under 42rem the count labels and the zoom steps fold away. The minimap
+   shows and moves the view.
 4. ⌘K finds branches and revisions by name, thread title, change id or commit id, in lanes, with a time range chip or
    `after:` / `before:` in the query.
-5. Auto by default: portrait in a panel taller than it is wide (the sidebar, a phone), landscape otherwise, turning again on resize; Landscape or Portrait pins it. The choice, the picked branch and the finder live in the panel's URL state.
-6. Days read as a ruler at the edge and as notches on main; Display switches each on or off, kept in the panel's URL
+5. Auto by default: portrait in a panel taller than it is wide (the sidebar, a phone), landscape otherwise, turning again on resize; Landscape or Portrait in ⋯ pins it. The choice, the picked branch and the finder live in the panel's URL state.
+6. Days read as a ruler at the edge and as notches on main; ⋯ switches each on or off, kept in the panel's URL
    state. Dragging or clicking the canvas never selects text.
 7. Idle and landed branches fold into one parked count in the bar; the count, opening a parked branch, or the "Show N
    parked" action of an empty map unfolds them, kept in the panel's URL state.
