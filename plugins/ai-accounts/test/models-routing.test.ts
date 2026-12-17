@@ -198,6 +198,25 @@ describe('models.invoke through API-key accounts', () => {
     }),
   )
 
+  it.effect('models.account names a spent account and its reset, pinned or not, never "no account is configured"', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyed(), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A', priority: 0 })
+      const until = Date.UTC(2026, 11, 21)
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-a', refusal: 'quota', message: 'Weekly limit', until })
+      const pinned = yield* Effect.flip(kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m', account: 'key-a' }))
+      assert(pinned._tag === 'ModelError')
+      assert.strictEqual(pinned.reason, 'quota')
+      assert.include(pinned.message, 'key-a is spent')
+      assert.include(pinned.message, new Date(until).toISOString())
+      const routed = yield* Effect.flip(kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m' }))
+      assert(routed._tag === 'ModelError')
+      assert.include(routed.message, 'key-a')
+      assert.notInclude(`${pinned.message} ${routed.message}`, 'is configured')
+      assert.notInclude(`${pinned.message} ${routed.message}`, 'secret:KEY_A')
+    }),
+  )
+
   it.effect('a thread keeps its account while usable and moves only when it is spent, staying there after it returns', () =>
     Effect.gen(function* () {
       const hits: Array<string> = []
@@ -291,8 +310,10 @@ describe('native account routing stays on this installation', () => {
       assert.deepStrictEqual(hits, [])
       assert.notInclude(`${error.message} ${error.hint}`, sentinel)
       assert.notInclude(`${error.message} ${error.hint}`, 'secret:KEY_B')
-      // A pinned id known on another host answers null, as any other refused pin: never the configured key.
-      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m', account: 'vibe-linux-key' }))
+      // A pinned id known on another host is refused with why, as any other refused pin: never the configured key.
+      const refused = yield* Effect.flip(kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m', account: 'vibe-linux-key' }))
+      assert(refused._tag === 'ModelError')
+      assert.match(refused.message, /vibe-linux/)
     }),
   )
 
