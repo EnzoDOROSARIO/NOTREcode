@@ -4,10 +4,11 @@ import { CallerGrant, CallerOwner, type Invocation, type Participant, type Scope
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
-import { Cause, Context, Effect, Layer, Match, Option, Predicate, Schema, Stream } from 'effect'
+import { Cause, Context, Effect, Layer, Match, Option, Predicate, Schema, Scope, Semaphore, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
+import { forwardedCallerHeader, forwardedClaimOf } from './forward.ts'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import { toolsCall, toolsSurface } from './contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -78,6 +79,20 @@ const invocationOf = Effect.fn('invocation of')(function* (options: McpServeOpti
   const authenticated: Authenticated = yield* authenticate
     .authenticate(token)
     .pipe(Effect.mapError(error => new McpSchema.InvalidParams({ message: `${error.reason}` })))
+
+  // A `notre mcp serve` that forwards here says which client and thread it pipes for. Only the owner's own token may say
+  // it, and it only narrows: the call runs as that client on the owner's behalf, as the child's own kernel would have.
+  const forwarded = authenticated.owner === true ? forwardedClaimOf(headers?.[forwardedCallerHeader]) : Option.none()
+  if (Option.isSome(forwarded))
+    return {
+      invocation: {
+        participant: { id: `mcp:${context.clientInfo?.name ?? 'client'}`, kind: 'mcp', onBehalfOf: authenticated.participant },
+        scope: forwarded.value.scope,
+        correlationId,
+      },
+      granted: undefined,
+      owner: false,
+    } satisfies Caller
 
   return {
     invocation: { participant: authenticated.participant, scope: authenticated.scope, correlationId },
@@ -482,18 +497,38 @@ const unauthorized = (reason: string) =>
 /**
  * The Streamable HTTP endpoint at `path`, for the server profile. Every request needs a bearer token the transport's
  * `Authenticate` accepts; the token's participant is who the tools run as. Browser origins are refused (DNS rebinding).
+ *
+ * A forwarding `notre mcp serve` on the owner's token names the tool filter it was started with (`--expose`,
+ * `--exclude`): each filter gets its own catalog, built on its first request and kept for the endpoint's lifetime.
  */
 export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServeOptions & { readonly path: `/${string}` }) {
   const authenticate = yield* Authenticate
-  const app = yield* HttpRouter.toHttpEffect(
-    McpServer.layerHttp({
-      ...serverInfo,
-      path: options.path,
-      protocols: [McpProtocol.v2025_11_25, McpProtocol.v2026_07_28],
-      allowSessionTermination: true,
-      registrations: registrations({ ...options, authenticate }),
-    }),
-  )
+  const scope = yield* Effect.scope
+  const build = (filters: Pick<McpServeOptions, 'include' | 'exclude'>) =>
+    HttpRouter.toHttpEffect(
+      McpServer.layerHttp({
+        ...serverInfo,
+        path: options.path,
+        protocols: [McpProtocol.v2025_11_25, McpProtocol.v2026_07_28],
+        allowSessionTermination: true,
+        registrations: registrations({ ...options, ...filters, authenticate }),
+      }),
+    ).pipe(Scope.provide(scope))
+  const app = yield* build({})
+  const filtered = new Map<string, Effect.Success<ReturnType<typeof build>>>()
+  const building = yield* Semaphore.make(1)
+  const appFor = (filters: Pick<McpServeOptions, 'include' | 'exclude'>) =>
+    building.withPermit(
+      Effect.suspend(() => {
+        const key = JSON.stringify([filters.include ?? null, filters.exclude ?? null])
+        const known = filtered.get(key)
+        if (known !== undefined) return Effect.succeed(known)
+        return build(filters).pipe(
+          Effect.tap(built => Effect.sync(() => filtered.set(key, built))),
+          Effect.orDie,
+        )
+      }),
+    )
 
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
@@ -501,6 +536,12 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
     if (token === undefined) return unauthorized('missing bearer token')
     const allowed = yield* Effect.result(authenticate.authenticate(token))
     if (allowed._tag === 'Failure') return unauthorized(allowed.failure.reason)
-    return yield* app
+    const claim = allowed.success.owner === true ? forwardedClaimOf(request.headers[forwardedCallerHeader]) : Option.none()
+    if (Option.isNone(claim) || (claim.value.include === undefined && claim.value.exclude === undefined)) return yield* app
+    const filters = {
+      ...(claim.value.include === undefined ? {} : { include: claim.value.include }),
+      ...(claim.value.exclude === undefined ? {} : { exclude: claim.value.exclude }),
+    }
+    return yield* yield* appFor(filters)
   })
 })

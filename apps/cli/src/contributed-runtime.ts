@@ -11,6 +11,8 @@ import {
   type CliPlugin,
   Confirm,
   failure,
+  LiveServe,
+  type ServeConnection,
   Server,
   type ServerShape,
   type ServerTarget,
@@ -19,7 +21,7 @@ import { TuiLoopHost } from '@notrecode/cli-plugin/tui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
-import { ConfigProvider, Effect, Scope, Stream } from 'effect'
+import { ConfigProvider, Effect, Option, Redacted, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { type Capability, capabilities } from './capabilities.ts'
 import { callerOf, withCaller } from './caller.ts'
@@ -28,7 +30,7 @@ import { cliErrors } from './errors.ts'
 import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
 import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
-import { serverTarget } from './remote.ts'
+import { serverTarget, thinServerTarget } from './remote.ts'
 import { invokeServer } from './server-call.ts'
 import { tuiReplayHost } from './tui-replay-host.ts'
 import type { RemoteTarget } from './remote-flags.ts'
@@ -185,6 +187,20 @@ export const runWhileOff = (options: {
   )
 }
 
+/**
+ * This home's running `notre serve` and its owner token, for a `prepare` deciding whether that server does the command's
+ * work. Only the address the serve recorded and that answers `/health` counts: the configured `server.host:server.port`
+ * may be another installation's.
+ */
+const liveServe = Effect.fn('live serve')(function* () {
+  const target = yield* thinServerTarget({}).pipe(Effect.orElseSucceed(() => Option.none()))
+
+  return Option.map(
+    Option.filter(target, found => found.addressFrom === 'recorded'),
+    (found): ServeConnection => ({ url: found.url, token: Redacted.make(found.token) }),
+  )
+})
+
 export const runContribution = (options: {
   readonly command: CliCommand
   readonly input: CliInput
@@ -206,7 +222,13 @@ export const runContribution = (options: {
       const prepared =
         options.command.prepare === undefined
           ? undefined
-          : yield* options.command.prepare(options.input).pipe(Effect.mapError(cliErrors.renderError), Effect.provideService(Scope.Scope, scope))
+          : yield* options.command
+              .prepare(options.input)
+              .pipe(
+                Effect.mapError(cliErrors.renderError),
+                Effect.provideService(Scope.Scope, scope),
+                Effect.provideService(LiveServe, { connection: liveServe().pipe(Effect.provideContext(context)) }),
+              )
       const run = (services: {
         readonly caller: typeof Caller.Service
         readonly server: ServerShape

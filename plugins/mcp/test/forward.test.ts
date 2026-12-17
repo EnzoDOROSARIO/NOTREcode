@@ -1,0 +1,216 @@
+import { assert, describe, it } from '@effect/vitest'
+import { LiveServe, Output } from '@notrecode/cli-plugin'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { layerStaticTokens } from '@notrecode/transport'
+import { Effect, Option, Queue, Redacted, Schema, Sink, Stream } from 'effect'
+import { HttpClientRequest, HttpClientResponse, HttpEffect } from 'effect/http'
+import { serve } from '../src/cli/mcp.ts'
+import { type ForwardedCaller, forwardedCallerHeader, type ForwardPost, forwardStdio } from '../src/forward.ts'
+import { makeHttpApp, mcpPlugin } from '../src/index.ts'
+import { extraPlugin, notesPlugin } from './fixtures/notes.ts'
+import { services } from './harness.ts'
+
+const ownerToken = 'test-token-owner'
+const owner = { id: 'owner', kind: 'human' as const }
+const guestToken = 'test-token-guest'
+const tokens = layerStaticTokens(
+  new Map([
+    [ownerToken, { participant: owner, scope: {}, owner: true }],
+    [guestToken, { participant: { id: 'guest', kind: 'human' as const }, scope: {} }],
+  ]),
+)
+
+const probeTouch = defineOperation({ id: 'probe.touch', kind: 'query', input: Schema.Struct({}), output: Schema.Int })
+
+/** One exposed tool that records the invocation of every call it runs, on whichever kernel runs it. */
+const probePlugin = (seen: Array<Invocation>) =>
+  definePlugin({
+    id: 'probe',
+    version: '1.0.0',
+    operations: [probeTouch],
+    setup: Effect.succeed([
+      contribute(probeTouch).impl({
+        name: 'record',
+        run: () =>
+          Effect.gen(function* () {
+            seen.push(yield* CurrentInvocation)
+
+            return seen.length
+          }),
+      }),
+      exposeTools({ name: 'probe', entries: [{ _tag: 'Tool', operation: 'probe.touch' }] }),
+    ]),
+  })
+
+/** The serve's `/mcp` endpoint in process, as a `ForwardPost`: the child's own POSTs, with no socket between them. */
+const endpoint = (kernel: KernelShape) =>
+  Effect.map(makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(Effect.provide(tokens)), (app): ForwardPost => {
+    const handler = HttpEffect.toWebHandler(app)
+    return request => {
+      const url = `${request.connection.url}/mcp`
+      return Effect.promise(() =>
+        handler(
+          new Request(url, {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${Redacted.value(request.connection.token)}`,
+              accept: 'application/json, text/event-stream',
+              'content-type': 'application/json',
+              [forwardedCallerHeader]: request.claim,
+              ...(request.session === undefined ? {} : { 'mcp-session-id': request.session }),
+            },
+            body: request.body,
+          }),
+        ),
+      ).pipe(Effect.map(response => HttpClientResponse.fromWeb(HttpClientRequest.post(url), response)))
+    }
+  })
+
+const Line = Schema.Struct({
+  id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String, Schema.Null])),
+  method: Schema.optionalKey(Schema.String),
+  result: Schema.optionalKey(Schema.Json),
+  error: Schema.optionalKey(Schema.Struct({ code: Schema.Number, message: Schema.String })),
+})
+const decodeLine = Schema.decodeUnknownSync(Schema.fromJsonString(Line))
+const CallResult = Schema.Struct({
+  content: Schema.Array(Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) })),
+  isError: Schema.optionalKey(Schema.Boolean),
+})
+
+const initialize = JSON.stringify({
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'initialize',
+  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'claude-code', version: '0' } },
+})
+const initialized = JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
+const call = (id: number, name: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } })
+
+/** One forwarding child: the client writes lines into it and reads every line it writes back, in order. */
+const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly claim: ForwardedCaller; readonly token?: string }) =>
+  Effect.gen(function* () {
+    const input = yield* Queue.unbounded<string>()
+    const output = yield* Queue.unbounded<string>()
+    const connection = { url: 'http://notrecode.local', token: Redacted.make(options.token ?? ownerToken) }
+    yield* forwardStdio({
+      connection,
+      reconnect: Effect.succeed(Option.some(connection)),
+      claim: options.claim,
+      post: request => Effect.flatMap(options.post, post => post(request)),
+      input: Stream.fromQueue(input),
+      output: Sink.forEach((line: string) => Queue.offer(output, line)),
+    }).pipe(Effect.forkScoped)
+    const read = Queue.take(output).pipe(Effect.map(line => decodeLine(line.trimEnd())))
+    /** Every line up to and including the answer to `id`. */
+    const readUntil = (id: number) =>
+      Effect.gen(function* () {
+        const lines: Array<typeof Line.Type> = []
+        let line: typeof Line.Type
+        do {
+          line = yield* read
+          lines.push(line)
+        } while (line.id !== id)
+
+        return { lines, answer: line }
+      })
+    const answerTo = (id: number) => Effect.map(readUntil(id), read => read.answer)
+    const send = (line: string) => Queue.offer(input, line)
+    yield* send(initialize)
+    yield* answerTo(1)
+    yield* send(initialized)
+
+    return { send, readUntil, answerTo }
+  })
+
+const textOf = (line: typeof Line.Type) => {
+  const result = Schema.decodeUnknownSync(CallResult)(line.result)
+  assert.isNotTrue(result.isError)
+  return result.content.map(part => part.text).join('')
+}
+
+describe('notre mcp serve forwarding to the running serve', () => {
+  it.effect('boots no kernel of its own when a serve answers, and one only when none does', () =>
+    Effect.gen(function* () {
+      const prepare = serve.prepare
+      assert.isDefined(prepare)
+      if (prepare === undefined) return
+      const input = { args: {}, flags: {}, usage: 'notre mcp serve' }
+      const quiet = { write: () => Effect.void, line: () => Effect.void, status: () => Effect.void, diagnostic: () => Effect.void }
+      const prepared = (connection: Option.Option<{ url: string; token: Redacted.Redacted<string> }>) =>
+        prepare(input).pipe(Effect.provideService(LiveServe, { connection: Effect.succeed(connection) }), Effect.provideService(Output, quiet), Effect.scoped)
+
+      const live = yield* prepared(Option.some({ url: 'http://127.0.0.1:1', token: Redacted.make(ownerToken) }))
+      assert.strictEqual(live.boot, 'none')
+      const alone = yield* prepared(Option.none())
+      assert.notStrictEqual(alone.boot, 'none')
+      assert.strictEqual(alone.value, undefined)
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.live('a child older than a restarted serve reopens its session there and runs the call on the new kernel', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const before = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin])
+        let current = yield* endpoint(before)
+        const client = yield* child({ post: Effect.sync(() => current), claim: { scope: { project: '/p' } } })
+
+        // The serve rebuilt and restarted: a new kernel with a new catalog, and a session table that never saw this child.
+        const after = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin, extraPlugin])
+        current = yield* endpoint(after)
+
+        yield* client.send(call(2, 'notes.count'))
+        const { lines, answer } = yield* client.readUntil(2)
+        assert.isUndefined(answer.error)
+        assert.strictEqual(textOf(answer), '0')
+        assert.isTrue(lines.some(line => line.method === 'notifications/tools/list_changed'))
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('the twin wakes of one mail are one call each, run once on the serve kernel in the claimed thread', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const seen: Array<Invocation> = []
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), probePlugin(seen)])
+        const post = yield* endpoint(kernel)
+        const threads = ['67cd6304-5c49-4046-a416-1addeeff7694', '15ab0c2c-0000-4000-8000-000000000000']
+        for (const [index, thread] of threads.entries()) {
+          const client = yield* child({ post: Effect.succeed(post), claim: { scope: { project: '/p', thread } } })
+          yield* client.send(call(10 + index, 'probe.touch'))
+          assert.strictEqual(textOf(yield* client.answerTo(10 + index)), String(index + 1))
+        }
+
+        assert.deepStrictEqual(
+          seen.map(invocation => ({
+            participant: invocation.participant.id,
+            kind: String(invocation.participant.kind),
+            onBehalfOf: invocation.participant.onBehalfOf?.id,
+            thread: invocation.scope.thread,
+          })),
+          threads.map(thread => ({ participant: 'mcp:claude-code', kind: 'mcp', onBehalfOf: 'owner', thread })),
+        )
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live("a token other than the owner's cannot claim a thread", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const seen: Array<Invocation> = []
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), probePlugin(seen)])
+        const post = yield* endpoint(kernel)
+        const client = yield* child({ post: Effect.succeed(post), claim: { scope: { thread: 'not-mine' } }, token: guestToken })
+        yield* client.send(call(2, 'probe.touch'))
+        yield* client.answerTo(2)
+        assert.isFalse(seen.some(invocation => invocation.scope.thread === 'not-mine'))
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+})
