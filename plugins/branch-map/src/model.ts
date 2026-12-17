@@ -65,8 +65,26 @@ const stateOf = (input: {
   return 'idle'
 }
 
+/**
+ * Main and everything under it. jj's `immutable` flag cannot say this: a repository that makes every other workspace's
+ * working copy immutable (`working_copies() ~ @` in `immutable_heads()`) would hide all agents' work.
+ */
+const trunkOf = (revisions: ReadonlyArray<GraphRevision>): ReadonlySet<string> => {
+  const byCommit = new Map(revisions.map(revision => [revision.commitId, revision]))
+  const trunk = new Set<string>()
+  const pending = revisions.filter(revision => revision.bookmarks.some(bookmark => trunkNames.has(bookmark.name))).map(revision => revision.commitId)
+  for (let commit = pending.pop(); commit !== undefined; commit = pending.pop()) {
+    if (trunk.has(commit)) continue
+    trunk.add(commit)
+    pending.push(...(byCommit.get(commit)?.parents ?? []))
+  }
+  return trunk
+}
+
 export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphRevision>; readonly facts: ThreadFacts }): ReadonlyArray<Branch> => {
-  const work = new Map(input.revisions.filter(revision => !revision.immutable).map(revision => [revision.commitId, revision]))
+  const trunk = trunkOf(input.revisions)
+  const isWork = (revision: GraphRevision) => (trunk.size === 0 ? !revision.immutable : !trunk.has(revision.commitId))
+  const work = new Map(input.revisions.filter(isWork).map(revision => [revision.commitId, revision]))
   const firstParent = (revision: GraphRevision) => {
     const parent = revision.parents[0]
     return parent === undefined ? undefined : work.get(parent)

@@ -136,6 +136,16 @@ describe('deriveBranches', () => {
     assert.strictEqual(row?.forkAt, 103 * hour)
     assert.strictEqual(row?.tipAt, 104 * hour)
   })
+
+  it('keeps work off main even when the repository makes other workspaces immutable', () => {
+    // `immutable_heads()` with `working_copies() ~ @`: every other workspace's working copy and its ancestors read immutable.
+    const elsewhere = graph.map(each => (each.commitId === 'ag01' ? each : { ...each, immutable: true }))
+    const names = (revisions: ReadonlyArray<GraphRevision>) =>
+      deriveBranches({ revisions, facts })
+        .map(branch => [branch.name, branch.state, branch.thread?.id ?? null])
+        .toSorted()
+    assert.deepStrictEqual(names(elsewhere), names(graph))
+  })
 })
 
 describe('withinWindow', () => {
