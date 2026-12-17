@@ -59,10 +59,11 @@ describe('fleet launcher config', () => {
   })
 
   it('lets a LANDQ_* variable override a key, the candidates and a limit for one run', () => {
-    const config = configOf(conf, { LANDQ_LANDERS: 'cachy wsl-box', LANDQ_DIR: '/tmp/q', LANDQ_LANE_TRY: '0', LANDQ_MAX_FULL: '3600', LANDQ_GUARD: '0' })
+    const config = configOf(conf, { LANDQ_LANDERS: 'cachy wsl-box', LANDQ_DIR: '/tmp/q', LANDQ_LANE_TRY: '0', LANDQ_MAX_SELECTED: '480', LANDQ_GUARD: '0' })
     assert.deepStrictEqual(config.landers, ['cachy', 'wsl-box'])
     assert.deepStrictEqual([config.directory, config.repo], ['/tmp/q', '/srv/fleet/landq/git'])
-    assert.deepStrictEqual([config.limits.laneTry, config.limits.maxFull, config.limits.maxSelected], [0, 3600, 900])
+    assert.deepStrictEqual([config.limits.laneTry, config.limits.maxSelected], [0, 480])
+    assert.strictEqual(configOf(conf).limits.maxSelected, 600)
     assert.isFalse(config.guard.on)
   })
 

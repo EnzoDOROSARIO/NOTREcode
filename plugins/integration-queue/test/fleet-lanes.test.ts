@@ -70,7 +70,7 @@ describe('fleet lanes', () => {
   it('ends the prefix at a heavy line and gates a heavy head alone', () => {
     const heavy = new Map([['c', 'toolchain files']])
     assert.strictEqual(LaneRules.batch(['1:a', '2:b', '3:c', '4:d'], heavy, noCap), 'selected\n1:a\n2:b\n')
-    assert.strictEqual(LaneRules.batch(['3:c', '4:d'], heavy, noCap), 'full toolchain files\n3:c\n')
+    assert.strictEqual(LaneRules.batch(['3:c', '4:d'], heavy, noCap), 'alone toolchain files\n3:c\n')
     assert.strictEqual(LaneRules.batch([], heavy, noCap), '')
     assert.deepStrictEqual(
       [...LaneRules.changedLines('a 3 0\nb 200 0\nc 1 1\n')],
@@ -128,7 +128,10 @@ describe('fleet lanes', () => {
         const head = yield* lanes.next({ queued: ['5:d', '6:e', '9:h'], lander: none, exclude: none, filesHost: none })
         assert.strictEqual(head, 'selected\n5:d\n6:e\n')
         const toolchain = yield* fixture({ full: 'f 1 1\n' })
-        assert.strictEqual(yield* toolchain.lanes.next({ queued: ['7:f', '8:g'], lander: none, exclude: none, filesHost: none }), 'full toolchain files\n7:f\n')
+        assert.strictEqual(
+          yield* toolchain.lanes.next({ queued: ['7:f', '8:g'], lander: none, exclude: none, filesHost: none }),
+          'alone toolchain files\n7:f\n',
+        )
       }),
     ),
   )

@@ -9,15 +9,16 @@ import type { makeLandingLedger } from './landing-ledger.ts'
  * known) and an infrastructure refusal through the guard when it did not, HOST_FAILED and a missing verdict after a
  * budget kill are host failures (requeued twice, then refused), a missing verdict otherwise is infrastructure, and any
  * other kind is a refusal unless the guard excuses it as main's red. A gate past its budget is slow, not red (plan item
- * 51, after bors-ng and Zuul's window halving): every line of a batch requeues with half the batch as its next cap, a
- * lone line requeues selected, and only a third lone timeout refuses, naming the fleet, never the line's size.
+ * 51, after bors-ng and Zuul's window halving): every line of a batch requeues with half the batch as its next cap and
+ * the same selection, a lone line requeues once, and a second lone timeout refuses it with the step it timed out at
+ * (owner, 2026-12-17: a line that cannot pass its selected gate in the budget is refused, never given a longer gate).
  */
 
 type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
 type Guard = Effect.Success<ReturnType<typeof makeLandingGuard>>
 
 const lone = 'requeued after a timeout'
-const loneTimeoutsBeforeRefusal = 2
+const loneTimeoutsBeforeRefusal = 1
 const capPattern = /the next batch takes at most (\d+)$/u
 
 export class TimeoutRules {
@@ -72,14 +73,19 @@ export const makeLandingVerdicts = (input: {
 }) => {
   const { ledger } = input
 
-  /** `host_failed`: a host failure requeues twice, then refuses; a gate past its budget splits its batch (`TimeoutRules`). */
+  /** `host_failed`: a host failure requeues twice, then refuses; a gate past its budget splits its batch (`TimeoutRules`) or refuses a lone line on its second. */
   const hostFailed = Effect.fn('landing verdicts host failed')(function* (seq: number, branch: string, why: string, batchSize = 1) {
     const rows = yield* ledger.rows
     if (why.startsWith('gate over its')) {
       yield* ledger.append(seq, branch, 'host-failed', why)
       const lonesBefore = Array.filter(rows, row => row.seq === seq && row.state === 'queued' && row.detail === lone).length
       if (batchSize <= 1 && lonesBefore >= loneTimeoutsBeforeRefusal) {
-        return yield* ledger.append(seq, branch, 'refused', `gate over its budget 3 times alone: a fleet problem, not the line (${why})`)
+        return yield* ledger.append(
+          seq,
+          branch,
+          'refused',
+          `gate over its budget twice alone: split the line or speed up the step it timed out at, then requeue (${why.replace(/^gate over its /u, '')})`,
+        )
       }
       return yield* ledger.append(seq, branch, 'queued', TimeoutRules.requeue(batchSize))
     }

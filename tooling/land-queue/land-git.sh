@@ -477,9 +477,9 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       floor_split $misses
       floor_first unit_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
       [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
-      # Sharded like a full run, so the queue gives it the full budget: it reads FULL in select.note while the gate runs
-      # (2026-12-07: a 2060-file selection on cachyos alone went over the 600 s selected budget three times).
-      echo "$SELECTNOTE; ~${work}s here, sharded with the FULL budget" >"$G/select.note"
+      # Sharded over the fleet within the one gate budget: there is no longer budget to switch to (owner, 2026-12-17);
+      # a selection that cannot fit times out at this step and is split or refused by the queue.
+      echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
       local rc; SHARD_FILES="$G/extra.files" node "$(helper shard-unit.ts tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
       SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"

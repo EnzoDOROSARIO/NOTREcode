@@ -26,13 +26,12 @@ verdict or sat in its own wait.
 2. **One consumer, a heartbeat, budgets.** `consumer.lock/owner` holds `<pid> <host> <start epoch> landq run` and
    `consumer.lock/heartbeat` is rewritten every 60 s beside the landing. The lock is taken over at once when its pid is
    gone or its host does not answer, and after 5 min without a heartbeat. However a consumer takes the lock, takeover or
-   a free lock dir, every entry still `running` was left by one that is gone and is requeued with the reason written down. A running batch has its own budget: 10 min while the lander runs a test selection, 60 min
-   (`LANDQ_MAX_FULL`) for a heavy line gated alone, 25 min (`LANDQ_MAX_BATCH_FULL`) for a batch the lander's
-   `select.note` turns FULL. Past it the consumer ends the land-git process group it started (the pid the lander's lock
+   a free lock dir, every entry still `running` was left by one that is gone and is requeued with the reason written down. Every gate has one budget, 10 min (`LANDQ_MAX_SELECTED`, 600 s), alone or
+   in a batch, sharded or not: there is no full-gate fallback (owner, 2026-12-17, after 1518, 1525 and 1526 failed the
+   host at 900 s on cachyos). Past it the consumer ends the land-git process group it started (the pid the lander's lock
    names, never a pattern; a local lander runs in its own group, so the consumer never ends itself) and every line of
-   the batch is `host-failed` and requeued alone; a line's second timeout is `refused` with "too big for the gate: split
-   it or verify with test:remote and direct-push" (2026-12-13: l-research-fold and l-web-testing each ran past the gate
-   alone, then again inside a batch, 50 min and four small lines lost).
+   the batch is `host-failed` with the step it timed out at (`timed out at step tests 540s`, read from the lander's
+   step files).
    The consumer drains the queue, then idles: it does not exit on an empty queue, so a line enqueued a second later
    still lands (`LANDQ_STOP_WHEN_EMPTY=1` restores ending once nothing is queued; tests use it). It ends when a lander
    cannot take the first batch at all, or when it loses its lease to another consumer.
@@ -47,9 +46,10 @@ verdict or sat in its own wait.
    than `LANDQ_HEAVY_CHANGED` files (150, about the p99 of a main commit), an earlier gate of it selected more than
    `LANDQ_HEAVY_SELECTED` unit files (1000: 5 of the 6 recorded gates over 600 s, 27 of the 553 under it, gates.jsonl
    2026-12-13) or the whole project. A gate past its budget is slow, not red: every line of that batch requeues with
-   half the batch as its cap (bors-ng's split, Zuul's halved window), stays selected, and only a third lone timeout
-   refuses it, as a fleet problem. Its gate passes `LAND_SHARD_ABOVE=0`, so land-git shards
-   every unit file it selects over the fleet (`tooling/land-shard/shard-unit.ts`).
+   half the batch as its cap (bors-ng's split, Zuul's halved window) and the same selection; a lone line requeues once,
+   and its second timeout refuses it with the step it timed out at, to split or speed up. A heavy line's gate passes
+   `LAND_SHARD_ABOVE=0`, so land-git shards every unit file it selects over the fleet
+   (`tooling/land-shard/shard-unit.ts`).
    _How a batch is priced:_ a line the records name costs its own last gate (`gateSeconds` in `gates.jsonl`); a fresh
    line costs `120 + 2 x changed files` seconds (the selector reaches roughly two test files per changed file through
    importers), or the fit `gateSeconds = intercept + slope x changed files` once that fit shows a real size effect (a

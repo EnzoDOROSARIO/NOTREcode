@@ -100,7 +100,7 @@ export class LaneRules {
   }
 
   /**
-   * The batch: `full <why>` and the head alone when the head is heavy, else `selected` and the prefix up to a heavy line,
+   * The batch: `alone <why>` and the head by itself when the head is heavy (same budget, sharded), else `selected` and the prefix up to a heavy line,
    * cut where the lines' predicted gate times pass the budget (one line always goes, so an over-budget line still lands).
    */
   static batch(candidates: ReadonlyArray<string>, heavy: ReadonlyMap<string, string>, budget: BatchBudget) {
@@ -108,7 +108,7 @@ export class LaneRules {
     if (head === undefined) return ''
     const branchOf = (line: string) => line.slice(line.indexOf(':') + 1)
     const why = heavy.get(branchOf(head))
-    if (why !== undefined) return `full ${why}\n${head}\n`
+    if (why !== undefined) return `alone ${why}\n${head}\n`
     const until = candidates.findIndex(line => heavy.has(branchOf(line)))
     let lines = until === -1 ? candidates : candidates.slice(0, until)
     if (budget.capSeconds > 0) {
@@ -248,7 +248,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     return new Set<string>()
   })
 
-  /** `next_batch_filtered`: the batch text the shell prints (`full <why>` / `selected`, then `<seq>:<branch>` lines). */
+  /** `next_batch_filtered`: the batch text (`alone <why>` / `selected`, then `<seq>:<branch>` lines). */
   const next = Effect.fn('landing lanes next')(function* (options: {
     readonly queued: ReadonlyArray<string>
     readonly lander: Option.Option<string>

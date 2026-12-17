@@ -535,13 +535,12 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           lane: number,
           host: { name: lander, config: host.config, command: host.command, ssh: host.ssh, local: false },
           limits: {
-            selected: config.limits.maxSelected,
-            full: config.limits.maxFull,
-            batchFull: config.limits.maxBatchFull,
+            budget: config.limits.maxSelected,
             pollSeconds: config.limits.poll,
             graceSeconds: config.limits.grace,
           },
           run: script => Effect.map(remote(lander, script), answer => answer.ok),
+          read: script => Effect.map(remote(lander, `bash -c ${quoted(script)}`), answer => (answer.ok ? answer.output.trim() : '')),
           remote: clone => rpath(lander, clone),
           appendRemote: (file, text) =>
             local(
@@ -575,7 +574,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     directory: config.directory,
     landers: config.landers.join(' '),
     lanes: config.limits.lanes,
-    limits: { heartbeatStaleSeconds: config.limits.heartbeatStale, maxSelectedSeconds: config.limits.maxSelected, maxFullSeconds: config.limits.maxFull },
+    limits: { heartbeatStaleSeconds: config.limits.heartbeatStale, maxSelectedSeconds: config.limits.maxSelected },
     probes: {
       localHost: input.hostname,
       alive: (host, pid) =>

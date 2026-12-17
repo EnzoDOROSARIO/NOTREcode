@@ -22,10 +22,10 @@ interface BatchLine {
   readonly branch: string
 }
 
-type GateMode = 'selected' | 'full'
+type GateMode = 'selected' | 'alone'
 
 export interface ConsumerPorts {
-  /** `next_batch_filtered`: the batch text, `full <why>` / `selected` then `<seq>:<branch>` lines; empty for none. */
+  /** `next_batch_filtered`: the batch text, `alone <why>` / `selected` then `<seq>:<branch>` lines; empty for none. */
   readonly next: (lander: Option.Option<string>, exclude: Option.Option<{ readonly file: string; readonly host: string }>) => Effect.Effect<string>
   /** `queued_lines`: the queued lines in order, held excuses aside, as `<seq>:<branch>`. */
   readonly queued: Effect.Effect<ReadonlyArray<string>>
@@ -103,7 +103,7 @@ class ConsumerRules {
   /** A batch text: its mode, the heavy reason the shell appends to the running event, and its lines. */
   static batch(text: string) {
     const [head = '', ...rest] = Array.filter(text.split('\n'), line => line !== '')
-    const mode: GateMode = head.startsWith('full') ? 'full' : 'selected'
+    const mode: GateMode = head.startsWith('alone') ? 'alone' : 'selected'
     const heavy = head.includes(' ') ? ` (heavy: ${head.slice(head.indexOf(' ') + 1)})` : ''
     const lines = Array.flatMap(rest, line => {
       const at = line.indexOf(':')

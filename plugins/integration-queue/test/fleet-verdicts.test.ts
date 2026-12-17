@@ -118,11 +118,11 @@ describe('fleet verdicts', () => {
     ),
   )
 
-  it.effect('a batch past its budget splits: every line requeues with half the batch as its cap, never alone in full mode', () =>
+  it.effect('a batch past its budget splits: every line requeues with half the batch as its cap', () =>
     run(
       Effect.gen(function* () {
         const { verdicts, events } = yield* fixture(false)
-        const over = 'gate over its 900 s budget (selected), after landing what it had'
+        const over = 'gate over its 600 s budget, timed out at step tests 540s, after landing what it had'
         yield* verdicts.record({ output: '', lines, pushWhy: '', over, lander: 'h' })
         for (const { seq } of lines) {
           assert.deepStrictEqual(yield* events(seq), [`host-failed ${over}`, 'queued requeued after a timeout in a batch of 4: the next batch takes at most 2'])
@@ -133,23 +133,18 @@ describe('fleet verdicts', () => {
     ),
   )
 
-  it.effect('a lone line past its budget re-gates twice and is refused the third time as a fleet problem, never as too big', () =>
+  it.effect('a lone line past its budget re-gates once and is refused the second time, naming the step it timed out at', () =>
     run(
       Effect.gen(function* () {
         const { verdicts, events } = yield* fixture(false)
-        const over = 'gate over its 900 s budget (selected), after landing what it had'
+        const over = 'gate over its 600 s budget, timed out at step tests 540s, after landing what it had'
         yield* verdicts.record({ output: '', lines: lines.slice(1, 2), pushWhy: '', over, lander: 'h' })
+        assert.deepStrictEqual(yield* events(2), [`host-failed ${over}`, 'queued requeued after a timeout'])
         yield* verdicts.hostFailed(2, 'l-b', over)
-        assert.deepStrictEqual(yield* events(2), [
-          `host-failed ${over}`,
-          'queued requeued after a timeout',
-          `host-failed ${over}`,
-          'queued requeued after a timeout',
-        ])
-        yield* verdicts.hostFailed(2, 'l-b', over)
-        const third = yield* events(2)
-        assert.strictEqual(third.at(-1), `refused gate over its budget 3 times alone: a fleet problem, not the line (${over})`)
-        assert.isFalse(third.some(event => event.includes('too big') || event.includes('alone after')))
+        assert.strictEqual(
+          (yield* events(2)).at(-1),
+          'refused gate over its budget twice alone: split the line or speed up the step it timed out at, then requeue (600 s budget, timed out at step tests 540s, after landing what it had)',
+        )
       }),
     ),
   )
