@@ -37,6 +37,7 @@
     "./page-focus": "./src/page-focus.ts",
     "./count-badge": "./src/count-badge.ts",
     "./clipboard": "./src/clipboard.ts",
+    "./command-line": "./src/command-line.ts",
     "./page-address": "./src/page-address.ts",
     "./panel": "./src/panel.ts",
     "./document-column": "./src/document-column.ts",

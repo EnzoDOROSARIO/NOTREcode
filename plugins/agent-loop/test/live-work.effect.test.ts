@@ -83,6 +83,20 @@ describe('the Working row', () => {
     }),
   )
 
+  it.effect('draws a shell call as its command: one line with its joiners, whole and copyable once unfolded', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      const command = 'cd plugins/agent-loop && pnpm exec vitest run | tee log'
+      const calls = Subscription.keyOf('calls', ['t1'])
+      s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c1', tool: 'shell.exec', detail: command, command, at: 1_000 }))
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('cd plugins/agent-loop&&pnpm exec vitest run|tee log')
+      s.expect(Locator.attr('data-joiner', '&&')).toHaveText('&&')
+      s.expect(Locator.attr('aria-label', 'Copy command')).toHaveAttribute('data-copy-command', command)
+      s.click(Locator.attr('data-part', 'working-toggle'))
+      s.expect(Locator.attr('data-part', 'command-lines')).toHaveText('cd plugins/agent-loop&& pnpm exec vitest run| tee log')
+    }),
+  )
+
   it.effect('draws no Working row until the turn has a tool call to name', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')

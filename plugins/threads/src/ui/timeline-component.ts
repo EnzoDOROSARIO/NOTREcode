@@ -9,7 +9,7 @@ import { MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effec
 import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Effect, Match, Record, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Record, Schema, Stream } from 'effect'
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -24,6 +24,7 @@ import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
 import { type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
+import { CommandLines } from '@notrecode/web-plugin/command-line'
 import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 import type { IslandEvents } from '@notrecode/web-plugin'
 import { Attachments } from '@notrecode/threads/web/attachments'
@@ -427,7 +428,7 @@ const styles = {
   }),
   mailHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }),
   mailIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
-  mailCount: css.class({ paddingInline: 0.75, borderRadius: 'full', backgroundColor: 'bg-muted', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
+  mailCount: css.class({ paddingInline: 0.75, borderRadius: 'sm', backgroundColor: 'bg-muted', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
   // A sidebar-wide pane has no room to spare for the indent that marks a message as yours: the bubble's fill already does.
   turnUser: css.class({
     display: 'flex',
@@ -1132,6 +1133,13 @@ const styles = {
 const imageRefPiece = /(@Image\d+)\b/u
 const imageRefPattern = /@Image\d+\b/gu
 
+const ShellCall = Schema.Struct({ command: Schema.NonEmptyString, description: Schema.optionalKey(Schema.String) })
+const decodeShellCall = Schema.decodeUnknownOption(ShellCall)
+
+/** A call of a tool that runs commands ("Ran 3 commands"): its command line, drawn as one (`CommandLines`). */
+const commandOf = (view: ToolView | undefined, input: Schema.Json) =>
+  view?.activity?.verb === 'Ran' ? Option.getOrUndefined(decodeShellCall(input)) : undefined
+
 /** A thought's first non-empty line: what its collapsed row says (DSH's reasoning summary). */
 const firstLine = (text: string): string =>
   text
@@ -1690,7 +1698,9 @@ export const Timeline = TimelineDef.make({
             .children(
               ...mark,
               h.span.class(chipStyles.label).children(...prefix, face.label),
-              ...(state === '' || state === 'idle' ? [] : [h.span.class(styles.chipState).attr('data-part', 'chip-state').attr('data-thread-state', state).attr('aria-hidden', 'true')]),
+              ...(state === '' || state === 'idle'
+                ? []
+                : [h.span.class(styles.chipState).attr('data-part', 'chip-state').attr('data-thread-state', state).attr('aria-hidden', 'true')]),
             ),
         )
     }
@@ -1781,6 +1791,7 @@ export const Timeline = TimelineDef.make({
       const label = view === undefined ? Format.toolLabel(row.tool) : view.label
       const summary = view === undefined ? Format.summarizeInput(row.input) : ToolViews.summary(view, row)
       const titled = view?.title === 'summary' && summary !== ''
+      const command = commandOf(view, row.input)
       const metaSlot = TimelineTools.metaSlot(row.tool)
       // DSH's ToolRow, one line: the tool's glyph (tinted by its state), its kind, a dot, what it did; the duration sits
       // after it in the plugins' meta. The state is a word only where the person must act or read a failure.
@@ -1817,7 +1828,10 @@ export const Timeline = TimelineDef.make({
                   h.span.class(styles.toolName).children(label),
                   ...(summary === ''
                     ? []
-                    : [h.span.class(styles.processSep).attr('aria-hidden', 'true'), h.span.class(classes(styles.toolArgs, truncate)).children(summary)]),
+                    : [
+                        h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+                        h.span.class(classes(styles.toolArgs, truncate)).children(command === undefined ? summary : CommandLines.inline(h, command.command)),
+                      ]),
                   ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
                 ]),
           ...(failedLine === ''
@@ -1897,6 +1911,7 @@ export const Timeline = TimelineDef.make({
                   ...(body.length > 0
                     ? body
                     : [
+                        ...(command === undefined ? [] : [CommandLines.block(h, command)]),
                         h.pre.class(styles.toolPre).children(...linkNodes(h, Format.prettyJson(row.input))),
                         ...(row.result === undefined
                           ? []
@@ -1937,6 +1952,7 @@ export const Timeline = TimelineDef.make({
         const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
         const label = view === undefined ? Format.toolLabel(call.tool) : view.label
         const titled = view?.title === 'summary' && summary !== ''
+        const command = commandOf(view, call.input)
         const metaSlot = TimelineTools.metaSlot(call.tool)
         const failedError = call.status === 'failed' ? TimelineRead.shortError(call.result?.output) : ''
         const meta = slotItems(h, {
@@ -1967,7 +1983,10 @@ export const Timeline = TimelineDef.make({
                       ? []
                       : [
                           h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                          h.span.class(classes(styles.callText, truncate)).attr('data-part', 'call-text').children(summary),
+                          h.span
+                            .class(classes(styles.callText, truncate))
+                            .attr('data-part', 'call-text')
+                            .children(command === undefined ? summary : CommandLines.inline(h, command.command)),
                         ]),
                   ]),
               ...(call.status === 'failed' && view?.outcome !== 'meta'
@@ -2268,12 +2287,10 @@ export const Timeline = TimelineDef.make({
           ...(reply === null
             ? []
             : [
-                h.span
-                  .attr('data-part', 'mail-reply')
-                  .children(
-                    'reply to ',
-                    replyLabel?.found === true || replyLabel === undefined ? chipView({ ...reply, start: 0, end: 0 }) : reply.target.slice(0, 8),
-                  ),
+                h.span.attr('data-part', 'mail-reply').children(
+                  'reply to ',
+                  replyLabel?.found === true || replyLabel === undefined ? chipView({ ...reply, start: 0, end: 0 }) : reply.target.slice(0, 8),
+                ),
               ]),
           ...(count > 1 ? [h.span.class(styles.mailCount).attr('data-part', 'mail-count').children(`×${String(count)}`)] : []),
         )
@@ -2329,9 +2346,14 @@ export const Timeline = TimelineDef.make({
                             ? []
                             : [
                                 h.div
-                                  .class(classes(styles.bubbleText, foldable && !unfolded && styles.foldedBubble))
+                                  .class(classes(styles.bubbleText, mail !== null && prose, foldable && !unfolded && styles.foldedBubble))
                                   .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
-                                  .children(...userTextNodes(text, item.files, refsOf(item.key, triggerOf))),
+                                  .children(
+                                    // An agent's mail is an agent's answer: Markdown, as its own thread draws it.
+                                    ...(mail === null
+                                      ? userTextNodes(text, item.files, refsOf(item.key, triggerOf))
+                                      : markdownNodes(h, text, { ...refsOf(item.key, triggerOf), breaks: true })),
+                                  ),
                               ]),
                           ...(belowText.length === 0 ? [] : [filesView(belowText)]),
                         ),
