@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path } from 'effect'
-import { makeConsumerCheckout } from '../src/landing-checkout.ts'
+import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
+import { launchConsumer, makeConsumerCheckout } from '../src/landing-checkout.ts'
 
 /** A bare origin, a git clone that pushes main, and the consumer's checkouts: a jj workspace and a plain git one. */
 const scratch = Effect.gen(function* () {
@@ -97,5 +97,32 @@ describe('the consumer checkout', () => {
         assert.strictEqual(yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD']), local)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
+  )
+})
+
+describe('the consumer launch', () => {
+  it.live(
+    'starts a consumer that outlives the launch: closing the launch ends no process of the consumer',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-launch-consumer-' })
+        const launcher = path.join(directory, 'landq.sh')
+        const pidFile = path.join(directory, 'pid')
+        yield* fs.writeFileString(launcher, `echo $$ >"${pidFile}"\nexec sleep 30\n`)
+        Object.assign(process.env, { LANDQ_LAUNCHER: launcher })
+        yield* launchConsumer({ directory })
+
+        const pid = Number(
+          yield* fs.readFileString(pidFile).pipe(
+            Effect.filterOrFail(text => text.trim() !== ''),
+            Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }),
+          ),
+        )
+        yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => process.kill(pid, 'SIGKILL'))))
+        assert.isTrue(yield* Effect.try(() => process.kill(pid, 0)).pipe(Effect.orElseSucceed(() => false)), `consumer ${String(pid)} still runs`)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
   )
 })

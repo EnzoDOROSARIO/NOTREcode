@@ -2,7 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { type CheckoutMove, makeConsumerCheckout } from './landing-checkout.ts'
+import { type CheckoutMove, launchConsumer, makeConsumerCheckout } from './landing-checkout.ts'
 import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import { makeLandingConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
@@ -118,9 +118,8 @@ const unpushedBranches = Effect.fn('fleet queue unpushed branches')(function* (i
 /** `enqueue` starts the consumer: a second start exits at once while one holds the lock. */
 const startConsumer = Effect.fnUntraced(function* (config: QueueConfig) {
   if ((yield* Config.String('LANDQ_NO_START').pipe(Config.withDefault('0'))) === '1') return
-  const launcher = yield* Config.String('LANDQ_LAUNCHER').pipe(Config.option)
-  if (Option.isNone(launcher)) return
-  yield* capture('bash', ['-c', '(nohup bash "$1" run >>"$2" 2>&1 </dev/null &)', 'landq-start', launcher.value, `${config.directory}/consumer.log`])
+  if (Option.isNone(yield* Config.String('LANDQ_LAUNCHER').pipe(Config.option))) return
+  yield* launchConsumer({ directory: config.directory })
 })
 
 /**

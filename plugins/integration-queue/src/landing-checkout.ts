@@ -1,4 +1,5 @@
 import { Effect, Option } from 'effect'
+import { backgroundHook } from './landing-detach.ts'
 import { capture } from './landing-host-steps.ts'
 
 /**
@@ -60,3 +61,10 @@ export const makeConsumerCheckout = (input: { readonly checkout: string }) => {
 
   return { behind, moveTo }
 }
+
+/**
+ * Starts `$LANDQ_LAUNCHER run` (landq.sh exports it) detached. Through `capture` the spawner ended the launch's process
+ * group as its scope closed, nohup'ed consumer included (nohup ignores only SIGHUP): a fresh consumer died unstarted.
+ */
+export const launchConsumer = (input: { readonly directory: string }) =>
+  backgroundHook({ fleet: input.directory, command: 'bash "$LANDQ_LAUNCHER" run', logName: 'consumer.log' })
