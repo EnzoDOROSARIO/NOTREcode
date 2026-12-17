@@ -42,9 +42,14 @@ describe('host.where', () => {
         card?.facts.find(fact => fact.label === 'Folder'),
         { label: 'Folder', value: path.basename(root), tip: root, copy: root, open: null, icon: 'folder' },
       )
+      // Open in editor is the folder's own verb, on its row: no button alone under the card (owner 2026-12-17).
       assert.deepStrictEqual(
-        card?.actions.map(action => [action.command, action.input]),
-        [['page.hostopen.open', {}]],
+        card?.actions.map(action => [action.command, action.input, action.beside]),
+        [['page.hostopen.open', {}, 'Folder']],
+      )
+      assert.deepStrictEqual(
+        card?.facts.map(fact => fact.label),
+        ['Folder', 'Machine'],
       )
       assert.strictEqual(card?.needs, null, 'where a thread runs never needs the person')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

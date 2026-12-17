@@ -100,8 +100,9 @@ export const openFileMenuItem = {
 } satisfies UiContribution
 
 /**
- * The context column's first card (owner round 39, t3code's machine row and Open in editor): the machine the thread runs
- * on, its folder, and Open in editor with the editor it would use. It never needs the person.
+ * The context column's first card (owner round 39, t3code's machine row and Open in editor): the thread's folder with its
+ * copy and Open in editor on its own row (Linear's property row: owner 2026-12-17 found the button alone under the rows),
+ * then the machine it runs on. It never needs the person.
  */
 export const whereCard = {
   _tag: 'ContextCard',
@@ -114,12 +115,12 @@ export const whereCard = {
   has: { field: 'folder' },
   summary: ['{machine} · {name}', '{name}'],
   facts: [
-    { label: 'Machine', value: ['{machine}'], icon: 'monitor' },
     // A person's name for the folder, its full path on hover and in the row's copy: never a truncated `thread-9037b303-…`.
     { label: 'Folder', value: ['{name}'], tip: ['{folder}'], copy: ['{folder}'], icon: 'folder' },
+    { label: 'Machine', value: ['{machine}'], icon: 'monitor' },
   ],
   strip: false,
-  actions: [{ id: 'open', title: 'Open in editor', icon: 'externalLink', command: 'page.hostopen.open', input: {}, when: { field: 'editor' } }],
+  actions: [{ id: 'open', title: 'Open in editor', command: 'page.hostopen.open', input: {}, when: { field: 'editor' }, beside: 'Folder' }],
 } satisfies UiContribution
 
 /** Copy path: the focused thread's folder, as `host.where` names it, onto the page's clipboard (the Where row's copy button). */
