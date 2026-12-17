@@ -2,6 +2,7 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import type { ThreadSubagent } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
@@ -142,7 +143,9 @@ const styles = {
     whiteSpace: 'nowrap',
     '&[data-state="failed"]': { color: 'danger-ink' },
   }),
-  stackedModel: css.class({ flex: '0 1000 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // The maker's mark before the model, as the conversation's subagent rows draw it; the name gives way first.
+  stackedModel: css.class({ flex: '0 1000 auto', display: 'inline-flex', alignItems: 'center', alignSelf: 'center', gap: 0.5, minWidth: 0 }),
+  stackedModelName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   sep: css.class({ flex: 'none', paddingInline: 0.5 }),
 }
 
@@ -202,34 +205,36 @@ const SubagentRow = <Msg>(
       .attr('data-state', row.mark)
       .attr('data-subagent', row.id)
       .children(
-        h.div
-          .class(styles.stacked)
-          .children(
-            glyph,
-            h.span
-              .class(classes(styles.stackedName, truncate))
-              .attr('data-part', 'subagent-name')
-              .attr('data-tip', row.name)
-              .attr('data-tip-when', 'cut')
-              .children(row.name),
-            time,
-            h.span
-              .class(styles.detail)
-              .children(
-                step !== '' &&
-                  h.span
-                    .class(styles.step)
-                    .attr('data-part', 'subagent-outcome')
-                    .attr('data-state', row.mark)
-                    .attr('data-tip', step)
-                    .attr('data-tip-when', 'cut')
-                    .children(step),
-                step !== '' && model !== '' && h.span.class(styles.sep).attr('aria-hidden', 'true').children('·'),
-                model !== '' &&
-                  h.span.class(styles.stackedModel).attr('data-part', 'subagent-model').attr('data-tip', model).attr('data-tip-when', 'cut').children(model),
-              ),
-            open,
+        h.div.class(styles.stacked).children(
+          glyph,
+          h.span
+            .class(classes(styles.stackedName, truncate))
+            .attr('data-part', 'subagent-name')
+            .attr('data-tip', row.name)
+            .attr('data-tip-when', 'cut')
+            .children(row.name),
+          time,
+          h.span.class(styles.detail).children(
+            step !== '' &&
+              h.span
+                .class(styles.step)
+                .attr('data-part', 'subagent-outcome')
+                .attr('data-state', row.mark)
+                .attr('data-tip', step)
+                .attr('data-tip-when', 'cut')
+                .children(step),
+            step !== '' && model !== '' && h.span.class(styles.sep).attr('aria-hidden', 'true').children('·'),
+            model !== '' &&
+              h.span
+                .class(styles.stackedModel)
+                .attr('data-part', 'subagent-model')
+                .children(
+                  row.model !== null && providerIcon(h, { agent: '', provider: row.model.split('/')[0] ?? '', model: row.model }),
+                  h.span.class(styles.stackedModelName).attr('data-tip', model).attr('data-tip-when', 'cut').children(model),
+                ),
           ),
+          open,
+        ),
       )
   return h.li
     .key(row.id)

@@ -93,6 +93,8 @@ describe('the Subagents card body', () => {
       // The dot says it runs: the second line is the step alone, then the model (owner 2026-12-17: "Running · Ru…").
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-outcome'))).toHaveText('Run pnpm test')
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-model'))).toHaveText('claude-opus-5-5')
+      // The maker's mark before the model, as the conversation's subagent list draws it (owner 2026-12-17).
+      s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-maker', 'claude'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-time'))).toHaveText('9s')
       s.click(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-open'))).emitted(
         IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }),
