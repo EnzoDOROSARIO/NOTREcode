@@ -770,6 +770,19 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ),
 
     /**
+     * Unarchived threads nothing was ever sent in, with no write since `before` and pinned by nobody: the "Empty drafts"
+     * the thread list folds away, which the sweep archives long before the idle threshold of a used thread.
+     */
+    emptySince: (input: { readonly before: number }) =>
+      threads(
+        sql`SELECT ${threadFields} FROM threads t
+            WHERE t.archived_at IS NULL AND t.updated_at <= ${input.before}
+              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id)
+              AND NOT EXISTS (SELECT 1 FROM thread_marks k WHERE k.thread_id = t.id AND k.pinned = 1)
+            ORDER BY t.updated_at ASC, t.id ASC`,
+      ),
+
+    /**
      * Whether the durable message queue holds work for a thread. The table belongs to the queue feature, so this probes
      * for it first: an installation without that migration has no queued work, and nothing breaks once it lands.
      */
