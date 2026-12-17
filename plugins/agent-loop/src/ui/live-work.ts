@@ -10,7 +10,7 @@ import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
 import { RunningWork } from './running-work.ts'
 
@@ -243,14 +243,39 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
   }
 })
 
-const workWatch = ([threadId, runId, since]: readonly [string, string, string]) => {
+const hostProcessesEvery = Duration.seconds(15)
+
+/**
+ * What can change a thread's running work: a run of it or of its subagents changing state, and a tool call starting or
+ * ending (the processes it spawns). Host processes announce nothing, so a slow tick still reads them.
+ */
+const workChanges = (client: KernelClient['Service'], threadId: string) =>
+  Stream.mergeAll(
+    [
+      client.stream(runsWatch, { threadId, fromNow: true }).pipe(
+        Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+        Stream.as(undefined),
+        Stream.catch(() => Stream.empty),
+      ),
+      client.stream(agentEvents, { threadId }).pipe(
+        Stream.filter(isAgentProgress),
+        Stream.filter(delivery => delivery.event._tag === 'ToolCalled' || delivery.event._tag === 'ToolFinished'),
+        Stream.as(undefined),
+        Stream.catch(() => Stream.empty),
+      ),
+      Stream.tick(hostProcessesEvery).pipe(Stream.drop(1)),
+    ],
+    { concurrency: 'unbounded' },
+  )
+
+export const workWatch = ([threadId, runId, since]: readonly [string, string, string]) => {
   const parsed = Number(since)
   const input: WorkRead = { threadId, runId, since: Number.isFinite(parsed) ? parsed : 0 }
   return Stream.unwrap(
     KernelClient.use(client => {
       const load = readWork(client, input).pipe(Effect.map(({ items, now }) => LiveWorkMessage.WorkLoaded({ items, now })))
-      const refreshed = Stream.tick('2 seconds').pipe(
-        Stream.drop(1),
+      const refreshed = workChanges(client, threadId).pipe(
+        Stream.debounce(Duration.millis(300)),
         Stream.mapEffect(() => load),
       )
       return Effect.succeed(Stream.concat(Stream.fromEffect(load), refreshed))

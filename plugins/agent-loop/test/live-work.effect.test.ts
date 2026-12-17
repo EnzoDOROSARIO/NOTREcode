@@ -6,10 +6,12 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { mountIsland, SceneKernel } from '@notrecode/web-testing/scene'
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { liveWorkItem, turnWorkItem } from '../src/ui-metadata.ts'
-import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace } from '../src/ui/live-work.ts'
+import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace, workWatch } from '../src/ui/live-work.ts'
 
 /** Resolves once `element` holds a node matching `selector` showing `text`: the island's reads answer on their own fiber. */
 const appeared = (element: Element, selector: string, text: string) =>
@@ -235,5 +237,41 @@ describe('the Working row', () => {
       assert.notInclude([...s.subscriptions], Subscription.keyOf('work', ['t1', 'r1', '1000']))
       s.expect(Locator.attr('data-part', 'turn-work')).toBeAbsent()
     }),
+  )
+
+  /**
+   * Owner 2026-12-17: the turn live view read five operations every 2 s while a turn ran (runs.list alone 570 calls a
+   * minute). It now reads once, then again when a run of the thread or a tool call changes, and host processes on a slow tick.
+   */
+  it.effect('reads the running work again when a run changes, not on a timer', () =>
+    Effect.gen(function* () {
+      const kernel = yield* SceneKernel.make({
+        scene: 'live-work-run-changed',
+        fixtures: [
+          {
+            operation: 'runs.watch',
+            reply: {
+              ok: true,
+              output: { cursor: 7, runId: 'run-2', at: 1_000, event: { _tag: 'Lifecycle', state: 'running', reason: null, pendingApproval: null } },
+            },
+          },
+        ],
+      })
+      let runReads = 0
+      const client: typeof kernel.client = {
+        ...kernel.client,
+        invokeById: (operation, input, options) => {
+          if (operation === 'runs.list') runReads += 1
+          return kernel.client.invokeById(operation, input, options)
+        },
+      }
+      yield* Stream.runDrain(workWatch(['t1', 'run-1', '1000'])).pipe(Effect.provideService(KernelClient, KernelClient.of(client)), Effect.forkScoped)
+      // The watch arms its debounce on its own fiber: let it run before the clock moves.
+      yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true })
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual(runReads, 2)
+      yield* TestClock.adjust('10 seconds')
+      assert.strictEqual(runReads, 2)
+    }).pipe(Effect.scoped),
   )
 })
