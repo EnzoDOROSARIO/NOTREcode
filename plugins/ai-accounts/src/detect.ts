@@ -18,9 +18,10 @@ const optionalVariable = (name: string) => Effect.map(Config.option(Config.Strin
  */
 const defaultProfiles = Effect.fn('default profiles')(function* (path: Path.Path) {
   const home = yield* Config.String('HOME')
+  // Claude Code's default is `~/.claude` read with the variable unset: set, even to `~/.claude`, it keys its keychain
+  // item by the directory, so a server started from a Claude Code session inherits that session's profile, not the default.
   const env = {
     HOME: home,
-    CLAUDE_CONFIG_DIR: yield* optionalVariable('CLAUDE_CONFIG_DIR'),
     CODEX_HOME: yield* optionalVariable('CODEX_HOME'),
     COPILOT_HOME: yield* optionalVariable('COPILOT_HOME'),
     VIBE_HOME: yield* optionalVariable('VIBE_HOME'),
@@ -41,9 +42,11 @@ const defaultProfiles = Effect.fn('default profiles')(function* (path: Path.Path
 /**
  * An account on a CLI's default profile runs the CLI without the variable that would move its home: Claude Code keys
  * its macOS keychain entry by `CLAUDE_CONFIG_DIR`, and OpenCode's default lives under the XDG roots, not one directory.
- * Credential variables are still removed (`null`), so an inherited key never bills instead of the login.
+ * Credential variables are still removed (`null`), so an inherited key never bills instead of the login, and so is an
+ * inherited `CLAUDE_CONFIG_DIR`: left in place it would point the CLI at the session that started the server.
  */
-const defaultProfileEnvironment = (environment: ProfileEnvironment): ProfileEnvironment => Record.filter(environment, value => value === null)
+const defaultProfileEnvironment = (environment: ProfileEnvironment): ProfileEnvironment =>
+  Record.map(Record.filter(environment, (value, key) => value === null || key === 'CLAUDE_CONFIG_DIR'), () => null)
 
 const labels = {
   claude: 'Claude Code',

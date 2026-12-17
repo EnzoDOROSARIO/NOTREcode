@@ -45,4 +45,25 @@ describe('accounts.status on the default profile', () => {
       }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))
     }),
   )
+
+  // Owner 2026-12-17: the server was started from a Claude Code session and inherited its CLAUDE_CONFIG_DIR, so the
+  // adopted `~/.claude` login ran with CLAUDE_CONFIG_DIR=~/.claude, read a keychain item keyed by that path, and its card
+  // stayed on "Sign in again" after a successful `claude auth login`.
+  it.effect('an inherited CLAUDE_CONFIG_DIR names neither the default profile nor the variable its CLI gets', () =>
+    Effect.gen(function* () {
+      const { home, fakeCliPath } = yield* fakeHome
+      yield* Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: fakeCli(fakeCliPath, { '.claude': { loggedIn: true }, session: { loggedIn: true } }) },
+        })
+        yield* kernel.invoke(accountsAdd, { kind: 'claude', id: 'claude-default', profileDir: `${home}/.claude` })
+        const status = yield* kernel.invoke(accountsStatus, { account: 'claude-default' })
+        assert.strictEqual(status.state, 'unauthenticated', 'the CLI ran with CLAUDE_CONFIG_DIR unset, on its own keychain item')
+
+        yield* (yield* FileSystem.FileSystem).makeDirectory(`${home}/session`, { recursive: true })
+        yield* kernel.invoke(accountsAdd, { kind: 'claude', id: 'claude-session', profileDir: `${home}/session` })
+        assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'claude-session' })).state, 'authenticated')
+      }).pipe(withEnv({ HOME: home, CLAUDE_CONFIG_DIR: `${home}/session` }), Effect.provide(NodeServices.layer))
+    }),
+  )
 })
