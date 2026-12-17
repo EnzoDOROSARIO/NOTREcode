@@ -41,6 +41,10 @@ export const AgentRuntimesConfig = Schema.Struct({
       'Let Claude Code send nonessential network traffic (auto-update checks, telemetry, error reporting). Off by default: the CLI starts with CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. Set true to restore the CLI’s own traffic. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  claudeCompactWindow: Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000)), Schema.Literal('auto')])).annotate({
+    description:
+      "The window Claude Code auto-compacts against, in tokens (at least 100000), or 'auto' for the CLI's own (400k on Opus, compacting at ~367k). A smaller window compacts sooner, so each call re-reads fewer cached tokens. Default 200000.",
+  }),
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'With claudeSessions: how long a warm Claude Code session waits unused before it stops. Default 10 min.',
   }),

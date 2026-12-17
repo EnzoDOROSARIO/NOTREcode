@@ -811,13 +811,22 @@ interface ClaudeCliPolicyOptions {
   readonly claudeBuiltinSubagents?: boolean
   readonly claudePruneTools?: boolean
   readonly claudeNonessentialTraffic?: boolean
+  readonly claudeCompactWindow?: number | 'auto'
 }
+
+/**
+ * The window Claude Code compacts against when the runtime names none. The CLI's own (`auto`) is 400k on Opus and
+ * compacts at ~367k, so every call of a long thread re-reads 200–370k cached tokens; at 200k it compacts at ~167k, and
+ * the claude-code threads of 2026-12-14..17 would have sent 54% fewer prompt tokens (838M → 387M).
+ */
+const claudeDefaultCompactWindow = 200_000
 
 /**
  * Claude Code's token diet, applied to the runtime's resolved protocol: built-in Agent/Task subagents off by default (their
  * 5-minute cache rewrites a 300–500k-token prompt after an idle gap; delegation goes through notrecode's agent.delegate),
  * the CLI tools that cannot work in a headless turn removed (~1,900 prompt tokens per request), and the CLI's own
- * nonessential network traffic off. Each has an opt-out on the runtime options; any other protocol is returned as is.
+ * nonessential network traffic off, and its auto-compaction window held at 200k. Each has an opt-out on the runtime
+ * options; any other protocol is returned as is.
  */
 export class ClaudeCliPolicy {
   static apply(protocol: ExternalProtocol, options: ClaudeCliPolicyOptions): ExternalProtocol {
@@ -829,9 +838,11 @@ export class ClaudeCliPolicy {
     return {
       ...protocol,
       args: input => [...protocol.args(input), ...(disallowed.length === 0 ? [] : ['--disallowedTools', disallowed.join(',')])],
-      ...(options.claudeNonessentialTraffic === true
-        ? {}
-        : { environment: { ...protocol.environment, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' } }),
+      environment: {
+        ...protocol.environment,
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(options.claudeCompactWindow ?? claudeDefaultCompactWindow),
+        ...(options.claudeNonessentialTraffic === true ? {} : { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' }),
+      },
     }
   }
 }

@@ -35,12 +35,14 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   const idleLimit = config.claudeIdleMs === undefined ? {} : { claudeIdleMs: config.claudeIdleMs }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
   const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
+  const compactWindow = config.claudeCompactWindow === undefined ? {} : { claudeCompactWindow: config.claudeCompactWindow }
   const claudeOptions = {
     ...turnOptions,
     claudeSessions: config.claudeSessions,
     claudeBuiltinSubagents: config.claudeBuiltinSubagents,
     claudePruneTools: config.claudePruneTools,
     claudeNonessentialTraffic: config.claudeNonessentialTraffic,
+    ...compactWindow,
     ...idleLimit,
     ...pinLimit,
     ...warmCap,

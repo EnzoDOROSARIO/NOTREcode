@@ -196,6 +196,11 @@ and small:
 - **Nonessential traffic is off**: the CLI starts with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and
   `DISABLE_AUTOUPDATER=1` (no update checks, telemetry or error reporting). Restore the CLI's own behaviour with
   `notre config set agent-runtimes.claudeNonessentialTraffic true`.
+- **It compacts against a 200k window** (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000`). The CLI's own window is 400k on Opus
+  and compacts at ~367k, so every call of a long thread re-read 200–370k cached tokens; at 200k it compacts at ~167k.
+  Replayed over the claude-code threads of 2026-12-14..17 that is 54 % fewer prompt tokens (838M → 387M) for 30 more
+  compactions. Pick another window with `notre config set agent-runtimes.claudeCompactWindow 300000`, or `auto` for the
+  CLI's own.
 
 The user's own Claude settings stay in effect, so a main session keeps its 1 h prompt-cache retention.
 

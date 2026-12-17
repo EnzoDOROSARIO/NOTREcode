@@ -81,6 +81,9 @@ describe('the agent-runtimes entry', () => {
       },
       'each Claude Code token-diet default has its opt-out',
     )
+    assert.strictEqual(decode({ claudeCompactWindow: 300_000 }).claudeCompactWindow, 300_000)
+    assert.strictEqual(decode({ claudeCompactWindow: 'auto' }).claudeCompactWindow, 'auto')
+    assert.throws(() => decode({ claudeCompactWindow: 50_000 }), undefined, undefined, 'Claude Code ignores a window under 100k')
   })
 
   it('stays off until setup turns it on: a turn through it spends a subscription', () => {

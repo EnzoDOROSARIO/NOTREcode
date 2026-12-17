@@ -631,10 +631,21 @@ describe('Claude Code’s token diet', () => {
     const diet = ClaudeCliPolicy.apply(claudeCodeProtocol, {})
     assert.deepStrictEqual(diet.environment, {
       ...claudeCodeProtocol.environment,
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       DISABLE_AUTOUPDATER: '1',
     })
-    assert.deepStrictEqual(ClaudeCliPolicy.apply(claudeCodeProtocol, { claudeNonessentialTraffic: true }).environment, claudeCodeProtocol.environment)
+    assert.deepStrictEqual(ClaudeCliPolicy.apply(claudeCodeProtocol, { claudeNonessentialTraffic: true }).environment, {
+      ...claudeCodeProtocol.environment,
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000',
+    })
+  })
+
+  it('compacts against a 200k window unless the runtime names its own or the CLI default', () => {
+    const windowOf = (options: Parameters<typeof ClaudeCliPolicy.apply>[1]) => ClaudeCliPolicy.apply(claudeCodeProtocol, options).environment?.['CLAUDE_CODE_AUTO_COMPACT_WINDOW']
+    assert.strictEqual(windowOf({}), '200000')
+    assert.strictEqual(windowOf({ claudeCompactWindow: 300_000 }), '300000')
+    assert.strictEqual(windowOf({ claudeCompactWindow: 'auto' }), 'auto')
   })
 
   it('leaves another CLI protocol untouched', () => {

@@ -56,6 +56,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * Off by default (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1).
    */
   claudeNonessentialTraffic: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Claude Code only: the window the CLI auto-compacts against (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, at least 100k), or
+   * `auto` for the CLI's own (400k on Opus). Default 200k.
+   */
+  claudeCompactWindow: Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000)), Schema.Literal('auto')])),
   /** How long a warm session stays with nobody using it before it stops. Default 10 min. */
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
