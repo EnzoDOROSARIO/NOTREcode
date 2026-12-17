@@ -170,7 +170,9 @@ describe('a running run whose process ended', () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const first = yield* lifetime({ db, plugins: [pause.plugin] })
-          const fiber = yield* Effect.forkChild(first.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['hold'] }, runId: 'run-2' }))
+          const fiber = yield* Effect.forkChild(
+            first.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['hold'] }, runId: 'run-2' }),
+          )
           yield* pause.held
           yield* Fiber.interrupt(fiber)
         }),
