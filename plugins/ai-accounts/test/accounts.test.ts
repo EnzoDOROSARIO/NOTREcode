@@ -233,6 +233,29 @@ describe('accounts.login', () => {
       assert.match(refused.hint, /accounts\.remove codex-ext, then accounts\.adopt or accounts\.add/)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+  // Owner 2026-12-17: `notre accounts login` answered `status: null`, the person ran `claude auth login` by hand, and the
+  // card stayed on "Sign in again": nothing read the status again until its TTL ran out.
+  it.live(
+    'a handed-out sign-in line is watched: the account reads signed in once the CLI says so, without another call',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const where = yield* scratch
+        const signedInFile = `${where.profilesRoot}.signed-in`
+        const { kernel } = yield* accountsKernel({ accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: false, signedInFile } }), probeTimeoutMs: 2_000 } })
+        yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+        const instructions = yield* kernel.invoke(accountsLogin, { account: 'cc-1' })
+        assert.isNull(instructions.status)
+        yield* fs.writeFileString(signedInFile, '')
+        const auth = yield* kernel.invoke(accountsList, {}).pipe(
+          Effect.map(views => views.find(view => view.account.id === 'cc-1')?.auth?.state ?? null),
+          Effect.repeat({ until: state => state === 'authenticated', schedule: Schedule.spaced('250 millis') }),
+          Effect.timeout('12 seconds'),
+        )
+        assert.strictEqual(auth, 'authenticated')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
   it.effect('an interactive login is refused to a transport caller, while the instructions still answer', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()

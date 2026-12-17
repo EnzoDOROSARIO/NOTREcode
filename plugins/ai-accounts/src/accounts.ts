@@ -139,12 +139,17 @@ export interface AccountsDeps {
 /** CLI reads running at once across accounts: each is a process start. */
 const refreshConcurrency = 4
 
+/** How often a handed-out sign-in is checked for its outcome: one status read, a CLI start of about half a second. */
+const signInRecheck = Duration.seconds(5)
+
 /** The account use cases behind the `accounts.*` operations. Each one is called through the kernel by the plugin. */
 export const makeAccounts = (deps: AccountsDeps) => {
   const local = CliRunners.local(deps.spawner)
   const runnerFor = (account: Account): CliRunner => (account.host === localHost ? local : CliRunners.fleet(account.host))
   /** Accounts whose interactive sign-in is running in this process: a cancelled one clears its entry as it unwinds. */
   const pendingLogins = new Set<string>()
+  /** Accounts whose handed-out sign-in line is being watched for its outcome (`awaitSignIn`). */
+  const awaitingSignIn = new Set<string>()
 
   /** Wakes turns parked for sign-in once an account is reported signed in; a missing runs plugin is not a failure. */
   const signalSignedIn = () =>
@@ -927,6 +932,30 @@ export const makeAccounts = (deps: AccountsDeps) => {
       })
     })
 
+  /**
+   * A sign-in line handed out runs elsewhere (a terminal, another machine's shell), so nothing tells this server when it
+   * finished: the CLI's status is read again every few seconds until it says signed in, for as long as a login may take.
+   * The reading it records is what the account's card and routing see.
+   */
+  const awaitSignIn = (account: Account, driver: Driver) =>
+    driver.status === null || awaitingSignIn.has(account.id)
+      ? Effect.void
+      : Effect.sync(() => awaitingSignIn.add(account.id)).pipe(
+          Effect.andThen(
+            status(account.id).pipe(
+              Effect.orElseSucceed(() => null),
+              Effect.delay(signInRecheck),
+              Effect.repeat({ until: reading => reading?.state === 'authenticated' }),
+              Effect.timeout(deps.settings.loginTimeout),
+              Effect.ignore,
+              Effect.ensuring(Effect.sync(() => awaitingSignIn.delete(account.id))),
+              Effect.withSpan('accounts await sign-in', { attributes: { 'account.id': account.id } }),
+              Effect.forkIn(deps.scope),
+            ),
+          ),
+          Effect.asVoid,
+        )
+
   const login = Effect.fn('accounts login')(function* (input: { readonly account: string; readonly mode?: 'instructions' | 'interactive' }) {
     const stored = yield* require(input.account)
     const account = stored.account
@@ -969,7 +998,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
       instructions: `Run this ${where}, finish the sign-in, then check with accounts.status. ${driver.loginNote}`,
       status: null,
     }
-    if (input.mode !== 'interactive') return base
+    if (input.mode !== 'interactive') {
+      yield* awaitSignIn(account, driver)
+      return base
+    }
     if (account.host !== localHost)
       return yield* new InvalidAccount({
         message: 'interactive login runs only on this machine',

@@ -6,10 +6,10 @@
 //
 // argv: --as <kind> --fixture <json> <the driver's own args…>
 // The fixture maps a profile directory's basename to { loggedIn, method, email, orgName, orgId, integration, rolling,
-// weekly, monthly, usageEndpoint, fiveHour, sevenDay, resetsAt, usageMissing, extra, primary, secondary, spawnLog }; `spawnLog`
+// weekly, monthly, usageEndpoint, fiveHour, sevenDay, resetsAt, usageMissing, signedInFile, extra, primary, secondary, spawnLog }; `spawnLog`
 // gets one line per start.
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
 const flag = name => {
@@ -58,9 +58,11 @@ const readLines = onLine => {
 const claude = () => {
   if (rest[0] === 'auth' && rest[1] === 'status') {
     if (hang()) return
+    // `signedInFile`: a sign-in finished by hand outside the test, seen once that file exists.
+    const loggedIn = profile?.loggedIn === true || (profile?.signedInFile !== undefined && existsSync(profile.signedInFile))
     write({
-      loggedIn: profile?.loggedIn === true,
-      authMethod: profile?.loggedIn ? (profile.method ?? 'claude.ai') : 'none',
+      loggedIn,
+      authMethod: loggedIn ? (profile.method ?? 'claude.ai') : 'none',
       configDirectory: profileDir ?? null,
       email: profile?.email ?? null,
       orgName: profile?.orgName ?? null,
