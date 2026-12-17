@@ -9,7 +9,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsTree } from '@notrecode/threads/contracts'
-import { Clock, Deferred, Duration, Effect, Option, Result, Schema } from 'effect'
+import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schema, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { QuestionNotices } from './notification.ts'
 import { askToolView, askUserQuestionTimelineCard, askUserQuestionView, questionsCard, questionsPanel, questionTimelineCard } from './ui-metadata.ts'
@@ -22,8 +22,12 @@ import {
   QuestionNotFound,
   QuestionRefused,
   questionsAnswer,
+  questionsAnswerSubagent,
   questionsAsk,
   questionsBatch,
+  questionsEscalate,
+  questionsPending,
+  questionsWatch,
   questionsBoard,
   questionsGet,
   questionsLink,
@@ -35,6 +39,7 @@ import {
   QuestionsOptions,
   QuestionStorageFailure,
   linkValueProblem,
+  recommendedLabels,
   type WorkLink,
 } from './question-contracts.ts'
 import { questionBoardOf, questionRowOf } from './question-board.ts'
@@ -133,7 +138,6 @@ const decodeAskedInput = Schema.decodeUnknownOption(AskedInput)
 const askedTexts = (input: AskedInput): ReadonlyArray<{ readonly question: string }> =>
   'questions' in input ? input.questions : [{ question: input.question }]
 const askedBatchId = (input: AskedInput): string | undefined => ('questions' in input ? (input.questionIds?.[0] ?? input.questionId) : input.questionId)
-const BatchRows = Schema.Array(Schema.Struct({ total: Schema.Number }))
 /** `threads.access` answers the caller's rights on a thread; answering a question needs the `read` one. */
 const ThreadRead = Schema.decodeUnknownOption(Schema.Struct({ rights: Schema.Array(Schema.String) }))
 /** A kernel call by id answers its errors as `unknown`: the tag is parsed once, never cast to a domain type. */
@@ -246,6 +250,27 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool',
+      operation: questionsAnswerSubagent.id,
+      cli: { positional: ['id'] },
+      render: { _tag: 'Text', lines: ['{status}: {question|firstLine|head:80}[[ → {answer.selected|join:, }]][[ “{answer.custom}”]]'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsEscalate.id,
+      cli: { positional: ['id'], flags: { reason: 'reason' } },
+      render: { _tag: 'Text', lines: [{ each: '', lines: ['passed up: {question|firstLine|head:80}'], empty: 'nothing was passed up.' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsPending.id,
+      cli: { flags: { threadId: 'thread' } },
+      render: {
+        _tag: 'Text',
+        lines: [{ each: '', lines: ['{id|head:8}\t{question|firstLine|head:80}'], empty: 'nothing waits on you in this thread.' }],
+      },
+    },
+    {
+      _tag: 'Tool',
       operation: questionsBatch.id,
       cli: { flags: { threadId: 'thread', callId: 'call' } },
       render: {
@@ -272,6 +297,19 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const sql = yield* SqlClient.SqlClient
   yield* migrate({ plugin: 'agent-loop-questions', migrations })
   const defaultTimeout = settings.defaultTimeoutSeconds ?? 1_800
+  const parentWindow = settings.parentWindowSeconds ?? 300
+  const changes = yield* PubSub.unbounded<{ readonly questionId: string; readonly threads: ReadonlyArray<string> }>()
+  /** Tells `questions.watch` which threads show these questions now: the asking one, where it is relayed, who holds it. */
+  const announce = (questions: ReadonlyArray<Question>) =>
+    Effect.forEach(
+      questions,
+      question =>
+        PubSub.publish(changes, {
+          questionId: question.id,
+          threads: [question.threadId, question.relayThreadId, question.heldBy?.threadId].flatMap(thread => (thread == null ? [] : [thread])),
+        }),
+      { discard: true },
+    )
   const poll = Duration.millis(settings.pollMillis ?? 1_000)
   const pending = waiters.get(sql) ?? new Map<string, Deferred.Deferred<void>>()
   waiters.set(sql, pending)
@@ -324,12 +362,6 @@ export const questionContributions = Effect.fn('question contributions')(functio
           sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE batch_id = ${question.batch.id}
               ORDER BY batch_index ASC, rowid ASC`,
         ).pipe(Effect.map(found => (found.length === 0 ? [question] : found)))
-  const openInBatch = (batchId: string) =>
-    sql<{ readonly total: number }>`SELECT COUNT(*) AS total FROM inbox_questions WHERE batch_id = ${batchId} AND status = 'open'`.pipe(
-      Effect.flatMap(found => Schema.decodeUnknownEffect(BatchRows)(found)),
-      Effect.map(found => found[0]?.total ?? 0),
-      Effect.mapError(storageFailure),
-    )
   const insert = (question: Question, key: string) =>
     Effect.flatMap(
       encodeQuestion(question),
@@ -342,25 +374,20 @@ export const questionContributions = Effect.fn('question contributions')(functio
    * there first. Whoever settles it closes its inbox row, so a Skip, a withdrawal or an answer whose asking call already
    * stopped leaves no open notice behind.
    */
-  const settle = (question: Question, from: 'open' | 'expired' = 'open', fromMessageId?: string) =>
+  const settle = (question: Question, from: 'open' | 'expired' | 'held' = 'open', fromMessageId?: string) =>
     Effect.flatMap(
       encodeQuestion(question),
+      // `held`: still open and still with the parent agent, so a parent's answer never overtakes a pass-up to the person.
       json =>
         sql<{ readonly id: string }>`UPDATE inbox_questions SET status = ${question.status}, question = ${json},
               answered_from_message_id = ${fromMessageId ?? null}
-            WHERE id = ${question.id} AND status = ${from} RETURNING id`,
+            WHERE id = ${question.id} AND status = ${from === 'held' ? 'open' : from}
+              AND (${from === 'held' ? 1 : 0} = 0 OR json_extract(question, '$.heldBy') IS NOT NULL) RETURNING id`,
     ).pipe(
       Effect.map(updated => updated.length > 0),
       Effect.mapError(storageFailure),
-      // The inbox row closes once the whole batch settled: a batch of three stays open until its last question is answered.
-      Effect.tap(settled =>
-        settled
-          ? openInBatch(batchIdOf(question)).pipe(
-              Effect.flatMap(open => (open === 0 ? closeNotice(question) : Effect.void)),
-              Effect.catchCause(() => Effect.void),
-            )
-          : Effect.void,
-      ),
+      // The thread's one notice follows what still waits: a batch of three stays listed until its last question is answered.
+      Effect.tap(settled => (settled ? Effect.andThen(announce([question]), refreshNotice(question).pipe(Effect.catchCause(() => Effect.void))) : Effect.void)),
     )
   /** Rewrites the record in place whatever its status (an appended link): false when the row is gone. */
   const save = (question: Question) =>
@@ -370,6 +397,18 @@ export const questionContributions = Effect.fn('question contributions')(functio
     ).pipe(
       Effect.map(updated => updated.length > 0),
       Effect.mapError(storageFailure),
+    )
+  /** Hands a question the parent agent held to the person: false when it settled or was passed up meanwhile. */
+  const release = (question: Question) =>
+    Effect.flatMap(
+      encodeQuestion(question),
+      json =>
+        sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${json}
+            WHERE id = ${question.id} AND status = 'open' AND json_extract(question, '$.heldBy') IS NOT NULL RETURNING id`,
+    ).pipe(
+      Effect.map(updated => updated.length > 0),
+      Effect.mapError(storageFailure),
+      Effect.tap(released => (released ? announce([question]) : Effect.void)),
     )
   /** Rewrites an open question in place without changing its status (a proposal): false when it settled meanwhile. */
   const saveOpen = (question: Question) =>
@@ -381,6 +420,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     ).pipe(
       Effect.map(updated => updated.length > 0),
       Effect.mapError(storageFailure),
+      Effect.tap(saved => (saved ? announce([question]) : Effect.void)),
     )
   /** Every question anchored to one `threadId` + `callId`, in the order they were anchored at ask time. */
   const anchorsOfCall = (threadId: string, callId: string) =>
@@ -448,6 +488,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     status: question.status,
     selected: question.answer?.selected ?? [],
     custom: question.answer?.custom ?? null,
+    ...(question.answer?.via === undefined ? {} : { via: question.answer.via }),
   })
 
   const outcomeOf = (questions: ReadonlyArray<Question>): AskOutcome => {
@@ -458,8 +499,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
     if (questions.length === 1) {
       const selected = head.selected
       const custom = head.custom
+      const chosen = `${selected.length === 0 ? '' : `: ${selected.join(', ')}`}${custom === null ? '' : ` (“${custom}”)`}`
+      const answeredNotes = {
+        person: `The user answered${chosen}.`,
+        parent: `Your parent agent answered${chosen}.`,
+        recommended: `No answer before the timeout, so your recommended choice was applied${chosen}.`,
+      }
       const notes = {
-        answered: `The user answered${selected.length === 0 ? '' : `: ${selected.join(', ')}`}${custom === null ? '' : ` (“${custom}”)`}.`,
+        answered: answeredNotes[head.via ?? 'person'],
         skipped: 'The user skipped the question: continue without it and do not ask it again.',
         withdrawn: 'The question was withdrawn: its answer is no longer needed, so continue without it.',
         expired: 'No answer before the question expired: continue with what the answer does not block, and say what still needs the user’s decision.',
@@ -480,7 +527,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const line = answer.question.split('\n')[0] ?? ''
       if (answer.status === 'answered') {
         const chosen = [...answer.selected, ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ')
-        return `${line} → ${chosen}`
+        const by = { parent: ' (your parent agent answered)', recommended: ' (recommended, applied on timeout)' }
+        return `${line} → ${chosen}${answer.via === undefined ? '' : by[answer.via]}`
       }
       if (answer.status === 'skipped') return `${line} → skipped`
       if (answer.status === 'withdrawn') return `${line} → withdrawn`
@@ -488,14 +536,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return `${line} → still waiting`
     }
     const answered = questions.filter(question => question.status === 'answered').length
+    const settledNotes = {
+      skipped: 'The user skipped the questions: continue without them and do not ask again.',
+      expired: 'No answer before the questions expired: continue with what the answer does not block, and say what still needs the user’s decision.',
+      withdrawn: 'The questions were withdrawn: their answers are no longer needed, so continue without them.',
+    } satisfies Partial<Record<Question['status'], string>>
     const note =
-      status === 'skipped'
-        ? 'The user skipped the questions: continue without them and do not ask again.'
-        : status === 'expired'
-          ? 'No answer before the questions expired: continue with what the answer does not block, and say what still needs the user’s decision.'
-          : status === 'withdrawn'
-            ? 'The questions were withdrawn: their answers are no longer needed, so continue without them.'
-            : `The user answered ${answered} of ${questions.length} questions: ${answers.map(said).join('; ')}. Continue with what was answered and do not ask the skipped ones again.`
+      status === 'skipped' || status === 'expired' || status === 'withdrawn'
+        ? settledNotes[status]
+        : `The user answered ${answered} of ${questions.length} questions: ${answers.map(said).join('; ')}. Continue with what was answered and do not ask the skipped ones again.`
     return { questionId: head.questionId, status, selected: head.selected, custom: head.custom, answers, note }
   }
 
@@ -509,10 +558,20 @@ export const questionContributions = Effect.fn('question contributions')(functio
         if (open.length === 0) break
         const now = yield* Clock.currentTimeMillis
         let nextExpiry = Number.POSITIVE_INFINITY
+        const unanswered: Array<Question> = []
+        yield* Effect.forEach(
+          open.filter(question => now >= question.expiresAt),
+          question => expire(question, now),
+          { discard: true },
+        )
         for (const question of open) {
-          if (now >= question.expiresAt) yield* settle({ ...question, status: 'expired' })
-          else nextExpiry = Math.min(nextExpiry, question.expiresAt)
+          if (now >= question.expiresAt) continue
+          nextExpiry = Math.min(nextExpiry, question.expiresAt)
+          if (question.heldBy === undefined) continue
+          if (now >= question.heldBy.until) unanswered.push(question)
+          else nextExpiry = Math.min(nextExpiry, question.heldBy.until)
         }
+        if (unanswered.length > 0) yield* passUp(unanswered, { by: 'agent-loop', reason: 'the parent agent did not answer in time' })
         const wake = yield* Deferred.make<void>()
         for (const id of ids) pending.set(id, wake)
         current = yield* Effect.forEach(current, question => Effect.map(byId(question.id), found => Option.getOrElse(found, () => question)))
@@ -520,6 +579,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         const waitFor = Number.isFinite(nextExpiry) ? Duration.min(poll, Duration.millis(Math.max(0, nextExpiry - now))) : poll
         yield* Effect.raceFirst(Deferred.await(wake), Effect.sleep(waitFor))
       }
+
       return outcomeOf(current)
     }).pipe(
       Effect.ensuring(
@@ -533,23 +593,29 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const callIdOf = (part: MessagePart) => (part._tag === 'ToolCall' || part._tag === 'ToolResult' ? part.callId : undefined)
 
   /**
-   * The top thread of a thread's delegation chain: walk `threads.tree` parent edges while they are `delegation` links.
-   * Null for a top-level thread, for a chain that never leaves `threadId`, and when the threads plugin is not loaded.
+   * A thread's place in its delegation chain, from one `threads.tree` read: the thread that delegated it (`parent`), the
+   * top of the chain (`root`, walking `delegation` parent edges) and its own title. Both null for a top-level thread and
+   * when the threads plugin is not loaded.
    */
-  const delegationRoot = (threadId: string) =>
+  const delegationChain = (threadId: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const tree = yield* kernel.invoke(threadsTree, { threadId }).pipe(Effect.orElseSucceed(() => null))
 
-      if (tree === null) return null
-      const parents = new Map(tree.nodes.map(node => [node.thread.id, node.parent]))
+      if (tree === null) return { parent: null, root: null, title: null }
+      const nodes = new Map(tree.nodes.map(node => [node.thread.id, node]))
+      const parentOf = (id: string) => {
+        const edge = nodes.get(id)?.parent
+        return edge === undefined || edge === null || edge.kind !== 'delegation' ? null : edge.threadId
+      }
       let current = threadId
       for (let hop = 0; hop < 64; hop++) {
-        const parent = parents.get(current)
-        if (parent === undefined || parent === null || parent.kind !== 'delegation') break
-        current = parent.threadId
+        const next = parentOf(current)
+        if (next === null) break
+        current = next
       }
-      return current === threadId ? null : current
+      const title = nodes.get(threadId)?.thread.title.trim() ?? ''
+      return { parent: parentOf(threadId), root: current === threadId ? null : current, title: title === '' ? null : title }
     })
 
   /** Posts a relayed part in the parent thread once: a resumed turn re-runs the ask and must not duplicate the row. */
@@ -578,43 +644,101 @@ export const questionContributions = Effect.fn('question contributions')(functio
       ),
     )
 
-  const closeRelay = (questions: ReadonlyArray<Question>, outcome: AskOutcome) => {
-    const first = questions[0]
-    return first === undefined || first.relayThreadId === undefined
-      ? Effect.void
-      : postRelay(questions, { _tag: 'ToolResult', callId: relayCallId(first.id), output: { ...outcome }, isError: false }, `${relayCallId(first.id)}:result`)
-  }
-
-  const notify = (questions: ReadonlyArray<Question>) =>
+  const closeRelay = (questions: ReadonlyArray<Question>, outcome: AskOutcome) =>
     Effect.gen(function* () {
       const first = questions[0]
+      const thread = first?.relayThreadId
+      if (first === undefined || thread === undefined) return
+      const callId = relayCallId(batchIdOf(first))
+      // A question the parent agent settled while it held it never reached the top thread: no relayed call to close.
+      const stored = yield* Effect.forEach(questions, question => Effect.map(byId(question.id), found => Option.getOrElse(found, () => question)))
+      const neverHeld = stored.every(question => question.heldBy === undefined && question.escalation === undefined)
+      if (!neverHeld && (yield* anchorsOfCall(thread, callId)).length === 0) return
+      yield* postRelay(questions, { _tag: 'ToolResult', callId, output: { ...outcome }, isError: false }, `${callId}:result`)
+    }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${questions[0]?.id ?? '?'}: its relayed call did not close`, cause)))
+
+  /** The thread a question's notice and form gather in: where it is relayed, else where it was asked; null outside a thread. */
+  const gatheredIn = (question: Question) => question.relayThreadId ?? question.threadId
+
+  /** Every question waiting on `recipient` in one thread's form, oldest ask first: the thread's own and those relayed to it. */
+  const awaitingPerson = (thread: string, recipient: string) =>
+    rows(
+      sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'open' AND recipient = ${recipient}
+          AND (relay_thread_id = ${thread} OR (thread_id = ${thread} AND relay_thread_id IS NULL))
+          ORDER BY created_at ASC, rowid ASC`,
+    ).pipe(Effect.map(found => found.filter(question => question.heldBy === undefined)))
+
+  /**
+   * The last time each thread's row was written here: a reopen must come after its close and a close at or after its
+   * last write, even within one millisecond, or the inbox drops it as stale.
+   */
+  const noticeClock = new Map<string, number>()
+  const stampNotice = (key: string, after: boolean) =>
+    Effect.map(Clock.currentTimeMillis, now => {
+      const last = noticeClock.get(key) ?? 0
+      const at = Math.max(now, after ? last + 1 : last)
+      noticeClock.set(key, at)
+      return at
+    })
+
+  /** One inbox row for everything a thread waits on, in ask order: a later ask joins the row instead of stacking another. */
+  const publishNotice = (waiting: ReadonlyArray<Question>, row: { readonly key: string; readonly at: number } | null) =>
+    Effect.gen(function* () {
+      const first = waiting[0]
       if (first === undefined) return
       const kernel = yield* Kernel
-      const thread = first.relayThreadId ?? first.threadId
-      const single = questions.length === 1
-      const lines = questions.flatMap(question => [
+      const thread = gatheredIn(first)
+      const single = waiting.length === 1
+      const lines = waiting.flatMap(question => [
         ...(single || question.header === undefined ? [] : [`${question.header}:`]),
         question.question,
-        ...question.options.map(option => `- ${option.label}${option.description === undefined ? '' : `: ${option.description}`}`),
+        ...question.options.map(
+          option =>
+            `- ${option.label}${option.recommended === true ? ' (recommended)' : ''}${option.description === undefined ? '' : `: ${option.description}`}`,
+        ),
+        ...(question.relayThreadId === undefined ? [] : [`Asked by a subagent in thread ${question.threadId}.`]),
       ])
       yield* QuestionNotices.publish({
         participant: first.recipient,
         questionId: batchIdOf(first),
-        // A batch is answered as one form in the timeline card: one-press inbox chips would only answer its first row.
+        ...(row === null ? {} : { key: row.key, at: row.at }),
+        // Several questions are answered as one form in the timeline card: one-press inbox chips would only answer the first.
         choices: single ? first.options.map(option => option.label) : [],
         // The question is the row's title (Linear's and GitHub's inbox lead with the thing itself, not its type).
         title: first.question.split('\n')[0] ?? '',
         body: [
           ...lines,
-          ...(first.relayThreadId === undefined ? [] : [`Asked by a subagent in thread ${first.threadId}.`]),
           // Backticked: a surface that draws the row's own answers drops the terminal's line (`inbox/src/ui/notifications.ts`).
           single
             ? `Answer in the thread, or: \`notre questions answer ${first.id} --selected '["…"]'\``
-            : `Answer the questions in the thread, or list them: \`notre questions list${first.threadId === null ? '' : ` --thread ${first.threadId}`}\``,
+            : `Answer the questions in the thread, or list them: \`notre questions list${thread === null ? '' : ` --thread ${thread}`}\``,
         ].join('\n'),
         thread,
       }).pipe(Effect.provideService(Kernel, kernel))
-    }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${questions[0]?.id ?? '?'}: no inbox row (the inbox plugin is not loaded)`, cause)))
+    }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${waiting[0]?.id ?? '?'}: no inbox row (the inbox plugin is not loaded)`, cause)))
+
+  /**
+   * Brings the thread's one inbox row up to date after `sample` was asked, answered or passed up: it lists what still
+   * waits on the person there, in ask order, and closes once nothing does. A question asked outside a thread keeps a row
+   * of its own ask.
+   */
+  const refreshNotice = (sample: Question) =>
+    Effect.gen(function* () {
+      const thread = gatheredIn(sample)
+      if (thread === null) {
+        const waiting = (yield* siblingsOf(sample)).filter(question => question.status === 'open' && question.heldBy === undefined)
+        if (waiting.length === 0) yield* closeNotice(sample)
+        else yield* publishNotice(waiting, null)
+        return
+      }
+      const waiting = yield* awaitingPerson(thread, sample.recipient)
+      // A row written before rows were kept per thread is keyed by its ask: it closes with that ask.
+      if (!waiting.some(question => batchIdOf(question) === batchIdOf(sample))) yield* closeNotice(sample)
+      const key = `thread:${thread}`
+      const at = yield* stampNotice(key, waiting.length > 0)
+      if (waiting.length > 0) return yield* publishNotice(waiting, { key, at })
+      yield* QuestionNotices.resolve({ participant: sample.recipient, questionId: batchIdOf(sample), key, at, thread })
+    })
 
   /** The question settled: its inbox row closes, wherever it was answered. */
   const closeNotice = (question: Question) =>
@@ -651,6 +775,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           yield* Effect.forEach(questions, question => saveAnchor(question.id, threadId, part.callId, message.id), { discard: true })
           return true
         }
+
       return false
     }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${questions[0]?.id ?? '?'}: its tool call was not anchored`, cause).pipe(Effect.as(false))))
 
@@ -659,7 +784,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
 
   const relayPart = (questions: ReadonlyArray<Question>, threadId: string | null): MessagePart => {
     const first = questions[0]!
-    if (questions.length === 1)
+    if (questions.length === 1 && first.batch === undefined)
       return {
         _tag: 'ToolCall',
         callId: relayCallId(first.id),
@@ -676,7 +801,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       }
     return {
       _tag: 'ToolCall',
-      callId: relayCallId(first.id),
+      callId: relayCallId(batchIdOf(first)),
       tool: questionsAsk.id,
       input: {
         questions: questions.map(question => ({
@@ -717,6 +842,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       }
       const sent = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'ToolCall', callId, tool: questionsAsk.id, input }] })
       yield* Effect.forEach(questions, question => saveAnchor(question.id, threadId, callId, sent.id), { discard: true })
+
       return true
     }).pipe(
       Effect.catchCause(cause =>
@@ -736,6 +862,76 @@ export const questionContributions = Effect.fn('question contributions')(functio
       })
     }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${questions[0]?.id ?? '?'}: its timeline row did not close`, cause)))
 
+  /** The person is asked now: the question is relayed to the top thread (a subagent's) and the thread's notice lists it. */
+  const reachPerson = (questions: ReadonlyArray<Question>) =>
+    Effect.gen(function* () {
+      const first = questions[0]
+      if (first === undefined) return
+      if (first.relayThreadId !== undefined) yield* postRelay(questions, relayPart(questions, first.threadId), relayCallId(batchIdOf(first)))
+      yield* refreshNotice(first).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${first.id}: its notice was not refreshed`, cause)))
+    })
+
+  /**
+   * Wakes the agent that delegated the asking thread with the questions, in its own thread: it answers them from its
+   * context (`questions.answerSubagent`) or passes them up (`questions.escalate`). False when no turn could start there.
+   */
+  const tellParent = (questions: ReadonlyArray<Question>) =>
+    Effect.gen(function* () {
+      const first = questions[0]
+      const held = first?.heldBy
+      if (first === undefined || held === undefined) return false
+      const kernel = yield* Kernel
+      const from = first.threadTitle === undefined ? `thread ${first.threadId ?? '?'}` : `“${first.threadTitle}” (thread ${first.threadId ?? '?'})`
+      const text = [
+        `[subagent question] Your subagent in ${from} asks:`,
+        ...questions.flatMap(question => [
+          `- ${question.id}: ${question.question}`,
+          ...question.options.map(
+            option =>
+              `    - ${option.label}${option.recommended === true ? ' (recommended)' : ''}${option.description === undefined ? '' : `: ${option.description}`}`,
+          ),
+        ]),
+        `Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them to the user with questions.escalate (id, reason). Without either, they go to the user in ${parentWindow} s.`,
+      ].join('\n')
+      yield* kernel.invoke(agentRun, { threadId: held.threadId, message: { parts: [{ _tag: 'Text', text }] } })
+
+      return true
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.logWarning(`question ${questions[0]?.id ?? '?'}: the parent agent was not woken, so the person is asked`, cause).pipe(Effect.as(false)),
+      ),
+    )
+
+  /**
+   * The parent agent could not or would not answer (`by`, with its `reason`), or its window passed: the questions it held
+   * go to the person, gathered into the top thread's form with where they came from.
+   */
+  const passUp = (questions: ReadonlyArray<Question>, escalation: { readonly by: string; readonly reason: string | null }) =>
+    Effect.gen(function* () {
+      const at = yield* Clock.currentTimeMillis
+      const raised: Array<Question> = []
+      for (const question of questions) {
+        if (question.status !== 'open' || question.heldBy === undefined) continue
+        const next: Question = { ...Struct.omit(question, ['heldBy']), escalation: { by: escalation.by, at, reason: escalation.reason } }
+        if (yield* release(next)) raised.push(next)
+      }
+      yield* reachPerson(raised)
+
+      return raised
+    })
+
+  /** A question nobody answered in time: its recommended choice is the answer when it has one, else it expires. */
+  const expire = (question: Question, at: number) => {
+    const recommended = recommendedLabels(question)
+    return recommended.length === 0
+      ? settle({ ...question, status: 'expired' })
+      : settle({
+          ...question,
+          status: 'answered',
+          answer: { selected: recommended, custom: null, by: 'agent-loop', at, via: 'recommended' },
+        })
+  }
+
   const ask = (input: typeof questionsAsk.input.Type) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
@@ -748,15 +944,24 @@ export const questionContributions = Effect.fn('question contributions')(functio
         yield* closeRelay(known, outcome)
         return outcome
       }
-      const relay = settings.relayToParent === false || threadId === null ? null : yield* delegationRoot(threadId)
+      const chain = settings.relayToParent === false || threadId === null ? null : yield* delegationChain(threadId)
+      const relay = chain?.root ?? null
+      const parent = chain?.parent ?? null
+      const title = chain?.title ?? null
       const now = yield* Clock.currentTimeMillis
       const batchId = WallClock.randomId()
+      // A subagent asks the agent that delegated its thread first: the person is asked only when that agent cannot answer.
+      const timeout = (input.timeoutSeconds ?? defaultTimeout) * 1_000
+      // Half the timeout at most, so the person still sees the question before a timeout answers it.
+      const heldBy = parent === null ? undefined : { threadId: parent, until: now + Math.min(parentWindow * 1_000, Math.floor(timeout / 2)) }
       const questions: ReadonlyArray<Question> = input.questions.map((asked, index) => ({
         id: index === 0 ? batchId : WallClock.randomId(),
         askedBy: invocation.participant.id,
         recipient: humanBehind(invocation.participant),
         threadId,
         ...(relay === null ? {} : { relayThreadId: relay }),
+        ...(relay === null || title === null ? {} : { threadTitle: title }),
+        ...(heldBy === undefined ? {} : { heldBy }),
         question: asked.question,
         ...(asked.header === undefined ? {} : { header: asked.header }),
         options: asked.options ?? [],
@@ -768,17 +973,18 @@ export const questionContributions = Effect.fn('question contributions')(functio
         answer: null,
         links: [],
         createdAt: now,
-        expiresAt: now + (input.timeoutSeconds ?? defaultTimeout) * 1_000,
+        expiresAt: now + timeout,
       }))
       yield* transaction(Effect.forEach(questions, question => insert(question, key), { discard: true })).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(storageFailure),
       )
+      yield* announce(questions)
       for (const question of questions) yield* (yield* QuestionStored)(question)
       const anchored = yield* anchorAsk(questions, input.questions)
-      if (relay !== null) yield* postRelay(questions, relayPart(questions, threadId), relayCallId(batchId))
+      if (heldBy === undefined) yield* reachPerson(questions)
+      else if (!(yield* tellParent(questions))) yield* passUp(questions, { by: 'agent-loop', reason: 'the parent agent could not be reached' })
       const postedRow = relay === null && !anchored && threadId !== null ? yield* postAskRow(questions, threadId) : false
-      yield* notify(questions)
       const outcome = yield* wait(questions).pipe(
         Effect.onInterrupt(() =>
           postedRow
@@ -866,13 +1072,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
    * member's question by id alone. A question asked in no thread names no thread to read, and an installation without
    * the members plugin has no membership to decide on.
    */
-  const readable = (question: Question) =>
+  const readable = (question: Question) => (question.threadId === null ? Effect.void : readableThread(question.threadId, `question ${question.id}`))
+
+  const readableThread = (thread: string, what: string) =>
     Effect.gen(function* () {
-      if (question.threadId === null) return
       const kernel = yield* Kernel
       const loaded = yield* kernel.operations
       if (!loaded.some(operation => operation.id === 'threads.access')) return
-      const outcome = yield* Effect.result(kernel.invokeEncoded('threads.access', { thread: question.threadId }))
+      const outcome = yield* Effect.result(kernel.invokeEncoded('threads.access', { thread }))
       const denied = Result.isFailure(outcome)
         ? Option.match(WireFailure(outcome.failure), {
             onNone: () => 'its access could not be read',
@@ -884,7 +1091,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           })
       if (denied === undefined) return
       return yield* new QuestionRefused({
-        message: `only a person who can read thread ${question.threadId} answers question ${question.id}: ${denied}`,
+        message: `only a person who can read thread ${thread} reads or answers ${what}: ${denied}`,
         hint: 'Answer it in the thread, or `notre questions answer` on the installation.',
       })
     })
@@ -957,6 +1164,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       }
       const settledRows = (yield* siblingsOf(withdrawn)).filter(row => row.id === withdrawn.id || row.status !== 'open')
       yield* closeRelay(settledRows, outcomeOf(settledRows.map(row => (row.id === withdrawn.id ? withdrawn : row))))
+
       return withdrawn
     })
 
@@ -981,6 +1189,21 @@ export const questionContributions = Effect.fn('question contributions')(functio
                 (question.batch === undefined || each.batch?.id !== question.batch.id),
             ),
         )
+
+  /** Refuses an answer the question cannot take: a label it does not offer, two for one choice, or words it does not accept. */
+  const checkChoice = (question: Question, selected: ReadonlyArray<string>, custom: string | null) =>
+    Effect.gen(function* () {
+      const unknown = selected.filter(label => !question.options.some(option => option.label === label))
+      if (unknown.length > 0)
+        return yield* new QuestionRefused({
+          message: `not an option: ${unknown.join(', ')}`,
+          hint: `Choose among: ${question.options.map(option => option.label).join(', ') || '(no options: answer with custom)'}.`,
+        })
+      if (!question.multiSelect && selected.length > 1)
+        return yield* new QuestionRefused({ message: 'this question takes one choice', hint: 'Pass a single label in selected.' })
+      if (custom !== null && !question.allowCustom)
+        return yield* new QuestionRefused({ message: 'this question takes one of its options only', hint: 'Pass selected instead of custom.' })
+    })
 
   const answer = (input: typeof questionsAnswer.input.Type) =>
     Effect.gen(function* () {
@@ -1028,22 +1251,13 @@ export const questionContributions = Effect.fn('question contributions')(functio
       }
       // Confirming a proposed reply answers with what the agent read in it, unless the person changed the choice.
       const selected = input.selected ?? (proposal === undefined || input.custom !== undefined ? [] : proposal.selected)
-      const unknown = selected.filter(label => !question.options.some(option => option.label === label))
-      if (unknown.length > 0)
-        return yield* new QuestionRefused({
-          message: `not an option: ${unknown.join(', ')}`,
-          hint: `Choose among: ${question.options.map(option => option.label).join(', ') || '(no options: answer with custom)'}.`,
-        })
-      if (!question.multiSelect && selected.length > 1)
-        return yield* new QuestionRefused({ message: 'this question takes one choice', hint: 'Pass a single label in selected.' })
       const custom =
         input.custom === undefined || input.custom === ''
           ? input.selected === undefined && input.custom === undefined && proposal !== undefined
             ? proposal.custom
             : null
           : input.custom
-      if (custom !== null && !question.allowCustom)
-        return yield* new QuestionRefused({ message: 'this question takes one of its options only', hint: 'Pass selected instead of custom.' })
+      yield* checkChoice(question, selected, custom)
       const recorded = {
         selected,
         custom,
@@ -1069,6 +1283,73 @@ export const questionContributions = Effect.fn('question contributions')(functio
       yield* Effect.forEach(yield* askedBefore(answered), older => withdrawOpen(older, 'asked again'), { discard: true })
 
       return answered
+    })
+
+  /** The question a subagent asked, as the agent it waits on reads it: refused unless the caller is that agent. */
+  const heldForCaller = (raw: string) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const found = yield* byId(yield* resolveId(raw))
+      if (Option.isNone(found)) return yield* notFound(raw)
+      const question = found.value
+      if (question.status !== 'open')
+        return yield* new QuestionRefused({ message: `question ${question.id} is already ${question.status}`, hint: 'Nothing to answer or pass up.' })
+      const held = question.heldBy
+      if (held === undefined)
+        return yield* new QuestionRefused({
+          message: `question ${question.id} already waits on the person`,
+          hint: 'Only the person answers it now; continue with what it does not block.',
+        })
+      if (invocation.participant.kind !== 'agent' || invocation.scope.thread !== held.threadId || humanBehind(invocation.participant) !== question.recipient)
+        return yield* new QuestionRefused({
+          message: `question ${question.id} waits on the agent of thread ${held.threadId}, acting for ${question.recipient}, that delegated the asking thread`,
+          hint: 'Answer or pass it up from that thread’s turn.',
+        })
+
+      return { question, by: invocation.participant.id }
+    })
+
+  /** The parent agent answers its subagent's question from its own context: the person is never asked. */
+  const answerSubagent = (input: typeof questionsAnswerSubagent.input.Type) =>
+    Effect.gen(function* () {
+      const held = yield* heldForCaller(input.id)
+      const question = held.question
+      const selected = input.selected ?? []
+      const custom = input.custom === undefined || input.custom === '' ? null : input.custom
+      if (selected.length === 0 && custom === null)
+        return yield* new QuestionRefused({
+          message: 'an empty answer is a skip, and only the person skips a question',
+          hint: 'Pass selected or custom, or pass it up with questions.escalate.',
+        })
+      yield* checkChoice(question, selected, custom)
+      const answered: Question = {
+        ...question,
+        status: 'answered',
+        answer: { selected, custom, by: held.by, at: yield* Clock.currentTimeMillis, via: 'parent' },
+      }
+      if (!(yield* settle(answered, 'held')))
+        return yield* new QuestionRefused({
+          message: `question ${question.id} was answered or passed up to the person meanwhile`,
+          hint: 'Read it with `notre questions get`.',
+        })
+      const waiter = pending.get(question.id)
+      if (waiter !== undefined) yield* Deferred.succeed(waiter, undefined)
+
+      return answered
+    })
+
+  /** The parent agent passes its subagent's question up to the person, with every question of the same ask it still holds. */
+  const escalate = (input: typeof questionsEscalate.input.Type) =>
+    Effect.gen(function* () {
+      const held = yield* heldForCaller(input.id)
+      const asked = (yield* siblingsOf(held.question)).filter(question => question.status === 'open' && question.heldBy !== undefined)
+      const raised = yield* passUp(asked, { by: held.by, reason: input.reason === undefined || input.reason === '' ? null : input.reason })
+      for (const question of raised) {
+        const waiter = pending.get(question.id)
+        if (waiter !== undefined) yield* Deferred.succeed(waiter, undefined)
+      }
+
+      return raised
     })
 
   /**
@@ -1297,6 +1578,30 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return yield* notFound(`for call ${input.callId}`)
     })
 
+  /** One thread's question writes, for a reader of that thread: another thread's ids and writes never leave the server. */
+  const watch = (input: typeof questionsWatch.input.Type) =>
+    Stream.unwrap(
+      readableThread(input.threadId, `the questions of thread ${input.threadId}`).pipe(
+        Effect.as(Stream.fromPubSub(changes).pipe(Stream.filter(change => change.threads.includes(input.threadId)))),
+      ),
+    )
+
+  /** The thread's one form: what waits on the person there, oldest ask first, its own and what its subagents passed up. */
+  const pendingIn = (input: typeof questionsPending.input.Type) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      yield* readableThread(input.threadId, `the questions of thread ${input.threadId}`)
+      // A batch's rows are inserted together in ask order, so the row order is the ask order even within one millisecond.
+      const found = yield* rows(
+        sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'open'
+            AND recipient = ${humanBehind(invocation.participant)}
+            AND (thread_id = ${input.threadId} OR relay_thread_id = ${input.threadId})
+            ORDER BY created_at ASC, rowid ASC`,
+      )
+
+      return found.filter(question => question.heldBy === undefined)
+    })
+
   const list = (input: typeof questionsList.input.Type) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
@@ -1320,6 +1625,10 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contribute(questionsUnlink).impl({ name: 'sqlite', strength: 'default', run: unlink }),
     contribute(questionsGet).impl({ name: 'sqlite', strength: 'default', run: get }),
     contribute(questionsBatch).impl({ name: 'sqlite', strength: 'default', run: batch }),
+    contribute(questionsPending).impl({ name: 'sqlite', strength: 'default', run: pendingIn }),
+    contribute(questionsAnswerSubagent).impl({ name: 'sqlite', strength: 'default', run: answerSubagent }),
+    contribute(questionsEscalate).impl({ name: 'sqlite', strength: 'default', run: escalate }),
+    contribute(questionsWatch).impl({ name: 'pubsub', run: watch }),
     contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
     contribute(questionsBoard).impl({ name: 'sqlite', strength: 'default', run: board }),
     whenLoaded(pendingHold),

@@ -50,6 +50,7 @@ const unhandledBlock = (raw: Schema.Json): ExternalEvent => ({
 })
 /** The `Agent` call's own answer when its subagent runs in the background (claude 2.1.314 and 2.1.332, recorded). */
 const decodeAsyncLaunch = Schema.decodeUnknownOption(Schema.Struct({ isAsync: Schema.Literal(true) }))
+const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
 const ClaudeUnifiedWindow = Schema.Struct({ utilization: Schema.optionalKey(Schema.Number), resetsAt: Schema.optionalKey(Schema.Number) })
 
@@ -730,7 +731,7 @@ const claudePermissionPrompt: ExternalPermissionPrompt = {
       answersByQuestion[question.question] =
         answer === undefined ? '' : [...answer.selected, ...(answer.custom === null || answer.custom === '' ? [] : [answer.custom])].join(', ')
     }
-    const decodedInput = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(asked.input)
+    const decodedInput = decodeJsonRecord(asked.input)
     const base: { [key: string]: Schema.Json } = Option.isSome(decodedInput) ? { ...decodedInput.value } : {}
     const rawQuestions = base['questions'] ?? questions
     return `${JSON.stringify({

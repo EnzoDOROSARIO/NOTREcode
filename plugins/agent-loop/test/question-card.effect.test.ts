@@ -281,3 +281,148 @@ describe('the question card', () => {
     }),
   )
 })
+
+describe('a question rendered rich, recommended and gathered', () => {
+  it.effect('scene: the prompt is Markdown, a closed html preview fence draws in the sandboxed frame, an unclosed one stays text', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded(
+        question({
+          question: [
+            'Ship **the card** today?',
+            '',
+            '```html preview Layout',
+            '<div id="mock">mockup</div>',
+            '```',
+            '',
+            '```html preview',
+            '<script>never</script>',
+          ].join('\n'),
+          options: [{ label: 'Yes', description: 'Ship it.' }, { label: 'No' }],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-question-prompt', 'q-1'), Locator.tag('strong')))
+        .toHaveText('the card')
+        .expect(Locator.attr('data-question-html'))
+        .toHaveCount(1)
+        .expect(Locator.attr('aria-label', 'Layout'))
+        .toHaveAttribute('sandbox', 'allow-scripts')
+        .expect(Locator.attr('aria-label', 'Layout'))
+        .toHaveAttribute('srcdoc', /default-src 'none'.*<div id="mock">mockup<\/div>/su)
+        .expect(Locator.attr('data-question-prompt', 'q-1'))
+        .toHaveText(/```html preview\s+<script>never<\/script>/u)
+    }),
+  )
+
+  it.effect('splits rich text into Markdown and closed preview fences only', () =>
+    Effect.sync(() => {
+      assert.deepStrictEqual(QuestionAnswer.richParts('Pick one:\n```html preview Chart\n<svg></svg>\n```\nthen go'), [
+        { _tag: 'Markdown', text: 'Pick one:' },
+        { _tag: 'Html', html: '<svg></svg>', title: 'Chart' },
+        { _tag: 'Markdown', text: 'then go' },
+      ])
+      assert.deepStrictEqual(QuestionAnswer.richParts('```html\n<b>x</b>\n```'), [{ _tag: 'Markdown', text: '```html\n<b>x</b>\n```' }])
+      assert.deepStrictEqual(QuestionAnswer.richParts('```html preview\n<b>x</b>'), [{ _tag: 'Markdown', text: '```html preview\n<b>x</b>' }])
+    }),
+  )
+
+  it.effect('scene: the recommended choice carries its mark, and a Markdown description draws under its row', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded(
+        question({
+          options: [
+            { label: 'Yes', recommended: true, description: 'Ship `v2` now.' },
+            { label: 'No', description: 'See [the review](https://example.com/review)\nfirst.' },
+          ],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-question-choice', 'Yes'), Locator.attr('data-question-recommended')))
+        .toHaveText('Recommended')
+        .expect(Locator.inside(Locator.attr('data-question-choice', 'No'), Locator.attr('data-question-recommended')))
+        .toBeAbsent()
+        .expect(Locator.inside(Locator.attr('data-question-choice', 'Yes'), Locator.tag('code')))
+        .toHaveText('v2')
+        .expect(Locator.inside(Locator.attr('data-question-choice-note', 'No'), Locator.tag('a')))
+        .toHaveAttribute('href', 'https://example.com/review')
+        .expect(Locator.inside(Locator.attr('data-question-choice', 'No'), Locator.tag('a')))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: the newest waiting card gathers the thread’s older question first, from a subagent, and Submit answers both', () =>
+    Effect.gen(function* () {
+      const older = question({
+        id: 'q-sub',
+        threadId: 't-child',
+        relayThreadId: 't-1',
+        threadTitle: 'Migrate the schema',
+        question: 'Drop the column?',
+        options: [{ label: 'Drop' }, { label: 'Keep' }],
+        createdAt: 1_796_489_000_000,
+      })
+      const own = question({ id: 'q-own', question: 'Keep the old API?', options: [{ label: 'Yes' }, { label: 'No' }] })
+      const s = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
+        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], pending: [older, own], thread: 't-1' })),
+      )
+      s.expect(Locator.attr('data-question-progress'))
+        .toHaveText('1 / 2')
+        .expect(Locator.attr('data-question-origin', 't-child'))
+        .toHaveText('Subagent · Migrate the schema')
+        .click(Locator.attr('data-question-choice', 'Drop'))
+        .click(Locator.attr('data-question-next', 'q-sub'))
+        .expect(Locator.attr('data-question-origin'))
+        .toBeAbsent()
+        .click(Locator.attr('data-question-choice', 'Yes'))
+        .click(Locator.attr('data-question-submit', 'q-own'))
+        .expectHas(
+          AnswerQuestions.make({
+            entries: [
+              { id: 'q-sub', draft: { selected: ['Drop'], custom: '' }, skip: false },
+              { id: 'q-own', draft: { selected: ['Yes'], custom: '' }, skip: false },
+            ],
+          }),
+        )
+        .resolve(
+          AnswerQuestions,
+          QuestionCardMessage.Loaded({
+            questions: [{ ...own, status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } }],
+            pending: [],
+            thread: 't-1',
+          }),
+        )
+        .expect(Locator.attr('data-answer'))
+        .toHaveText('Answered: Yes')
+    }),
+  )
+
+  it.effect('scene: an older waiting card leaves its question to the newer form; one the parent agent holds says so', () =>
+    Effect.gen(function* () {
+      const own = question({ id: 'q-old', header: 'Database', question: 'Which database?' })
+      const newer = question({ id: 'q-new', question: 'Tag it?', createdAt: 1_796_490_100_000 })
+      const waiting = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
+        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], pending: [own, newer], thread: 't-1' })),
+      )
+      waiting
+        .expect(Locator.attr('data-question', 'waiting'))
+        .toExist()
+        .expect(Locator.attr('data-question-waiting', 'q-old'))
+        .toHaveText('Database — Waiting')
+        .expect(Locator.attr('data-question-answer'))
+        .toBeAbsent()
+      const held = yield* loaded(question({ id: 'q-held', header: 'Tone', heldBy: { threadId: 't-parent', until: 1_796_490_300_000 } }))
+      held.expect(Locator.attr('data-question-waiting', 'q-held')).toHaveText('Tone — With the parent agent')
+    }),
+  )
+
+  it.effect('scene: an answer the parent agent gave, or the recommended choice a timeout applied, says who answered', () =>
+    Effect.gen(function* () {
+      const parent = yield* loaded(
+        question({ status: 'answered', answer: { selected: ['No'], custom: null, by: 'agent:lead', at: 1_796_490_060_000, via: 'parent' } }),
+      )
+      parent.expect(Locator.attr('data-answer')).toHaveText('Answered by the parent agent: No')
+      const timedOut = yield* loaded(
+        question({ status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'agent-loop', at: 1_796_490_060_000, via: 'recommended' } }),
+      )
+      timedOut.expect(Locator.attr('data-answer')).toHaveText('Recommended choice applied: Yes')
+    }),
+  )
+})

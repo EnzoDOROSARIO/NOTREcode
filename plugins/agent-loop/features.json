@@ -287,6 +287,41 @@
       ]
     },
     {
+      "id": "questions-gather-and-route",
+      "title": "Questions waiting together, a subagent's question to its parent agent first, and a recommended default",
+      "summary": "Every question waiting on the person in one thread is one inbox row and one form in the order they were asked, the thread's own and those its subagents passed up (questions.pending, followed live through questions.watch). A subagent's question goes to the agent that delegated its thread first, woken with it in its own thread: it answers from its context (questions.answerSubagent) or passes it up (questions.escalate), and after its window the person is asked, the form naming the subagent thread it came from. An option marked recommended shows its mark and is applied as the answer when the question times out. Question text and option descriptions are Markdown, and a closed html preview fence draws in the sandboxed frame artifacts use.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["questions.pending", "questions.answerSubagent", "questions.escalate"],
+      "settings": ["agent-loop.questions"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-routing.test.ts",
+          "test": "two asks in one thread share one inbox row and one form, in the order they were asked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-routing.test.ts",
+          "test": "the parent agent is woken in its own thread and answers from its context: the person is never asked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-routing.test.ts",
+          "test": "the parent agent passes it up, and the person answers it in the top thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/questions-routing.test.ts",
+          "test": "applies the recommended option as the answer; a question without one still expires"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-card.effect.test.ts",
+          "test": "scene: the prompt is Markdown, a closed html preview fence draws in the sandboxed frame, an unclosed one stays text"
+        }
+      ]
+    },
+    {
       "id": "turn-summary",
       "title": "One line per turn, and how long each tool call took",
       "summary": "turns.summary folds a turn's tool calls into one line (ran 3 commands (1 failed) · edited 2 files · read 4 files · 41s) and turns.timing gives each tool call's start, end and duration from the run journal, so a restart or a replay still answers. A cheap summary model can write the line instead, falling back to the counts; the web timeline draws both under the turn and next to each tool row.",

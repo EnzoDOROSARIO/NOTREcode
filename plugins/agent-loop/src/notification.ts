@@ -34,7 +34,12 @@ export const questionNotificationKinds: ReadonlyArray<{
 export interface AskedQuestion {
   /** `question.recipient`: the person whose answer the turn needs. */
   readonly participant: string
+  /** The first question waiting: what the row opens and what its one-press choices answer. */
   readonly questionId: string
+  /** The row's own key when it stands for more than one ask (a thread's waiting questions); the question id otherwise. */
+  readonly key?: string
+  /** When it happened, when the caller orders a thread's publishes and closes itself; the clock otherwise. */
+  readonly at?: number
   /** The labels offered; the answer is one of them. */
   readonly choices: ReadonlyArray<string>
   /** The thread to answer in: the relayed parent thread, or the asking thread. */
@@ -68,8 +73,9 @@ export class QuestionNotices {
    */
   static readonly publish = (question: AskedQuestion): Effect.Effect<PublishReceipt, never, Kernel> =>
     Effect.gen(function* () {
-      const dedupeKey = QuestionNotices.dedupeKey(question.questionId, question.participant)
+      const dedupeKey = QuestionNotices.dedupeKey(question.key ?? question.questionId, question.participant)
       const questionId = question.questionId.slice(0, 200)
+      const occurredAt = question.at ?? (yield* Clock.currentTimeMillis)
       const subject = {
         kind: 'question',
         id: questionId,
@@ -82,12 +88,13 @@ export class QuestionNotices {
           choices: question.choices.slice(0, 20).map(choice => choice.slice(0, 80)),
         },
         audience: { _tag: 'Participant', participant: question.participant },
-        eventId: dedupeKey.slice(0, 200),
+        // Each publish of a row is its own event: the row's key folds them into one row, a repeated event id would drop it.
+        eventId: (question.key === undefined ? dedupeKey : `${dedupeKey}@${occurredAt}`).slice(0, 200),
         dedupeKey,
         subject,
         title: question.title.slice(0, 200),
         body: question.body.slice(0, 2_000),
-        occurredAt: yield* Clock.currentTimeMillis,
+        occurredAt,
       }).pipe(asProducer(question))
     })
 
@@ -95,13 +102,19 @@ export class QuestionNotices {
    * Closes a question's row once the question settles (answered, skipped, withdrawn or expired), so the inbox stops counting
    * it as open and a later wait in its thread shows its own row. Like `publish`, nothing happens without a center.
    */
-  static readonly resolve = (question: { readonly participant: string; readonly questionId: string; readonly thread: string | null }) =>
+  static readonly resolve = (question: {
+    readonly participant: string
+    readonly questionId: string
+    readonly key?: string
+    readonly at?: number
+    readonly thread: string | null
+  }) =>
     Effect.gen(function* () {
       return yield* NotificationKinds.resolve({
         kind: questionAskedKind,
-        dedupeKey: QuestionNotices.dedupeKey(question.questionId, question.participant),
+        dedupeKey: QuestionNotices.dedupeKey(question.key ?? question.questionId, question.participant),
         resolution: 'resolved',
-        resolvedAt: yield* Clock.currentTimeMillis,
+        resolvedAt: question.at ?? (yield* Clock.currentTimeMillis),
       }).pipe(asProducer(question))
     })
 }

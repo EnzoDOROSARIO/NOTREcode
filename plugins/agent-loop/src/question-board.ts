@@ -133,7 +133,11 @@ export const questionRowOf = (question: Question): QuestionRow => {
     latestAnswer: false,
     mark: questionMark(question),
     status: question.status,
-    options: question.options.map(option => ({ label: option.label, description: option.description ?? null })),
+    options: question.options.map(option => ({
+      label: option.label,
+      description: option.description ?? null,
+      ...(option.recommended === true ? { recommended: true } : {}),
+    })),
     multiSelect: question.multiSelect,
     allowCustom: question.allowCustom,
     answer:

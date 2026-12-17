@@ -1,5 +1,9 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { InlineMarkdown, markdownNodes } from '@notrecode/web-plugin/markdown'
+import { prose } from '@notrecode/web-plugin/markdown-blocks'
+import { Ui } from '@notrecode/web-plugin/parts'
+import { sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
 /**
  * The one answer composer of a question: its choices as radio or check rows, the agent's proposed reply with one press
@@ -9,12 +13,16 @@ import { css } from '@notrecode/design/css'
  * on its own.
  *
  * Reimplements the question composer of `@dshfiles/user-questions` and the sandboxed preview of `@dshfiles/html-render`
- * (MIT, React): a preview may run scripts, but only in an opaque origin with no network.
+ * (MIT, React): the question and its choices' descriptions are Markdown, a ```html preview fence in them draws in the
+ * sandboxed frame artifacts use (`@notrecode/web-plugin/sandboxed-page`), and a preview may run scripts, but only in an
+ * opaque origin with no network.
  */
 
 interface AnswerOption {
   readonly label: string
   readonly description: string | null
+  /** The asker's recommended choice: marked, and what a timeout answers with. */
+  readonly recommended: boolean
   /** Self-contained HTML drawn under the choice in a sandboxed frame; null without one. */
   readonly preview: string | null
 }
@@ -100,8 +108,11 @@ const styles = {
     '&[data-multi="true"][data-on="true"]': { borderWidth: '7px' },
   }),
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  labelRow: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }),
   label: css.class({ fontSize: 'sm', color: 'fg' }),
   note: css.class({ fontSize: '2xs', color: 'fg-muted' }),
+  /** A choice's Markdown description under its row, on the label's edge (the 14 px mark and its 12 px gap). */
+  blockNote: css.class({ paddingInlineStart: '26px', fontSize: 'xs', color: 'fg-muted' }),
   preview: css.class({
     display: 'block',
     boxSizing: 'border-box',
@@ -190,33 +201,13 @@ const styles = {
   }),
 }
 
-// The page's theme tokens are values inside the frame, since custom properties do not cross into another document;
-// `:where(body)` keeps the preview's own CSS winning.
-const themeFallbacks: ReadonlyArray<readonly [string, string]> = [
-  ['--notre-color-bg', 'Canvas'],
-  ['--notre-color-bg-raised', 'Canvas'],
-  ['--notre-color-fg', 'CanvasText'],
-  ['--notre-color-fg-muted', 'GrayText'],
-  ['--notre-color-border', 'ButtonBorder'],
-  ['--notre-color-accent', 'Highlight'],
-  ['--notre-font-sans', 'system-ui, sans-serif'],
-  ['--notre-font-mono', 'ui-monospace, monospace'],
-]
+/** One piece of a question's rich text: Markdown, or the HTML of a closed ```html preview fence with its optional title. */
+type RichPart = { readonly _tag: 'Markdown'; readonly text: string } | { readonly _tag: 'Html'; readonly html: string; readonly title: string }
 
-const themeStyle = (): string => {
-  const root = globalThis.document?.documentElement
-  const computed = root === undefined ? undefined : globalThis.getComputedStyle(root)
-  const declarations = themeFallbacks.map(([name, fallback]) => `${name}: ${computed?.getPropertyValue(name).trim() || fallback}`).join(';')
-  const scheme = root?.dataset['scheme'] ?? 'light dark'
-  return (
-    `<style>:root{${declarations}}html{color-scheme:${scheme}}` +
-    `:where(body){margin:0;background:var(--notre-color-bg);color:var(--notre-color-fg);font:14px var(--notre-font-sans)}</style>`
-  )
-}
+const previewOpener = /^```html preview(?:[ \t]+(.*))?$/u
 
-/** The frame's whole document: no network, inline styles and scripts only, the page's theme as values. */
-const previewDocument = (html: string): string =>
-  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">${themeStyle()}${html}`
+/** Words a choice's row cannot hold: a link, a block, a fence. They draw under the row instead, so a link stays a link. */
+const blockMarkdown = /\n|\]\(|```/u
 
 export class QuestionAnswer {
   /** A toggle: a single-choice question keeps one label, a multiple-choice one adds or drops it. */
@@ -249,11 +240,50 @@ export class QuestionAnswer {
     h.iframe
       .attr('aria-label', options.label)
       .attr('sandbox', 'allow-scripts')
-      .attr('srcdoc', previewDocument(options.html))
+      .attr('srcdoc', sandboxedPage(options.html))
       .attr('data-choice-preview', options.choice ? '' : undefined)
       .class(styles.preview)
 
-  /** The choices, proposal and own-answer field of one question, without the Answer and Skip row. */
+  /**
+   * A question's or a choice's text split into Markdown and the closed ```html preview fences in it, in order. An unclosed
+   * fence, or a plain ```html one, stays Markdown and draws as code: markup runs only inside the sandboxed frame.
+   */
+  static readonly richParts = (text: string): ReadonlyArray<RichPart> => {
+    const parts: Array<RichPart> = []
+    const lines = text.split('\n')
+    let markdown: Array<string> = []
+    let at = 0
+    while (at < lines.length) {
+      const line = lines[at] ?? ''
+      const opener = previewOpener.exec(line.trimEnd())
+      const close = opener === null ? -1 : lines.findIndex((each, index) => index > at && each.trim() === '```')
+      if (opener === null || close === -1) {
+        markdown.push(line)
+        at += 1
+        continue
+      }
+      if (markdown.join('\n').trim() !== '') parts.push({ _tag: 'Markdown', text: markdown.join('\n') })
+      markdown = []
+      parts.push({ _tag: 'Html', html: lines.slice(at + 1, close).join('\n'), title: opener[1]?.trim() ?? '' })
+      at = close + 1
+    }
+    if (markdown.join('\n').trim() !== '') parts.push({ _tag: 'Markdown', text: markdown.join('\n') })
+    return parts
+  }
+
+  /** Rich text as the form draws it: Markdown in the shared prose column, each preview fence in its sandboxed frame. */
+  static readonly rich = <M>(h: Html.H<M>, options: { readonly text: string; readonly label: string }) =>
+    QuestionAnswer.richParts(options.text).map((part, index) =>
+      part._tag === 'Markdown'
+        ? h.div
+            .key(`md:${index}`)
+            .class(prose)
+            .children(...markdownNodes(h, part.text))
+        : QuestionAnswer.preview(h, { html: part.html, label: part.title === '' ? options.label : part.title, choice: false })
+            .key(`html:${index}`)
+            .attr('data-question-html', ''),
+    )
+
   /** The choices, proposal and own-answer field of one question, in order. */
   static readonly body = <M>(h: Html.H<M>, options: BodyOptions<M>) => [
     h.div
@@ -263,12 +293,17 @@ export class QuestionAnswer {
       .children(
         ...options.options.flatMap(option => {
           const pressed = options.draft.selected.includes(option.label)
+          const description = option.description ?? ''
+          const below = blockMarkdown.test(description)
+          const describedBy = `question-choice-note:${options.id}:${option.label}`
           return [
             h.button
               .key(option.label)
               .attr('type', 'button')
               .attr('aria-pressed', pressed ? 'true' : 'false')
               .attr('data-question-choice', option.label)
+              .attr('data-recommended', option.recommended ? '' : undefined)
+              .attr('aria-describedby', below ? describedBy : undefined)
               .class(styles.choice)
               .on('click', () => options.onChoice(option.label))
               .children(
@@ -280,10 +315,25 @@ export class QuestionAnswer {
                 h.span
                   .class(styles.body)
                   .children(
-                    h.span.class(styles.label).children(option.label),
-                    ...(option.description === null ? [] : [h.span.class(styles.note).children(option.description)]),
+                    h.span
+                      .class(styles.labelRow)
+                      .children(
+                        h.span.class(styles.label).children(option.label),
+                        ...(option.recommended ? [h.span.class(Ui.badgeTones.accent).attr('data-question-recommended', '').children('Recommended')] : []),
+                      ),
+                    ...(description === '' || below ? [] : [h.span.class(styles.note).children(...InlineMarkdown(h, description))]),
                   ),
               ),
+            ...(below
+              ? [
+                  h.div
+                    .key(`note:${option.label}`)
+                    .attr('id', describedBy)
+                    .attr('data-question-choice-note', option.label)
+                    .class(styles.blockNote)
+                    .children(...QuestionAnswer.rich(h, { text: description, label: `Preview: ${option.label}` })),
+                ]
+              : []),
             ...(option.preview === null
               ? []
               : [QuestionAnswer.preview(h, { html: option.preview, label: `Preview: ${option.label}`, choice: true }).key(`preview:${option.label}`)]),

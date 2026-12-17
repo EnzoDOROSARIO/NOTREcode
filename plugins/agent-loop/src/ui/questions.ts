@@ -905,7 +905,12 @@ export const QuestionsNoDeps = QuestionsDef.make({
                 answerable &&
                   QuestionAnswer.form(h, {
                     id: row.id,
-                    options: row.options.map(option => ({ label: option.label, description: option.description, preview: null })),
+                    options: row.options.map(option => ({
+                      label: option.label,
+                      description: option.description,
+                      recommended: option.recommended === true,
+                      preview: null,
+                    })),
                     multiSelect: row.multiSelect,
                     allowCustom: row.allowCustom,
                     draft,
