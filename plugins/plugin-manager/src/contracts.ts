@@ -561,7 +561,7 @@ export const installationUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Move the NOTREcode checkout this installation runs from onto its fetched remote branch (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle. Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing. Once the build passes, the server restarts onto it as `plugin-manager.updates.autoRestart` says (default: once no run is driving); `next` names the restart when that is off or a step failed. Requires confirm: true. Runs only when the user asked.',
+    'Fetch the remote branch the NOTREcode checkout this installation runs from follows, then move the checkout onto it (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle. Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing. Once the build passes, the server restarts onto it as `plugin-manager.updates.autoRestart` says (default: once no run is driving); `next` names the restart when that is off or a step failed. Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true) }),
   output: UpdateApplied,
   error: PluginManagerError,

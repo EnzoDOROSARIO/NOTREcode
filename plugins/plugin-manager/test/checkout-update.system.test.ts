@@ -108,6 +108,21 @@ describe('Update notrecode: the checkout it runs from', () => {
     30_000,
   )
 
+  // Owner 2026-12-17: `notre installation update --yes` answered "already at origin/main" over new lands it had not fetched.
+  it.effect(
+    'an update fetches before it decides, so lands nobody fetched yet still apply',
+    () =>
+      Effect.gen(function* () {
+        const { checkout } = yield* fixture(['feat: landed while nobody looked'])
+        const update = yield* make(checkout)
+        assert.strictEqual((yield* update.status()).behind, 0)
+        const applied = yield* update.apply()
+        assert.strictEqual(applied.count, 1)
+        assert.strictEqual(yield* git(checkout, 'rev-parse', 'HEAD'), yield* git(checkout, 'rev-parse', 'origin/main'))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
   it.effect(
     'refuses to update over uncommitted edits or a diverged history, and says how to update by hand',
     () =>

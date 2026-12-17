@@ -329,22 +329,26 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     return yield* statusIn(options.checkout, false)
   })
 
+  /** `jj git fetch` updates jj's view and the colocated git refs together; a bare `git fetch` would leave jj to import them. */
+  const fetchIn = (directory: string) =>
+    Effect.flatMap(vcsOf(directory), vcs =>
+      vcs === 'jj'
+        ? provide(
+            text({
+              command: 'jj',
+              args: ['--no-pager', '--color=never', 'git', 'fetch', '--remote', options.remote, '--branch', options.branch],
+              cwd: directory,
+              timeout: '2 minutes',
+            }),
+          )
+        : provide(text({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: directory, timeout: '2 minutes' })),
+    )
+
   const fetch = Effect.fn('checkout updates fetch')(function* () {
     if (options.checkout === null) return unavailableStatus(notCheckout)
     const missing = yield* missingOf(options.checkout)
     if (missing !== null) return unavailableStatus(missing)
-    const vcs = yield* vcsOf(options.checkout)
-    // `jj git fetch` updates jj's view and the colocated git refs together; a bare `git fetch` would leave jj to import them.
-    yield* vcs === 'jj'
-      ? provide(
-          text({
-            command: 'jj',
-            args: ['--no-pager', '--color=never', 'git', 'fetch', '--remote', options.remote, '--branch', options.branch],
-            cwd: options.checkout,
-            timeout: '2 minutes',
-          }),
-        )
-      : provide(text({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: options.checkout, timeout: '2 minutes' }))
+    yield* fetchIn(options.checkout)
     return yield* statusIn(options.checkout, true)
   })
 
@@ -379,8 +383,10 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     const directory = options.checkout
     const missing = yield* missingOf(directory)
     if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the NOTREcode checkout, then Check for updates.')
+    // An update decides on the branch as it is now, never on the last fetch: a stale view said "already at" over new lands.
+    yield* fetchIn(directory)
     const before = yield* statusIn(directory, true)
-    if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Check for updates first: there is nothing to apply.')
+    if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Nothing landed since: there is nothing to apply.')
     if (before.blocked !== null) return yield* Store.failed(before.blocked, before.commands.join(' && '))
     // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
     yield* before.checkout?.vcs === 'jj'
