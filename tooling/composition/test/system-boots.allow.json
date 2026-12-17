@@ -294,7 +294,6 @@
     "apps/web/test/turn-subagents-claude.system.test.ts": 1,
     "apps/web/test/url-restore.system.test.ts": 1,
     "apps/web/test/usage-charts.system.test.ts": 1,
-    "apps/web/test/usage-settings.system.test.ts": 2,
     "apps/web/test/vcs-thread-folder.system.test.ts": 1,
     "apps/web/test/watchtower-panel.system.test.ts": 1,
     "apps/web/test/web.system.test.ts": 1,
