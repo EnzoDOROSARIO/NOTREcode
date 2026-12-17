@@ -244,6 +244,11 @@ describe('coordinator and subagents', () => {
             assert.include(reported, '### pears — completed')
 
             const children = yield* kernel.invoke(agentChildren, { threadId: thread.id })
+            assert.deepStrictEqual(
+              yield* kernel.invoke(agentChildren, { threadId: thread.id, limit: 1 }),
+              children.slice(-1),
+              'a limit keeps the newest children: an agent reading a long-lived coordinator gets a bounded answer',
+            )
             // The report is idempotent: a replayed trigger or a retry of the wake reports no child a second time.
             const firstChild = children[0]
             assert.isDefined(firstChild)

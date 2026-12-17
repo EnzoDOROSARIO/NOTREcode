@@ -157,7 +157,7 @@ export const workflowsPlugin = (options: WorkflowsOptions = {}) =>
                   { concurrency: chunk.length, discard: true },
                 )
                 const statuses: ReadonlyArray<ChildStatus> = yield* kernel
-                  .invoke(agentChildren, { threadId: coordinator.id })
+                  .invoke(agentChildren, { threadId: coordinator.id, limit: 500 })
                   .pipe(Effect.orElseSucceed((): ReadonlyArray<ChildStatus> => []))
                 const byRun = new Map(statuses.map(status => [status.runId, status]))
                 for (const [index, step] of chunk.entries()) {

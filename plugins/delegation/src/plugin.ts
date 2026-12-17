@@ -203,6 +203,9 @@ const decodeRunModel = Schema.decodeUnknownOption(Schema.Struct({ model: Schema.
 
 /** Pages of a child thread `delegation.activity` reads for its tool calls: 20 × 500 messages, a bound on one read. */
 const activityPages = 20
+/** agent.children's answer: the newest children it lists by default, and how much of each task it keeps (the UI shows one line). */
+const defaultChildrenLimit = 20
+const childTaskChars = 500
 
 const textOf = (message: Message) =>
   message.parts
@@ -700,7 +703,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const invocation = yield* CurrentInvocation
           const parentId = input.threadId ?? invocation.scope.thread
           if (parentId === undefined) return yield* new DelegationRefused({ message: 'agent.children needs a thread', hint: 'Pass threadId.' })
-          const rows = yield* byParent(parentId)
+          // A coordinator delegates hundreds of children over its life: their full tasks and results ran to 374K characters
+          // in one answer (ae2be877, 87 children), past what an agent's tool result may hold.
+          const rows = (yield* byParent(parentId)).slice(-(input.limit ?? defaultChildrenLimit))
           return yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
               const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
@@ -711,7 +716,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 title: row.title,
                 depth: row.depth,
                 parentThreadId: row.parent_thread,
-                task: row.task,
+                task: TextKit.clip({ text: row.task, max: childTaskChars }),
                 state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
                 reported: row.reported_at !== null,
                 result: Option.getOrNull(Option.map(Option.fromNullishOr(yield* lastResult(row.child_thread)), text => text.slice(0, 2_000))),

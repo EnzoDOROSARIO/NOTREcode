@@ -81,7 +81,7 @@ const subagentsScreen: ScreenSpec = {
   id: 'subagents',
   title: 'Subagents',
   slash: 'subagents',
-  load: { operation: agentChildren.id, input: context => ({ threadId: context.thread ?? '' }) },
+  load: { operation: agentChildren.id, input: context => ({ threadId: context.thread ?? '', limit: 500 }) },
   rows,
   actions: [
     {
@@ -90,7 +90,7 @@ const subagentsScreen: ScreenSpec = {
       operation: agentChildren.id,
       // The coordinator's thread, as the row knew it: a child row names its own parent, so a re-read never drifts to the
       // thread the reader happened to open meanwhile.
-      input: row => ({ threadId: keyOf(row).parentThreadId }),
+      input: row => ({ threadId: keyOf(row).parentThreadId, limit: 500 }),
       confirm: false,
       after: 'reload',
     },

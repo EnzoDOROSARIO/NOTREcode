@@ -80,7 +80,7 @@ export class LoadChildren extends Command.Service<LoadChildren>()('subagents-isl
       return () =>
         threadId === ''
           ? Effect.succeed(SubagentsMessage.Loaded({ threadId: '', children: [] }))
-          : client.invoke(agentChildren, { threadId }).pipe(
+          : client.invoke(agentChildren, { threadId, limit: 500 }).pipe(
               Effect.match({
                 onSuccess: children => SubagentsMessage.Loaded({ threadId, children }),
                 onFailure: error => SubagentsMessage.Failed({ message: describeError(error) }),

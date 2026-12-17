@@ -24,6 +24,7 @@ export type Child = typeof Child.Type
 export const ChildStatus = Schema.Struct({
   ...Child.fields,
   parentThreadId: Schema.String,
+  /** The task it was given, clipped. */
   task: Schema.String,
   state: Schema.String,
   reported: Schema.Boolean,
@@ -62,8 +63,14 @@ export const agentChildren = defineOperation({
   id: 'agent.children',
   kind: 'query',
   exposure: ['ui'],
-  description: 'The subagents a thread delegated to: their run state, whether they reported back, and their latest result.',
-  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String) }),
+  description:
+    'The subagents a thread delegated to, the newest `limit` (default 20) oldest first: their run state, whether they reported back, their task and latest result, clipped.',
+  input: Schema.Struct({
+    threadId: Schema.optionalKey(Schema.String),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
+      description: 'How many of the newest subagents to return. Default 20.',
+    }),
+  }),
   output: Schema.Array(ChildStatus),
   error: DelegationError,
 })
