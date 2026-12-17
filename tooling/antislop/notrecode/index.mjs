@@ -120,6 +120,38 @@ const isBrowserSource = perFile(context => {
   return browserSourcePattern.test(filename) || filename.includes(`${fixturesPath}bad/browser-`) || filename.includes(`${fixturesPath}good/browser-`)
 })
 
+/**
+ * A built-in plugin's server code: what `notre serve` reloads by importing it afresh (`packages/runtime/src/hot-plugins.ts`).
+ * Views (`ui/`), the TUI (`tui/`) and vendored code run elsewhere; tests are not reloaded.
+ */
+const isHotPluginSource = perFile(context => {
+  const filename = normalizePath(context.getFilename())
+  if (filename.includes(fixturesPath)) return true
+  if (!/\/plugins\/[^/]+\/src\//u.test(filename) || /\/src\/(?:.+\/)?(?:ui|tui|vendor)\//u.test(filename)) return false
+  return !testFilePattern.test(filename) && !testDirectoryPattern.test(filename)
+})
+
+const mutableCollections = new Set(['Map', 'Set', 'WeakMap', 'WeakSet'])
+
+const unwrapTypeAssertion = node => (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression'].includes(node?.type) ? unwrapTypeAssertion(node.expression) : node)
+
+const isReadonlyAnnotation = annotation => {
+  const type = annotation?.typeAnnotation
+  if (type?.type === 'TSTypeOperator') return type.operator === 'readonly'
+  return type?.type === 'TSTypeReference' && type.typeName?.type === 'Identifier' && type.typeName.name.startsWith('Readonly')
+}
+
+/** What a module-level declarator starts holding that a fresh copy of the module would start over: undefined when nothing. */
+const mutableModuleState = (kind, declarator) => {
+  if (kind !== 'const') return `a module-level \`${kind}\``
+  const init = unwrapTypeAssertion(declarator.init)
+  if (init?.type === 'NewExpression' && init.callee?.type === 'Identifier' && mutableCollections.has(init.callee.name) && init.arguments.length === 0)
+    return `an empty \`${init.callee.name}\``
+  if (init?.type === 'ArrayExpression' && init.elements.length === 0 && !isReadonlyAnnotation(declarator.id.typeAnnotation)) return 'an empty array'
+  if (init?.type === 'CallExpression' && init.callee?.type === 'MemberExpression' && memberName(init.callee) === 'makeUnsafe') return 'a value made with `makeUnsafe`'
+  return undefined
+}
+
 const effectProgramMethods = new Set(['fn', 'gen', 'sync', 'try', 'promise', 'tryPromise', 'fail', 'failSync', 'map', 'flatMap', 'catch', 'catchTag', 'catchIf', 'mapError', 'tapError'])
 const isEffectProgram = (node, context) => isMemberCall(node, 'Effect', effectProgramMethods, effectImports(context))
 const isRun = (node, context) => isMemberCall(node, 'Effect', new Set(['runPromise', 'runPromiseExit', 'runSync', 'runSyncExit']), effectImports(context))
@@ -664,6 +696,24 @@ const plugin = {
             context.report({ node, message: 'Avoid ad-hoc new Error inside an Effect; use a Schema.TaggedError with a hint so failures stay typed and say how to recover.' })
           },
         }
+      },
+    },
+    'no-module-state': {
+      create(context) {
+        if (!isHotPluginSource(context)) return {}
+        const check = statement => {
+          const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+          if (declaration?.type !== 'VariableDeclaration') return
+          for (const declarator of declaration.declarations) {
+            const held = mutableModuleState(declaration.kind, declarator)
+            if (held === undefined) continue
+            context.report({
+              node: declarator,
+              message: `This module holds ${held}: \`notre serve\` reloads a built-in plugin by importing its files afresh, so the reloaded copy starts it over while the copy loaded at boot keeps the old one. Hold it in \`processState({ key, make })\` from @notrecode/kernel/process-state, or in a service; a cache a fresh copy may rebuild, or a file that runs in its own child process, says so in an oxlint-disable comment.`,
+            })
+          }
+        }
+        return { Program: program => program.body.forEach(check) }
       },
     },
     'no-unscoped-timer': {

@@ -156,6 +156,7 @@ const mentionsBlock = Effect.fn('mentions block')(function* (input: { readonly t
  * cache in front of it.
  */
 const snapshotCapacity = 4_096
+// oxlint-disable-next-line notrecode/no-module-state -- a read cache in front of prompt_mention_snapshots; a fresh copy reads the table
 const snapshots = new Map<string, string>()
 
 const keptSnapshot = (messageId: string, block: string) => {

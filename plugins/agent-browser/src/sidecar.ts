@@ -1,3 +1,4 @@
+/* oxlint-disable notrecode/no-module-state -- the Playwright sidecar runs in its own child process, never in a reloaded server */
 /**
  * The Playwright sidecar: one OS process owning one isolated Chromium profile and one page, driven by JSON lines on
  * stdin and answered on stdout. Nothing imports it: the supervisor (src/supervisor.ts) spawns it with the profile

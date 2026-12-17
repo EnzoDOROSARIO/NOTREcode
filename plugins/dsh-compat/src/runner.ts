@@ -1,3 +1,4 @@
+/* oxlint-disable notrecode/no-module-state -- the DSH plugin runner is its own child process, never imported by a reloaded server */
 /**
  * The child program that runs one DSH/Cordis plugin, unmodified, for notrecode. It embeds the plugin's own copy of real
  * Cordis (`@deepseek-ai/cordis` from the plugin's `node_modules`), provides the Cordis services notrecode can stand in for

@@ -40,6 +40,7 @@ const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.st
  * The JSON length of one input schema. `tools.list` builds a fresh descriptor per call, so a descriptor is not a stable
  * key, but its schema is: `catalog.ts` holds one JSON Schema document per codec. 533 descriptors are 300 KB of JSON.
  */
+// oxlint-disable-next-line notrecode/no-module-state -- a cache by schema object; a fresh copy rebuilds it
 const schemaLengths = new WeakMap<object, number>()
 
 const schemaLength = (schema: Schema.Json) => {

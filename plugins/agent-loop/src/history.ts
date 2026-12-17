@@ -362,6 +362,7 @@ const toModelMessages = (
  * The JSON length of a tool spec is fixed by the spec object, which `tools.ts` shares per operation: measuring each one
  * once keeps a 290-tool catalog out of the per-call stringify (the same trick `deferred.ts` uses for its own estimate).
  */
+// oxlint-disable-next-line notrecode/no-module-state -- a cache by spec object; a fresh copy rebuilds it
 const specLengths = new WeakMap<ToolSpec, number>()
 
 const specLength = (spec: ToolSpec) => {

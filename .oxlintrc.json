@@ -77,6 +77,7 @@
     "notrecode/no-effect-api-promise-lift": "error",
     "notrecode/no-try-catch-around-effect": "error",
     "notrecode/no-unscoped-timer": "error",
+    "notrecode/no-module-state": "error",
     "notrecode/no-wall-clock-in-tests": "error",
     "notrecode/no-stat-time-into-utimes": "error",
     "notrecode/no-gen-inside-fn": "error",

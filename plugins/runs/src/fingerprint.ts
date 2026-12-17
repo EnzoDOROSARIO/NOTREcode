@@ -42,6 +42,7 @@ export type ToolFingerprints = {
  * every step, so their canonical JSON is built once and reused. A spec whose content changes is a new object (the
  * agent loop rebuilds its toolset), so identity is the right key.
  */
+// oxlint-disable-next-line notrecode/no-module-state -- a cache by definition object; a fresh copy rebuilds it
 const canonicalDefinitions = new WeakMap<ToolDefinition, string>()
 
 const canonicalDefinition = (tool: ToolDefinition): string => {
@@ -56,6 +57,7 @@ const canonicalDefinition = (tool: ToolDefinition): string => {
  * A spec object's hash, built once. Kept separately from its canonical JSON so a step's `byName` map costs a lookup per
  * tool instead of a pass over every definition's text.
  */
+// oxlint-disable-next-line notrecode/no-module-state -- a cache by definition object; a fresh copy rebuilds it
 const hashesByDefinition = new WeakMap<ToolDefinition, string>()
 
 const hashDefinition = (tool: ToolDefinition): string => {
@@ -67,6 +69,7 @@ const hashDefinition = (tool: ToolDefinition): string => {
 }
 
 /** Whole sets already hashed, keyed by their tools' names and hashes: a turn sends the same set on every step. Bounded. */
+// oxlint-disable-next-line notrecode/no-module-state -- a bounded hash cache; a fresh copy rebuilds it
 const hashedSets = new Map<string, string>()
 const hashedSetsLimit = 8
 

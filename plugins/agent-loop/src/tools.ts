@@ -13,6 +13,7 @@ const decodeParameters = Schema.decodeUnknownEffect(Parameters)
  * An operation's input schema never changes, and a model call resolves every tool of the agent's catalog (hundreds of
  * operations): building each JSON Schema once per operation instead of once per call keeps that off every step.
  */
+// oxlint-disable-next-line notrecode/no-module-state -- a cache by operation object; a fresh copy rebuilds it
 const parametersByOperation = new WeakMap<AnyOperation, typeof Parameters.Type>()
 
 /** JSON Schema of the operation's encoded input, which is what `invokeEncoded` decodes. */
@@ -38,6 +39,7 @@ const buildParameters = (operation: AnyOperation) =>
   )
 
 /** One spec object per operation: `estimateSpecTokens` measures each spec once, by identity. */
+// oxlint-disable-next-line notrecode/no-module-state -- a cache by operation object; a fresh copy rebuilds it
 const specByOperation = new WeakMap<AnyOperation, ToolSpec>()
 
 const specOf = (operation: AnyOperation, toolName: string) => {

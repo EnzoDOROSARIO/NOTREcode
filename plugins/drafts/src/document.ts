@@ -59,6 +59,7 @@ export interface DraftCrdt {
   }) => Result.Result<Option.Option<string>, DraftStateMismatch>
 }
 
+// oxlint-disable-next-line notrecode/no-module-state -- the lazily imported Yjs module; a fresh copy imports it again
 let yjs: Promise<Yjs> | undefined
 
 const moduleOf = (): Promise<Yjs> => (yjs ??= import('yjs'))

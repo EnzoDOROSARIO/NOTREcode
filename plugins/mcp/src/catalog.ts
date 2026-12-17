@@ -111,6 +111,7 @@ const toJson = Schema.decodeUnknownOption(Schema.Json)
  * `tools.surface`, `tools.describe` and `tools.call`: 533 descriptors cost 25.5 ms to rebuild that way. Held per codec
  * identity, which a reload replaces along with the operations it describes.
  */
+// oxlint-disable-next-line notrecode/no-module-state -- a cache by codec object; a fresh copy rebuilds it
 const schemaByCodec = new WeakMap<Schema.Top, Schema.Json>()
 
 /** A JSON Schema 2020-12 document for one codec, shaped exactly like `notre ops describe` prints it. */

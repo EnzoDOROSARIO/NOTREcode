@@ -17,6 +17,7 @@ const exposedMark = '@exposed'
 const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
 
 /** `JSON.stringify(spec).length` per spec object; specs are shared per operation (`tools.ts`), so each is measured once. */
+// oxlint-disable-next-line notrecode/no-module-state -- a cache by spec object; a fresh copy rebuilds it
 const specLengths = new WeakMap<ToolSpec, number>()
 
 const specLength = (spec: ToolSpec) => {

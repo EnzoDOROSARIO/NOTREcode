@@ -1,3 +1,4 @@
+/* oxlint-disable notrecode/no-module-state -- the sandbox child is its own process, never imported by a reloaded server */
 /**
  * The codemode sandbox child. The parent starts it as
  * `node --permission --allow-fs-read=<this file> --disallow-code-generation-from-strings --no-warnings <this file>`,

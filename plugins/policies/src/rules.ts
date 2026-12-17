@@ -7,7 +7,9 @@ import type { PolicyRule } from './contracts.ts'
  * (`shell.run` or `shell_run`), and the refusal points at notrecode's commands instead of DSH Settings.
  */
 
+// oxlint-disable-next-line notrecode/no-module-state -- compiled patterns by source; a fresh copy compiles again
 const patterns = new Map<string, RegExp>()
+// oxlint-disable-next-line notrecode/no-module-state -- compiled matchers by glob; a fresh copy compiles again
 const toolMatchers = new Map<string, RegExp>()
 
 const compiled = (source: string): RegExp => {

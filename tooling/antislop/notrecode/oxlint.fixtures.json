@@ -19,6 +19,7 @@
     "notrecode/no-try-catch-around-effect": "error",
     "notrecode/no-raw-error-in-effect": "error",
     "notrecode/no-unscoped-timer": "error",
+    "notrecode/no-module-state": "error",
     "notrecode/no-cause-dropping-catch": "error",
     "notrecode/no-gen-inside-fn": "error",
     "notrecode/no-effect-gen-arrow": "error",
