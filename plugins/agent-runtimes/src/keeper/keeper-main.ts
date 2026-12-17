@@ -134,9 +134,12 @@ const program = Effect.gen(function* () {
       Stream.runForEach(line =>
         Effect.suspend(() => {
           lines.push(line)
-          if (spec.session !== null) countTasks(line)
+          if (spec.session !== null) countTurn(line)
           const seq = lines.length
-          return Effect.andThen(appendSpool({ _tag: 'Line', seq, text: line }), SubscriptionRef.set(printed, seq))
+          return appendSpool({ _tag: 'Line', seq, text: line }).pipe(
+            Effect.andThen(SubscriptionRef.set(printed, seq)),
+            Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
+          )
         }),
       ),
       Effect.ignore,
@@ -176,12 +179,27 @@ const program = Effect.gen(function* () {
    * waits for them, so a subagent outlives the turn that launched it.
    */
   let runningTasks = 0
-  const countTasks = (line: string) => {
+  /**
+   * A user message went to the CLI's stdin and no `result` answered it yet. An idle reap waits for the answer: a turn
+   * whose server died mid-answer (a crash, a takeover whose successor had not re-attached yet) was closed 10 min after
+   * the server left, and the session's spool went with it, so the next server settled it as delivery uncertain
+   * (2026-12-17 13:20, three turns).
+   */
+  let answering = false
+  const countTurn = (line: string) => {
     const decoded = decodeTaskLine(line)
-    if (Option.isNone(decoded) || decoded.value.type !== 'system') return
+    if (Option.isNone(decoded)) return
+    if (decoded.value.type === 'result') answering = false
+    if (decoded.value.type !== 'system') return
     if (decoded.value.subtype === 'task_started') runningTasks += 1
     if (decoded.value.subtype === 'task_notification') runningTasks = Math.max(0, runningTasks - 1)
   }
+  /** Lines a server writes to the CLI's stdin: a warm session's `user` line starts a turn its CLI then answers. */
+  const toCli = (text: string) =>
+    Effect.suspend(() => {
+      if (spec.session !== null && text.split('\n').some(line => Option.exists(decodeTaskLine(line), each => each.type === 'user'))) answering = true
+      return Queue.offer(input, text)
+    })
   const acked = yield* Ref.make(0)
   const finished = yield* Deferred.make<void>()
   /** Which connection controls stdin now: each controlling Hello takes the next number, and a reader-only does not. */
@@ -231,11 +249,11 @@ const program = Effect.gen(function* () {
             }
             const newest = controls && (yield* SubscriptionRef.get(current)) === me
             if (frame._tag === 'Launch' && newest && !(yield* Deferred.isDone(launch))) {
-              if (frame.input !== null) yield* Queue.offer(input, frame.input)
+              if (frame.input !== null) yield* toCli(frame.input)
               if (frame.end) yield* Queue.end(input)
               yield* Deferred.succeed(launch, undefined)
             }
-            if (frame._tag === 'Write' && newest) yield* Queue.offer(input, frame.text)
+            if (frame._tag === 'Write' && newest) yield* toCli(frame.text)
             if (frame._tag === 'EndInput' && newest) yield* Queue.end(input)
             if (frame._tag === 'Kill') {
               yield* Deferred.succeed(killed, undefined)
@@ -317,8 +335,10 @@ const program = Effect.gen(function* () {
   if (child !== null) yield* writeRecord(child.pid)
 
   /**
-   * A warm session outlives its turns: it stops once nobody attached for `idleMs` and no background task runs (or one ran
-   * past `backgroundPinMs`), by closing its CLI's stdin as an idle CLI expects, or when its CLI ended with nobody attached.
+   * A warm session outlives its turns: it stops once nobody attached and its CLI printed nothing for `idleMs`, with no
+   * turn left unanswered and no background task running (or past `backgroundPinMs` either way), by closing its CLI's
+   * stdin as an idle CLI expects, or when its CLI ended with nobody attached. A CLI that ended with lines no server
+   * acknowledged leaves the spool: the turn that resumes the session settles from it.
    */
   if (spec.session !== null) {
     const session = spec.session
@@ -327,7 +347,7 @@ const program = Effect.gen(function* () {
       if (yield* Deferred.isDone(ended)) return true
       const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastSeen))
 
-      return quiet > session.idleMs && (runningTasks === 0 || quiet > session.backgroundPinMs)
+      return quiet > session.idleMs && ((runningTasks === 0 && !answering) || quiet > session.backgroundPinMs)
     }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reap => reap }))
     const how = yield* Effect.raceFirst(
       Effect.as(idle, 'idle' as const),
@@ -338,7 +358,7 @@ const program = Effect.gen(function* () {
       const closed = yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds'))
       if (Option.isNone(closed)) yield* stopCli(child)
     }
-    yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
+    if (how === 'killed' || (yield* Ref.get(acked)) >= lines.length) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
     return yield* leave
   }
 
