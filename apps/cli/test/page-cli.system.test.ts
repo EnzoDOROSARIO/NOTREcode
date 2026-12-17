@@ -59,7 +59,8 @@ describe('notre page', () => {
           )
           const page = yield* Effect.promise(async () => {
             const page = await browser.newPage()
-            await page.goto(dev.url)
+            // A cold dev server transforms the shell on its first load: a loaded lander took past Playwright's 30 s default.
+            await page.goto(dev.url, { timeout: 120_000 })
             await page.getByRole('button', { name: 'Pair WebMCP', exact: true }).click()
             return page
           })
