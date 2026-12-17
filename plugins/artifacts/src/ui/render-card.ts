@@ -11,7 +11,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { Effect, Schema, Stream } from 'effect'
 import { artifactsGet } from '../contracts.ts'
-import { sandboxedPage } from './sandboxed-page.ts'
+import { sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
 /**
  * The page and diagram card under an `artifacts.put` tool row (`timeline.card:artifacts.put`), reimplementing
@@ -19,7 +19,7 @@ import { sandboxedPage } from './sandboxed-page.ts'
  * diagram by storing it with `artifacts.put` (`text` with `mediaType: "text/html"` or `"text/vnd.mermaid"`); any other
  * artifact draws nothing here.
  *
- * A page draws in the sandboxed frame Deliverables uses (`sandboxed-page.ts`): no network, no reach into the page. A
+ * A page draws in the sandboxed frame Deliverables uses (`@notrecode/web-plugin/sandboxed-page`): no network, no reach into the page. A
  * diagram draws through the `markdown.code:mermaid` slot, the diagrams plugin's local renderer, so the card fetches no
  * script from anywhere; with that plugin off the card shows the diagram's source.
  *

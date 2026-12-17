@@ -17,7 +17,7 @@ import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { type Artifact, Artifact as ArtifactSchema, artifactsGet, artifactsList, artifactsMedia, type MediaItem } from '../contracts.ts'
 import { isTextual } from '../sniff.ts'
 import { deliverablesThreadParam } from '../ui-metadata.ts'
-import { sandboxedPage } from './sandboxed-page.ts'
+import { sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
 /**
  * The Deliverables panel (`VISION.md` line 118, "a view of deliverables"): the stored files of one thread, or of the

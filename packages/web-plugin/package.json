@@ -88,6 +88,7 @@
     "./theme-scene-worker": "./src/theme-scene-worker.ts",
     "./markdown": "./src/markdown.ts",
     "./markdown-blocks": "./src/markdown-blocks.ts",
+    "./sandboxed-page": "./src/sandboxed-page.ts",
     "./highlight": "./src/highlight.ts",
     "./inline-refs": "./src/inline-refs.ts",
     "./operation-form": "./src/operation-form.ts",

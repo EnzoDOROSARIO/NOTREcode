@@ -1,5 +1,5 @@
 /**
- * The one document a stored page is drawn in (the conversation's card and the Deliverables preview): an `iframe sandbox`
+ * The one document agent-made HTML is drawn in (a stored page's card, the Deliverables preview, a question's preview): an `iframe sandbox`
  * `srcdoc` on an opaque origin that cannot reach the page, the kernel or the user's cookies, and whose content policy
  * allows no network at all. The frame is its own document, so the page's `--notre-*` tokens are copied in as values,
  * with system colours standing in when the page cannot be read; under `:where(body)` the stored page's own CSS still wins.
