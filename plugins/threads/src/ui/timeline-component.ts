@@ -2287,12 +2287,21 @@ export const Timeline = TimelineDef.make({
           ...(reply === null
             ? []
             : [
-                h.span.attr('data-part', 'mail-reply').children(
-                  'reply to ',
-                  replyLabel?.found === true || replyLabel === undefined ? chipView({ ...reply, start: 0, end: 0 }) : reply.target.slice(0, 8),
-                ),
+                h.span
+                  .attr('data-part', 'mail-reply')
+                  .children(
+                    'reply to ',
+                    replyLabel?.found === true || replyLabel === undefined ? chipView({ ...reply, start: 0, end: 0 }) : reply.target.slice(0, 8),
+                  ),
               ]),
-          ...(count > 1 ? [h.span.class(styles.mailCount).attr('data-part', 'mail-count').children(`×${String(count)}`)] : []),
+          ...(count > 1
+            ? [
+                h.span
+                  .class(styles.mailCount)
+                  .attr('data-part', 'mail-count')
+                  .children(`×${String(count)}`),
+              ]
+            : []),
         )
     }
 
