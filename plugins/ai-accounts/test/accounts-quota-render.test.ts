@@ -12,7 +12,8 @@ const renderOf = (operation: string): RenderSpec | undefined => {
   return entry?._tag === 'Tool' ? entry.render : undefined
 }
 
-const textOf = <Output>(spec: RenderSpec | undefined, output: Output) => (spec === undefined ? [] : (renderOutput({ spec, output })?.lines ?? []).map(line => line.text))
+const textOf = <Output>(spec: RenderSpec | undefined, output: Output) =>
+  spec === undefined ? [] : (renderOutput({ spec, output })?.lines ?? []).map(line => line.text)
 
 const checkedAt = Date.UTC(2026, 11, 17, 9, 30)
 
