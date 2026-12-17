@@ -295,10 +295,23 @@ const styles = {
     borderLeftStyle: 'solid',
     borderLeftColor: 'border',
     backgroundColor: 'bg-raised',
+    paneCompact: {
+      position: 'absolute',
+      insetInline: 0,
+      bottom: 0,
+      zIndex: 2,
+      width: 'auto',
+      height: '70%',
+      borderLeftWidth: 0,
+      borderTopWidth: '1px',
+      borderTopStyle: 'solid',
+      borderTopColor: 'border',
+    },
     phone: {
       position: 'absolute',
       insetInline: 0,
       bottom: 0,
+      zIndex: 2,
       width: 'auto',
       height: '70%',
       borderLeftWidth: 0,
@@ -311,20 +324,25 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     gap: 0.75,
+    minWidth: 0,
     paddingBlock: 1.5,
     paddingInline: 2,
+    paneCompact: { paddingBlock: 1.25, paddingInline: 1.5 },
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
   }),
-  drawerHead: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1 }),
-  drawerTitle: css.class({ flex: '1 1 auto', margin: 0, fontSize: 'md', fontWeight: 'semibold', overflowWrap: 'anywhere' }),
+  drawerHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  drawerTitle: css.class({ flex: '1 1 auto', minWidth: 0, margin: 0, fontSize: 'md', fontWeight: 'semibold', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }),
+  threadTitle: css.class({ margin: 0, minWidth: 0, fontSize: 'sm', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }),
+  open: css.class({ alignSelf: 'flex-start' }),
+  stackName: css.class({ minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }),
   sub: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   heading: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   question: css.class({ margin: 0, paddingInline: 1.25, borderLeftWidth: '2px', borderLeftStyle: 'solid', borderLeftColor: 'warning', fontSize: 'sm' }),
   stackRow: css.class({
     display: 'grid',
-    gridTemplateColumns: '10px 1fr auto',
+    gridTemplateColumns: '10px minmax(0, 1fr) auto',
     alignItems: 'center',
     gap: 1,
     width: '100%',
@@ -344,7 +362,7 @@ const styles = {
   }),
   muted: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   tree: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'pre' }),
-  revision: css.class({ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'baseline', gap: 1, fontSize: 'sm' }),
+  revision: css.class({ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', alignItems: 'baseline', gap: 1, fontSize: 'sm', overflowWrap: 'anywhere' }),
   changeId: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
   prefix: css.class({ color: 'warning-ink', fontWeight: 'semibold' }),
   finder: css.class({
@@ -687,7 +705,7 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
     .children(
       h.div.class(styles.drawerSection).children(
         h.div.class(styles.drawerHead).children(
-          h.h2.class(styles.drawerTitle).children(branch.name),
+          h.h2.attr('data-tip', branch.name).class(styles.drawerTitle).children(branch.name),
           h.button
             .attr('type', 'button')
             .attr('aria-label', 'Close details')
@@ -711,10 +729,13 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
       h.div.class(styles.drawerSection).children(
         branch.thread === null
           ? h.p.class(styles.sub).children('No conversation holds this branch.')
-          : Link.on(h.button.attr('type', 'button').attr('data-branch-map-open', branch.thread.id).class(buttonClasses.primarySm), {
-              as: 'button',
-              activate: intent => BranchMapMessage.OpenedConversation({ id: branch.id, intent }),
-            }).children(`Open conversation · ${branch.thread.title}`, ' ', h.kbd.class(styles.kbd).children('O')),
+          : [
+              h.p.attr('data-branch-map-thread', '').attr('data-tip', branch.thread.title).class(styles.threadTitle).children(branch.thread.title),
+              Link.on(h.button.attr('type', 'button').attr('data-branch-map-open', branch.thread.id).class(`${buttonClasses.primarySm} ${styles.open}`), {
+                as: 'button',
+                activate: intent => BranchMapMessage.OpenedConversation({ id: branch.id, intent }),
+              }).children('Open conversation', ' ', h.kbd.class(styles.kbd).children('O')),
+            ],
         branch.question === null
           ? []
           : h.div.children(
@@ -744,7 +765,10 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
               .on('click', BranchMapMessage.ClickedStackRow({ id: row.branch.id }))
               .children(
                 dot(h, row.branch.state),
-                h.span.children(h.span.class(styles.tree).children(`${'  '.repeat(row.depth)}${row.depth > 0 ? '└ ' : ''}`), row.branch.name),
+                h.span
+                  .attr('data-tip', row.branch.name)
+                  .class(styles.stackName)
+                  .children(h.span.class(styles.tree).children(`${'  '.repeat(row.depth)}${row.depth > 0 ? '└ ' : ''}`), row.branch.name),
                 h.span.class(styles.muted).children(`${row.branch.revisions.length} · ${shortAge(row.branch.tipAt, now)}`),
               ),
           ),

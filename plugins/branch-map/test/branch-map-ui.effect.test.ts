@@ -218,6 +218,21 @@ describe('the Branch map panel', () => {
     }),
   )
 
+  it.effect('scene: the drawer names the thread on its own line, so Open conversation stays one short button at any width', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'kq' })
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-thread'))
+        .toHaveText('Palette scope chip')
+        .expect(Locator.attr('data-branch-map-thread'))
+        .toHaveAttribute('data-tip', 'Palette scope chip')
+        .expect(Locator.attr('data-branch-map-open', 'th_kq'))
+        .toHaveText(/^Open conversation\s*O$/)
+    }),
+  )
+
   it.effect('scene: the drawer lists the whole stack, and a row of it opens that branch and flies the map there', () =>
     Effect.gen(function* () {
       const s = yield* fresh({ branch: 'mu' })
