@@ -195,6 +195,29 @@ describe('WorkstreamBoard', () => {
   it('counts each stage and the rows that need the person', () => {
     assert.deepStrictEqual(WorkstreamBoard.counts(compute().rows), { queued: 3, inProgress: 6, built: 2, landed: 2, closed: 1, needsYou: 2 })
   })
+
+  it('lands an ask a trunk commit names in Work-Done, with no rev: written in the file', () => {
+    const rows = WorkstreamBoard.compute({
+      project,
+      files: [
+        parse(
+          'plans/work/asks.md',
+          ['---', 'work: workstream', 'id: ws000003', '---', '', '# Asks', '', '- [ ] Answered, then landed ^ak000009 state:answered seen:#12', ''].join('\n'),
+        ),
+      ],
+      revisions: [
+        revision({ commit: 'eeeeeeee1111', onTrunk: true, at: now - 3 * hour, description: 'feat: ask done\n\nWork-Done: ak000009\nChangelog: none' }),
+      ],
+      threads: new Map(),
+      queue: new Map(),
+      now,
+      since: now - 7 * 24 * hour,
+    }).rows
+    const row = rows.find(each => each.id === 'ak000009')
+    assert.strictEqual(row?.stage, 'landed')
+    assert.deepStrictEqual(row?.commits, [{ id: 'eeeeeeee1111', onTrunk: true, at: now - 3 * hour }])
+    assert.deepStrictEqual(row?.attention, { action: 'close', since: now - 3 * hour })
+  })
 })
 
 describe('the fleet landing queue’s place on a built row', () => {

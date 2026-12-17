@@ -207,7 +207,12 @@ const compute = (input: {
     }
     for (const ask of file.asks) {
       if (ask.dupe !== null) continue
-      const commits = ask.revs.map(rev => ({ id: rev, onTrunk: revisionOf(rev)?.onTrunk === true, at: revisionOf(rev)?.at ?? null }))
+      const written = ask.revs.map(rev => ({ id: rev, onTrunk: revisionOf(rev)?.onTrunk === true, at: revisionOf(rev)?.at ?? null }))
+      // A landed `Work-Done: <ask id>` lands the ask without anyone writing `rev:` into the file.
+      const done = (links.get(ask.id)?.done ?? [])
+        .filter(each => !ask.revs.some(rev => each.commit.startsWith(rev)))
+        .map(each => ({ id: each.commit, onTrunk: onTrunk.get(each.commit)?.onTrunk === true, at: onTrunk.get(each.commit)?.at ?? null }))
+      const commits = [...written, ...done]
       const threads = threadsOf(ask.id)
       const stage = askStage(ask, commits, threads.length > 0)
       const landedAt = commits.filter(commit => commit.onTrunk).map(commit => revisionOf(commit.id)?.at ?? 0)
