@@ -26,7 +26,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/islands.system.test.ts",
-          "test": "draws the Skills, Memory and Instructions sections on real data: import a skill, save and search a note, resolve AGENTS.md"
+          "test": "draws the Skills, Memory, Instructions and Past sessions views on real data: import a skill, save and search a note, resolve AGENTS.md"
         },
         {
           "kind": "screenshot",

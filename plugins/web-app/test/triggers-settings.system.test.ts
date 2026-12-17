@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, runPageCommand, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
+import { openSession, platform, runPageCommand, seeAttached, seeText, seeVisible, text, waitStep, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Triggers panel on the real dev process, desktop 1280 and phone 390: two triggers created through
@@ -103,7 +103,7 @@ describe('web: Settings › Triggers', () => {
           for (const [index, viewport] of viewports.entries()) {
             const page = pages[index] ?? (yield* open(viewport))
             pages[index] = page
-            yield* runPageCommand({ page, command: 'page.layout.open', input: { kind: 'triggers' } })
+            yield* runPageCommand({ page, command: 'page.panel.open', input: { kind: 'triggers' } })
             yield* seeAttached(page, '#triggers-list')
             // Two triggers, each drawn with its own state: the installation's list, not one thread's wakes.
             assert.strictEqual(yield* Effect.promise(() => page.locator('#triggers-list [data-trigger]').count()), 2, 'both triggers are listed')
@@ -136,6 +136,12 @@ describe('web: Settings › Triggers', () => {
             yield* paths.shoot(page, `triggers-settings-${viewport.name}-01-list.png`)
 
             // The history is the fired trigger's own: one fire, its outcome, and why it happened.
+            yield* waitStep({
+              page,
+              step: 'the fired row history button is drawn',
+              locator: page.locator(`#triggers-list [data-trigger-history="${fired}"]`),
+              timeout: 10_000,
+            })
             yield* Effect.promise(() => page.locator(`#triggers-list [data-trigger-history="${fired}"]`).click())
             yield* seeAttached(page, `[data-history="${fired}"] [data-fire-list]`)
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-fire-outcome="fired"]').count()), 1, 'one fire is drawn')

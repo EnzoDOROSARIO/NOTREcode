@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openPanel, openSession, platform, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { openSession, platform, runPageCommand, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Improve panel on the real dev process, desktop 1280 and phone 390: the open proposals the self-improve plugin
@@ -34,8 +34,6 @@ const phone = (viewport: Viewport) => viewport.width < 640
 const key = 'failure:shell.run:ToolFailed'
 const operationId = 'shell.run'
 const excerpt = 'the build step failed again'
-/** What the person says when they refuse the proposal: stored beside it, and it is what the row's question asks for. */
-const reason = 'one provider outage, already fixed by hand'
 
 /** What the dev entry puts in the page it serves: the address the server bound, and the token that page connects with. */
 const meta = (page: Page, name: string) =>
@@ -109,15 +107,17 @@ describe('web: the Improve panel', () => {
             pages[index] = page
             const id = yield* propose({ server, token })
 
-            yield* openPanel({ page, kind: 'improve' })
+            yield* runPageCommand({ page, command: 'page.panel.open', input: { kind: 'improve' } })
             yield* seeVisible(page, '#improve-panel')
             // The row the operations raised, with its own evidence and the before/after proof that may let it land.
             yield* seeAttached(page, `#improve-list [data-proposal="${id}"]`)
+            // The evidence fold holds the cited events and the before/after proof: open it first.
+            yield* Effect.promise(() => page.locator(`[data-proposal-more="${id}"]`).click())
             yield* seeAttached(page, `[data-proposal-proof-before="${id}"]`)
             yield* seeAttached(page, `[data-proposal-proof-after="${id}"]`)
             const facts = yield* text(page, `[data-proposal-facts="${id}"]`)
             assert.match(facts, /^\d+ hits · \d+ threads? · rules$/u, 'the row counts the evidence and names the engine')
-            assert.include(yield* text(page, `[data-proposal-evidence="${id}"]`), 'events cited')
+            assert.match(yield* text(page, `[data-proposal-evidence="${id}"]`), /\d+ events? counted/u, 'the fold counts the events cited')
 
             if (phone(viewport)) {
               // 390 px: the panel fits the phone, and both controls on the row are 44 px targets.
@@ -134,14 +134,12 @@ describe('web: the Improve panel', () => {
 
             yield* paths.shoot(page, `improve-settings-${viewport.name}-01-proposals.png`)
 
-            // Dismiss asks why: nothing changes until the reason is typed and the question is answered.
+            // Dismiss asks why: the row opens its reasons, and one stores the dismissal. Dependabot's and Sentry's set.
             yield* Effect.promise(() => page.locator(`[data-proposal="${id}"] [data-proposal-action="dismiss"]`).click())
-            yield* seeAttached(page, `[data-confirm="${id}"]`)
-            yield* seeAttached(page, `[data-proposal="${id}"]`)
-            yield* fill(page, '#improve-reason', reason)
-            yield* Effect.promise(() => page.locator(`[data-reason-confirm="${id}"]`).click())
+            yield* seeAttached(page, `[data-dismiss-menu="${id}"]`)
+            yield* Effect.promise(() => page.locator(`[data-dismiss-menu="${id}"] [data-dismiss-reason="wont-fix"]`).click())
             yield* Effect.promise(() => page.locator(`[data-proposal="${id}"]`).waitFor({ state: 'detached', timeout: 0 }))
-            yield* seeText(page, '#improve-notice', 'Its key is proposed again only after new evidence')
+            yield* seeText(page, '#improve-notice', 'Dismissed')
             assert.strictEqual(yield* Effect.promise(() => page.locator(`[data-proposal="${id}"]`).count()), 0, 'the dismissed row left the open list')
 
             // What the page shows is what the operations say: the proposal is dismissed, with this reason.

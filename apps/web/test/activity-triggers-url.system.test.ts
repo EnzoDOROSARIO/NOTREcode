@@ -2,7 +2,7 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openPanel, openSession, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, pressKey, runPageCommand, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Activity and Triggers panels keep their choices in the address bar (`url-state.ts`): the timeline's
@@ -238,7 +238,7 @@ describe('the activity and trigger choices live in the address bar', () => {
             // One fire in its history, so the open row has something to show: a dry run records why it would have run.
             yield* call('triggers.fire', { id: created.id, summary: 'a nightly check', dryRun: true })
 
-            yield* openPanel({ page, kind: 'triggers' })
+            yield* runPageCommand({ page, command: 'page.panel.open', input: { kind: 'triggers' } })
             yield* seeFirst(page, '#triggers-panel', 30_000)
             yield* Effect.promise(() => page.locator(`[data-trigger-history="${created.id}"]`).click())
             yield* seeFirst(page, `[data-history="${created.id}"]`)
@@ -247,6 +247,8 @@ describe('the activity and trigger choices live in the address bar', () => {
 
             // A reload boots on the trigger the address bar names, and reads its history again: the layout store reopened
             // the Triggers panel, and the panel reads `p.triggers.trigger` from the address bar on either viewport.
+            // The layout save lands after a debounce, so the reload waits on its signal to return under the same panel id.
+            yield* Effect.promise(() => page.locator('[data-wb-root][data-wb-saved="true"]').waitFor({ state: 'attached', timeout: 20_000 }))
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
             yield* seeAttached(page, '#triggers-panel', 30_000)
