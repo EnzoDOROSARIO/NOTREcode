@@ -188,6 +188,52 @@ describe('the landing consumer', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('writes once why lane 2 passed over a line: the file it shares with lane 1', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const release = yield* Deferred.make<void>()
+      const changed = new Map([
+        ['a', 'a.ts\nshared.ts\nboth.ts'],
+        ['b', 'b.ts\nshared.ts\nboth.ts'],
+        ['c', 'c.ts'],
+      ])
+      const lineFiles: ConsumerPorts['lineFiles'] = (_host, branch) => Effect.succeed(Option.fromNullishOr(changed.get(branch)))
+      const consumer = yield* t.consumer({
+        lineFiles,
+        next: (_lander, exclude) =>
+          Effect.gen(function* () {
+            const rows = Array.filter(yield* t.ledger.latest, row => row.state === 'queued')
+            if (Option.isNone(exclude)) return rows[0] === undefined ? '' : `selected\n${String(rows[0].seq)}:${rows[0].branch}\n`
+            const files = (yield* t.fs.readFileString(exclude.value.file)).split('\n')
+            const left = Array.filter(rows, row => !(changed.get(row.branch) ?? '').split('\n').some(name => files.includes(name)))
+
+            return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
+          }).pipe(Effect.orDie),
+        chooseSecond: (_seq, _branch, exclude) => Effect.succeed(exclude === 'm1' ? Option.some('cachy') : Option.none()),
+        lane: (lane, lander, _mode, lines) =>
+          Effect.gen(function* () {
+            yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
+            if (lane === 1 && lines[0]?.branch === 'a') {
+              yield* t.ledger.enqueue('b', 'me')
+              yield* t.ledger.enqueue('c', 'me')
+              yield* Deferred.await(release)
+            }
+            if (lane === 2) yield* Deferred.succeed(release, undefined)
+            yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+          }).pipe(Effect.orDie),
+      })
+      yield* consumer.run()
+      const waits = Array.filter(yield* t.details('b'), detail => detail.startsWith('queued waits'))
+      assert.deepStrictEqual(waits, ['queued waits for lane 1: shares shared.ts and 1 more with its batch'])
+      assert.deepStrictEqual(
+        Array.filter(yield* t.details('c'), detail => detail.startsWith('queued waits')),
+        [],
+      )
+      assert.isTrue(Array.contains(yield* Ref.get(t.calls), 'lane 2 cachy c'))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('never gives the first lane the lander a second lane still gates on', () =>
     Effect.gen(function* () {
       const t = yield* fixture

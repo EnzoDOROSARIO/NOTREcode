@@ -118,6 +118,14 @@ class ConsumerRules {
   static items(lines: ReadonlyArray<BatchLine>) {
     return lines.map(line => `${String(line.seq)}:${line.branch}`)
   }
+
+  /** The waiting note for a line whose changed files (one per line) meet lane 1's: the first shared file and how many more. */
+  static sharedNote(shared: ReadonlySet<string>, files: string) {
+    const met = Array.filter(files.split('\n'), name => name !== '' && shared.has(name))
+    const more = met.length > 1 ? ` and ${String(met.length - 1)} more` : ''
+
+    return Array.head(met).pipe(Option.map(name => `waits for lane 1: shares ${name}${more} with its batch`))
+  }
 }
 
 export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerSettings) {
@@ -216,6 +224,27 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
 
   const events = (lines: ReadonlyArray<BatchLine>, state: 'queued' | 'running', detail: string) =>
     Effect.forEach(lines, line => ledger.append(line.seq, line.branch, state, detail).pipe(Effect.ignore), { discard: true })
+
+  /**
+   * Why a queued line lane 2 passed over waits: a `queued` row naming a file it shares with lane 1's batch, written once
+   * per reason. Only the lines ahead of lane 2's last pick (all of them when it took none): a later line was never asked.
+   */
+  const noteShared = Effect.fnUntraced(function* (options: { readonly host: string; readonly shared: string; readonly taken: ReadonlyArray<BatchLine> }) {
+    const shared = new Set(Array.filter(options.shared.split('\n'), name => name !== ''))
+    const taken = new Set(Array.map(options.taken, line => line.seq))
+    const queued = ConsumerRules.batch(`selected\n${(yield* ports.queued).join('\n')}`).lines
+    const last = queued.findLastIndex(line => taken.has(line.seq))
+    const passed = Array.filter(last === -1 ? queued : queued.slice(0, last), line => !taken.has(line.seq))
+    if (Array.isReadonlyArrayEmpty(passed)) return
+    const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one cached files read per passed line, in queue order
+    for (const line of passed) {
+      const files = yield* ports.lineFiles(options.host, line.branch)
+      const note = Option.flatMap(files, text => ConsumerRules.sharedNote(shared, text))
+      if (Option.isNone(note) || latest.find(row => row.seq === line.seq)?.detail === note.value) continue
+      yield* ledger.append(line.seq, line.branch, 'queued', note.value).pipe(Effect.ignore)
+    }
+  })
 
   /** One lane's batch in the background; `done` flips when its verdicts and post-record steps are in. */
   const start = Effect.fnUntraced(function* (lane: number, lander: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, driftOk: boolean) {
@@ -330,6 +359,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
           }
           if ((yield* read('lane1.files')) !== '' && !(yield* fs.exists(file('lane1.files.unknown')).pipe(Effect.orElseSucceed(() => false)))) {
             const batch = ConsumerRules.batch(yield* ports.next(lastLander, Option.some({ file: files, host })))
+            yield* noteShared({ host, shared: yield* read('lane1.files'), taken: [...first.lines, ...batch.lines] })
             if (!Array.isReadonlyArrayEmpty(batch.lines)) {
               yield* events(batch.lines, 'running', `batch of ${String(batch.lines.length)} on ${host} (lane 2) mode=${batch.mode}${batch.heavy}`)
               lanes[2] = yield* start(2, host, batch.mode, batch.lines, true)
