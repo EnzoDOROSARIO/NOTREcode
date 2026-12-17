@@ -443,8 +443,8 @@ const styles = {
     fontSize: 'sm',
     fontWeight: 'medium',
   }),
-  // A phone's header keeps only Name: the other columns wrap under it in each row.
-  headerExtra: css.class({ phone: { display: 'none' } }),
+  // A phone or a narrow pane keeps only Name in the header: the other columns wrap under it in each row.
+  headerExtra: css.class({ phone: { display: 'none' }, paneNarrow: { display: 'none' } }),
   sort: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -468,7 +468,7 @@ const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
   }),
-  nameColumn: css.class({ flex: '3 1 166px', minWidth: 0 }),
+  nameColumn: css.class({ flex: '3 1 166px', minWidth: 0, paneNarrow: { flexBasis: '100%' } }),
   usedColumn: css.class({ flex: '2 1 190px', minWidth: 0 }),
   valueColumn: css.class({ flex: '0 0 136px', minWidth: 0 }),
   actionsColumn: css.class({ display: 'flex', gap: 0.25, justifyContent: 'flex-end', marginLeft: 'auto', flex: '0 0 auto' }),
