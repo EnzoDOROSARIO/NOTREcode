@@ -6,7 +6,7 @@ Plugin-first coding and multi-agent harness. Every piece of business logic is an
 
 These apply even without the global contract.
 
-1. Use `jj`, not `git`. One logical change per revision: Conventional Commit title, body says why, a last line `Changelog: <what a user can now do, in their words>` or `Changelog: none` (plans/work/work-hierarchy.md WH29), no `Co-Authored-By` or agent handles. Always pass `-m` to `jj describe` and `jj squash`: a bare command opens an editor and hangs.
+1. Use `jj`, not `git`. One logical change per revision: Conventional Commit title, body says why, a last line `Changelog: <what a user can now do, in their words>` or `Changelog: none` (plans/work/work-hierarchy.md WH29), a `Work-Done: <id>` line when it finishes an owner ask or work item (`plans/work/asks.md`), no `Co-Authored-By` or agent handles. Always pass `-m` to `jj describe` and `jj squash`: a bare command opens an editor and hangs.
 2. Before a history edit, run `jj status` in each affected workspace. Never rewrite a revision another workspace holds as `@` or builds on. After a rebase, check `jj log -r 'conflicts()'`.
 3. Read a file with `fs.read` before `fs.write` or `fs.edit` (a shell read leaves no receipt), and edit only paths inside this thread's workspace root; other checkouts are read-only reference. Fix the cause with the smallest edit.
 4. Done means a fresh, focused check passed. A regression check fails before the fix and passes after. Report `Verified: <command> → <result>` and `Unverified: <what>`.
@@ -15,6 +15,7 @@ These apply even without the global contract.
 7. Never push or publish without authorization.
 8. After a land, run `jj new main` in the workspace.
 9. Never `jj abandon` a scratch revision that is an ancestor of `main`; it is landed history. Before a workspace with unlanded work is forgotten, keep the work on a `keep/<name>` bookmark.
+10. The owner reads asks and questions, not prose. Capture each owner message's asks with `workstream.asks.capture` (`apply: true`) before working on them, and put each FEEDBACK NEEDED item through `questions.ask` with `wait: false`: the answer arrives in the thread as a message, closes the question and wakes the agent.
 
 ## Finding a command
 
