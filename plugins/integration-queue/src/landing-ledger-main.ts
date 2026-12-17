@@ -97,6 +97,23 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
   return decoded
 })
 
+/**
+ * A branch origin does not have would wait its turn only to be refused `NOT_PUSHED`. `ls-remote --exit-code` answers 2
+ * only for a missing ref; any other failure (offline, no remote) is unknown and enqueues as before.
+ */
+const unpushedBranches = Effect.fn('fleet queue unpushed branches')(function* (input: { readonly repo: string; readonly branches: ReadonlyArray<string> }) {
+  const missing = yield* Effect.forEach(
+    input.branches,
+    branch =>
+      capture('git', ['-C', input.repo, 'ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`]).pipe(
+        Effect.map(ran => (ran.code === 2 ? [branch] : [])),
+      ),
+    { concurrency: 4 },
+  )
+
+  return missing.flat()
+})
+
 /** `enqueue` starts the consumer: a second start exits at once while one holds the lock. */
 const startConsumer = Effect.fnUntraced(function* (config: QueueConfig) {
   if ((yield* Config.String('LANDQ_NO_START').pipe(Config.withDefault('0'))) === '1') return
@@ -121,6 +138,11 @@ const program = Effect.gen(function* () {
   if (command === 'enqueue') {
     if (Array.isReadonlyArrayEmpty(rest)) return yield* new LedgerUsage({ message: 'usage: landq.sh enqueue <branch>... [--by <who>]', hint: usageHint })
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const unpushed = yield* unpushedBranches({ repo: config.repo, branches: rest })
+    if (Array.isReadonlyArrayNonEmpty(unpushed)) {
+      yield* Console.log(`landq: not on origin, nothing queued: ${unpushed.join(' ')}`)
+      return yield* new LedgerRefused({ hint: `Push first, then enqueue again: ${unpushed.map(branch => `jj git push -b ${branch}`).join(' && ')}` })
+    }
     for (const branch of rest) {
       const result = yield* ledger.enqueue(branch, by)
       yield* Console.log(
