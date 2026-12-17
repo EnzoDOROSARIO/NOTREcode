@@ -158,9 +158,21 @@ const resolve = Effect.fn('mention labels resolve')(function* (mentions: Readonl
   return Object.fromEntries(labels) satisfies MentionLabels
 })
 
+/** What each thread is doing now (`threads.facts`), by id; `''` for one the read did not answer, so it is not asked again. */
+const threadStates = Effect.fn('mention thread states read')(function* (threads: ReadonlyArray<string>) {
+  const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+  const client = yield* KernelClient
+  const answer = yield* client.invoke(contracts.threadsFacts, { threads: threads.slice(0, 100) }).pipe(Effect.option)
+
+  const states: Record<string, string> = Object.fromEntries(threads.map(thread => [thread, '']))
+  if (answer._tag === 'Some') for (const fact of answer.value.facts) states[fact.thread] = fact.state
+  return states
+})
+
 /** The labels a page has learned for its references. */
 export class MentionLabelReads {
   static readonly resolve = resolve
+  static readonly threadStates = threadStates
   /** What is already known, with no read: the first draw of a reference a page has seen before. */
   static readonly known = (mentions: ReadonlyArray<Mention>): MentionLabels =>
     Object.fromEntries(

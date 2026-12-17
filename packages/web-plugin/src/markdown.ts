@@ -138,7 +138,15 @@ const bareRefs = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg>): V
     // `split` puts the captured refs at the odd indexes.
     const ref = index % 2 === 1 ? InlineRefs.of(part) : null
     if (ref !== null) return refNode(refs, ref, [part])
-    return [(index % 2 === 1 ? externalLink(h, part, [part]) : null) ?? part]
+    if (index % 2 === 1) return [externalLink(h, part, [part]) ?? part]
+    return shortIds(part, refs)
+  })
+
+/** Plain text with each bare short id (`67cd6304`) offered as an `id` token: one nothing claims stays its text. */
+const shortIds = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
+  text.split(InlineRefs.shortId).flatMap<View.Children<Msg>[number]>((part, index) => {
+    if (part === '') return []
+    return index % 2 === 1 ? (refs.token({ _tag: 'Token', scheme: 'id', value: part }) ?? [part]) : [part]
   })
 
 /**

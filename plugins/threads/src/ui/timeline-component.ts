@@ -27,7 +27,7 @@ import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 import type { IslandEvents } from '@notrecode/web-plugin'
 import { Attachments } from '@notrecode/threads/web/attachments'
-import { MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chips'
+import { type MentionLabel, MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chips'
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { AnchorRead, AnchoredPaths } from './anchored-paths.ts'
@@ -98,6 +98,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   QuoteShown: { found: Schema.Boolean },
   /** What the references the person's messages name turned out to be: their chips redraw with it. */
   LabeledMentions: { labels: MentionLabels },
+  /** What the threads the chips name are doing now, by resolved id. */
+  ReadThreadStates: { states: Schema.Record(Schema.String, Schema.String) },
   /** Which files anchored answers name were files at their revision, by message id: their links redraw with it. */
   ReadAnchors: { reads: Schema.Record(Schema.String, AnchorRead) },
 })
@@ -413,6 +415,16 @@ const styles = {
     phone: { minWidth: 0, overflowWrap: 'anywhere', $raw: { fontSize: 'max(var(--notre-conversation-text, 14px), 15px)' } },
   }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  chipState: css.class({
+    flex: 'none',
+    alignSelf: 'center',
+    width: '6px',
+    height: '6px',
+    borderRadius: 'full',
+    '&[data-thread-state="working"]': { backgroundColor: 'accent' },
+    '&[data-thread-state="waiting"]': { backgroundColor: 'warning' },
+    '&[data-thread-state="failed"]': { backgroundColor: 'danger' },
+  }),
   mailHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }),
   mailIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
   mailCount: css.class({ paddingInline: 0.75, borderRadius: 'full', backgroundColor: 'bg-muted', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
@@ -1149,6 +1161,8 @@ const TimelineModel = Schema.Struct({
   preview: Preview,
   /** What each reference the person's messages name turned out to be, by `MentionChips.key`. */
   mentionLabels: MentionLabels,
+  /** What each thread a chip names is doing (`idle`, `working`, `waiting`, `failed`), by its resolved id; `''` unknown. */
+  threadStates: Schema.Record(Schema.String, Schema.String),
   /** Each anchored answer's files at its revision, by message id (`vcs.paths`). */
   anchors: Schema.Record(Schema.String, AnchorRead),
 })
@@ -1176,6 +1190,24 @@ const unreadAnchors = (model: typeof TimelineModel.Type) => {
  */
 const bareMentionsOf = (text: string): ReadonlyArray<Mention> =>
   InlineRefs.tokensOf(text).flatMap(token => (/^[a-z]$/u.test(token.scheme) ? [{ kind: token.scheme, target: token.value }] : []))
+
+const threadStateWords: Record.ReadonlyRecord<string, string> = { idle: 'Idle', working: 'Working', waiting: 'Waiting for you', failed: 'Failed' }
+
+/** The thread a found thread chip resolved to (its click's `threadId`): a short id's full one. */
+const resolvedThread = (label: MentionLabel | undefined) => {
+  const thread = label?.found === true ? label.open?.input['threadId'] : undefined
+  return typeof thread === 'string' ? thread : undefined
+}
+
+/** The threads found chips name whose state nobody has read yet. */
+const unstatedThreads = (model: typeof TimelineModel.Type): ReadonlyArray<string> => {
+  const threads = new Set<string>()
+  for (const [key, label] of Object.entries(model.mentionLabels)) {
+    const thread = key.startsWith('thread:') || key.startsWith('t:') ? resolvedThread(label) : undefined
+    if (thread !== undefined && model.threadStates[thread] === undefined) threads.add(thread)
+  }
+  return [...threads]
+}
 
 /** The mail a message another agent sent answers, read as a `mail` reference for its card's "reply to". */
 const mailRepliesOf = (text: string): ReadonlyArray<Mention> => {
@@ -1220,6 +1252,7 @@ const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<Mention> =>
           ...(item._tag === 'Prose' ? MentionChips.inCode(item.text) : []),
           ...bareMentionsOf(item.text),
           ...mailRepliesOf(item.text),
+          ...InlineRefs.shortIdsOf(item.text).map(target => ({ kind: 'thread', target })),
         ].filter(mention => {
           const key = MentionChips.key(mention)
           if (model.mentionLabels[key] !== undefined || seen.has(key)) return false
@@ -1351,10 +1384,12 @@ export const Timeline = TimelineDef.make({
       registry: pageRegistry.of().version(),
       preview: { uri: '', name: '', open: false, trigger: null },
       mentionLabels: {},
+      threadStates: {},
       anchors: {},
     }),
   subscriptions: $ => {
     const unread = unlabelled($.model)
+    const unstated = unstatedThreads($.model)
     const anchored = unreadAnchors($.model)
     return [
       Subscription.make('registry', registryChanges),
@@ -1373,6 +1408,13 @@ export const Timeline = TimelineDef.make({
         : Subscription.make(
             `mention-labels:${unread.map(MentionChips.key).join(' ')}`,
             Stream.fromEffect(MentionLabelReads.resolve(unread)).pipe(Stream.map(labels => TimelineMessage.LabeledMentions({ labels }))),
+          ),
+      // What the threads the found chips name are doing: one read, restarted when another chip finds a thread.
+      unstated.length === 0
+        ? false
+        : Subscription.make(
+            `thread-states:${unstated.join(' ')}`,
+            Stream.fromEffect(MentionLabelReads.threadStates(unstated)).pipe(Stream.map(states => TimelineMessage.ReadThreadStates({ states }))),
           ),
       // The files anchored answers name, read at their revisions: one read, restarted when another anchored answer posts,
       // and one retry after a failure; a second failure leaves that answer's links on the current files.
@@ -1394,6 +1436,7 @@ export const Timeline = TimelineDef.make({
             menu: '',
             preview: { uri: '', name: '', open: false, trigger: null },
             mentionLabels: {},
+            threadStates: {},
             anchors: {},
           }),
     Ticked: ($, { now }) => $.evolve({ now }),
@@ -1420,6 +1463,7 @@ export const Timeline = TimelineDef.make({
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
     LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
+    ReadThreadStates: ($, { states }) => $.evolve({ threadStates: { ...$.model.threadStates, ...states } }),
     ReadAnchors: ($, { reads }) => $.evolve({ anchors: { ...$.model.anchors, ...reads } }),
   },
   view: (h, model) => {
@@ -1493,12 +1537,18 @@ export const Timeline = TimelineDef.make({
           ]
         },
         token: ({ scheme, value }) => {
+          // A bare short id (`67cd6304`) is a thread's chip once its read found one, and its text otherwise.
+          if (scheme === 'id') {
+            const thread = { kind: 'thread', target: value }
+            return model.mentionLabels[MentionChips.key(thread)]?.found === true ? [chipView({ ...thread, start: 0, end: 0 })] : null
+          }
           const named = scheme === 'code' ? MentionChips.ofCode(value) : null
           const label = named === null ? undefined : model.mentionLabels[MentionChips.key(named)]
           // A thread id in inline code is its chip once its read found the thread, and code while the read is out. A bare
           // UUID no thread answered goes on to the plugins (the runs plugin's run chip); a `thread-<id>` stays code.
           if (named !== null && label?.found === true) return [chipView({ ...named, start: 0, end: 0 })]
-          if (named !== null && (label === undefined || value !== named.target)) return null
+          // A short id (`32c2de09`) is as often a revision: while its read is out it goes on to the plugins like one.
+          if (named !== null && ((label === undefined && !InlineRefs.isShortId(value)) || value !== named.target)) return null
           index += 1
           const items = slotItems(h, {
             slot: `markdown.inline:${scheme}`,
@@ -1617,13 +1667,18 @@ export const Timeline = TimelineDef.make({
       if (face === null) return Mentions.token(span)
       const mark = face.icon === '' ? [] : [h.span.class(classes(face.icon, chipStyles.icon)).attr('aria-hidden', 'true')]
       const prefix = face.prefix === '' ? [] : [h.span.class(chipStyles.prefix).children(face.prefix)]
+      // A thread's chip says what it is doing now: a dot on the chip and the word on its card.
+      const thread = span.kind === 'thread' || span.kind === 't' ? resolvedThread(model.mentionLabels[MentionChips.key(span)]) : undefined
+      const state = thread === undefined ? '' : (model.threadStates[thread] ?? '')
+      const stateWord = threadStateWords[state] ?? ''
       return h.button
         .attr('type', 'button')
         .class(classes(chipStyles.chip, face.tone))
         .attr('data-mention-chip', span.kind)
         .attr('data-mention-target', span.target)
         .attr('data-state', face.state)
-        .attr('data-card', face.card.join('\n'))
+        .attr('data-thread-state', state === '' ? undefined : state)
+        .attr('data-card', (stateWord === '' ? face.card : [stateWord, ...face.card]).join('\n'))
         .attr('data-open-command', face.open?.command ?? '')
         .attr('data-open-input', face.open === null ? '' : JSON.stringify(face.open.input))
         .attr('data-actions', face.actions.length === 0 ? undefined : JSON.stringify(face.actions))
@@ -1632,7 +1687,11 @@ export const Timeline = TimelineDef.make({
           h.span
             .attr('data-part', 'chip-face')
             .class(chipStyles.face)
-            .children(...mark, h.span.class(chipStyles.label).children(...prefix, face.label)),
+            .children(
+              ...mark,
+              h.span.class(chipStyles.label).children(...prefix, face.label),
+              ...(state === '' || state === 'idle' ? [] : [h.span.class(styles.chipState).attr('data-part', 'chip-state').attr('data-thread-state', state).attr('aria-hidden', 'true')]),
+            ),
         )
     }
 

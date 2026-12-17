@@ -228,6 +228,26 @@ const placedMediaOf = (text: string): ReadonlyArray<{ readonly named: string; re
   })
 }
 
+/**
+ * A bare short id as agents write one (`67cd6304`): eight hex characters with a digit and a letter, standing alone. A page
+ * asks what it names and draws its chip only once a read found it; any other stays text.
+ */
+const shortId = /((?<![\w/.:@#-])(?=[0-9a-f]{0,7}[a-f])(?=[0-9a-f]{0,7}[0-9])[0-9a-f]{8}(?![\w-]))/u
+const wholeShortId = /^(?=[0-9a-f]{0,7}[a-f])(?=[0-9a-f]{0,7}[0-9])[0-9a-f]{8}$/u
+
+/** Every bare short id a text's prose names, in order, once each; code spans, links and refs are left out. */
+const shortIdsOf = (text: string): ReadonlyArray<string> => {
+  const found = new Set<string>()
+  for (const piece of text.split(inlineToken)) {
+    if (piece.startsWith('`') || embedToken.test(piece) || linkToken.test(piece)) continue
+    piece.split(bareRef).forEach((part, index) => {
+      if (index % 2 === 1) return
+      part.split(shortId).forEach((id, at) => (at % 2 === 1 ? found.add(id) : undefined))
+    })
+  }
+  return [...found]
+}
+
 /** The inline tokens and refs of a message, for the Markdown renderer and the thread view's gallery. */
 export class InlineRefs {
   /** A whole Markdown link: its label and its target. */
@@ -252,6 +272,11 @@ export class InlineRefs {
   static readonly of = inlineRefOf
   static readonly imagesOf = imageRefsOf
   static readonly tokensOf = tokensOf
+  /** Splits plain text around its bare short ids, kept by `split` at the odd indexes. */
+  static readonly shortId = shortId
+  /** Whether a whole code span is a short id. */
+  static readonly isShortId = (text: string) => wholeShortId.test(text)
+  static readonly shortIdsOf = shortIdsOf
   /** The local image patterns a message names, for an expansion against the workspace (the media index). */
   static readonly imagePatternsOf = imagePatternsOf
 }
