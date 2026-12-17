@@ -72,7 +72,8 @@ const router = (request: ModelRequest) => {
       ? { text: ['Waiting on the background job; its end wakes me.'] }
       : { toolCalls: [{ name: 'fixture_background', params: {} }] }
   if (text.includes('Run it in the background')) {
-    if (request.messages.at(-1)?.role === 'tool' || text.includes('Subagent result')) return { text: ['Background delegated.'] }
+    if (request.messages.at(-1)?.role === 'tool' || text.includes('Subagent result') || text.includes('Subagent stalled'))
+      return { text: ['Background delegated.'] }
     return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: start the job', agent: 'backgrounder', title: 'bg' }] } }] }
   }
   if (request.system?.includes('AUDITOR') === true)
@@ -244,7 +245,14 @@ const backgroundFixture = definePlugin({
           // Started by the runtime, as a CLI's background run is, not by the agent's own grant.
           yield* kernel
             .invoke(runsStart, { kind: 'fixture.background', runId: 'fixture-background', input: {}, ...(thread === undefined ? {} : { threadId: thread }) })
-            .pipe(withInvocation({ participant: { id: 'automation:fixture', kind: 'automation' }, scope: invocation.scope, correlationId: invocation.correlationId }), Effect.orDie)
+            .pipe(
+              withInvocation({
+                participant: { id: 'automation:fixture', kind: 'automation' },
+                scope: invocation.scope,
+                correlationId: invocation.correlationId,
+              }),
+              Effect.orDie,
+            )
 
           return { runId: 'fixture-background' }
         }),
@@ -1271,6 +1279,59 @@ describe('a child whose turn ends while its work still runs', () => {
             assert.lengthOf(reports, 2, 'told once that it waits, once that it finished')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [backgroundFixture],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
+    20_000,
+  )
+})
+
+describe('a child nothing will wake', () => {
+  it.live(
+    'is reported once as stalled after the idle bound and wakes its coordinator; its later end still reports',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'stalled child' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const reportWith = (heading: string) =>
+              kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.filter(message => textOf(message).includes(heading)),
+                Stream.runHead,
+                Effect.map(Option.getOrThrow),
+                Effect.timeout('10 seconds'),
+              )
+
+            // The work the child left waits on an event with no deadline: nothing is due to wake it.
+            const stalled = yield* reportWith('### bg — stalled (fixture.background waiting')
+            assert.include(JSON.stringify(stalled.parts.flatMap(part => (part._tag === 'Extension' ? [part.data] : []))), '"state":"stalled"')
+            // The woken turn answers like the first one did: its reply is the signal the wake ran.
+            yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => textOf(message).includes('Background delegated.')),
+              Stream.take(2),
+              Stream.runDrain,
+              Effect.timeout('10 seconds'),
+            )
+            assert.lengthOf(yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread.id }), 2, 'the stall woke the coordinator once')
+            const stalls = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages.filter(message =>
+              textOf(message).includes('— stalled'),
+            )
+            assert.lengthOf(stalls, 1, 'a stall is reported once, however many sweeps see it')
+
+            yield* kernel.invoke(runsSignal, { runId: 'fixture-background', event: 'done' })
+            yield* reportWith('### bg — completed')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [backgroundFixture],
+          { stalledMinutes: 0.002 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in).

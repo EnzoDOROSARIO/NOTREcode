@@ -5,7 +5,7 @@ import { SubagentFacts } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from '@notrecode/fanout'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -13,7 +13,7 @@ import { runsGet, runsKinds, runsList } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel, ThreadTitles } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Option, Schedule, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -87,6 +87,11 @@ export interface DelegationOptions {
    * name, plus the resumed turn, so it stays off until asked for.
    */
   readonly handbackAdvice?: HandbackAdviceMode
+  /**
+   * After how many minutes a child with no live run and nothing due to wake it (its turn parked on an event nobody sends,
+   * a report that never fired) is reported to its coordinator as stalled. Default 30; 0 turns it off.
+   */
+  readonly stalledMinutes?: number
 }
 
 const migrations: ReadonlyArray<Migration> = [
@@ -127,6 +132,11 @@ const migrations: ReadonlyArray<Migration> = [
     id: '004-delegations-waiting',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE delegations ADD COLUMN waiting_at INTEGER`),
   },
+  {
+    // When the coordinator was told a child sat idle with nothing to wake it: told once, its later end still reports.
+    id: '005-delegations-stalled',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE delegations ADD COLUMN stalled_at INTEGER`),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -143,6 +153,7 @@ const Row = Schema.Struct({
   resumed_at: Schema.NullOr(Schema.Number),
   parent_run: Schema.NullOr(Schema.String),
   waiting_at: Schema.NullOr(Schema.Number),
+  stalled_at: Schema.NullOr(Schema.Number),
 })
 type Row = typeof Row.Type
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
@@ -227,6 +238,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const stagger = yield* makeStagger(options.stagger)
       const injectSettled = options.injectSettled ?? false
       const handbackAdvice = options.handbackAdvice ?? 'off'
+      const stalledMillis = (options.stalledMinutes ?? 30) * 60_000
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
@@ -516,6 +528,35 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }
         }).pipe(Effect.withSpan('agent delegate', { attributes: { tasks: input.tasks.length } }))
 
+      /** Wakes the coordinator with the agent and model it delegated from: the run it started, `null` when it was left asleep. */
+      const wakeCoordinator = (parentThreadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: parentThreadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
+          // A coordinator parked on a person (an approval card, a pause) is never woken: the results message already sits
+          // in its thread for when the wait resolves, and starting or joining a turn beside the decision it owes steals it.
+          if (latest !== undefined && (latest.state === 'waitingApproval' || latest.state === 'paused')) return null
+          const coordinator = latest === undefined ? Option.none() : yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
+          const remembered = Option.flatMap(coordinator, detail => decodeTurnInput(detail.input))
+          const woken = yield* kernel
+            .invokeEncoded('agent.run', {
+              threadId: parentThreadId,
+              ...Option.match(remembered, { onNone: () => ({}), onSome: value => ({ agent: value.agent, model: value.model }) }),
+            })
+            .pipe(
+              Effect.flatMap(decodeAgentRun),
+              Effect.mapError(
+                error =>
+                  new DelegationFailure({
+                    message: `agent.run on the coordinator failed: ${error._tag}`,
+                    hint: 'Run the coordinator with agent.run; the results are in its thread.',
+                  }),
+              ),
+            )
+
+          return woken.runId
+        })
+
       const report = (input: typeof delegationReport.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -704,31 +745,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // A wave that only handed its tasks back wakes nobody: the resumed children wake the coordinator with their
           // results, and the message above already says what was started again.
           if (finished.length === 0) return { messageId: message.id, runId: null, reported: reportedIds }
-          // Wake the coordinator with the agent and model it delegated from.
-          const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: input.parentThreadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
-          // A coordinator parked on a person (an approval card, a pause) is never woken: the results message already sits
-          // in its thread for when the wait resolves, and starting or joining a turn beside the decision it owes steals it.
-          if (latest !== undefined && (latest.state === 'waitingApproval' || latest.state === 'paused'))
-            return { messageId: message.id, runId: null, reported: reportedIds }
-          const coordinator = latest === undefined ? Option.none() : yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
-          const remembered = Option.flatMap(coordinator, detail => decodeTurnInput(detail.input))
-          const woken = yield* kernel
-            .invokeEncoded('agent.run', {
-              threadId: input.parentThreadId,
-              ...Option.match(remembered, { onNone: () => ({}), onSome: value => ({ agent: value.agent, model: value.model }) }),
-            })
-            .pipe(
-              Effect.flatMap(decodeAgentRun),
-              Effect.mapError(
-                error =>
-                  new DelegationFailure({
-                    message: `agent.run on the coordinator failed: ${error._tag}`,
-                    hint: 'Run the coordinator with agent.run; the results are in its thread.',
-                  }),
-              ),
-            )
 
-          return { messageId: message.id, runId: woken.runId, reported: reportedIds }
+          return { messageId: message.id, runId: yield* wakeCoordinator(input.parentThreadId), reported: reportedIds }
         }).pipe(Effect.withSpan('delegation report', { attributes: { parent: input.parentThreadId, children: input.runIds.length } }))
 
       const children = (input: typeof agentChildren.input.Type) =>
@@ -1154,6 +1172,75 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             }),
           }
         }).pipe(Effect.withSpan('subagent calls read', { attributes: { thread: input.threadId } }))
+
+      /**
+       * A child no run works for and nothing is due to wake (a turn parked on an event nobody sends, a report trigger that
+       * never fired) for `stalledMinutes`: a settled child is reported as usual, any other is reported once as stalled and
+       * its coordinator woken, so a coordinator never sleeps on a child that will not report (2026-12-17).
+       */
+      const sweepStalled = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const now = yield* Clock.currentTimeMillis
+        const open = yield* Effect.flatMap(sql`SELECT * FROM delegations WHERE reported_at IS NULL AND stalled_at IS NULL`, decodeRows).pipe(
+          Effect.mapError(storage('read delegations')),
+        )
+        yield* Effect.forEach(
+          open,
+          row =>
+            Effect.gen(function* () {
+              const runs = yield* kernel.invoke(runsList, { threadId: row.child_thread, limit: 20 })
+              const due = runs.some(
+                run =>
+                  run.state === 'queued' ||
+                  run.state === 'running' ||
+                  run.state === 'waitingApproval' ||
+                  (run.state === 'waiting' && run.pendingWait !== null && run.pendingWait.until !== null),
+              )
+              const idleSince = Math.max(row.created_at, ...runs.map(run => run.updatedAt))
+              if (due || now - idleSince < stalledMillis) return
+              const own = runs.find(run => run.runId === row.run_id)
+              if (own !== undefined && RunStates.isTerminal(own.state)) {
+                yield* report({ parentThreadId: row.parent_thread, runIds: [row.run_id] })
+                return
+              }
+              const latest = own ?? runs[0]
+              const why = latest?.pendingWait?.reason?.label ?? (latest === undefined ? 'no run' : `${latest.kind} ${latest.state}`)
+              const minutes = Math.round((now - idleSince) / 60_000)
+              const text = `Subagent stalled:\n\n### ${row.title} — stalled (${why}, idle ${minutes} min)\nthread ${row.child_thread}\n\n${((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)}`
+              const results: DelegationResults = {
+                children: [{ threadId: row.child_thread, runId: row.run_id, title: row.title, state: 'stalled', text: '', reason: why }],
+                resumed: [],
+                ...(row.parent_run === null ? {} : { turnRunId: row.parent_run }),
+              }
+              yield* kernel
+                .invoke(messagesSend, {
+                  thread: row.parent_thread,
+                  parts: [
+                    { _tag: 'Text', text },
+                    { _tag: 'Extension', kind: 'delegation.results', data: results },
+                  ],
+                })
+                .pipe(Effect.mapError(failure('messages.send')))
+              yield* sql`UPDATE delegations SET stalled_at = ${now} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record stalled')))
+              yield* wakeCoordinator(row.parent_thread)
+            }).pipe(Effect.catchCause(cause => Effect.logWarning('delegation: a stalled child was not reported', { child: row.child_thread, cause }))),
+          { discard: true },
+        )
+      }).pipe(Effect.withSpan('delegation stalled sweep'))
+      if (stalledMillis > 0) {
+        const handle = yield* KernelHandle
+        yield* Effect.forkScoped(
+          Effect.flatMap(handle.ready, kernel =>
+            sweepStalled.pipe(
+              Effect.provideService(Kernel, kernel),
+              withInvocation({ participant: { id: 'automation:delegation-stalled', kind: 'automation' }, scope: {}, correlationId: 'delegation-stalled' }),
+            ),
+          ).pipe(
+            Effect.catchCause(cause => Effect.logWarning('delegation: the stalled sweep failed; the next one retries', { cause: String(cause) })),
+            Effect.repeat(Schedule.spaced(Duration.millis(Math.min(stalledMillis, 60_000)))),
+          ),
+        )
+      }
 
       return [
         whenLoaded(exposeTools({ name: 'delegation-catalog', defaults: true, entries: catalogRows })),
