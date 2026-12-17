@@ -333,7 +333,7 @@ export const artifactsCopyNamed = defineOperation({
   description:
     "Copy a picture or video an agent's posted message names by path (a bare name sits under the folder the message names before it) into the store, pinned to the thread, and return the stored file. Reads only a path that message names, under the same rules as the copy made when a message is posted. The page runs it to show a picture of a message posted before that copy ran; an agent runs it only when the user asked.",
   input: Schema.Struct({
-    thread: Schema.String,
+    thread: Schema.String.annotate({ description: 'The thread the message was posted in.' }),
     seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The seq of the message that names the path.' }),
     named: Schema.NonEmptyString.annotate({ description: 'The path as the message writes it.' }),
   }),
