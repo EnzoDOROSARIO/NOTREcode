@@ -58,8 +58,9 @@ export const reviewsThreadDiff = defineOperation({
     "A thread's whole change set against the base its workspace branched from, or one revision against its parent with `revision`: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose workspace is reviewed.' }),
-    /** One revision (change id or commit id) to diff against its parent, instead of the whole change set against the base. */
-    revision: Schema.optionalKey(Schema.NonEmptyString),
+    revision: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'One revision (change id or commit id) to diff against its parent, instead of the whole change set against the base.',
+    }),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
   }),
   output: ThreadDiff,

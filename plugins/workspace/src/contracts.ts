@@ -135,12 +135,11 @@ export const workspaceRepos = (workspace: Workspace): ReadonlyArray<WorkspaceRep
       ]
 
 /** One revision's diff size against its parent: files touched and lines added and removed. */
-export const RevisionStats = Schema.Struct({
+const RevisionStats = Schema.Struct({
   files: Schema.Int,
   additions: Schema.Int,
   deletions: Schema.Int,
 })
-export type RevisionStats = typeof RevisionStats.Type
 
 export const Revision = Schema.Struct({
   changeId: Schema.String,
@@ -469,8 +468,9 @@ export const workspacesDiff = defineOperation({
   input: Schema.Struct({
     thread: ThreadId,
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
-    /** One revision (change id or commit id) to diff against its parent, instead of the workspace against its base. */
-    revision: Schema.optionalKey(Schema.NonEmptyString),
+    revision: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'One revision (change id or commit id) to diff against its parent, instead of the workspace against its base.',
+    }),
   }),
   output: Schema.Struct({
     thread: Schema.String,
