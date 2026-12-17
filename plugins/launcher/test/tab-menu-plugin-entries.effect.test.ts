@@ -31,6 +31,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   maximized: false,
   copiable: false,
   shown: true,
+  binding: 'none',
   pluginEntries: [subscriptions],
   ...over,
 })

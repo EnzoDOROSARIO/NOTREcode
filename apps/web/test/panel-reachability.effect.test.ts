@@ -49,9 +49,8 @@ describe('panel reachability', () => {
       const kinds = yield* kindsLoaded
       assert.isAbove(kinds.length, 40, `only ${kinds.length} panel kinds were read from the plugins`)
       const expected = kinds.filter(bareOffer)
-      const focused = 'thread-1'
-      const launcher = PanelOffers.of(kinds, { threadId: focused })
-      const rail = PanelOffers.railAdd(kinds, { threadId: focused, onRail: [] })
+      const launcher = PanelOffers.of(kinds, { threadId: 'thread-1' })
+      const rail = PanelOffers.railAdd(kinds, { onRail: [] })
       const launcherIds = new Set(launcher.map(kind => kind.id))
       const railIds = new Set(rail.map(kind => kind.id))
       assert.deepStrictEqual(
@@ -67,12 +66,14 @@ describe('panel reachability', () => {
       // The Branch map (params: ['threadId']) is the case the owner found missing: it opens on the focused thread.
       assert.include(launcherIds, 'branch-map')
       assert.include(railIds, 'branch-map')
-      assert.deepStrictEqual(PanelOffers.params(kinds.find(kind => kind.id === 'branch-map') ?? kinds[0]!, { threadId: focused }), {
-        threadId: focused,
-      })
-      // With no thread focused a thread view is left out (it would open blank), and the two non-bare kinds stay out too.
+      // With no thread focused the launcher leaves a thread view out (it would open pinned to nothing); the rail `+` keeps
+      // it, since a rail view follows whichever thread is focused next. The two non-bare kinds stay out of both.
       const bare = PanelOffers.of(kinds, { threadId: '' }).map(kind => kind.id)
       assert.notInclude(bare, 'branch-map')
+      assert.include(
+        PanelOffers.railAdd(kinds, { onRail: [] }).map(kind => kind.id),
+        'annotations',
+      )
       assert.notInclude(bare, 'launcher')
       assert.notInclude(bare, 'plugin')
       assert.include(bare, 'discover')

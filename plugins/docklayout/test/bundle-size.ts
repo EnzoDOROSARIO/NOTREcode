@@ -298,7 +298,10 @@ const pureCalls = [
 // 39 600 → 39 760 on 2026-12-17 for background tabs and Shift-click splits: `OpenedPanel` with `background`/`beside` and
 // `Layouts.openPanel`'s `background` in the synchronous update; the lander measured 39 660 B gz after the feature. ~100 B
 // over that for the lander's next host.
-export const layoutBudgets = { eagerGzipBytes: 39_760 } as const
+// 39 760 → 39 980 on 2026-12-17 for a thread view that follows the focused thread: `panelBody` hands a view with no
+// `threadId` the focused one, or draws No thread is focused. The fleet measured 40 055 B gz with the offers module
+// imported and 39 876 B with the check inlined (cachyos); ~100 B over that for the lander's next host.
+export const layoutBudgets = { eagerGzipBytes: 39_980 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

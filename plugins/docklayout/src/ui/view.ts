@@ -1089,7 +1089,10 @@ export interface LayoutViewInputs<M, RV = never> {
    * start a thread and whose ceiling refuses the views the list offers.
    */
   readonly newTab?: boolean
-  /** The thread the page has focused (`''` when none): the rail `+` opens a thread view on it, as the palette does. */
+  /**
+   * The thread the page has focused (`''` when none): a thread view with no thread of its own (one the rail `+` added)
+   * draws it, so it follows the focus.
+   */
   readonly focusedThreadId?: string | undefined
   /** Drawn instead of a tab's title when it answers one: the host's field that edits a title in place. */
   readonly tabLabel?: (panel: Panel) => LayoutChild<M, RV> | null | undefined
@@ -1411,7 +1414,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('role', 'alert')
           .children(`No plugin provides "${panel.kind}" panels any more. Close this tab, or install the plugin again to get it back.`)
       if (kind.body !== undefined) {
-        const hosted = hostedBody({ key: kind.id, instance: panel.id, input: panel.params, panel: true })
+        // A thread view pinned to no thread follows the focused one, mounting again on each focus (VS Code's Outline).
+        const pinned = panel.params['threadId']
+        const follows = kind.params?.includes('threadId') === true && (typeof pinned !== 'string' || pinned === '')
+        const focused = inputs.focusedThreadId ?? ''
+        if (follows && focused === '') return h.p.class(styles.empty).attr('data-wb-panel-unbound', panel.kind).children('No thread is focused')
+        const input = follows ? { ...panel.params, threadId: focused } : panel.params
+        const hosted = hostedBody({ key: kind.id, instance: panel.id, input, panel: true })
         // SAFETY: the host's frame only nests the body it is handed — it draws a wrapper around it and returns it, so the
         // element's requirement parameters (the host's `RV` and the body's `R`) are the same at run time; TypeScript keeps
         // them apart because they are separate parameters of one element.
@@ -2292,7 +2301,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       wrap,
       messages: LayoutMessage,
       kinds: registry.kinds(),
-      focusedThreadId: inputs.focusedThreadId ?? '',
       iconOf: kind => (kind === undefined ? undefined : kindLook(kind)?.icon) ?? glyphs.sidebar,
       folderIcons: inputs.folderIcons ?? [],
       titleOf,

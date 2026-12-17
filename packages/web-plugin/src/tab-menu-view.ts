@@ -43,6 +43,8 @@ const TabFacts = Schema.Struct({
   copiable: Schema.Boolean,
   /** Its panel is the one its dock shows, unfolded: only then does a rail icon offer Collapse (that dock folds). */
   shown: Schema.Boolean,
+  /** A view of one thread follows the focused thread or is pinned to one; any other tab is `none`. */
+  binding: Schema.Literals(['none', 'follow', 'pinned']),
   /** The plugins' `tab` menu entries, filled from this tab (`pageMenuItems`), after its own Copy and before Close. */
   pluginEntries: Schema.Array(
     Schema.Struct({
@@ -166,6 +168,9 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
           } satisfies Entry,
         ]),
     ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Edit title', icon: 'pencil' } satisfies Entry] : []),
+    // VS Code's Outline follows the editor; its preview's Lock keeps one. A thread view offers the other binding.
+    ...(facts.binding === 'follow' ? [{ value: 'bind:pin', label: 'Pin to this thread', icon: 'pin' } satisfies Entry] : []),
+    ...(facts.binding === 'pinned' ? [{ value: 'bind:follow', label: 'Follow the focused thread', icon: 'target' } satisfies Entry] : []),
     // A browser's Duplicate tab, VS Code's split of one editor: the same view again, among the main area's tabs.
     ...(facts.copiable ? [{ value: 'layout:openCopy', label: 'Open another in a tab', icon: 'plus' } satisfies Entry] : []),
   ],
@@ -232,6 +237,8 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return run('tab.pin', { ...tab, pinned: verb === 'pin' })
     case 'rename':
       return run('tab.rename', tab)
+    case 'bind':
+      return run('tab.bind', { ...tab, follow: option === 'follow' })
     case 'mention':
       return run('thread.mention', thread)
     case 'replay':

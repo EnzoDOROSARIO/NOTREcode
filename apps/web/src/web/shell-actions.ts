@@ -2501,6 +2501,27 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Pin or unpin the tab', icon: 'pin', keywords: 'pin tab keep sticky', input: empty, onQuery: true }],
   }),
   action({
+    name: 'tab.bind',
+    affects: ['layout.panels'],
+    webmcpLocal: true,
+    title: 'Pin a thread view to its thread, or let it follow the focus',
+    description:
+      "A view of one thread (Annotations, Files, Checkpoints…) either follows the focused thread or stays pinned to one, as VS Code's Outline follows the editor and its preview locks. `follow: false` pins the tab to the focused thread, `true` lets it follow again (left out, it flips). A tab that shows no thread is refused.",
+    input: Schema.Struct({ ...tabInput.fields, follow: Schema.optionalKey(Schema.Boolean) }),
+    run: call =>
+      onTab(call, call.input.panel, tab => {
+        if (!showsThread(registry.kind(tab.kind) ?? {})) return `${tab.title ?? tab.kind} shows no thread: only a view of one thread follows or pins.`
+        const pinned = typeof tab.params['threadId'] === 'string' && tab.params['threadId'] !== ''
+        const follow = call.input.follow ?? pinned
+        const threadId = follow ? '' : focusedThreadId(call.model)
+        if (!follow && threadId === '') return 'No thread is focused to pin it to: focus a thread tab first (page.thread.open).'
+        return [reopened(tab, { ...tab.params, threadId })]
+      }),
+    palette: () => [
+      { label: 'Pin the view to its thread or let it follow', icon: 'pin', keywords: 'pin follow focus lock thread view', input: empty, onQuery: true },
+    ],
+  }),
+  action({
     name: 'tab.keep',
     affects: ['layout.panels'],
     webmcpLocal: true,

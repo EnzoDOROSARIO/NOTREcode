@@ -1,9 +1,10 @@
 /**
  * The views a menu of views offers (the rail `+` and the new tab's launcher), from the one registry both read.
  *
- * A kind that declares `threadId` (or sets it as its `instanceKey`) is a view of one thread: it is offered while a
- * thread is focused and opens on that thread, as `page.panel.open` and the palette do; with none focused it stays out
- * so it never opens blank. A kind that needs a value other than a thread (`needs: ['plugin']`) opens only from a row
+ * A kind that declares `threadId` (or sets it as its `instanceKey`) is a view of one thread. The new tab's launcher offers
+ * it while a thread is focused and opens it pinned to that thread, as `page.panel.open` and the palette do; with none
+ * focused it stays out so it never opens blank. The rail `+` always offers it and adds it with no thread: a rail view
+ * follows the focused thread (VS Code's Outline and Timeline), the layout handing it the focused one as it draws. A kind that needs a value other than a thread (`needs: ['plugin']`) opens only from a row
  * that names the value and is never offered bare. The new-tab kind is the picker itself, not one of the views it lists.
  */
 
@@ -40,24 +41,15 @@ const panelOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options:
   return kinds.filter(kind => kind.newTab !== true && !needsNamedValue(kind) && (!needsThread(kind) || threadId !== ''))
 }
 
-/** The views the rail `+` can still add: the offers not already on that rail (already there ones list as checked rows). */
-const railAddOffers = <K extends OfferablePanel>(
-  kinds: ReadonlyArray<K>,
-  options: { readonly threadId?: string | undefined; readonly onRail: ReadonlyArray<string> },
-): ReadonlyArray<K> => panelOffers(kinds, options).filter(kind => !options.onRail.includes(kind.id))
-
-/** The params a view opens with from a menu of views: its focused thread when it shows one, else none. */
-const offerParams = (
-  kind: Pick<OfferablePanel, 'params' | 'needs' | 'instanceKey'>,
-  options: { readonly threadId?: string | undefined },
-): Readonly<Record<string, string>> => {
-  const threadId = options.threadId ?? ''
-  return readsThread(kind) && threadId !== '' ? { threadId } : {}
-}
+/**
+ * The views the rail `+` can still add: every offer, a thread view too (it follows the focused thread), not already on
+ * that rail (already there ones list as checked rows). It opens with no params.
+ */
+const railAddOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options: { readonly onRail: ReadonlyArray<string> }): ReadonlyArray<K> =>
+  kinds.filter(kind => kind.newTab !== true && !needsNamedValue(kind) && !options.onRail.includes(kind.id))
 
 /** The menu-offer policy both the rail `+` and the new tab's launcher read from the one registry. */
 export class PanelOffers {
   static readonly of = panelOffers
   static readonly railAdd = railAddOffers
-  static readonly params = offerParams
 }

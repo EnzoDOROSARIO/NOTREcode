@@ -47,6 +47,13 @@ const keyFor = (panel: string, anchor: string) => `${menuPrefix}${panel}|${ancho
 const threadIdOf = (model: ShellModel, panel: Panel): string =>
   panel.kind === shellKinds.thread ? model.threads[panel.id]?.threadView.threadId || ShellLayout.threadOf(panel) : ''
 
+/** Whether a view of one thread follows the focused thread or is pinned to one; a thread tab is the thread itself. */
+const bindingOf = (panel: Panel): TabFacts['binding'] => {
+  if (panel.kind === shellKinds.thread || pageRegistry.kind(panel.kind)?.params?.includes('threadId') !== true) return 'none'
+  const threadId = panel.params['threadId']
+  return typeof threadId === 'string' && threadId !== '' ? 'pinned' : 'follow'
+}
+
 /** What the menu needs to know of a tab: its thread, its pin, where its group is and what Close… would close. */
 const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | null => {
   const layout = model.panels.layout
@@ -68,6 +75,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     maximized: layout.maximized === group.id,
     copiable: Bodies.copiable(pageRegistry.kind(panel.kind), panel.params),
     shown: group.active === panel.id && (dock === undefined || !Layouts.docksOf(layout)[dock].collapsed),
+    binding: bindingOf(panel),
     pluginEntries: pageMenuItems.entries({ menu: 'tab', facts: { panel: panel.id, threadId } }),
   }
 }

@@ -626,6 +626,18 @@ export const makeShellView = (options: ShellViewOptions) => {
     }
   }
 
+  /**
+   * A view pinned to one thread names it after its own title (`Annotations · Fix login`), as VS Code's locked preview
+   * names its file; one that follows the focused thread keeps its own title.
+   */
+  const pinnedTitle = (model: ShellModel, panel: Panel): string | undefined => {
+    const kind = registry.kind(panel.kind)
+    const threadId = panel.params['threadId']
+    if (kind?.params?.includes('threadId') !== true || typeof threadId !== 'string' || threadId === '') return undefined
+    const thread = model.threadTitles.find(each => each.threadId === threadId)?.title
+    return thread === undefined || thread === '' ? undefined : `${panel.title ?? kind.title} · ${thread}`
+  }
+
   /** The views removed from either rail's strip, named as their tabs are: the palette's Show rows. */
   const hiddenViews = (model: ShellModel) => {
     const { docks, panels } = model.panels.layout
@@ -792,7 +804,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 // A restored layout draws before the plugins' UI registered their kinds: until it has, a panel is loading.
                 registryReady: model.pluginsLoaded,
                 knownKind: kind => model.knownKinds[kind],
-                panelTitle: panel => ShellRead.panelTitle(model, panel),
+                panelTitle: panel => ShellRead.panelTitle(model, panel) ?? pinnedTitle(model, panel),
                 badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.
                 unavailable: panel => RailOrganize.unavailable(model, registry, panel),

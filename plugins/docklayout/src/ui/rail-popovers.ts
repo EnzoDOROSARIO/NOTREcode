@@ -215,8 +215,6 @@ export interface RailPopoverInputs<M, R> {
   /** The layout's Message constructors, lent so this chunk shares no module with the page's first load. */
   readonly messages: typeof Messages
   readonly kinds: ReadonlyArray<ListedKind>
-  /** The thread the page has focused (`''` when none): a thread view is offered while one is focused and opens on it. */
-  readonly focusedThreadId: string
   readonly iconOf: (kind: string | undefined) => string
   /** The icons a folder may wear, as the host declares them (`LayoutViewInputs.folderIcons`). */
   readonly folderIcons: ReadonlyArray<{ readonly name: string; readonly icon: string }>
@@ -383,8 +381,8 @@ const kindOfPanel = (inputs: { readonly kinds: ReadonlyArray<ListedKind> }, kind
 const kindPluginOf = (inputs: { readonly kinds: ReadonlyArray<ListedKind> }, kind: string): string => kindOfPanel(inputs, kind)?.plugin ?? kind
 
 /**
- * What the rail `+` lists: every offer the shared registry policy allows (a thread view while one is focused, never one
- * needing a named value), not on this rail yet, the ones shown most recently first.
+ * What the rail `+` lists: every offer the shared registry policy allows (a thread view too, which follows the focused
+ * thread; never one needing a named value), not on this rail yet, the ones shown most recently first.
  */
 const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArray<string>) => {
   const recent = inputs.model.recent.flatMap(id => inputs.model.layout.panels[id]?.kind ?? [])
@@ -392,9 +390,7 @@ const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArr
     const at = recent.indexOf(id)
     return at === -1 ? recent.length : at
   }
-  return PanelOffers.railAdd(inputs.kinds, { threadId: inputs.focusedThreadId, onRail }).toSorted(
-    (a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title),
-  )
+  return PanelOffers.railAdd(inputs.kinds, { onRail }).toSorted((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title))
 }
 
 /** The icon a folder picked, beside its name on a phone's sheet; none while it previews its views. */
@@ -470,19 +466,17 @@ const addContents = <M, R>(
   const kinds = addableKinds(inputs, options.onRail).filter(
     kind => query === '' || [kind.title, kind.id, kind.keywords ?? ''].some(words => words.toLowerCase().includes(query)),
   )
-  // A view open elsewhere (one instance) moves onto the rail: the + adds to the sidebar, it does not only show.
-  const openKind = (kind: ListedKind | string) => {
-    const found = typeof kind === 'string' ? kindOfPanel(inputs, kind) : kind
-    const id = typeof kind === 'string' ? kind : kind.id
-    return wrap(
+  // A view open elsewhere (one instance) moves onto the rail: the + adds to the sidebar, it does not only show. A thread
+  // view opens on no thread, so it follows the focused one.
+  const openKind = (kind: ListedKind) =>
+    wrap(
       LayoutMessage.OpenedPanel({
-        kind: id,
-        params: found === undefined ? {} : PanelOffers.params(found, { threadId: inputs.focusedThreadId }),
+        kind: kind.id,
+        params: {},
         to: { _tag: 'Dock', side: options.side, index: options.end },
         move: true,
       }),
     )
-  }
   // A view removed from this rail is addable again, listed first with the others (owner 2026-12-17): adding it shows the
   // same panel again, with its state, instead of opening a second one.
   const titled = (panel: Panel) => query === '' || inputs.titleOf(panel).toLowerCase().includes(query)
