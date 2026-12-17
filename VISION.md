@@ -499,7 +499,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 158. ✓ A view on the sidebar rail or the other rail moves to the other one from its row's menu in Organize. missing: none.
 
-159. ✓ The context column's cards that declare a watch refresh when their source changes, not on a 30 s timer, and the Annotations card shows only its rows. missing: a note added from the CLI's own process reaches an open card only after the card is read again.
+159. ✓ The context column's cards that declare a watch refresh when their source changes, not on a 30 s timer, and the Annotations card shows only its rows. A note added or revealed from the CLI's own process reaches an open card live, through the events bus.
 
 160. ✓ A thread-scoped panel follows the thread tab a press focuses, also a press inside a thread's timeline in a split. missing: none.
 

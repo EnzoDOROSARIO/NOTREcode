@@ -256,6 +256,44 @@ describe('annotations', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
+  // Two runtimes boot on one home, the second while the first follows the same file: above the 2 s default.
+  it.live(
+    'an open watch sees the drafts and reveals another process writes on the same home',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'Across' })
+            const queue = yield* Queue.unbounded<AnnotationEvent>()
+            yield* kernel.stream(annotationsWatch, { threadId: thread.id }).pipe(
+              Stream.runForEach(event => Queue.offer(queue, event)),
+              Effect.forkScoped,
+            )
+            const seen: Array<AnnotationEvent> = [yield* Queue.take(queue)]
+            // The CLI's `notre annotations add` and `reveal`: another runtime on the same home.
+            yield* session(
+              { home: dirs.home, turns: [] },
+              Effect.gen(function* () {
+                const other = yield* Kernel
+                yield* other.invoke(annotationsAdd, { threadId: thread.id, text: 'bob only' }).pipe(as('bob'))
+                const added = yield* other.invoke(annotationsAdd, { threadId: thread.id, text: 'from the CLI' })
+                yield* other.invoke(annotationsReveal, { threadId: thread.id, id: added.annotations[0]?.id ?? '' })
+              }),
+            )
+            seen.push(yield* Queue.take(queue), yield* Queue.take(queue))
+            assert.deepStrictEqual(
+              seen.map(event => (event._tag === 'Drafts' ? `drafts ${String(event.annotations.length)}` : `reveal ${event.annotation.text}`)),
+              ['drafts 0', 'drafts 1', 'reveal from the CLI'],
+            )
+          }).pipe(Effect.scoped),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    20_000,
+  )
+
   it.live('a message queued while a turn runs takes the drafts with it, gives them back when it is taken out, and posts them once', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

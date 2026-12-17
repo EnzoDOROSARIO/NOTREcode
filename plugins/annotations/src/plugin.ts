@@ -5,7 +5,8 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { MessageAttachmentFailed, messagesSend, Quotes } from '@notrecode/threads/contracts'
-import { Effect, PubSub } from 'effect'
+import { EventBus } from '@notrecode/events-bus'
+import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   annotationsAdd,
@@ -17,7 +18,7 @@ import {
   annotationsWatch,
   operations,
 } from './contracts.ts'
-import { type DraftChange, makeDrafts } from './drafts.ts'
+import { makeDrafts } from './drafts.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
 import { annotationsCard, annotationsPanel, composerChip, pageCommands, selectionLayer } from './ui-metadata.ts'
@@ -36,9 +37,8 @@ export const annotationsPlugin = () =>
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'annotations', migrations })
-      const changes = yield* PubSub.unbounded<DraftChange>()
+      const drafts = makeDrafts({ store: makeStore(sql), bus: yield* EventBus })
 
-      const drafts = makeDrafts({ store: makeStore(sql), changes })
       return [
         contribute(annotationsList).impl({ name: 'sqlite', strength: 'default', run: drafts.list }),
         contribute(annotationsAdd).impl({ name: 'sqlite', strength: 'default', run: drafts.add }),
@@ -46,7 +46,7 @@ export const annotationsPlugin = () =>
         contribute(annotationsRemove).impl({ name: 'sqlite', strength: 'default', run: drafts.remove }),
         contribute(annotationsReveal).impl({ name: 'sqlite', strength: 'default', run: drafts.reveal }),
         contribute(annotationsSend).impl({ name: 'sqlite', strength: 'default', run: drafts.send }),
-        contribute(annotationsWatch).impl({ name: 'pubsub', strength: 'default', run: drafts.watch }),
+        contribute(annotationsWatch).impl({ name: 'events-bus', strength: 'default', run: drafts.watch }),
         whenLoaded(
           contribute(messagesSend).prepare({
             name: 'annotations-attach',
