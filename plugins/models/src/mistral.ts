@@ -41,6 +41,8 @@ export const mistralProvider = (options: { readonly catalog?: ReadonlyArray<Cata
     baseUrl: 'https://api.mistral.ai/v1',
     // The platform's own `GET /models` lists every model the key can call.
     completeList: true,
+    // Its Chat Completions refuses `reasoning_content` on an assistant message (422 `extra_forbidden`).
+    replayReasoning: false,
     // Chat Completions takes `reasoning_effort` on some models but not on all (Codestral and the Ministral 3 family take
     // none), so no effort is sent: the model decides.
     catalog: options.catalog ?? mistralCatalog,

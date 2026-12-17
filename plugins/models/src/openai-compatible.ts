@@ -1,4 +1,5 @@
 import { Effect, Option, type Redacted, Schema, Stream } from 'effect'
+import type { Prompt } from 'effect/ai'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import type { Account, ModelRequest, PromptCache, ReasoningEffort } from './contracts.ts'
 import { type CatalogEntry, defineProvider } from './provider.ts'
@@ -25,7 +26,20 @@ export interface CompatibleOptions {
   readonly listModels?: boolean
   /** Its `GET /models` answer names every model the provider serves (its own API, not a gateway's). Default false. */
   readonly completeList?: boolean
+  /**
+   * Whether earlier assistant reasoning goes back in the history (`reasoning_content`). Default true: DeepSeek needs it
+   * to continue a tool-calling turn. False for a server that refuses the field (Mistral answers 422 `extra_forbidden`).
+   */
+  readonly replayReasoning?: boolean
 }
+
+/** The prompt with every assistant reasoning part left out. */
+const withoutReasoning = (prompt: Array<Prompt.MessageEncoded>): Array<Prompt.MessageEncoded> =>
+  prompt.map(message =>
+    message.role === 'assistant' && typeof message.content !== 'string'
+      ? { ...message, content: message.content.filter(part => part.type !== 'reasoning') }
+      : message,
+  )
 
 /**
  * The OpenAI `GET /models` answer, with the fields gateways add: `type` (`chat`, `embedding`, …) when the server says
@@ -190,6 +204,7 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
     vision: options.vision === true,
     listModels: options.listModels === false ? undefined : listModelsFrom(options),
     completeList: options.completeList === true,
+    ...(options.replayReasoning === false ? { preparePrompt: withoutReasoning } : {}),
     languageModel: call =>
       Effect.gen(function* () {
         // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").
