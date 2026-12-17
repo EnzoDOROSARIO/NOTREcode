@@ -1,6 +1,7 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
+import type { ThreadAutomationsPlacement } from './settings.ts'
 
 /** The wake-ups the page offers for the focused thread: `wake.me` on a timer, after one of these. */
 const RemindAfter = Schema.Literals(['30m', '2h', '1d'])
@@ -72,6 +73,39 @@ export const threadRemindersItem = {
   title: 'Automations',
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/thread-reminders' },
 } satisfies UiContribution
+
+/**
+ * The thread's automations in the right context column (t3code's and Claude's right-side cards): what each armed
+ * trigger will do (its prompt or title) and when it next fires, with the same Run now and Cancel as the folded line's
+ * rows. A thread with nothing armed shows no card.
+ */
+export const threadAutomationsCard = {
+  _tag: 'ContextCard',
+  plugin: 'triggers',
+  id: 'automations',
+  title: 'Automations',
+  icon: 'clock',
+  rank: 320,
+  query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true } },
+  summary: ['{count}'],
+  rows: {
+    label: ['{title}'],
+    detail: ['{nextText}', '{summary}'],
+    actions: [
+      { id: 'run', title: 'Run now', icon: 'play', command: 'page.triggers.run', input: { triggerId: '{id}' } },
+      { id: 'cancel', title: 'Cancel', icon: 'close', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },
+    ],
+  },
+} satisfies UiContribution
+
+/**
+ * Where a thread shows its automations (owner 2026-12-17: "we need both"), `threadAutomations` in `TriggersConfig`: the
+ * folded line above the composer, the context column's card, both, or neither.
+ */
+export const threadAutomationsEntries = (placement: ThreadAutomationsPlacement): ReadonlyArray<UiContribution> => [
+  ...(placement === 'banner' || placement === 'both' ? [threadRemindersItem] : []),
+  ...(placement === 'card' || placement === 'both' ? [threadAutomationsCard] : []),
+]
 
 /**
  * The Triggers panel: every trigger this installation has, not one thread's, with each one's history. `rail: true` gives

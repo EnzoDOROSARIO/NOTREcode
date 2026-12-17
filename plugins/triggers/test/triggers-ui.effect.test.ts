@@ -218,14 +218,29 @@ describe('the Triggers panel is the triggers plugin’s own panel, and Settings 
     assert.deepStrictEqual(triggersUi.triggersPanel.source, { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' })
     assert.deepStrictEqual(
       Object.keys(triggersUi),
-      ['remindCommand', 'runTriggerCommand', 'cancelTriggerCommand', 'threadRemindersItem', 'triggersPanel'],
+      [
+        'remindCommand',
+        'runTriggerCommand',
+        'cancelTriggerCommand',
+        'threadRemindersItem',
+        'threadAutomationsCard',
+        'threadAutomationsEntries',
+        'triggersPanel',
+      ],
       'the triggers list is no Settings section any more',
     )
     assert.strictEqual(Island.component, Triggers)
   })
 
   it('exposes the trigger options as the built-in config, so Settings › Triggers lists that form', () => {
-    assert.deepStrictEqual(Object.keys(TriggersConfig.fields), ['maxDepth', 'reconcileIntervalMillis', 'restartDelayMillis', 'supervise', 'webhooks'])
+    assert.deepStrictEqual(Object.keys(TriggersConfig.fields), [
+      'maxDepth',
+      'reconcileIntervalMillis',
+      'restartDelayMillis',
+      'supervise',
+      'threadAutomations',
+      'webhooks',
+    ])
   })
 
   it.effect('draws the shared panel page: the Triggers header above its list', () =>
