@@ -1313,6 +1313,8 @@ const styles = {
   hostDotDown: css.class({ backgroundColor: 'fg-subtle' }),
   // A subagent's row under its parent: one step in, with a rule the eye follows back up.
   nested: css.class({ marginLeft: 2.5, borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border', borderRadius: 0 }),
+  // A subagent's own subagent: a step further in, so its rule stands apart from its parent's.
+  nestedDeeper: css.class({ marginLeft: 5 }),
   metaHost: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '45%' }),
   metaModel: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '50%' }),
   // The word must survive a narrow dock: the machine's name gives way first.
@@ -3177,8 +3179,8 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
-      /** `parent`: the opened row this one is drawn under, one step in. */
-      const row = (thread: Thread, parent?: string) =>
+      /** `parent`: the opened row this one is drawn under, `depth` steps in. */
+      const row = (thread: Thread, parent?: string, depth = 1) =>
         h.li
           .key(thread.id)
           .class(
@@ -3187,6 +3189,7 @@ const makeThreadList = (compact: boolean) =>
               styles.row,
               stateOf(thread.id) === 'failed' ? styles.rowFailed : false,
               parent === undefined ? false : styles.nested,
+              parent !== undefined && depth > 1 && styles.nestedDeeper,
               offline(thread.id) ? styles.rowOffline : false,
             ),
           )
@@ -3298,8 +3301,9 @@ const makeThreadList = (compact: boolean) =>
                       }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
                     ]),
               ),
-            // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all.
-            ...(parent === undefined && model.expandedParents.includes(thread.id) ? rowChildren(thread.id) : []),
+            // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all. A
+            // sub-thread's chevron opens its own the same way (owner 2026-12-17: it flipped and drew nothing).
+            ...(model.expandedParents.includes(thread.id) ? rowChildren(thread.id) : []),
           )
 
       const hitRow = (hit: ThreadSearchHit) =>
@@ -3372,26 +3376,36 @@ const makeThreadList = (compact: boolean) =>
         (nestedOf(thread.id).length > shownChildren(thread.id) || (model.childPages[thread.id]?.next ?? null) !== null)
 
       /** Show more under an opened row's last drawn subagent, while some are left. */
-      const moreChildren = (thread: Thread) =>
-        hidesChildren(thread)
-          ? [
-              h.li
-                .key(`more-${thread.id}`)
-                .class(styles.nested)
-                .children(
-                  h.button
-                    .attr('type', 'button')
-                    .class(classes(styles.childrenMore, phoneTargets))
-                    .attr('data-row-children-more', thread.id)
-                    .attr('aria-busy', model.childPages[thread.id]?.loading === true ? 'true' : undefined)
-                    .on('click', ThreadListMessage.ShowMoreChildren({ threadId: thread.id }))
-                    .children('Show more'),
-                ),
-            ]
-          : []
+      const moreChildren = (thread: Thread, depth: number) =>
+        h.li
+          .key(`more-${thread.id}`)
+          .class(classes(styles.nested, depth > 0 && styles.nestedDeeper))
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(classes(styles.childrenMore, phoneTargets))
+              .attr('data-row-children-more', thread.id)
+              .attr('aria-busy', model.childPages[thread.id]?.loading === true ? 'true' : undefined)
+              .on('click', ThreadListMessage.ShowMoreChildren({ threadId: thread.id }))
+              .children('Show more'),
+          )
 
-      /** A row, then (opened) the subagents it delegated to, one step in. */
-      const withChildren = (thread: Thread) => [row(thread), ...expandedChildren(thread).map(child => row(child, thread.id)), ...moreChildren(thread)]
+      /**
+       * A row, then (opened) the subagents it delegated to, each with its own opened ones, one step further in per level,
+       * and Show more after a level that holds some back.
+       */
+      const openedTree = (
+        thread: Thread,
+        parent?: string,
+        depth = 0,
+      ): ReadonlyArray<{ readonly thread: Thread; readonly parent: string | undefined; readonly depth: number; readonly more: boolean }> => [
+        { thread, parent, depth, more: false },
+        ...expandedChildren(thread).flatMap(child => openedTree(child, thread.id, depth + 1)),
+        ...(hidesChildren(thread) ? [{ thread, parent, depth, more: true }] : []),
+      ]
+
+      const withChildren = (thread: Thread) =>
+        openedTree(thread).map(entry => (entry.more ? moreChildren(entry.thread, entry.depth) : row(entry.thread, entry.parent, entry.depth)))
 
       /**
        * A group's threads in the order it draws them: the ones a run works on first. Every row of the Active section is
@@ -3401,7 +3415,8 @@ const makeThreadList = (compact: boolean) =>
         section === 'active' ? ThreadRow.orderActive(threads, model.sort) : activeFirst(threads, model.activity, model.sort)
 
       /** A group's rows in the order it draws them, each opened row before its subagents. */
-      const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) => inOrder(threads, section).flatMap(thread => [thread, ...expandedChildren(thread)])
+      const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) =>
+        inOrder(threads, section).flatMap(thread => openedTree(thread).flatMap(entry => (entry.more ? [] : [entry.thread])))
 
       /** Where a row belongs outside the sections (`threads.counts`' rules): under its loaded parent, its missing parent's group, or a draft. */
       const placeOf = (thread: Thread) =>

@@ -1478,6 +1478,23 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-row-children-more', 'lead')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
+
+  // Owner 2026-12-17: a sub-thread's own chevron flipped and drew none of its subagents.
+  it.effect("scene: a sub-thread's chevron opens its own subagents under it", () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('grandchild', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['grandchild,lead,sub', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [fact('lead', false), { ...fact('sub', false), parent: 'lead' }, { ...fact('grandchild', false), parent: 'sub' }],
+        }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'grandchild')).toBeAbsent()
+      s.click(Locator.attr('data-row-children', 'sub')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-child-of', 'sub')).toHaveAttribute('data-thread', 'grandchild')
+    }).pipe(Effect.scoped),
+  )
 })
 
 // Owner 2026-12-15: a reload opened every section again and folded every row's subagents.
