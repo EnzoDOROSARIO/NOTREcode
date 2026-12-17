@@ -4,6 +4,7 @@ import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocatio
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ContentHash } from '@notrecode/kernel/hash'
+import { processState } from '@notrecode/kernel/process-state'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate } from '@notrecode/storage'
@@ -122,7 +123,10 @@ const humanBehind = (participant: Participant): string =>
   participant.kind === 'human' ? participant.id : participant.onBehalfOf === undefined ? 'local' : humanBehind(participant.onBehalfOf)
 
 /** Wakes a waiting `questions.ask` in this process at once; another process's answer is found by the poll. */
-const waiters = new WeakMap<SqlClient.SqlClient, Map<string, Deferred.Deferred<void>>>()
+const waiters = processState({
+  key: '@notrecode/agent-loop/questions#waiters',
+  make: () => new WeakMap<SqlClient.SqlClient, Map<string, Deferred.Deferred<void>>>(),
+})
 
 const exposures = exposeTools({
   name: 'questions',

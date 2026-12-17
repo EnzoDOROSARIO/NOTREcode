@@ -1,3 +1,4 @@
+import { processState } from '@notrecode/kernel/process-state'
 import type { Authenticate } from '@notrecode/transport'
 import type { HttpMount, HttpMountContext, MountedApp } from '@notrecode/transport/http-mount'
 import { Effect, type Layer, Schema } from 'effect'
@@ -7,7 +8,7 @@ import { McpConfig } from './settings.ts'
  * The apps already built, per server (its `authenticate` layer) and per path: a config apply that keeps the path keeps
  * the app, so open MCP sessions survive it.
  */
-const built = new WeakMap<Layer.Layer<Authenticate>, Map<string, MountedApp>>()
+const built = processState({ key: '@notrecode/mcp/http-mount#built', make: () => new WeakMap<Layer.Layer<Authenticate>, Map<string, MountedApp>>() })
 
 /**
  * The Streamable HTTP endpoint at `http.path` (default the manifest's `/mcp`), authenticated by the server's own tokens.

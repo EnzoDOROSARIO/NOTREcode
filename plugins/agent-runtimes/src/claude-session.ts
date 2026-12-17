@@ -1,3 +1,4 @@
+import { processState } from '@notrecode/kernel/process-state'
 import { Deferred, Effect, FileSystem, Option, Path } from 'effect'
 import { KeeperClient } from './keeper/client.ts'
 
@@ -35,8 +36,8 @@ const keeperIdOf = (input: { readonly threadId: string; readonly account: string
 }
 
 /** When each warm session of this process last ended a turn, and the ones answering a turn now. */
-const lastUsed = new Map<string, number>()
-const inFlight = new Set<string>()
+const lastUsed = processState({ key: '@notrecode/agent-runtimes/claude-session#lastUsed', make: () => new Map<string, number>() })
+const inFlight = processState({ key: '@notrecode/agent-runtimes/claude-session#inFlight', make: () => new Set<string>() })
 
 const prefix = 'session-'
 
@@ -124,21 +125,24 @@ export interface WarmTurn {
     }>
   >
 }
-const turns = new Map<string, WarmTurn>()
+const turns = processState({ key: '@notrecode/agent-runtimes/claude-session#turns', make: () => new Map<string, WarmTurn>() })
 
 /**
  * Wake turns reading a warm session now, by keeper: a live turn attaching to the same session folds them, so they settle
  * quietly and the live turn, which already reads the session, posts what is left once.
  */
-const foldSignals = new Map<string, Set<Deferred.Deferred<void>>>()
+const foldSignals = processState({ key: '@notrecode/agent-runtimes/claude-session#foldSignals', make: () => new Map<string, Set<Deferred.Deferred<void>>>() })
 /** The live turns reading each warm session now, by run: a wake run never attaches beside another one. */
-const liveTurns = new Map<string, Set<string>>()
+const liveTurns = processState({ key: '@notrecode/agent-runtimes/claude-session#liveTurns', make: () => new Map<string, Set<string>>() })
 
 /**
  * The last line a turn of this process read from each warm session, under the keeper that printed it (`token`): a
  * keeper started again for the same session numbers its lines from 1, so another keeper's line says nothing.
  */
-const lastReads = new Map<string, { readonly token: string; readonly seq: number }>()
+const lastReads = processState({
+  key: '@notrecode/agent-runtimes/claude-session#lastReads',
+  make: () => new Map<string, { readonly token: string; readonly seq: number }>(),
+})
 
 /**
  * The default cap on idle warm sessions for a machine with `totalBytes` of memory: one per 2 GB, at least 1 and at most

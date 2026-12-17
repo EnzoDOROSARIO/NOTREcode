@@ -1,6 +1,7 @@
 import { OperationDenied, WireError, InvalidInput } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { processState } from '@notrecode/kernel/process-state'
 import { Clock, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { makeNodeHttpServer, type ProtocolRange } from '@notrecode/transport'
@@ -68,7 +69,10 @@ const redirectResponse = (host: SignedHostRecord) => HttpServerResponse.jsonUnsa
  * Nonces seen per installation did, shared by every peer app of that installation in this process (the HTTPS route and
  * the relay channel), so a signed request accepted on one path cannot be replayed on the other inside the window.
  */
-const seenNoncesByInstallation = new Map<string, Map<string, number>>()
+const seenNoncesByInstallation = processState({
+  key: '@notrecode/federation/server#seenNoncesByInstallation',
+  make: () => new Map<string, Map<string, number>>(),
+})
 
 const seenNoncesOf = (did: string) => {
   const existing = seenNoncesByInstallation.get(did)

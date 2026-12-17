@@ -20,6 +20,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ContentHash } from '@notrecode/kernel/hash'
+import { processState } from '@notrecode/kernel/process-state'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Option, Result, Schema, Stream } from 'effect'
@@ -277,7 +278,7 @@ const panelUi = contributeUi({ plugin: 'spaces', entries: [spacesPanel] })
 export const spacesChangesTopic = EventTopic.make({ name: 'spaces.changes', schema: SpaceChange })
 
 /** The bus for one database, kept across kernel reloads by the shared `SqlClient` (as drafts does). */
-const buses = new WeakMap<SqlClient.SqlClient, EventBusShape>()
+const buses = processState({ key: '@notrecode/spaces/plugin#buses', make: () => new WeakMap<SqlClient.SqlClient, EventBusShape>() })
 
 const busFor = Effect.fn('bus for')(function* (sql: SqlClient.SqlClient) {
   const existing = buses.get(sql)

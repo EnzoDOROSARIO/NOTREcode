@@ -20,6 +20,7 @@ import { CurrentInvocation, localParticipant, type Participant, withInvocation }
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { replayApprovals } from './replay-approvals.ts'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
@@ -196,7 +197,7 @@ interface Live {
  * Keyed by the `SqlClient` the entry point provides once for every generation, so a reload of any plugin keeps the
  * feeds: subscriptions opened before it still receive what mutations publish after it.
  */
-const lives = new WeakMap<SqlClient.SqlClient, Live>()
+const lives = processState({ key: '@notrecode/threads/portable#lives', make: () => new WeakMap<SqlClient.SqlClient, Live>() })
 
 const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
   const existing = lives.get(sql)

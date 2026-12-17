@@ -2,6 +2,7 @@ import { ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, TrustSto
 import { contribute } from '@notrecode/kernel/contribution'
 import { KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -80,7 +81,7 @@ const grantsFrom = (handle: KernelHandleShape) =>
 // One `config.changes` hub per store. The runtime's store outlives its generations while each live write builds the next
 // one (and this plugin with it): a hub of the generation's own would leave every open `config.changes` subscriber on the
 // generation it started on, deaf to the writes the next ones serve.
-const changeHubs = new WeakMap<ConfigStoreShape, PubSub.PubSub<ConfigChange>>()
+const changeHubs = processState({ key: '@notrecode/config/plugin#changeHubs', make: () => new WeakMap<ConfigStoreShape, PubSub.PubSub<ConfigChange>>() })
 
 const changeHubOf = (store: ConfigStoreShape) =>
   Effect.suspend(() => {

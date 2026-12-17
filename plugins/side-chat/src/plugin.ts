@@ -4,6 +4,7 @@ import { agentRun, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -81,7 +82,7 @@ const parentChoice = Effect.fn('side chat parent choice')(function* (input: { re
 })
 
 /** One side chat per parent means one opener at a time: the read-then-create must not race inside this process. */
-const locks = new WeakMap<SqlClient.SqlClient, Semaphore.Semaphore>()
+const locks = processState({ key: '@notrecode/side-chat/plugin#locks', make: () => new WeakMap<SqlClient.SqlClient, Semaphore.Semaphore>() })
 
 const lockFor = Effect.fn('lock for')(function* (sql: SqlClient.SqlClient) {
   const existing = locks.get(sql)

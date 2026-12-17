@@ -3,6 +3,7 @@ import { type InvokeError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type Exposure, exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { activity, type RunScope, runKind } from '@notrecode/runs/authoring'
@@ -1133,9 +1134,9 @@ interface HostedEntry {
  * belonging to the value would bind a second listener on a pinned port (EADDRINUSE) or move to a new port and leave the
  * joined workers behind. Entries are keyed by kernel and shape, so two values that want the same listener find one another.
  */
-const hosted: Array<HostedEntry> = []
+const hosted = processState({ key: '@notrecode/fleet/plugin#hosted', make: (): Array<HostedEntry> => [] })
 /** Serialized, so make-before-break (the next generation's setup runs before the retired one closes) never closes an entry another generation is about to hold. */
-const hostedLock = Semaphore.makeUnsafe(1)
+const hostedLock = processState({ key: '@notrecode/fleet/plugin#hostedLock', make: () => Semaphore.makeUnsafe(1) })
 
 /** The port a coordinator url names: the one its listener bound. */
 const boundPortOf = (url: string) => Number(url.slice(url.lastIndexOf(':') + 1))

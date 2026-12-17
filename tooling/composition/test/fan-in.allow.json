@@ -28,6 +28,7 @@
     "packages/kernel/src/plan-cache.ts": 1191,
     "packages/kernel/src/plan.ts": 1190,
     "packages/kernel/src/plugin.ts": 1366,
+    "packages/kernel/src/process-state.ts": 1045,
     "packages/kernel/src/vocabulary.ts": 1490,
     "packages/kernel/src/when-loaded.ts": 1442,
     "packages/runtime-contracts/src/approval-buttons.ts": 1314,

@@ -1,3 +1,5 @@
+import { processState } from '@notrecode/kernel/process-state'
+
 /**
  * The CLI turns this process follows through a keeper, by keeper, and whether this process handed them over. One registry
  * per process, shared by every runtime of this package: a server that hands its port to a successor marks them all
@@ -6,7 +8,10 @@
  * on runs. A plain stop marks the warm sessions only (`warmOnly`): they keep working under their keepers, a `serve` stop
  * then stops them and the next server adopts them (owner, 2026-12-11), while a turn's own keeper still stops its CLI.
  */
-const turns = new Map<string, { readonly runId: string; readonly session: boolean; handedOver: boolean }>()
+const turns = processState({
+  key: '@notrecode/agent-runtimes/keeper/turns#turns',
+  make: () => new Map<string, { readonly runId: string; readonly session: boolean; handedOver: boolean }>(),
+})
 
 export const KeeperTurns = {
   hold: (turn: { readonly keeperId: string; readonly runId: string; readonly session?: boolean }) =>

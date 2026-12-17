@@ -3,6 +3,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { raiseNotice } from '@notrecode/kernel/notices'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -154,7 +155,7 @@ const webhookStatus = {
  * The channel remembers across commands (`<home>/notices.json`); this keeps the log a process without one writes down to
  * a line as well.
  */
-const noticedUntrusted = new Set<string>()
+const noticedUntrusted = processState({ key: '@notrecode/triggers/plugin#noticedUntrusted', make: () => new Set<string>() })
 
 /** What a person reads when this project's `.notrecode/` is not trusted yet: the fact, then the one command that loads it. */
 const untrustedLine = (project: { readonly directory: string }) =>

@@ -2,6 +2,7 @@ import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
@@ -88,7 +89,7 @@ const cursorIntervalMillis = 100
 const maxLiveCursors = 512
 
 /** The bus for one database, kept across kernel reloads by the shared `SqlClient` (as the inbox does). */
-const buses = new WeakMap<SqlClient.SqlClient, EventBusShape>()
+const buses = processState({ key: '@notrecode/drafts/plugin#buses', make: () => new WeakMap<SqlClient.SqlClient, EventBusShape>() })
 
 const busFor = Effect.fn('bus for')(function* (sql: SqlClient.SqlClient) {
   const existing = buses.get(sql)

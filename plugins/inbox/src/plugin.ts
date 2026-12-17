@@ -2,6 +2,7 @@ import { contribute, type EachContribution } from '@notrecode/kernel/contributio
 import { CallerGrant, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { reportHealth } from '@notrecode/observability/health'
 import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
@@ -193,7 +194,7 @@ interface Live {
   readonly writes: Semaphore.Semaphore
 }
 
-const lives = new WeakMap<SqlClient.SqlClient, Live>()
+const lives = processState({ key: '@notrecode/inbox/plugin#lives', make: () => new WeakMap<SqlClient.SqlClient, Live>() })
 
 const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
   const existing = lives.get(sql)

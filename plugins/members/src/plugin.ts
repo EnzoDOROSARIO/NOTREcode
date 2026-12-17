@@ -5,6 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { EventBus } from '@notrecode/events-bus'
 import { Clock, Effect, Match, Option, Ref, Schema, Scope, Semaphore } from 'effect'
@@ -68,7 +69,7 @@ const defaultCacheMillis = 1000
 const defaultInvitationTtl = 7 * 24 * 60 * 60 * 1000
 
 /** One per database, like the threads feeds: a reload keeps the cache, the learned thread facts and the change feed. */
-const states = new WeakMap<SqlClient.SqlClient, AccessState>()
+const states = processState({ key: '@notrecode/members/plugin#states', make: () => new WeakMap<SqlClient.SqlClient, AccessState>() })
 
 const stateFor = Effect.fn('state for')(function* (sql: SqlClient.SqlClient) {
   const existing = states.get(sql)

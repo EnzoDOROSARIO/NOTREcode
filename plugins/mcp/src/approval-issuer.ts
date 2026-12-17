@@ -1,6 +1,7 @@
 import { type ApprovalIssuerShape } from '@notrecode/kernel/approval'
 import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
 import { KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { processState } from '@notrecode/kernel/process-state'
 import { Effect, Option } from 'effect'
 
 /**
@@ -8,7 +9,7 @@ import { Effect, Option } from 'effect'
  * any plugin (`notre mcp serve`), so it finds the issuer here when the user approves a call through elicitation. Not
  * exported from the package: nothing else can reach it.
  */
-const issuers = new WeakMap<KernelShape, ApprovalIssuerShape>()
+const issuers = processState({ key: '@notrecode/mcp/approval-issuer#issuers', make: () => new WeakMap<KernelShape, ApprovalIssuerShape>() })
 
 export const approvalIssuerFor = (kernel: KernelShape): ApprovalIssuerShape | undefined => issuers.get(kernel)
 

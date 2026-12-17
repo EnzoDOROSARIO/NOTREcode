@@ -5,6 +5,7 @@ import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef, PlanObserver } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { processState } from '@notrecode/kernel/process-state'
 import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Deferred, Duration, Effect, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -304,7 +305,7 @@ const isParked = (state: RunSummary['state']) => state === 'waitingApproval' || 
  * resolves the builtins again, so the next generation carries a new `runsPlugin()` whose drivers, recovery and timer
  * fiber must still exclude the previous generation's in-flight driver. A held lock is a live driver in this process.
  */
-const driverLocks = new WeakMap<SqlClient.SqlClient, ProcessDrivers>()
+const driverLocks = processState({ key: '@notrecode/runs/runs-plugin#driverLocks', make: () => new WeakMap<SqlClient.SqlClient, ProcessDrivers>() })
 
 /**
  * This process's drivers on one database: the per-run locks and the lease owner id. Every generation shares them, so a
