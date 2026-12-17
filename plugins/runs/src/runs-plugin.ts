@@ -2545,7 +2545,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         contribute(runsRetry).impl({
           name: 'journal',
-          run: input => withRunId(input.runId, runId => engine.exclusiveAdvance(runId, { event: 'retry', rePin: input.rePin ?? false, steal: true })),
+          run: input => withRunId(input.runId, runId => engine.exclusiveAdvance(runId, { event: 'retry', rePin: input.rePin ?? true, steal: true })),
         }),
         contribute(runsPause).impl({
           name: 'journal',

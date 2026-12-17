@@ -336,7 +336,7 @@ export const runsRetry = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejection that failed the run is asked again. `rePin: true` retries on the current plugins. Runs only when the user asked.',
+    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejection that failed the run is asked again. It runs on the current plugins: a retry is a new attempt, so an update since the failure does not block it; `rePin: false` keeps the plugins the run was pinned to. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
   output: RunSummary,
   error: RunError,

@@ -474,6 +474,39 @@ describe.concurrent('durable runs across in-process restarts', () => {
       assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
     }).pipe(Effect.provide(platform)),
   )
+
+  it.live('runs.retry after an update runs the failed run on the current plugins unless rePin is false', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const broken = definePlugin({
+        id: 'broken',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(fixtureAppend).around({ name: 'broken', wrap: next => input => (input.line === 'B' ? Effect.die('disk full') : next(input)) }),
+        ]),
+      })
+      const failed = yield* restart({ db, plugins: [broken], use: session => session.kernel.invoke(runsStart, lines(file, 'A', 'B')) })
+      assert.strictEqual(failed.state, 'failed')
+
+      const pinned = yield* restart({ db, version: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsRetry, { runId: 'run-1', rePin: false })) })
+      assert.strictEqual(pinned._tag, 'PlanDrift', 'rePin: false keeps the pinned plugins')
+
+      const retried = yield* restart({
+        db,
+        version: '2.0.0',
+        use: session =>
+          Effect.gen(function* () {
+            const run = yield* session.kernel.invoke(runsRetry, { runId: 'run-1' })
+            const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+
+            return { state: run.state, plugins: detail.pin.plugins }
+          }),
+      })
+      assert.strictEqual(retried.state, 'completed')
+      assert.include(retried.plugins, 'fixture-lines@2.0.0')
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
+    }).pipe(Effect.provide(platform)),
+  )
 })
 
 describe.concurrent('runs operations', () => {
