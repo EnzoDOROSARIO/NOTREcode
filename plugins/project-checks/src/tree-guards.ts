@@ -91,6 +91,7 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/obvious/test/settings.test.ts',
   'tooling/plugin-boundaries/test/*.test.ts',
   'tooling/quarantine/test/quarantine.test.ts',
+  'tooling/test-leaks/test/serve-owner.test.ts',
   'tooling/url-state-check/test/url-state-check.test.ts',
   'verification/test/feature-map.test.ts',
   // Builds: the bundler reads the modules, the test process never imports them.
