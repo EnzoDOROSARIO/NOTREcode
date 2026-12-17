@@ -68,7 +68,7 @@ describe('the account card', () => {
       s.expect(Locator.attr('data-part', 'account-plan'))
         .toHaveText('Team')
         .expect(Locator.attr('data-account-window', 'five_hour'))
-        .toHaveText(/Session.*71% left · 2h/)
+        .toHaveText(/Session.*71% left · 2h 0m · \S+ \d\d:\d\d/)
         .expect(Locator.attr('data-account-window', 'seven_day'))
         .toHaveText(/Weekly.*60% left/)
         .expect(Locator.attr('data-part', 'account-updated'))
@@ -134,6 +134,20 @@ describe('the account card', () => {
         .toHaveText(/20% of Weekly until Sat, Dec 13, 23:00 · 6% used/)
         .expect(Locator.attr('data-rule', 'exhausted'))
         .toHaveText('20% of Session over 2 windows · 21% used')
+    }),
+  )
+
+  // Owner 2026-12-17: a window whose reset passed read "Reset" alone; its day and time hid behind a hover.
+  it.effect('scene: a window whose reset passed says when on its row, the UTC stamp on hover', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(
+        host(chip({ windows: [{ id: 'seven_day', label: 'Weekly', kind: 'weekly', usedPercent: 100, resetsAt: now - 13 * hour, windowMinutes: 10_080 }] })),
+        {},
+      )
+      s.expect(Locator.attr('data-account-window', 'seven_day'))
+        .toHaveText(/Weekly\s*Reset 13h 0m ago · \S+ \d\d:\d\d/u)
+        .expect(Locator.inside(Locator.attr('data-account-window', 'seven_day'), Locator.attr('data-tip')))
+        .toHaveAttribute('data-tip', `Resets ${new Date(now - 13 * hour).toISOString().slice(0, 16).replace('T', ' ')} UTC`)
     }),
   )
 })
