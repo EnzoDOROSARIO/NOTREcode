@@ -495,6 +495,18 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 156. ✓ An agent on any harness (the native loop, Claude Code, Codex) can ask one or several questions in one call, each with single or multi choice options plus free text, and the timeline shows one inline form that answers the batch at once; answering reaches the waiting call and the questions store, from the web timeline, the CLI or MCP. missing: none.
 
+157. ✓ A failed, refused or conflicted landing stays on the thread's Landing card with Dismiss until a person dismisses it or enqueues the thread again; a dismissed landing stays in the queue's history. missing: none.
+
+158. ✓ A view on the sidebar rail or the other rail moves to the other one from its row's menu in Organize. missing: none.
+
+159. ✓ The context column's cards that declare a watch refresh when their source changes, not on a 30 s timer, and the Annotations card shows only its rows. missing: a note added from the CLI's own process reaches an open card only after the card is read again.
+
+160. ✓ A thread-scoped panel follows the thread tab a press focuses, also a press inside a thread's timeline in a split. missing: none.
+
+161. ✓ Thread automations show as a folded banner above the composer, as a card in the context column, both (the default) or neither, set in Triggers settings. missing: none.
+
+162. ✓ The status bar menu lists each status item once, Keeping awake included. missing: none.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.
