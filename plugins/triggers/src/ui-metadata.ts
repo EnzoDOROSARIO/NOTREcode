@@ -100,12 +100,15 @@ export const threadAutomationsCard = {
 
 /**
  * Where a thread shows its automations (owner 2026-12-17: "we need both"), `threadAutomations` in `TriggersConfig`: the
- * folded line above the composer, the context column's card, both, or neither.
+ * folded line above the composer, the context column's card, both, or neither. With both, the card stays out of a narrow
+ * pane's one-line strip, which sat right under the folded line and repeated its count (council 2026-12-17, 3/3).
  */
-export const threadAutomationsEntries = (placement: ThreadAutomationsPlacement): ReadonlyArray<UiContribution> => [
-  ...(placement === 'banner' || placement === 'both' ? [threadRemindersItem] : []),
-  ...(placement === 'card' || placement === 'both' ? [threadAutomationsCard] : []),
-]
+export const threadAutomationsEntries = (placement: ThreadAutomationsPlacement): ReadonlyArray<UiContribution> => {
+  if (placement === 'none') return []
+  if (placement === 'banner') return [threadRemindersItem]
+  if (placement === 'card') return [threadAutomationsCard]
+  return [threadRemindersItem, { ...threadAutomationsCard, strip: false }]
+}
 
 /**
  * The Triggers panel: every trigger this installation has, not one thread's, with each one's history. `rail: true` gives

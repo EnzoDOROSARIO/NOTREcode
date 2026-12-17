@@ -93,4 +93,13 @@ describe('the Automations card', () => {
     assert.deepStrictEqual([ids('both'), ids('banner'), ids('card'), ids('none')], [['SlotItem', 'ContextCard'], ['SlotItem'], ['ContextCard'], []])
     assert.strictEqual(threadAutomationsEntries('banner')[0], threadRemindersItem)
   })
+
+  // Council 2026-12-17: on a phone the strip's "Automations · 1" sat right under the folded line that already says it.
+  it('keeps the card out of the one-line strip when the folded line shows too, and in it when the card is the only place', () => {
+    const strip = (placement: 'card' | 'both') =>
+      threadAutomationsEntries(placement)
+        .filter(entry => entry._tag === 'ContextCard')
+        .map(card => ContextCards.view({ card, answer: [reminder({ id: 'w1', title: 'Review', summary: 'after 30 minutes' })], threadId: 't1', now: 0 })?.strip)
+    assert.deepStrictEqual([strip('both'), strip('card')], [['never'], ['always']])
+  })
 })
