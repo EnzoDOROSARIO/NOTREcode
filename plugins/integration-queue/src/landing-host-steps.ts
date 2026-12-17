@@ -705,8 +705,22 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     next: (lander, exclude) =>
       local(
         Effect.gen(function* () {
+          const all = yield* queued
+          const done = yield* lanes.landed({ queued: all, lander })
+          const branchOf = (line: string) => line.slice(line.indexOf(':') + 1)
+          yield* Effect.forEach(
+            all.filter(line => done.has(branchOf(line))),
+            line =>
+              ledger.append(
+                Number(line.slice(0, line.indexOf(':'))),
+                branchOf(line),
+                'pushed',
+                'already on main: its commits reached main@origin another way; no gate',
+              ),
+            { discard: true },
+          )
           return yield* lanes.next({
-            queued: yield* queued,
+            queued: all.filter(line => !done.has(branchOf(line))),
             lander,
             exclude: Option.map(exclude, value => value.file),
             filesHost: Option.map(exclude, value => value.host),

@@ -10,7 +10,13 @@ import { LedgerFormat } from '../src/landing-ledger.ts'
  */
 const settings = { batch: 8, batchSeconds: 900, scan: 16, heavyChanged: 150, heavySelected: 1000, fullPattern: '^package\\.json$', filesTtlSeconds: 600 }
 
-const fixture = (answers: { related?: ReadonlyArray<string>; full?: string; files?: Record<string, string>; landers?: ReadonlyArray<string> }) =>
+const fixture = (answers: {
+  related?: ReadonlyArray<string>
+  full?: string
+  files?: Record<string, string>
+  landers?: ReadonlyArray<string>
+  landed?: string
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -31,6 +37,7 @@ const fixture = (answers: { related?: ReadonlyArray<string>; full?: string; file
             if (command.includes('merge-base'))
               return Option.some((answers.related ?? []).some(pair => pair.split(' ').every(b => command.includes(`origin/'${b}'`))) ? 'related' : '')
             if (command.includes('for b in')) return Option.some(answers.full ?? '')
+            if (command.includes('merge-tree')) return Option.some(answers.landed ?? '')
             const branch = /origin\/main\.\.\.origin\/'([^']+)'/u.exec(command)?.[1] ?? ''
             return Option.fromNullishOr(answers.files?.[branch])
           }),
@@ -138,6 +145,17 @@ describe('fleet lanes', () => {
         assert.strictEqual(yield* lanes.next({ queued: ['1:a'], lander: none, exclude: none, filesHost: none }), 'selected\n1:a\n')
         assert.isFalse(asked.includes('local'))
         assert.strictEqual(yield* lanes.next({ queued: [], lander: none, exclude: none, filesHost: none }), '')
+      }),
+    ),
+  )
+
+  it.effect('names the queued lines whose commits main already holds, so 1484 l-hot-default never gates again', () =>
+    run(
+      Effect.gen(function* () {
+        const { lanes } = yield* fixture({ landed: 'l-hot-default\nnot-queued\n' })
+        const done = yield* lanes.landed({ queued: ['1484:l-hot-default', '1490:l-cache'], lander: none })
+        assert.deepStrictEqual([...done], ['l-hot-default'])
+        assert.strictEqual((yield* lanes.landed({ queued: [], lander: none })).size, 0)
       }),
     ),
   )

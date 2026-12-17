@@ -214,6 +214,34 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     return new Map<string, { readonly changed: number; readonly toolchain: boolean }>()
   })
 
+  const askedAt = new Map<string, number>()
+  /**
+   * The queued lines whose content is already on main@origin (it landed another way: a combined landing, a rebase, a
+   * direct push), asked of the first healthy clone in one command. Gating them only burns a lane: GitHub's
+   * merge queue and bors drop such an entry instead.
+   */
+  const landed = Effect.fn('landing lanes landed')(function* (options: { readonly queued: ReadonlyArray<string>; readonly lander: Option.Option<string> }) {
+    const now = yield* Clock.currentTimeMillis
+    // Each line is asked once per files TTL: the lanes compose every few seconds, and one ssh with a fetch each time is waste.
+    const due = options.queued.slice(0, settings.scan).filter(line => now - (askedAt.get(line) ?? Number.NEGATIVE_INFINITY) >= settings.filesTtlSeconds * 1000)
+    if (Array.isReadonlyArrayEmpty(due)) return new Set<string>()
+    for (const line of due) askedAt.set(line, now)
+    const branches = due.map(line => line.slice(line.indexOf(':') + 1))
+    for (const host of candidates(options.lander)) {
+      if ((yield* down(host)) || !(yield* probeOk(host))) continue
+      const dir = yield* clone(host)
+      if (Option.isNone(dir)) continue
+      // Landed: every commit has a patch-equivalent on main (git cherry: a rebased or re-stacked landing), or the merge
+      // into main leaves main's tree as it is (a squashed one). A branch origin does not have is never landed.
+      const loop = `m=$(git rev-parse 'origin/main^{tree}') && for l in ${branches.map(quoted).join(' ')}; do git rev-parse -q --verify "origin/$l" >/dev/null || continue; if [ -z "$(git cherry origin/main "origin/$l" 2>/dev/null | grep '^+')" ] || [ "$(git merge-tree --write-tree origin/main "origin/$l" 2>/dev/null)" = "$m" ]; then echo "$l"; fi; done`
+      const answer = yield* input.transport.run(host, `cd ${quoted(dir.value)} && git fetch -q origin 2>/dev/null; ${loop}`)
+      if (Option.isNone(answer)) continue
+      return new Set(answer.value.split('\n').filter(branch => branches.includes(branch)))
+    }
+
+    return new Set<string>()
+  })
+
   /** `next_batch_filtered`: the batch text the shell prints (`full <why>` / `selected`, then `<seq>:<branch>` lines). */
   const next = Effect.fn('landing lanes next')(function* (options: {
     readonly queued: ReadonlyArray<string>
@@ -296,5 +324,5 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     })
   })
 
-  return { next, running, lineFiles }
+  return { next, running, lineFiles, landed }
 })
