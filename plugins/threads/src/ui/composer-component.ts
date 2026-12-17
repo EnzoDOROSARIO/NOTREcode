@@ -8,6 +8,7 @@ import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
+import { ComposerHeight } from '@notrecode/threads/web/composer-height'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
 import { RecallStep } from '@notrecode/threads/web/composer-recall'
 import { RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
@@ -103,9 +104,10 @@ const styles = {
     boxSizing: 'border-box',
     minWidth: 0,
     minHeight: '44px',
-    // DSH's editor grows to about 14 lines, then scrolls; a short window keeps it to 30 % so the conversation stays in
-    // sight while drafting (owner round 17, r17-img14).
-    maxHeight: 'min(40dvh, max(30dvh, calc(100dvh - 480px)))',
+    // About seven lines, then it scrolls (owner 2026-12-17: the old 40 % cap left one message in sight); a phone keeps
+    // 30 % of its height. A drag of its top edge sets another ceiling (`composer-height.ts`), on a desktop only.
+    maxHeight: 'var(--notre-composer-height, calc(7lh + 16px))',
+    phone: { maxHeight: '30dvh' },
     overflowY: 'auto',
     paddingTop: 1.5,
     paddingBottom: 0.5,
@@ -119,6 +121,32 @@ const styles = {
     // `web.fontSize`, set on the thread panel: the draft reads at the size of the conversation it joins.
     $raw: { fontSize: 'var(--notre-conversation-text, 14px)' },
     '& [data-image-reference]': { color: 'accent', cursor: 'zoom-in', whiteSpace: 'nowrap' },
+  }),
+  // The field's top edge, a few px each side of it: drag it to change how tall the field may grow (VS Code's panel sash).
+  resize: css.class({
+    position: 'absolute',
+    top: '-4px',
+    left: 0,
+    right: 0,
+    zIndex: 1,
+    height: '8px',
+    cursor: 'ns-resize',
+    touchAction: 'none',
+    _focusVisible: { outline: 'none' },
+    '&::after': {
+      content: '""',
+      position: 'absolute',
+      left: '50%',
+      top: '2px',
+      width: '24px',
+      height: '3px',
+      transform: 'translateX(-50%)',
+      borderRadius: 'full',
+      backgroundColor: 'border',
+    },
+    '&:focus-visible::after': { width: '40px', backgroundColor: 'accent' },
+    hoverable: { '&:hover::after': { width: '40px', backgroundColor: 'border-strong' } },
+    phone: { display: 'none' },
   }),
   // Slack's and iMessage's reply-in-place chip: who the field answers, quiet, and its × to write a normal message instead.
   answering: css.class({
@@ -333,6 +361,16 @@ export const Composer = ComposerDef.make({
         .class(styles.field)
         .on('submit', ComposerMessage.SubmittedForm())
         .children(
+          h.div
+            .key('composer-resize')
+            .class(styles.resize)
+            .attr('data-part', 'composer-resize')
+            .attr('role', 'separator')
+            .attr('aria-orientation', 'horizontal')
+            .attr('aria-label', 'Composer height')
+            .attr('data-tip', 'Drag to change the composer height; double-click to reset it')
+            .attr('tabindex', '0')
+            .onMount(ComposerHeight.resize({}).pipe(Mount.map(() => Component.noop))),
           Editor(h)
             .attr('id', id('message-draft'))
             .attr('data-part', 'composer-editor')
