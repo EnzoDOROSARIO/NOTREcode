@@ -148,6 +148,15 @@ describe('Storage on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a long run of stale records names the first few and counts the rest', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      const gone = ['1', '2', '3', '4', '5'].map(n => ({ thread: `g${n}`, title: `Spike ${n}`, path: `/workspaces/g${n}` }))
+      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
+      scene.expect(Locator.text('Spike 1 · Spike 2 · Spike 3 and 2 more')).toHaveCount(1)
+    }),
+  )
+
   it.effect('scene: empty workspaces and unread folders stay folded until asked for', () =>
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})

@@ -52,6 +52,11 @@ const sortedThreads = (threads: ReadonlyArray<DiskThread>, sort: string): Readon
 }
 
 const staleWords = (count: number): string => (count === 1 ? '1 stale record' : `${String(count)} stale records`)
+
+const namedTitles = 3
+const someTitles = (titles: ReadonlyArray<string>, separator: string): string =>
+  titles.length <= namedTitles ? titles.join(separator) : `${titles.slice(0, namedTitles).join(separator)} and ${String(titles.length - namedTitles)} more`
+
 const emptyWords = (count: number): string => (count === 1 ? '1 empty workspace' : `${String(count)} empty workspaces`)
 
 const minutesAgo = (at: number | null): string => {
@@ -559,7 +564,10 @@ export const DiskNoDeps = DiskDef.make({
       return $.evolve({ busy: true, error: '' }).run(
         AskReclaim.make({
           title: `Forget ${staleWords(gone.length)}?`,
-          body: `Their folders are already gone: forgetting drops the records and loses no work. ${gone.map(row => row.title).join(', ')}.`,
+          body: `Their folders are already gone: forgetting drops the records and loses no work. ${someTitles(
+            gone.map(row => row.title),
+            ', ',
+          )}.`,
           confirmLabel: 'Forget',
           intent: 'forget',
         }),
@@ -715,12 +723,15 @@ export const DiskNoDeps = DiskDef.make({
                         .attr('data-disk-cleanup', 'gone')
                         .class(panelClasses.row)
                         .children(
-                          h.div
-                            .class(panelClasses.rowMain)
-                            .children(
-                              h.span.class(panelClasses.rowTitle).children(staleWords(usage.gone.length)),
-                              h.span.class(panelClasses.rowMeta).children(usage.gone.map(row => row.title).join(' · ')),
+                          h.div.class(panelClasses.rowMain).children(
+                            h.span.class(panelClasses.rowTitle).children(staleWords(usage.gone.length)),
+                            h.span.class(panelClasses.rowMeta).children(
+                              someTitles(
+                                usage.gone.map(row => row.title),
+                                ' · ',
+                              ),
                             ),
+                          ),
                           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedForget() })
                             .attr('data-disk-action', 'forget')
                             .class(buttonClasses.secondarySm)
