@@ -91,6 +91,24 @@ describe('fleet status', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('prints a fleet line naming each lander behind the probated notre, and none before the first push', () =>
+    Effect.gen(function* () {
+      const { status, write } = yield* fixture(new Set())
+      yield* write('lander', 'm1\n')
+      assert.notInclude(yield* status.text(false), 'fleet:')
+      yield* write(
+        'fleet-versions.tsv',
+        `probated\t${'a'.repeat(40)}\tt\tok\nm1\t${'a'.repeat(40)}\tt\tok\ncachyos\t${'b'.repeat(40)}\tt\tok\ncachyos\t${'a'.repeat(40)}\tt\tfailed install\n`,
+      )
+      const line = 'fleet: notre aaaaaaaaaaaa probated; behind: cachyos (notre bbbbbbbbbbbb behind aaaaaaaaaaaa; last push failed install)'
+      assert.strictEqual((yield* status.text(false)).split('\n')[2], line)
+      // SAFETY: status.json writes this exact shape with JSON.stringify in landing-status.ts.
+      assert.strictEqual((JSON.parse(yield* status.json(false)) as { fleet: string | null }).fleet, line)
+      yield* write('fleet-versions.tsv', `probated\t${'a'.repeat(40)}\tt\tok\nm1\t${'a'.repeat(40)}\tt\tok\ncachyos\t${'a'.repeat(40)}\tt\tok\n`)
+      assert.strictEqual((yield* status.text(false)).split('\n')[2], 'fleet: every lander on notre aaaaaaaaaaaa')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('prints the lander, the skipped hosts, each lane and the entries as the shell does; JSON carries the same', () =>
     Effect.gen(function* () {
       const { status, write, at } = yield* fixture(new Set())

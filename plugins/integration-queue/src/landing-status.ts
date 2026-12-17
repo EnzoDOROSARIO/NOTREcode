@@ -1,4 +1,5 @@
 import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { FleetVersionRules } from './fleet-versions.ts'
 import { LedgerFormat, type LedgerRow } from './landing-ledger.ts'
 
 /**
@@ -137,7 +138,13 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       if (Option.isSome(text)) lanes.push(LandingStatusView.lane(n, text.value, now))
     }
 
-    return { rows, consumer, pending, lander, skipped, lanes }
+    const versions = Option.getOrElse(yield* read(FleetVersionRules.file), () => '')
+    const fleet = FleetVersionRules.line(
+      versions,
+      input.landers.split(' ').filter(host => host !== ''),
+    )
+
+    return { rows, consumer, pending, lander, skipped, lanes, fleet }
   })
 
   /** `landq.sh status [--all]`, line for line. */
@@ -147,6 +154,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
     return [
       `consumer: ${s.consumer}`,
       `lander: ${s.lander} (candidates: ${input.landers}${s.skipped === '' ? '' : `; skipped: ${s.skipped}`})`,
+      ...Option.toArray(s.fleet),
       ...s.lanes,
       ...Array.map(LandingStatusView.shown(s.rows, all), LandingStatusView.row),
     ].join('\n')
@@ -168,6 +176,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       lander: s.lander,
       landers: input.landers,
       skipped: s.skipped,
+      fleet: Option.getOrNull(s.fleet),
       entries: Array.map(LandingStatusView.shown(s.rows, all), row => {
         const kept = row.state === 'refused' ? repro.get(row.branch) : undefined
         return {

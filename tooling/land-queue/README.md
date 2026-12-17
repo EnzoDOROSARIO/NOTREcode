@@ -88,7 +88,12 @@ verdict or sat in its own wait.
    `LANDQ_PROBE_TTL` seconds (600), so a batch does not re-ssh every host. A batch that fails on its lander forgets that
    host at once, and an expired entry is reprobed; `landq.sh landers` prints the current answers. A batch whose ssh died
    marks its lander down for `LANDQ_DOWN_TTL` seconds (300); then the mark is cleared and the probe decides.
-8. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
+8. **Landers run the probated notre.** `$LANDQ_DIR/fleet-versions.tsv` holds `<host> <sha> <time> <ok | failed <step>>`
+   rows; the `probated` row is the sha the queue host's serve kept through its probation. A lander whose last `ok` row is
+   another sha is skipped (`lander m1 skipped: notre <a> behind <b>`) and `landq.sh status` prints a `fleet:` line naming
+   it; when every lander is behind, the batch lands on one anyway with a warning in `land-queue.log`. With no `probated`
+   row the check is off.
+9. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
    Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
 ## Publishing main: one conditional publisher
