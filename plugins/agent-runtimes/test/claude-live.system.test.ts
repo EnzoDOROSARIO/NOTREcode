@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { agentRun, agentSteer } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsList, runsRecord, runsRecover, runsResume, runsStart } from '@notrecode/runs'
@@ -999,6 +999,67 @@ describe('a warm Claude Code turn across a server crash', () => {
       )
       assert.include(posted, 'background done')
       assert.lengthOf(yield* wakesOf, 0, 'the followed wake is no longer pending')
+    }),
+  )
+
+  // 2026-12-17 18:28: a handed-off server saw two background tasks end, its drain gate refused both wake runs, and the
+  // successor re-armed them only when a recovery pass ended, which a pass that rides adopted turns does hours later.
+  live('a wake whose start a draining server refused fires while the next recovery pass still rides its runs', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const draining = { on: false, refused: 0 }
+      const riding = Deferred.makeUnsafe<void>()
+      const handedOff = definePlugin({
+        id: 'test-handed-off',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsStart).admit({
+            name: 'handed-off',
+            guard: input =>
+              Effect.sync(() => {
+                if (!draining.on) return Verdict.allow
+                if (input.kind === 'agent.external.claude-code') draining.refused++
+                return Verdict.deny('this server handed its port to a successor and starts no new run')
+              }),
+          }),
+          // A pass that adopted a long turn: it ends only once this test lets it.
+          contribute(runsRecover).around({ name: 'rides-adopted-turns', wrap: next => input => Effect.andThen(Deferred.await(riding), next(input)) }),
+        ]),
+      })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [handedOff] }
+      const posted = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake refused while draining' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* kernel
+            .invoke(runsList, { threadId: thread.id, kind: 'agent.external.claude-code.background' })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 0 }), Effect.timeout('10 seconds'))
+          draining.on = true
+          yield* fs.writeFileString(files.tasks, '')
+          yield* Effect.sync(() => draining.refused).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: refused => refused > 0 }),
+            Effect.timeout('10 seconds'),
+          )
+          draining.on = false
+          const pass = yield* Effect.forkChild(kernel.invoke(runsRecover, {}))
+          const text = yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => JSON.stringify(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: each => each.includes('background done') }),
+            Effect.timeoutOption('10 seconds'),
+          )
+          yield* Deferred.succeed(riding, undefined)
+          yield* Fiber.join(pass)
+
+          return text
+        }),
+      )
+      assert.isTrue(Option.isSome(posted), 'the wake fired while the pass still rode its runs')
     }),
   )
 

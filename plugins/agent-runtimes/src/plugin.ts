@@ -334,6 +334,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         keeperHome === null
           ? null
           : path.join(path.dirname(KeeperClient.recordOf({ path, home: keeperHome, runId: 'any' })), `${wake.keeperId}.${String(wake.after)}.wake.json`)
+      /** The pending wake files this process follows now. */
+      const watching = new Set<string>()
       /**
        * A warm turn settled while its CLI's background tasks run (S10): wait, attached to the session, for the first sign
        * of their end (a `task_notification`, or the CLI's own next result), then start a wake turn that reads the session
@@ -341,10 +343,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * wake (its turn, the session line and the running task ids) is written down first and removed once the wake run
        * exists, and the wake run's id is fixed by the session line, so a restart re-arms it and never starts it twice.
        */
-      const watchBackground = (wake: PendingWake, armedBy?: string) =>
-        Effect.gen(function* () {
-          const file = wakeFile(wake)
-          if (keeperHome === null || file === null) return
+      const watchBackground = (wake: PendingWake, armedBy?: string) => {
+        const file = wakeFile(wake)
+        // Re-armed at the start and at the end of every recovery pass: a wake this process already follows is not followed twice.
+        if (keeperHome === null || file === null || watching.has(file)) return Effect.void
+        watching.add(file)
+        return Effect.gen(function* () {
           yield* fileSystem.writeFileString(file, encodePendingWake({ ...wake, armedPid: host.pid }), { mode: 0o600 })
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
@@ -396,9 +400,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
           Effect.catchCause(cause => Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })),
+          Effect.ensuring(Effect.sync(() => watching.delete(file))),
           Effect.forkIn(forkScope),
           Effect.asVoid,
         )
+      }
       /** Every warm session's spool, the one keeper named, or the one spool file named: its keeper id and contents. */
       const sessionSpools = (named: { readonly keeperId?: string | undefined; readonly spool?: string | undefined }) =>
         Effect.gen(function* () {
