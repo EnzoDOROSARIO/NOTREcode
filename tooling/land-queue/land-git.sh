@@ -595,6 +595,8 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
     awk '!seen[$0]++' "$KR" >"$KR.tmp" && mv "$KR.tmp" "$KR"
     unchecked=$(sed -n 's/^unknown //p' "$answered" | tr '\n' ' ')
   fi
+  # A line already refused by a step no repair clears gets no rerun on main: what is not answered stays unchecked.
+  [ -n "${TRIAGE_SKIP:-}" ] && unchecked=""
   if [ -n "${unchecked// /}" ]; then
     ensure_worktree "$MW" origin/main 'main rerun worktree' || { echo "; the main rerun worktree $MW is not a usable git checkout: its reds stay unchecked, the next refusal retries" ; return 0; }
     ( cd "$MW" && git checkout -q -f --detach "$main" && git clean -fdq -e node_modules \
@@ -664,6 +666,16 @@ flake_shadow() { # flake_shadow <gate> <first report> [<retry report>] → one l
   printf '%s' "${out:-node exited $rc}" | tr '\n' ' ' | cut -c1-400
 }
 
+triage_skip_step() { # → the first red step no repair clears (typecheck, lint), or nothing
+  local n
+  [ "${LAND_TRIAGE_SKIP:-1}" = off ] && return 0
+  for n in typecheck lint; do
+    [ -f "$G/$n.killed" ] && continue
+    [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ] && { echo "$n"; return 0; }
+  done
+  return 0
+}
+
 triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
@@ -679,7 +691,9 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   if [ -s "$G/$n.flaky" ]; then
     TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.flaky" | tr -d ' ') known flake(s) in flakes.txt, no rerun"
   fi
-  if [ -s "$G/$n.new" ]; then
+  if [ -s "$G/$n.new" ] && [ -n "${TRIAGE_SKIP:-}" ]; then
+    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not rerun alone, $TRIAGE_SKIP refuses the line anyway"
+  elif [ -s "$G/$n.new" ]; then
     files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
     echo "RERUN_ALONE $n $files"
     # 2026-12-07 (previous version: land-git.sh.bak-rerunhost): the unit rerun runs on the least-loaded shard host, up to
@@ -1211,6 +1225,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     local left; left=$(grep -c . "$G/extra.files" 2>/dev/null)
     UNTESTEDNOTE="$UNTESTEDNOTE; untested ${left:-?} unit file(s) over ${DEADLINE}s, main-check owns them"
   fi
+  # 2026-12-17: 9 of the last 15 gates that reran reds alone were refused at typecheck or lint anyway, 38-307 s each
+  # (1 166 s in all). Neither step is repaired (derived_fix owns fmt, regen, map), so their red skips the reruns; main-check's
+  # record and flakes.txt still sort the test reds the refusal names. LAND_TRIAGE_SKIP=off reruns every time.
+  TRIAGE_SKIP=$(triage_skip_step)
   [ -f "$G/tests.untested" ] || { [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && triage tests; }
   [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
