@@ -218,6 +218,33 @@ describe('WorkstreamBoard', () => {
     assert.deepStrictEqual(row?.commits, [{ id: 'eeeeeeee1111', onTrunk: true, at: now - 3 * hour }])
     assert.deepStrictEqual(row?.attention, { action: 'close', since: now - 3 * hour })
   })
+
+  // A git-batch land pushes a rewritten copy; the pre-push copy stays visible off trunk under the same change id, or under
+  // a new one when the rewrite dropped jj's change header.
+  it('follows a Work-Done line to its landed copy when the land rewrote the commit', () => {
+    const description = 'docs: land\n\nWork-Done: ak000009\nChangelog: none'
+    for (const landedChange of ['chpushed', 'chrewritten']) {
+      const row = WorkstreamBoard.compute({
+        project,
+        files: [
+          parse(
+            'plans/work/asks.md',
+            ['---', 'work: workstream', 'id: ws000003', '---', '', '# Asks', '', '- [ ] Landed by a batch ^ak000009 state:answered seen:#12', ''].join('\n'),
+          ),
+        ],
+        revisions: [
+          { change: 'chpushed', commit: 'c221992dfbc8', onTrunk: false, at: now - 3 * hour, description },
+          { change: landedChange, commit: 'dd10b84f1c00', onTrunk: true, at: now - 2 * hour, description },
+        ],
+        threads: new Map(),
+        queue: new Map(),
+        now,
+        since: now - 7 * 24 * hour,
+      }).rows.find(each => each.id === 'ak000009')
+      assert.strictEqual(row?.stage, 'landed', landedChange)
+      assert.deepStrictEqual(row?.commits, [{ id: 'dd10b84f1c00', onTrunk: true, at: now - 2 * hour }], landedChange)
+    }
+  })
 })
 
 describe('the fleet landing queue’s place on a built row', () => {

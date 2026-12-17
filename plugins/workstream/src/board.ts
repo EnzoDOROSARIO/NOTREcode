@@ -131,7 +131,13 @@ const compute = (input: {
 }): BoardProjection => {
   const ordered = input.revisions.toSorted((left, right) => left.at - right.at || (left.commit < right.commit ? -1 : 1))
   const onTrunk = new Map(ordered.map(revision => [revision.commit, revision]))
-  const links = WorkstreamRecap.linksOf(ordered.map(revision => ({ ...revision, inWindow: false })))
+  // A land that rewrites the commit (a git batch) leaves the pre-push copy visible off trunk; its trailers belong to the
+  // landed copy, found by change id or, when the rewrite dropped jj's change header, by the same description.
+  const trunkRevisions = ordered.filter(revision => revision.onTrunk)
+  const trunkChanges = new Set(trunkRevisions.map(revision => revision.change))
+  const trunkDescriptions = new Set(trunkRevisions.map(revision => revision.description))
+  const superseded = (revision: BoardRevision) => !revision.onTrunk && (trunkChanges.has(revision.change) || trunkDescriptions.has(revision.description))
+  const links = WorkstreamRecap.linksOf(ordered.filter(revision => !superseded(revision)).map(revision => ({ ...revision, inWindow: false })))
   const workstreams = new Map(input.files.filter(file => file.kind === 'workstream').map(file => [file.id, file]))
   const revisionOf = (rev: string) => ordered.find(revision => revision.commit.startsWith(rev))
   const queueOf = (threads: ReadonlyArray<ThreadRef>) => threads.map(thread => input.queue.get(thread.id)).find(place => place !== undefined) ?? null
