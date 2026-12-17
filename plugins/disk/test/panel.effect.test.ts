@@ -123,6 +123,8 @@ describe('Storage on Effect UI', () => {
       const scene = yield* fresh()
       scene.expect(Locator.inside(Locator.attr('data-disk-summary'), Locator.text('40.0 GB free'))).toHaveCount(1)
       scene.expect(Locator.attr('data-disk-legend')).toHaveCount(4)
+      for (const key of ['threads', 'stores', 'other', 'free'])
+        scene.expect(Locator.attr('data-disk-swatch', key)).toHaveAttribute('class', /^\S+(?:\s+\S+){4,}$/u)
       scene.expect(Locator.attr('data-disk-reclaimable-total')).toHaveCount(1)
       scene.expect(Locator.text('21.0 GB reclaimable')).toHaveCount(1)
       scene.expect(Locator.attr('data-disk-cleanups')).toHaveCount(0)

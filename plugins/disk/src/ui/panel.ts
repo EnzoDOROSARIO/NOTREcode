@@ -327,7 +327,7 @@ const styles = {
   }),
   shared: css.class({ backgroundColor: 'border-strong' }),
   legend: css.class({ display: 'flex', columnGap: 2, rowGap: 0.5, flexWrap: 'wrap', alignItems: 'center', color: 'fg-muted', fontSize: 'xs' }),
-  legendItem: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75 }),
+  legendItem: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }),
   roles: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
   linkButton: css.class({
     display: 'inline',
@@ -684,7 +684,11 @@ export const DiskNoDeps = DiskDef.make({
                   .key(item.key)
                   .class(styles.legendItem)
                   .attr('data-disk-legend', item.key)
-                  .children(h.span.class(styles.swatch).class(item.swatch), `${item.label} `, h.span.class(styles.legendValue).children(bytes(item.value))),
+                  .children(
+                    h.span.attr('data-disk-swatch', item.key).class(styles.swatch, item.swatch),
+                    `${item.label} `,
+                    h.span.class(styles.legendValue).children(bytes(item.value)),
+                  ),
               ),
             ),
             h.div
