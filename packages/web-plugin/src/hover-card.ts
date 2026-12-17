@@ -41,5 +41,18 @@ export const hoverCard = {
   }),
   factLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   factValue: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg' }),
+  /** A fact led by a glyph instead of a label (the thread row card): denser, as Linear's and t3code's previews are. */
+  line: css.class({
+    display: 'grid',
+    gridTemplateColumns: '16px minmax(0, 1fr)',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '22px',
+    paddingInline: 1,
+    fontSize: 'xs',
+    color: 'fg-muted',
+    '&[data-row-card-line="state"]': { color: 'fg', fontSize: 'sm' },
+  }),
+  lineGlyph: css.class({ color: 'fg-subtle' }),
   hint: css.class({ color: 'fg-subtle', fontSize: '2xs', paddingInline: 1, paddingTop: 0.5 }),
 }

@@ -1179,7 +1179,14 @@ const styles = {
   }),
   rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
   /** The row hover card: hidden on a touch or phone surface, and it fades in as the context column's peek does. */
-  rowCard: css.class({ animation: 'enter 120ms ease-out both', touch: { display: 'none' }, phone: { display: 'none' } }),
+  rowCard: css.class({
+    width: 'max-content',
+    minWidth: '200px',
+    maxWidth: '300px',
+    animation: 'enter 120ms ease-out both',
+    touch: { display: 'none' },
+    phone: { display: 'none' },
+  }),
   // DSH's compact density: two lines in 40 px.
   select: css.class(selectBase, { paddingBlock: 0.25, paddingRight: 0.5 }),
   hitSelect: css.class(selectBase, {
@@ -2889,14 +2896,15 @@ const makeThreadList = (compact: boolean) =>
                       h.div.class(hoverCard.head).children(...glyphOf(thread), h.span.class(classes(hoverCard.title, truncate)).children(thread.title)),
                       ...lines.map(line =>
                         h.div
-                          .class(hoverCard.fact)
-                          .attr('data-row-card-line', line.label)
+                          .class(hoverCard.line)
+                          .attr('data-row-card-line', line.part)
                           .children(
-                            h.span.class(hoverCard.factLabel).children(line.label),
-                            h.span.class(hoverCard.factValue).attr('data-tip', line.tip).children(h.span.class(truncate).children(line.value)),
+                            line.glyph === 'maker'
+                              ? providerIcon(h, { agent: '', provider: (line.tip ?? '').split('/')[0] ?? '', model: line.tip ?? '' })
+                              : h.span.class(classes(iconMasks[line.glyph], hoverCard.lineGlyph)).attr('aria-hidden', 'true'),
+                            h.span.class(truncate).attr('data-tip', line.tip).children(line.value),
                           ),
                       ),
-                      h.p.class(hoverCard.hint).children('F2 to rename'),
                     ),
                 ),
               ),
@@ -2962,7 +2970,6 @@ const makeThreadList = (compact: boolean) =>
             .ref(rowSelectRef(thread.id))
             .attr('tabindex', thread.id === rover ? '0' : '-1')
             .class(styles.select)
-            .attr('data-tip', 'F2 to rename')
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
             .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: thread.id }) : undefined))
             .on('blur', () => ThreadListMessage.LeftRow({ thread: thread.id }))

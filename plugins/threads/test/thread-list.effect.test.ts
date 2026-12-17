@@ -537,15 +537,17 @@ describe('the row hover card', () => {
       s.fire(Locator.attr('data-thread', 'a'), 'mouseenter')
       s.subscription(Subscription.keyOf('row-rest', 'a'), ThreadListMessage.RestedOnRow({ thread: 'a' }))
       s.expect(Locator.attr('data-row-card', 'a')).toExist()
-      s.expect(Locator.attr('data-row-card-line', 'Model')).toHaveText(/deepseek-v4\.1-flash/u)
-      s.expect(Locator.attr('data-row-card-line', 'Account')).toHaveText(/opencode-go-mathias/u)
-      s.expect(Locator.attr('data-row-card-line', 'Turn')).toHaveText(/Running · 5s/u)
-      s.expect(Locator.attr('data-row-card-line', 'Usage')).toHaveText(/reading…/u)
+      s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('deepseek-v4.1-flash · opencode-go-mathias')
+      s.expect(Locator.inside(Locator.attr('data-row-card-line', 'model'), Locator.attr('data-maker', 'opencode'))).toExist()
+      s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText(/Running · 5s/u)
+      s.expect(Locator.attr('data-row-card-line', 'usage')).toHaveText('Reading usage…')
+      s.expect(Locator.attr('data-row-card', 'a')).toHaveText(/^(?!.*F2 to rename)/su)
+      s.expect(Locator.attr('id', 'select-a')).toHaveAttribute('data-tip', false)
       s.subscription(
         Subscription.keyOf('row-usage', ['a', 0]),
         ThreadListMessage.LoadedRowUsage({ thread: 'a', usage: { turns: 2, steps: 5, tokens: 12_345, cacheHit: 81.4, costMicros: 420_000 } }),
       )
-      s.expect(Locator.attr('data-row-card-line', 'Tokens')).toHaveText(/12K tok · cache 81%/u)
+      s.expect(Locator.attr('data-row-card-line', 'tokens')).toHaveText('12K tok · cache 81%')
       s.childEmit(PreviewCard, 'row-card', PreviewCardEvents.RequestedClose({ reason: 'escape-key' }))
       s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
     }),
