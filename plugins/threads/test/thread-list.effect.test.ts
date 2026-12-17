@@ -507,7 +507,7 @@ describe('the thread list row names its model and account', () => {
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toHaveText(/deepseek-v4\.1-flash/u)
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-account'))).toHaveText('opencode-go-mathias')
-      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'deepseek'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'opencode'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'b'), Locator.attr('data-part', 'row-model'))).toBeAbsent()
     }),
   )
