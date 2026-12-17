@@ -86,17 +86,20 @@ const CallResult = Schema.Struct({
   isError: Schema.optionalKey(Schema.Boolean),
 })
 
-const initialize = JSON.stringify({
-  jsonrpc: '2.0',
-  id: 1,
-  method: 'initialize',
-  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'claude-code', version: '0' } },
-})
+const initializeWith = (capabilities: Record<string, Schema.Json>) =>
+  JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: { protocolVersion: '2025-11-25', capabilities, clientInfo: { name: 'claude-code', version: '0' } },
+  })
+const initialize = initializeWith({})
 const initialized = JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
-const call = (id: number, name: string) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } })
+const call = (id: number, name: string, args: Record<string, Schema.Json> = {}) =>
+  JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })
 
 /** One forwarding child: the client writes lines into it and reads every line it writes back, in order. */
-const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly claim: ForwardedCaller }) =>
+const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly claim: ForwardedCaller; readonly capabilities?: Record<string, Schema.Json> }) =>
   Effect.gen(function* () {
     const input = yield* Queue.unbounded<string>()
     const output = yield* Queue.unbounded<string>()
@@ -110,25 +113,27 @@ const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly cl
       output: Sink.forEach((line: string) => Queue.offer(output, line)),
     }).pipe(Effect.forkScoped)
     const read = Queue.take(output).pipe(Effect.map(line => decodeLine(line.trimEnd())))
-    /** Every line up to and including the answer to `id`. */
-    const readUntil = (id: number) =>
+    /** Every line up to and including the first one `stop` accepts. */
+    const readTo = (stop: (line: typeof Line.Type) => boolean) =>
       Effect.gen(function* () {
         const lines: Array<typeof Line.Type> = []
         let line: typeof Line.Type
         do {
           line = yield* read
           lines.push(line)
-        } while (line.id !== id)
+        } while (!stop(line))
 
         return { lines, answer: line }
       })
+    /** Every line up to and including the answer to `id`. */
+    const readUntil = (id: number) => readTo(line => line.method === undefined && line.id === id)
     const answerTo = (id: number) => Effect.map(readUntil(id), read => read.answer)
     const send = (line: string) => Queue.offer(input, line)
-    yield* send(initialize)
+    yield* send(initializeWith(options.capabilities ?? {}))
     yield* answerTo(1)
     yield* send(initialized)
 
-    return { send, readUntil, answerTo }
+    return { send, readTo, readUntil, answerTo }
   })
 
 const textOf = (line: typeof Line.Type) => {
@@ -309,6 +314,80 @@ describe('the forwarded caller claim on the serve endpoint', () => {
         const statuses = yield* Effect.forEach(refused, options => touch({ handler, ...options }))
         assert.deepStrictEqual(statuses, [403, 403, 403, 403, 403])
         assert.deepStrictEqual(seen, [])
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+})
+
+describe('an Ask verdict on a forwarded call', () => {
+  /**
+   * A forwarded `notes.add`, which MCP callers need approval for. The serve asks the child's client through the forwarded
+   * session; the client answers with `action`, and the serve re-runs the call with the grant it minted itself.
+   */
+  const addNote = (options: { readonly elicitation: boolean; readonly action?: 'accept' | 'decline' }) =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin], { approvalIssuers: ['mcp'] })
+      const post = yield* endpoint(kernel)
+      const client = yield* child({
+        post: Effect.succeed(post),
+        claim: { scope: { project: '/p', thread: 't1' } },
+        capabilities: options.elicitation ? { elicitation: {} } : {},
+      })
+      yield* client.send(call(2, 'notes.add', { text: 'forwarded' }))
+      const first = yield* client.readTo(line => line.method === 'elicitation/create' || (line.method === undefined && line.id === 2))
+      const asked = first.answer.method === 'elicitation/create'
+      if (asked && options.action !== undefined)
+        yield* client.send(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: first.answer.id,
+            result: options.action === 'accept' ? { action: 'accept', content: { approve: true } } : { action: 'decline' },
+          }),
+        )
+      const answer = asked ? yield* client.answerTo(2) : first.answer
+      yield* client.send(call(3, 'notes.list'))
+      const count = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Json)))(textOf(yield* client.answerTo(3))).length
+
+      return { asked, answer, count }
+    })
+
+  const resultOf = (line: typeof Line.Type) => Schema.decodeUnknownSync(CallResult)(line.result)
+
+  it.live('the serve asks the client through the forward and, approved, runs the call once', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const added = yield* addNote({ elicitation: true, action: 'accept' })
+        assert.isTrue(added.asked)
+        assert.isNotTrue(resultOf(added.answer).isError)
+        assert.strictEqual(added.count, 1)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a declined approval runs nothing', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const declined = yield* addNote({ elicitation: true, action: 'decline' })
+        assert.isTrue(declined.asked)
+        assert.isTrue(resultOf(declined.answer).isError)
+        assert.strictEqual(declined.count, 0)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a client without elicitation gets the approval hint and runs nothing', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const refused = yield* addNote({ elicitation: false })
+        assert.isFalse(refused.asked)
+        assert.isTrue(resultOf(refused.answer).isError)
+        assert.include(
+          resultOf(refused.answer)
+            .content.map(part => part.text)
+            .join(''),
+          'does not support elicitation',
+        )
+        assert.strictEqual(refused.count, 0)
       }),
     ).pipe(Effect.provide(services())),
   )
