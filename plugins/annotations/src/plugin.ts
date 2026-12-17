@@ -20,7 +20,7 @@ import {
 import { type DraftChange, makeDrafts } from './drafts.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
-import { annotationsPanel, composerChip, pageCommands, selectionLayer } from './ui-metadata.ts'
+import { annotationsCard, annotationsPanel, composerChip, pageCommands, selectionLayer } from './ui-metadata.ts'
 
 /**
  * Annotations, ported from DSH's chat annotations (`@dshfiles/chat`, MIT): draft quotes with comments on a thread, in
@@ -105,7 +105,7 @@ export const annotationsPlugin = () =>
           }),
         ),
         exposures,
-        contributeUi({ plugin: 'annotations', entries: [selectionLayer, composerChip, annotationsPanel, ...pageCommands] }),
+        contributeUi({ plugin: 'annotations', entries: [selectionLayer, composerChip, annotationsPanel, annotationsCard, ...pageCommands] }),
       ]
     }),
   })

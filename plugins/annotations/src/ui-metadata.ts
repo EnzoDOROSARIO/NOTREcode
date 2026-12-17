@@ -49,6 +49,33 @@ export const annotationsPanel = {
   source: { _tag: 'Island', module: '@notrecode/annotations/ui/panel' },
 } satisfies UiContribution
 
+/**
+ * The context column's Annotations card (owner 2026-12-17, item 2; Figma's and GitHub's pending review comments): the
+ * passages the person quoted and is about to send, each one press from its place in the thread, with Send. Only while
+ * there are drafts: an empty card says nothing a composer chip does not.
+ */
+export const annotationsCard = {
+  _tag: 'ContextCard',
+  plugin: 'annotations',
+  id: 'annotations',
+  title: 'Annotations',
+  icon: 'chat',
+  rank: 350,
+  query: { operation: 'annotations.list', input: { threadId: '{threadId}' } },
+  has: { field: 'annotations' },
+  summary: ['{count|plural:annotation|annotations} to send'],
+  rows: {
+    list: 'annotations',
+    label: ['{text}'],
+    detail: ['{comment}'],
+    open: { command: 'page.annotations.reveal', input: { id: '{id}' } },
+  },
+  actions: [
+    { id: 'send', title: 'Send', icon: 'arrowUp', command: 'page.annotations.send', input: {}, primary: true },
+    { id: 'list', title: 'Show all', command: 'page.annotations.list', input: {}, quiet: true },
+  ],
+} satisfies UiContribution
+
 const thread = { threadId: '{threadId}' }
 
 export const pageCommands = [
