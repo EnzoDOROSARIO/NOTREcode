@@ -702,16 +702,21 @@ export const makeAccounts = (deps: AccountsDeps) => {
         })
         .pipe(Effect.mapError(error => cliFailure(account, error.message, error.hint, error.timedOut === true))),
     )
+    // A read that missed is not a spent plan or a plan without windows (owner 2026-12-11: a quota check that missed its
+    // 5 s twice refused every strict turn until the reading expired): the last known reading, the probe's or the windows
+    // the last turn reported, stays the answer with its own time, so a stale one is read again next refresh and strict
+    // routing still weighs its age. With none, the window is unknown, with why, and saved as already stale so the next
+    // lease reads it again instead of trusting a remembered miss.
+    const missed = (reason: string) =>
+      Effect.gen(function* () {
+        const reported = effectiveQuota(yield* deps.store.state(account.id), now)
+        if (reported?.state === 'known') return reported
+        return yield* save({ ...unknownQuota(account, reason, now), checkedAt: now - deps.settings.quotaTtlMs })
+      })
     if (probe._tag === 'Failure') {
       if (probe.failure.timedOut !== true) return yield* probe.failure
-      // A slow CLI is not a spent plan (owner 2026-12-11: a quota check that missed its 5 s twice refused every strict
-      // turn until the reading expired): a known reading still within its TTL, the probe's or the windows the last turn
-      // reported, stays the answer. With none, the window is unknown, with what to run by hand, and saved as already
-      // stale so the next lease reads it again instead of trusting a remembered timeout.
-      const reported = effectiveQuota(yield* deps.store.state(account.id), now)
-      if (reported?.state === 'known' && !quotaStale(reported, now)) return reported
       const byHand = ShellCommands.line({ environment, command: [binary, ...prefix, ...driver.quota.args] })
-      return yield* save({ ...unknownQuota(account, `${probe.failure.message}; run it by hand: ${byHand}`, now), checkedAt: now - deps.settings.quotaTtlMs })
+      return yield* missed(`${probe.failure.message}; run it by hand: ${byHand}`)
     }
     const output = probe.success
     const reading = driver.quota.parse(output.stdout)
@@ -719,6 +724,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       const failure = quotaProbeFailure({ binary, profileDir: account.profileDir, output })
       return yield* cliFailure(account, failure.message, failure.hint, false)
     }
+    if (reading.value.missed === true) return yield* missed(reading.value.unavailable ?? 'the CLI answered no usage this time')
     if (reading.value.unavailable !== null) return yield* save(unknownQuota(account, reading.value.unavailable, now))
     const value = quotaFrom(account, reading.value, now, deps.settings.exhaustedCooldownMs)
     if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)

@@ -1048,6 +1048,33 @@ describe('a probe of an official CLI that never answers', () => {
     10_000,
   )
 
+  // Owner 2026-12-17: Claude Code answered `rate_limits_available: true, rate_limits: null` when its own usage read
+  // failed, and the in-use account's card said "no plan usage for this login" over the windows read a minute before.
+  it.live(
+    'a usage reply that names no windows keeps the last known reading instead of calling the plan window-less',
+    () =>
+      Effect.gen(function* () {
+        const where = yield* scratch
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: true, usageMissing: true } }), probeTimeoutMs: 2_000 },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+        yield* kernel.invoke(agentExternalRateLimits, {
+          agent: 'claude-code',
+          threadId: 't1',
+          account: 'cc-1',
+          windows: [{ id: 'seven_day', usedPercent: 73, resetsAt: 4_102_444_800_000, status: 'allowed' }],
+        })
+        const quota = yield* kernel.invoke(accountsQuota, { account: 'cc-1' })
+        assert.strictEqual(quota.state, 'known')
+        assert.deepStrictEqual(
+          quota.windows.map(window => [window.id, window.usedPercent]),
+          [['seven_day', 73]],
+        )
+      }),
+    10_000,
+  )
+
   // Owner 2026-12-11, :7340 at load 40–60: every Claude turn on a picked account was refused with "quota unknown: claude
   // did not answer within 5s". Unknown is not absent, and a turn never waits on a quota read: admission decides on what
   // is recorded, the stale reads run in the background after the turn starts, and the CLI refuses a plan really spent.

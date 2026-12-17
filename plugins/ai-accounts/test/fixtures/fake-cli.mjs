@@ -6,7 +6,7 @@
 //
 // argv: --as <kind> --fixture <json> <the driver's own args…>
 // The fixture maps a profile directory's basename to { loggedIn, method, email, orgName, orgId, integration, rolling,
-// weekly, monthly, usageEndpoint, fiveHour, sevenDay, resetsAt, extra, primary, secondary, spawnLog }; `spawnLog`
+// weekly, monthly, usageEndpoint, fiveHour, sevenDay, resetsAt, usageMissing, extra, primary, secondary, spawnLog }; `spawnLog`
 // gets one line per start.
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
 import { appendFileSync } from 'node:fs'
@@ -94,7 +94,8 @@ const answerUsage = message =>
       response: {
         subscription_type: 'max',
         rate_limits_available: true,
-        rate_limits: {
+        // Claude Code's own usage read failed or was rate-limited: the plan has windows, the reply names none.
+        rate_limits: profile.usageMissing === true ? null : {
           five_hour: { utilization: profile.fiveHour ?? 0, resets_at: profile.resetsAt ?? null },
           seven_day: { utilization: profile.sevenDay ?? 0, resets_at: profile.resetsAt ?? null },
           seven_day_opus: null,

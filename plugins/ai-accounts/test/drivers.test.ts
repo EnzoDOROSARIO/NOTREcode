@@ -158,6 +158,17 @@ describe('quota parsing', () => {
       ]),
     )
     assert.match(planLess.unavailable ?? '', /no plan usage/)
+    assert.isUndefined(planLess.missed)
+    const unread = Option.getOrThrow(
+      probe.parse([
+        JSON.stringify({
+          type: 'control_response',
+          response: { subtype: 'success', request_id: 'notrecode-usage', response: { rate_limits_available: true, rate_limits: null } },
+        }),
+      ]),
+    )
+    assert.isTrue(unread.missed)
+    assert.notMatch(unread.unavailable ?? '', /no plan usage/)
     assert.isTrue(Option.isNone(probe.parse(['not json'])))
   })
 

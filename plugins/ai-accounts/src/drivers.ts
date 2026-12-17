@@ -35,6 +35,8 @@ interface QuotaReading {
   readonly plan?: string | undefined
   /** Set when the CLI answered but exposes no quota (an API-key login, a plan without windows). */
   readonly unavailable: string | null
+  /** The plan has windows, but the CLI could not read them this time (its own usage read failed or was rate-limited). */
+  readonly missed?: true
 }
 
 /** A long-lived exchange: write `stdin`, keep it open, stop at the first stdout line `done` accepts. */
@@ -165,6 +167,14 @@ const claudeQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading> 
     if (response.subtype !== 'success')
       return Option.some({ windows: [], extraUsage: null, unavailable: `Claude Code refused the usage read: ${response.error ?? response.subtype}` })
     const limits = response.response?.rate_limits
+    // t3code's `probeFailed`: Claude Code says the plan has windows but answers none when its own usage read failed.
+    if (response.response?.rate_limits_available === true && (limits === null || limits === undefined))
+      return Option.some({
+        windows: [],
+        extraUsage: null,
+        missed: true,
+        unavailable: 'Claude Code could not read the plan usage this time; it is read again on the next refresh.',
+      })
     if (response.response?.rate_limits_available !== true || limits === null || limits === undefined)
       return Option.some({
         windows: [],

@@ -52,6 +52,8 @@ export type FakeProfiles = Record<
     readonly spawnLog?: string
     /** Claude's get_usage answers after this long: a read slower than a select's deadline. */
     readonly usageDelayMs?: number
+    /** Claude's get_usage says the plan has windows but names none (its own usage read failed). */
+    readonly usageMissing?: boolean
     /** OpenCode's `auth list --format json` integration id; `opencode` is the OpenCode Console (Go) one. */
     readonly integration?: string
     /** OpenCode Go windows, as `percent` used, in the usage-limits endpoint's shape. */
