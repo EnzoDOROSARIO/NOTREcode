@@ -129,6 +129,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const lost = yield* Ref.make(false)
   /** Set when this run ended because its checkout moved to main@origin: a fresh consumer runs the new code. */
   const handover = yield* Ref.make(Option.none<CheckoutMove>())
+  /** The queued line the handover row went to: the successor's row goes there too. */
+  const handoverLine = yield* Ref.make(Option.none<BatchLine>())
   const seconds = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
   const file = (name: string) => path.join(input.directory, name)
   const write = (name: string, text: string) => fs.writeFileString(file(name), text).pipe(Effect.ignore)
@@ -266,6 +268,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
             const detail = `consumer re-exec: its checkout moved ${move.from.slice(0, 12)} -> ${move.to.slice(0, 12)} (main@origin); a fresh consumer takes the lease`
             const next = ConsumerRules.batch(`selected\n${(yield* ports.queued)[0] ?? ''}`).lines[0]
             if (next !== undefined) yield* ledger.append(next.seq, next.branch, 'queued', detail).pipe(Effect.ignore)
+            yield* Ref.set(handoverLine, Option.fromNullishOr(next))
             yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} ${detail}`)
             yield* Ref.set(handover, Option.some(move))
             return
@@ -359,5 +362,45 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     return Option.none<string>()
   })
 
-  return { run, handover: Ref.get(handover) }
+  /**
+   * After a handover started a fresh consumer: the pid that took the lease, and whether it still runs `watchSeconds`
+   * after the launch, as a fleet log line and a row on the handover's line (in that line's current state). A successor
+   * that dies unstarted or soon after was silent before: the queue just stopped landing.
+   */
+  const watchSuccessor = Effect.fn('landing consumer watch successor')(function* (watchSeconds: number) {
+    const start = yield* seconds
+    const ownerNow = Effect.map(read('consumer.lock/owner'), text => text.trim())
+    let owner = yield* ownerNow
+    while ((owner === '' || owner.split(' ')[0] === input.pid) && (yield* seconds) - start < watchSeconds) {
+      yield* Effect.sleep(Duration.millis(Math.min(input.pollMillis, 1000)))
+      owner = yield* ownerNow
+    }
+    const successor = owner === '' || owner.split(' ')[0] === input.pid ? Option.none<string>() : Option.some(owner.split(' ')[0] ?? '')
+    const tookAfter = (yield* seconds) - start
+    const left = watchSeconds - tookAfter
+    if (left > 0) yield* Effect.sleep(Duration.seconds(left))
+    const ownerAtEnd = yield* ownerNow
+    const alive = Option.isSome(successor) && ownerAtEnd.split(' ')[0] === successor.value && (yield* ports.ownerAlive(ownerAtEnd))
+    const at = `+${String(watchSeconds)} s`
+    const detail = Option.match(successor, {
+      onNone: () => `WARNING consumer handover: no successor took the lease within ${at}; start one with bash landq.sh run`,
+      onSome: pid =>
+        alive
+          ? `consumer handover: successor pid ${pid} took the lease after ${String(tookAfter)} s; alive at ${at}`
+          : `WARNING consumer handover: successor pid ${pid} took the lease after ${String(tookAfter)} s; gone at ${at}; start one with bash landq.sh run`,
+    })
+    const line = yield* Ref.get(handoverLine)
+    if (Option.isSome(line)) {
+      const state = yield* ledger.latest.pipe(
+        Effect.map(rows => rows.find(row => row.seq === line.value.seq)?.state ?? 'queued'),
+        Effect.orElseSucceed(() => 'queued' as const),
+      )
+      yield* ledger.append(line.value.seq, line.value.branch, state, detail).pipe(Effect.ignore)
+    }
+    yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} ${detail}`)
+
+    return { successor, alive }
+  })
+
+  return { run, handover: Ref.get(handover), watchSuccessor }
 })

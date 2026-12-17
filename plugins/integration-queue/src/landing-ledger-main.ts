@@ -434,6 +434,7 @@ const program = Effect.gen(function* () {
     if (Option.isSome(moved)) {
       yield* Console.log(`landq: checkout moved to ${moved.value.to.slice(0, 12)}; starting a fresh consumer on it`)
       yield* startConsumer(config)
+      yield* consumer.watchSuccessor(config.limits.handoverWatch)
     }
     return
   }

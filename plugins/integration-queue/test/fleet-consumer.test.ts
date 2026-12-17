@@ -446,4 +446,69 @@ describe('the landing consumer', () => {
       assert.isTrue((yield* Ref.get(t.calls)).includes('log WARNING self-update to bbbbbbbbbbbb skipped: its working copy has changes: left as it is'))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  describe('after a handover', () => {
+    const handedOver = (ownerAlive: ConsumerPorts['ownerAlive']) =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.ledger.enqueue('a', 'me')
+        const consumer = yield* t.consumer(
+          { ownerAlive },
+          2,
+          true,
+          Option.some({
+            behind: Effect.succeed(Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) })),
+            moveTo: () => Effect.succeed(Option.none()),
+          }),
+        )
+        yield* consumer.run()
+        const succeed = (pid: string) =>
+          Effect.gen(function* () {
+            yield* t.fs.makeDirectory(t.path.join(t.directory, 'consumer.lock'))
+            yield* t.fs.writeFileString(t.path.join(t.directory, 'consumer.lock', 'owner'), `${pid} here 0 landq run\n`)
+          }).pipe(Effect.orDie)
+        const logs = Effect.map(Ref.get(t.calls), calls =>
+          Array.filter(calls, call => call.includes('consumer handover')).map(call => call.replace(/=== \S+ \S+ /u, '')),
+        )
+
+        return { t, consumer, succeed, logs }
+      })
+
+    it.live('records the successor that took the lease and still runs at the end of the watch', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(owner => Effect.succeed(owner.startsWith('888 ')))
+        yield* h.succeed('888')
+        const watched = yield* h.consumer.watchSuccessor(1)
+        assert.deepStrictEqual(watched, { successor: Option.some('888'), alive: true })
+        const detail = 'consumer handover: successor pid 888 took the lease after 0 s; alive at +1 s'
+        assert.deepStrictEqual((yield* h.t.details('a')).slice(1), [
+          'queued consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
+          `queued ${detail}`,
+        ])
+        assert.deepStrictEqual(yield* h.logs, [`log ${detail}`])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('warns when the successor took the lease but is gone at the end of the watch, keeping the line’s state', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(() => Effect.succeed(false))
+        yield* h.succeed('888')
+        const [row] = yield* h.t.ledger.latest
+        if (row !== undefined) yield* h.t.ledger.append(row.seq, row.branch, 'running', 'batch of 1 on m1 (lane 1) mode=selected')
+        assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.some('888'), alive: false })
+        assert.deepStrictEqual(
+          (yield* h.t.details('a')).at(-1),
+          'running WARNING consumer handover: successor pid 888 took the lease after 0 s; gone at +1 s; start one with bash landq.sh run',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('warns when no successor took the lease within the watch', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(() => Effect.succeed(true))
+        assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.none(), alive: false })
+        assert.deepStrictEqual(yield* h.logs, ['log WARNING consumer handover: no successor took the lease within +1 s; start one with bash landq.sh run'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+  })
 })

@@ -65,6 +65,8 @@ export interface QueueConfig {
   readonly limits: {
     readonly heartbeat: number
     readonly heartbeatStale: number
+    /** Seconds after a handover's launch the old consumer checks that its successor took the lease and still runs. */
+    readonly handoverWatch: number
     readonly maxSelected: number
     readonly maxFull: number
     readonly maxBatchFull: number
@@ -410,6 +412,7 @@ export class QueueConfigRules {
       limits: {
         heartbeat: positive('LANDQ_HEARTBEAT', 60),
         heartbeatStale: positive('LANDQ_HEARTBEAT_STALE', 300),
+        handoverWatch: positive('LANDQ_HANDOVER_WATCH', 60),
         maxSelected: positive('LANDQ_MAX_SELECTED', 900),
         maxFull: positive('LANDQ_MAX_FULL', 1200),
         maxBatchFull: positive('LANDQ_MAX_BATCH_FULL', 1200),
