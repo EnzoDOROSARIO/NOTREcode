@@ -1326,6 +1326,16 @@ export const uiContextCards = defineOperation({
   output: Schema.Array(ContextCardView),
 })
 
+export const uiContextCardsChanges = defineOperation({
+  id: 'ui.contextCardsChanges',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    "Each change a thread's context cards declare a watch for (`ContextCard.query.watch`, read with the card's own query input): the card's id, once per event, so a column reads `ui.contextCards` again at once instead of on its timer. A watch that fails ends quietly. Read-only.",
+  input: Schema.Struct({ threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
+  output: Schema.Struct({ card: Schema.String }),
+})
+
 /**
  * Adds a plugin's UI entries to `ui.contributions` (a finalize contribution, like `exposeTools`). Guarded by
  * `whenLoaded`, so a kernel without the UI host (`ui-host`) skips the declaration and still loads the plugin.

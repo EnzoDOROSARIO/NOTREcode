@@ -61,7 +61,7 @@ export const annotationsCard = {
   title: 'Annotations',
   icon: 'chat',
   rank: 350,
-  query: { operation: 'annotations.list', input: { threadId: '{threadId}' } },
+  query: { operation: 'annotations.list', input: { threadId: '{threadId}' }, watch: 'annotations.watch' },
   has: { field: 'annotations' },
   summary: ['{count|plural:annotation|annotations} to send'],
   rows: {

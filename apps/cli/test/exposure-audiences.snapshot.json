@@ -405,6 +405,7 @@
     "turns.summary",
     "turns.timing",
     "ui.contextCards",
+    "ui.contextCardsChanges",
     "ui.contributions",
     "ui.module",
     "ui.operations",

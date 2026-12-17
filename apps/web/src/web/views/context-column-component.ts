@@ -4,7 +4,7 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
-import { uiContextCards } from '@notrecode/runtime-contracts/ui'
+import { uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/ui'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
@@ -210,7 +210,15 @@ const changes = (threadId: string) =>
     Stream.catch(() => Stream.empty),
   )
 
-/** What another plugin changed without a tool call (a subagent's run, a check another page ran): every 30 s. */
+/** A change a card watches (a draft annotation added, a landing settled): read again at once, at most every half second. */
+const watched = (threadId: string) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(uiContextCardsChanges, { threadId })))).pipe(
+    Stream.debounce('500 millis'),
+    Stream.map(() => ContextColumnMessage.Refresh()),
+    Stream.catch(() => Stream.empty),
+  )
+
+/** What another plugin changed without a tool call or a watch (a subagent's run, a check another page ran): every 30 s. */
 const every30s = Stream.tick('30 seconds').pipe(
   Stream.drop(1),
   Stream.map(() => ContextColumnMessage.Refresh()),
@@ -1859,6 +1867,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
           )
         : false,
       $.props.part === 'column' ? Subscription.make('changes', $.props.threadId, changes) : false,
+      $.props.part === 'column' ? Subscription.make('watched', $.props.threadId, watched) : false,
       $.props.part === 'column' ? Subscription.make('every', every30s) : false,
       $.props.part === 'column'
         ? Subscription.make('answering', $.props.answering, answering => Stream.make(ContextColumnMessage.AnsweringChanged({ answering })))

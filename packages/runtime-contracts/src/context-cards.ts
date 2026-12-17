@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { FieldPath, fieldOf } from './status-items.ts'
 import { TextKit } from './text.ts'
 
@@ -500,8 +500,28 @@ const read = <E>(
     Effect.catchCause(() => Effect.succeed([])),
   )
 
+/** Each card's declared watch, read with its query's input: the card's id once per event; a watch that fails ends quietly. */
+const changes = <E>(
+  stream: (operation: string, input: Schema.Json) => Stream.Stream<unknown, E>,
+  cards: ReadonlyArray<ContextCard>,
+  threadId: string,
+): Stream.Stream<{ readonly card: string }> =>
+  Stream.mergeAll({ concurrency: 'unbounded' })(
+    cards.flatMap(card => {
+      const watch = card.query.watch
+      if (watch === undefined) return []
+      return [
+        stream(watch, input({ card, threadId, since: null })).pipe(
+          Stream.map(() => ({ card: `${card.plugin}.${card.id}` })),
+          Stream.catchCause(() => Stream.empty),
+        ),
+      ]
+    }),
+  )
+
 /** How every client reads a `ContextCard`: its query's input, its view from the answer, and all of a thread's now. */
 export class ContextCards {
+  static readonly changes = changes
   static readonly input = input
   static readonly view = view
   static readonly of = of
