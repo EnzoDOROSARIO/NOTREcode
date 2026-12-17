@@ -99,6 +99,10 @@ describe('context compaction', () => {
           const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
           assert.deepStrictEqual(context.messages.at(-1), { role: 'assistant', content: [{ _tag: 'Text', text: 'answer two' }] })
           assert.isBelow(context.estimatedTokens, 500)
+          // The web's meter asks for the figures only: the prompt text stays on the server (an 878 kB answer per read).
+          const summary = yield* kernel.invoke(agentContext, { threadId: thread.id, summary: true })
+          assert.deepStrictEqual([summary.system, summary.messages, summary.tools], ['', [], []])
+          assert.deepStrictEqual([summary.estimatedTokens, summary.window], [context.estimatedTokens, context.window])
 
           const stored = yield* kernel.invoke(messagesList, { thread: thread.id })
           assert.strictEqual(

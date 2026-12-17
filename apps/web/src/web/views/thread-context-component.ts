@@ -89,7 +89,7 @@ type ThreadContextModel = typeof ThreadContextModel.Type
 const failed = (error: unknown) => Effect.succeed(ThreadContextMessage.Failed({ message: describeError(error) }))
 
 const load = (client: KernelClient['Service'], threadId: string) =>
-  client.invoke(agentContext, { threadId }).pipe(
+  client.invoke(agentContext, { threadId, summary: true }).pipe(
     Effect.map((context): Report => ({
       through: context.through,
       mode: context.mode,

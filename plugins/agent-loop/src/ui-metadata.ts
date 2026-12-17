@@ -149,7 +149,7 @@ export const contextStatusItem = {
   plugin: 'agent-loop',
   id: 'context',
   title: 'Context',
-  query: { operation: 'agent.context', input: { threadId: '{threadId}' }, field: 'window.percent' },
+  query: { operation: 'agent.context', input: { threadId: '{threadId}', summary: true }, field: 'window.percent' },
   label: ['ctx {window.percent}% · cache {cache.hitPercent}%', 'ctx {window.percent}%'],
 } satisfies UiContribution
 

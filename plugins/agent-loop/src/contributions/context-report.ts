@@ -45,7 +45,10 @@ export const contextReportDomain: ContributionDomain = {
               dropTools: settings.droppedTools(agent, model),
               frozen: settings.promptCache.enabled ? sources.prefixes : undefined,
             })
-            return yield* contextReport({ threadId: input.threadId, prompt, messages, compaction: ThreadSettings.compactionFor(settings, overrides) })
+            const report = yield* contextReport({ threadId: input.threadId, prompt, messages, compaction: ThreadSettings.compactionFor(settings, overrides) })
+
+            // The web's context meter draws only the figures; the prompt text it never shows was 878 kB per read.
+            return input.summary === true ? { ...report, system: '', messages: [], tools: [] } : report
           }).pipe(Effect.catchTag('InstructionsError', dependencyFailure('instructions.resolve'))),
       }),
     ]),

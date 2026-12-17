@@ -85,7 +85,14 @@ export const agentContext = defineOperation({
   exposure: ['ui', 'guest'],
   description:
     "The exact prompt the agent's next model call on a thread would send (system prompt with instructions and memory, messages after compaction, tools), with a breakdown of its estimated tokens by section, the share of the context window, the frozen prefix the provider cache serves, the thread's cache hit rate, the newest step that broke that prefix and which section moved first, and what compaction would drop. Read-only.",
-  input: Schema.Struct({ threadId: Schema.String, agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(ModelId) }),
+  input: Schema.Struct({
+    threadId: Schema.String,
+    agent: Schema.optionalKey(Schema.String),
+    model: Schema.optionalKey(ModelId),
+    summary: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'true leaves the prompt text out (system empty, no messages, no tools): the counts, window, cache and compaction stay.',
+    }),
+  }),
   output: ContextReport,
   error: Schema.Union([AgentNotFound, AgentModelMissing, AgentLoopFailure, ...ThreadErrors]),
 })
