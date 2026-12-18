@@ -21,10 +21,10 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/outside-sync": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/outside-sync": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
