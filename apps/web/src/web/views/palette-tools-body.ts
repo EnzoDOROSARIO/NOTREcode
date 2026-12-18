@@ -347,6 +347,7 @@ const answer = (client: TransportClient, request: PaletteAction) =>
     NewThread: notRunHere,
     OpenTool: notRunHere,
     Page: notRunHere,
+    PageEvent: notRunHere,
     SwitchThread: notRunHere,
     // The palette body runs a scope's create itself, so it stays open to confirm what it made (`CaptureTo`).
     Capture: notRunHere,

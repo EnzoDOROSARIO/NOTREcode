@@ -4,6 +4,7 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { ReasoningEffort } from '@notrecode/models/contracts'
+import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { describeError } from '../errors.ts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
@@ -337,6 +338,14 @@ const LocateUiItem = Command.make('LocateUiItem', { args: { slot: Schema.String,
 
     locate.LocateUi.show({ slot, item })
     return ShellMessage.MovedFocus()
+  }),
+)
+
+const DispatchPageEvent = Command.make('DispatchPageEvent', { args: { event: Schema.String, input: Schema.Record(Schema.String, Schema.Json) } }, args =>
+  Effect.sync(() => {
+    document.documentElement.setAttribute(PageCommandRuns.pageEventAttribute(args.event), JSON.stringify(args.input))
+    document.dispatchEvent(new CustomEvent(args.event, { detail: args.input }))
+    return Component.noop
   }),
 )
 
@@ -1397,6 +1406,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       Reject: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       Interrupt: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       Operation: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
+      PageEvent: (action): ShellStep => step({ ...model, palette: paletteInitial }, [DispatchPageEvent.make({ event: action.event, input: action.input })]),
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
       // DSH's New thread opens a tab of its own beside the thread on screen (owner round 9); a tab already on the
       // new-thread page is reused rather than doubled.

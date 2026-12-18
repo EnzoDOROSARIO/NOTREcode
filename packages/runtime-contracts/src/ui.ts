@@ -323,9 +323,16 @@ const copiedTextOf = (answer: Schema.Json, field: string): string | undefined =>
   return typeof value === 'string' && value !== '' ? value : undefined
 }
 
-/** How the page reads what a `Copy` page command puts on the clipboard. */
+/**
+ * The attribute on `<html>` that holds a `PageEvent`'s last `detail` as JSON (`notre:inspect-mode` →
+ * `data-notre-inspect-mode`): an island whose chunk loads after the event reads it there instead of missing it.
+ */
+const pageEventAttribute = (event: string) => `data-${event.replace(/[:.]/gu, '-')}`
+
+/** How the page reads what a `Copy` page command puts on the clipboard, and where a `PageEvent` leaves its last detail. */
 export class PageCommandRuns {
   static readonly copiedTextOf = copiedTextOf
+  static readonly pageEventAttribute = pageEventAttribute
 }
 
 /** The command id segment a plugin owns: its id with the characters a command id cannot hold dropped (`side-chat` → `sidechat`). */
@@ -386,8 +393,10 @@ const MentionChip = Schema.Struct({
 })
 
 /**
- * What a page command does: call an operation, open a panel, or copy a text an operation answers (`Copy`: the query's
- * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does). A string value
+ * What a page command does: call an operation, open a panel, copy a text an operation answers (`Copy`: the query's
+ * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does), or tell the page's own
+ * islands (`PageEvent`: a `CustomEvent` named `event` on `document`, its `detail` the filled `input`; no server call, so
+ * page-local state such as inspect mode flips at once even while the host is busy). A string value
  * `{threadId}` in `input` or `params` is the focused thread's id and `{input.<field>}` is that field of the command's own
  * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`.
  */
@@ -399,6 +408,7 @@ const PageCommandRun = Schema.Union([
     input: JsonObject,
     field: FieldPath,
   }),
+  Schema.TaggedStruct('PageEvent', { event: Schema.String.check(Schema.isPattern(/^notre:[a-z][a-z0-9.-]*$/)), input: JsonObject }),
 ])
 
 /** An `iconMasks` name (the page's glyph set) or a tone the page cannot draw: both fall back to neutral. */
