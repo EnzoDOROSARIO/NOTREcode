@@ -64,6 +64,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/project-checks/test/no-old-product-name.test.ts',
   // Every test fleet coordinator takes the test free-disk floor: a tmpfs /tmp is under the production one (2026-12-09).
   'plugins/fleet/test/test-disk-floor.test.ts',
+  // A view's messages.watch asks for a tail (2026-12-18: the review card pinned a whole 25k-message thread, 74 MB).
+  'plugins/threads/test/ui-watch-tail.test.ts',
   'packages/transport/test/no-node-imports.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
   'tooling/agents-md/test/*.test.ts',
