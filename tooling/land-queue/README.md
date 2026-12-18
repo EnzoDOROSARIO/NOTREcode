@@ -416,6 +416,21 @@ one touched `plugins/` or `apps/`, so all six steps still ran; lint dropped 2-4 
 read 2-39 files instead of the tree. The static steps run beside the tests (134-283 s) at nice 10, so the gain is lander
 CPU for the unit shard, not gate wall time.
 
+## The system step fits its wall and stops at its deadline
+
+`tooling/land-queue/system-plan.ts` picks the system files a gate runs: the always files (the CLI bundle smoke) and the
+system files the line itself changed run whatever the wall; every other reached file is packed longest first over
+`LAND_SYSTEM_LANES` (4) workers inside `LAND_SYSTEM_WALL` (300 s) and the rest goes to main-system, named in the gate
+note. A file costs its slowest of the last three runs the lander's book (`$HOME/fleet/system-durations.tsv`) keeps,
+times `LAND_SYSTEM_CONTENTION` (1.4: the unit and static steps share the host); a file the book never timed costs the
+book's 75th percentile.
+
+The step runs its floor (always + own files) to completion, then the rest; `LAND_SYSTEM_DEADLINE` (default
+`LAND_GATE_DEADLINE`, 300 s) after the step started, or when the queue writes `landq.deadline`, the rest is stopped and
+the gate lands with `untested N system file(s)`, which main-system runs. A red floor still refuses. 2026-12-18, PR #36:
+before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
+`test/system-deadline-stub.sh [<land-git.sh>]` proves the cut against the real `gates()`.
+
 ## A static step refuses only on a new diagnostic (M3)
 
 A red static step does not by itself mean the line broke it: main may already be red in the same file (26 of the gate

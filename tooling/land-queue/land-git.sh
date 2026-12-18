@@ -1022,9 +1022,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # full budget and requeued into the same run, 71 line-attempts over 2026-12-11..12). The static steps keep no deadline
   # of their own: the queue's budget kill is their bound.
   DEADLINE=${LAND_GATE_DEADLINE:-300}
+  # The system step's own deadline (2026-12-18, PR #36: the step had none, so a plan that ran long lost the whole gate to
+  # the queue's 600 s kill, three gates per chunk): its floor (the always files and the line's own system files) runs to
+  # completion, and the rest of its plan is stopped LAND_SYSTEM_DEADLINE seconds after the step started, goes to
+  # main-system and is named `untested N system file(s)`, as the unit step's rest goes to main-check.
+  SYSTEM_DEADLINE=${LAND_SYSTEM_DEADLINE:-$DEADLINE}
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
   # but no shard-unit.ts/rerun-alone.ts/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
-  local tool missing=""
+  local tool f missing=""
   for tool in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do
     [ -f "$W/$tool" ] || missing="$missing $tool"
   done
@@ -1107,6 +1112,23 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
       *) [ "${#MEMBERS[@]}" -gt 1 ] ;;
     esac
   }
+  system_vitest() { # system_vitest <report> <files...>: one vitest run of the system project, its JSON report beside the log
+    local report=$1; shift
+    timeout 1800 pnpm exec vitest run --project system "--maxWorkers=${LAND_SYSTEM_LANES:-4}" --reporter=default --reporter=json "--outputFile.json=$G/$report" "$@"
+  }
+  system_tests() { # the floor to completion, then the rest of the plan, which the deadline may stop (fast_wait)
+    local f floor="" extra="" rc
+    date +%s >"$G/system.start"
+    for f in $SYSTEM_RUN; do
+      case " $SYSTEM_ALWAYS $SYSTEM_OWN " in *" $f "*) floor="$floor $f" ;; *) extra="$extra $f" ;; esac
+    done
+    rc=0; [ -n "$floor" ] && { system_vitest system.floor.vitest.json $floor; rc=$?; }
+    echo "$rc" >"$G/system.floor.rc"
+    [ "$rc" = 0 ] || return "$rc"
+    [ -n "$extra" ] || return 0
+    printf '%s\n' $extra >"$G/system.extra.files"; : >"$G/system.extra.start"
+    system_vitest system.vitest.json $extra
+  }
   fast_wait() {
     local n p pending red
     while :; do
@@ -1137,6 +1159,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
         echo "$DEADLINE" >"$G/tests.untested"
         p=$SP_tests; kill_group "$p"  # kill_group reads the caller's p while it expands its locals
         UNTESTEDNOTE="$UNTESTEDNOTE; untested: the rest of the selection stopped ${DEADLINE}s after the test step started (LAND_GATE_DEADLINE), the floor passed"
+      fi
+      if [ ! -f "$G/system.rc" ] && [ ! -f "$G/system.untested" ] && [ -f "$G/system.extra.start" ] \
+        && { { [ "$SYSTEM_DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/system.start") )) -gt "$SYSTEM_DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; }; then
+        echo "$SYSTEM_DEADLINE" >"$G/system.untested"
+        p=$SP_system; kill_group "$p"
       fi
       pending=""
       for n in typecheck lint fmt regen map features tests system; do [ -f "$G/$n.rc" ] || [ -f "$G/$n.untested" ] || pending="$pending $n"; done
@@ -1199,11 +1226,13 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     SYSTEM_RUN=$(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts plan --book "$SYSTEM_BOOK" --note "$G/system.plan-note" \
       --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
       -- $SYSTEM_REACHED 2>"$G/system.plan-err") && [ -n "$SYSTEM_RUN" ] || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; : >"$G/system.plan-note"; }
-    gm system pnpm exec vitest run --project system "--maxWorkers=${LAND_SYSTEM_LANES:-4}" --reporter=default --reporter=json "--outputFile.json=$G/system.vitest.json" $SYSTEM_RUN
+    gm system system_tests
   fi
   fast_wait
   set +m
-  [ -s "$G/system.vitest.json" ] && ( cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts record --book "$SYSTEM_BOOK" --results "$G/system.vitest.json" --root "$W" >/dev/null 2>&1 )
+  for f in system.floor.vitest.json system.vitest.json; do
+    [ -s "$G/$f" ] && ( cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts record --book "$SYSTEM_BOOK" --results "$G/$f" --root "$W" >/dev/null 2>&1 )
+  done
   # A step the host killed is retried once here, before a red test run is triaged (a killed shard's "failures" are the
   # host's, not the line's), and a second death names the host: the queue requeues instead of refusing (2026-12-10).
   for n in typecheck lint fmt regen map features tests system; do
@@ -1234,7 +1263,13 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # record and flakes.txt still sort the test reds the refusal names. LAND_TRIAGE_SKIP=off reruns every time.
   TRIAGE_SKIP=$(triage_skip_step)
   [ -f "$G/tests.untested" ] || { [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && triage tests; }
-  [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system
+  # The deadline stopped the system plan's rest after a green floor: the step's answer is the floor's, and the files it
+  # did not finish are main-system's, named in the note.
+  if [ -f "$G/system.untested" ]; then
+    echo 0 >"$G/system.rc"; echo $(( $(date +%s) - $(cat "$G/system.start") )) >"$G/system.secs"
+    UNTESTEDNOTE="$UNTESTEDNOTE; untested $(grep -c . "$G/system.extra.files" 2>/dev/null || echo '?') system file(s) over ${SYSTEM_DEADLINE}s (LAND_SYSTEM_DEADLINE), the floor passed, main-system owns them"
+  fi
+  [ -f "$G/system.untested" ] || { [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system; }
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
   derived_owned && derived_fix
