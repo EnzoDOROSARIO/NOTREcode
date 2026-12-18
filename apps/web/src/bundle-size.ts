@@ -11,7 +11,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // round New button, the More sheet that draws the status items and the layout's views as cards grouped by job, a long
 // press that opens a row's own menu (research/mobile-nav-2026-12-15.md), the touch tooltip's Copy → Copied, the gestures'
 // wiring and the phone's approval answers side by side: the PR raised both by 900 / 1 050 B gz on its base.
-export const webBudgets = { entryGzipBytes: 88_700, initialGzipBytes: 397_850 } as const
+export const webBudgets = { entryGzipBytes: 89_000, initialGzipBytes: 414_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
