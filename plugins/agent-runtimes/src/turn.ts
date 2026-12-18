@@ -1323,7 +1323,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const account = Option.isSome(record) ? record.value.account : null
         yield* Ref.set(currentAccount, account)
         yield* Ref.set(currentHost, 'local')
-        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 14_400_000, maxWarmIdle: 1 }
+        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, maxWarmIdle: 1 }
         // A steer written into the running turn after it started is in the thread, not in the run's recorded line: this
         // drive waits for its answer too, or the steer's own answer is posted by no run (2026-12-12, a steer across a
         // restart). Only a steer the session actually read counts: a crash between posting it and writing it to the CLI

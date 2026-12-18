@@ -34,6 +34,7 @@ import {
   type SpoolEntry,
   socketLines,
 } from './wire.ts'
+import { makeBackgroundTasks } from './background-tasks.ts'
 
 /**
  * The keeper: one small process per external CLI turn (plans/03-harness.md, zero-downtime restart). It owns the CLI child
@@ -134,9 +135,9 @@ const program = Effect.gen(function* () {
       Stream.runForEach(line =>
         Effect.suspend(() => {
           lines.push(line)
-          if (spec.session !== null) countTurn(line)
           const seq = lines.length
-          return appendSpool({ _tag: 'Line', seq, text: line }).pipe(
+          return (spec.session === null ? Effect.void : countTurn(line)).pipe(
+            Effect.andThen(appendSpool({ _tag: 'Line', seq, text: line })),
             Effect.andThen(SubscriptionRef.set(printed, seq)),
             Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
           )
@@ -176,9 +177,11 @@ const program = Effect.gen(function* () {
 
   /**
    * The background tasks of a warm session's CLI still running (`task_started` minus `task_notification`): an idle reap
-   * waits for them, so a subagent outlives the turn that launched it.
+   * waits for them, so a subagent outlives the turn that launched it. The record carries their summary, so a server
+   * making room stops a session held only by polls first (`ClaudeSessions.makeRoom`).
    */
-  let runningTasks = 0
+  const background = makeBackgroundTasks()
+  const pin = yield* SubscriptionRef.make(background.summary())
   /**
    * A user message went to the CLI's stdin and no `result` answered it yet. An idle reap waits for the answer: a turn
    * whose server died mid-answer (a crash, a takeover whose successor had not re-attached yet) was closed 10 min after
@@ -187,12 +190,8 @@ const program = Effect.gen(function* () {
    */
   let answering = false
   const countTurn = (line: string) => {
-    const decoded = decodeTaskLine(line)
-    if (Option.isNone(decoded)) return
-    if (decoded.value.type === 'result') answering = false
-    if (decoded.value.type !== 'system') return
-    if (decoded.value.subtype === 'task_started') runningTasks += 1
-    if (decoded.value.subtype === 'task_notification') runningTasks = Math.max(0, runningTasks - 1)
+    if (Option.exists(decodeTaskLine(line), each => each.type === 'result')) answering = false
+    return background.observe(line) ? SubscriptionRef.set(pin, background.summary()) : Effect.void
   }
   /** Lines a server writes to the CLI's stdin: a warm session's `user` line starts a turn its CLI then answers. */
   const toCli = (text: string) =>
@@ -304,17 +303,40 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(path.dirname(spec.record), { recursive: true, mode: 0o700 })
   const host = yield* Host
   const staged = `${spec.record}.${String(host.pid)}`
+  /** Record writes and the record's removal take turns: a pin change written after `leave` would leave a stale record. */
+  const recordLock = yield* Semaphore.make(1)
+  let left = false
   const writeRecord = (childPid: number | null) =>
-    Effect.andThen(
-      fs.writeFileString(
-        staged,
-        encodeKeeperRecord({ runId: spec.runId, pid: host.pid, port: address.port, token, childPid, owner: spec.owner, account: spec.account }),
-        { mode: 0o600 },
+    recordLock.withPermits(1)(
+      Effect.suspend(() =>
+        left
+          ? Effect.void
+          : Effect.andThen(
+              fs.writeFileString(
+                staged,
+                encodeKeeperRecord({
+                  runId: spec.runId,
+                  pid: host.pid,
+                  port: address.port,
+                  token,
+                  childPid,
+                  owner: spec.owner,
+                  account: spec.account,
+                  ...(spec.session === null ? {} : { background: background.summary() }),
+                }),
+                { mode: 0o600 },
+              ),
+              fs.rename(staged, spec.record),
+            ),
       ),
-      fs.rename(staged, spec.record),
     )
   const leave = Effect.gen(function* () {
-    yield* fs.remove(spec.record).pipe(Effect.ignore)
+    yield* recordLock.withPermits(1)(
+      Effect.suspend(() => {
+        left = true
+        return fs.remove(spec.record).pipe(Effect.ignore)
+      }),
+    )
     yield* Effect.forEach(spec.cleanup, directory => Effect.ignore(fs.remove(directory, { recursive: true })), { discard: true })
   })
   yield* writeRecord(null)
@@ -333,6 +355,8 @@ const program = Effect.gen(function* () {
   if (child !== null && (yield* Deferred.isDone(killed))) yield* Effect.forkScoped(stopCli(child))
   yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
   if (child !== null) yield* writeRecord(child.pid)
+  if (child !== null && spec.session !== null)
+    yield* Effect.forkScoped(SubscriptionRef.changes(pin).pipe(Stream.runForEach(() => Effect.ignore(writeRecord(child.pid)))))
 
   /**
    * A warm session outlives its turns: it stops once nobody attached and its CLI printed nothing for `idleMs`, with no
@@ -347,7 +371,7 @@ const program = Effect.gen(function* () {
       if (yield* Deferred.isDone(ended)) return true
       const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastSeen))
 
-      return quiet > session.idleMs && ((runningTasks === 0 && !answering) || quiet > session.backgroundPinMs)
+      return quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || quiet > session.backgroundPinMs)
     }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reap => reap }))
     const how = yield* Effect.raceFirst(
       Effect.as(idle, 'idle' as const),

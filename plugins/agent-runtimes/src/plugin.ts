@@ -374,7 +374,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
               }).pipe(
                 Effect.scoped,
-                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),
+                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 1_800_000)),
                 Effect.option,
                 Effect.map(Option.flatten),
               )
@@ -638,7 +638,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 /** Ten minutes: dshfiles keeps 30, t3code 2, opencode 5 (plans/work/claude-runtime.md D1). */
                 idleMs: definition.claudeIdleMs ?? 600_000,
                 /** Four hours, as t3code pins a session that still runs background work. */
-                backgroundPinMs: definition.claudeBackgroundPinMs ?? 14_400_000,
+                backgroundPinMs: definition.claudeBackgroundPinMs ?? 1_800_000,
                 maxWarmIdle: definition.maxWarmIdleSessions ?? (yield* warmIdleDefault),
               }
             : null,

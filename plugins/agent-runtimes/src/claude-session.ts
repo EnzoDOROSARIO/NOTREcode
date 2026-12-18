@@ -1,6 +1,8 @@
 import { processState } from '@notrecode/kernel/process-state'
 import { Deferred, Effect, FileSystem, Option, Path } from 'effect'
+import { pinnedByPollsOnly } from './keeper/background-tasks.ts'
 import { KeeperClient } from './keeper/client.ts'
+import type { KeeperRecord } from './keeper/wire.ts'
 
 /**
  * The warm Claude Code sessions of this process (plans/work/claude-runtime.md D1): one `claude -p --input-format
@@ -41,10 +43,16 @@ const inFlight = processState({ key: '@notrecode/agent-runtimes/claude-session#i
 
 const prefix = 'session-'
 
+/** Which warm session goes first: one held only by polls, then an idle one, then one whose background task works. */
+const reapRank = (record: KeeperRecord) => {
+  if (pinnedByPollsOnly(record.background)) return 0
+  return (record.background?.tasks ?? 0) === 0 ? 1 : 2
+}
+
 /**
- * Makes room for a new warm session: while `cap` or more idle ones run under this home, stop the least recently used
- * idle one. A session answering a turn is never stopped; one this process never used (a previous server's) counts as
- * the oldest.
+ * Makes room for a new warm session: while `cap` or more idle ones run under this home, stop one, by `reapRank` and
+ * then least recently used. A session answering a turn is never stopped; one this process never used (a previous
+ * server's) counts as the oldest.
  */
 const makeRoom = Effect.fn('claude session make room')(function* (input: { readonly home: string; readonly cap: number }) {
   const fs = yield* FileSystem.FileSystem
@@ -59,7 +67,7 @@ const makeRoom = Effect.fn('claude session make room')(function* (input: { reado
     { concurrency: 'unbounded' },
   )
   const idle = found.flatMap(each => (Option.isSome(each) ? [each.value] : []))
-  const oldestFirst = idle.toSorted((left, right) => left.used - right.used)
+  const oldestFirst = idle.toSorted((left, right) => reapRank(left.record) - reapRank(right.record) || left.used - right.used)
   const over = Math.max(0, oldestFirst.length - Math.max(0, input.cap - 1))
   yield* Effect.forEach(
     oldestFirst.slice(0, over),
