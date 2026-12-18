@@ -80,6 +80,25 @@ describe('publishing a CLI build over the ones running processes loaded', () => 
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  // 2026-12-17: `notre __keeper` processes outlived serve restarts for 3 h+, past several rebuilds, outside `start.ts`'s scope.
+  it.effect('a keeper started on a build still imports its chunk after two publishes, its lease kept for the process’s life', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const dist = path.join(root, 'dist')
+
+      yield* publish(fs, path, dist, 'a', ['keeper-A.mjs'])
+      const chunk = yield* path.toFileUrl(path.join(dist, 'chunks', 'keeper-A.mjs'))
+      yield* Effect.scoped(BuildLease.mark({ build: 'a', moduleUrl: chunk.href }))
+      yield* publish(fs, path, dist, 'b', ['keeper-B.mjs'])
+      yield* publish(fs, path, dist, 'c', ['keeper-C.mjs'])
+      const loaded = yield* Effect.promise(() => import(chunk.href))
+      assert.strictEqual(loaded.build, 'a', 'the keeper’s build is still on disk after two rebuilds')
+      assert.lengthOf(yield* fs.readDirectory(BuildLease.leasesOf(dist)), 1, 'the lease outlives the effect that wrote it')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a lease whose process is gone keeps nothing and is removed', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
