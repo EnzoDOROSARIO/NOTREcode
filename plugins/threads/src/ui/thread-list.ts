@@ -2624,11 +2624,12 @@ const makeThreadList = (compact: boolean) =>
       /**
        * The sub-threads a row nests under it when opened: a running one is already a line of the row's own subagent list
        * (`thread.row.children`), so it is nested only once it settled (owner 2026-12-14: each running subagent read twice).
+       * A sub-thread waiting on a question still runs for that list (owner 2026-12-18: it read twice too).
        */
       const inlineChildren = pageRegistry.of().hasItems('thread.row.children')
       const nestedOf = (threadId: string) =>
         childrenOf(threadId)
-          .filter(child => !(inlineChildren && model.facts[child.id]?.state === 'working'))
+          .filter(child => !(inlineChildren && busy(child.id)))
           .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
       /** Every subagent a row's chevron opens to: its running ones (the row's own list) and its loaded or counted threads. */
       const childCount = (threadId: string) => Math.max(childrenOf(threadId).length, model.facts[threadId]?.subagents ?? 0)

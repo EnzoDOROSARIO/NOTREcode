@@ -1425,6 +1425,7 @@ describe("a thread's sub-threads in the list", () => {
   // Owner 2026-12-14: under a working thread each running subagent read twice, a line of its subagent list and a nested
   // thread row. The list's line stays (the owner's pick); a sub-thread nests only once it settled, so each reads once.
   // Owner 2026-12-17: that running list showed under a pinned row with its chevron closed. Closed draws no child at all.
+  // Owner 2026-12-18: a subagent parked on a question (`waiting`) still runs for its parent's list, and read twice too.
   it.effect("lists a running sub-thread once, on its parent's opened subagent list, and nests the settled ones", () =>
     Effect.gen(function* () {
       const before = pageRegistry.of()
@@ -1438,24 +1439,26 @@ describe("a thread's sub-threads in the list", () => {
         version: () => 1,
         subscribe: () => () => undefined,
       })
-      const s = yield* loadedScene([thread('lead', 3), thread('sub-a', 2), thread('sub-b', 1)], { facts: 'pending' })
+      const s = yield* loadedScene([thread('lead', 3), thread('sub-a', 2), thread('sub-b', 1), thread('sub-c', 1)], { facts: 'pending' })
       s.subscription(
-        Subscription.keyOf('facts', ['lead,sub-a,sub-b', 0]),
+        Subscription.keyOf('facts', ['lead,sub-a,sub-b,sub-c', 0]),
         ThreadListMessage.LoadedFacts({
           facts: [
             { ...fact('lead', false), state: 'working', activity: 'Thinking' },
             { ...fact('sub-a', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
             { ...fact('sub-b', false), parent: 'lead' },
+            { ...fact('sub-c', false), state: 'waiting', activity: 'Waiting', parent: 'lead' },
           ],
         }),
       )
-      s.expect(Locator.attr('aria-label', 'Show 2 subagent threads of lead')).toExist()
+      s.expect(Locator.attr('aria-label', 'Show 3 subagent threads of lead')).toExist()
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toBeAbsent()
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
       s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'sub-c')).toBeAbsent()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toBeAbsent()
     }).pipe(Effect.scoped),
