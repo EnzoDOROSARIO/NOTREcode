@@ -529,23 +529,17 @@ map_age_note() { # → `; test map …` or nothing
 }
 
 known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); what main-check's record answers never runs there
-  local ids=$1 main unchecked answered green
+  local ids=$1 main unchecked answered
   main=$(git rev-parse origin/main)
   # A new main keeps the reds already known (never an empty list, 2026-12-06): only what is checked on it is trusted.
-  [ "$(head -1 "$KR" 2>/dev/null | cut -d' ' -f2)" = "$main" ] || { { printf 'main %s %s\n' "$main" "$(date '+%F %T')"; kr_reds | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"; }
-  # `checked *` covers the unit project only: a system file is checked by name.
-  unchecked=$(sed 's/ > .*//' "$ids" | sort -u | while read -r f; do
-    grep -qxF "checked $f" "$KR" && continue
-    case $f in *.system.test.ts) ;; *) grep -qxF 'checked *' "$KR" && continue ;; esac
-    echo "$f"; done | tr '\n' ' ')
+  lander kr-for-main "$KR" "$main" "$(date '+%F %T')"
+  unchecked=$(lander kr-unchecked "$KR" "$ids" | tr '\n' ' ')
   # main-check's record first: it answers a green or red file on this main for the cost of reading one JSON (2 ms for
   # the 2 067-file record, against the 4 minutes the worktree rerun cost). Only what it cannot answer is rerun there.
   answered=$G/main-record.txt; : >"$answered"
   if [ -n "${unchecked// /}" ]; then
     record_answer $unchecked >"$answered"
-    sed -n 's/^green /checked /p; s/^red /checked /p' "$answered" >>"$KR"
-    awk '!seen[$0]++' "$KR" >"$KR.tmp" && mv "$KR.tmp" "$KR"
-    unchecked=$(sed -n 's/^unknown //p' "$answered" | tr '\n' ' ')
+    unchecked=$(lander kr-record "$KR" "$answered" | tr '\n' ' ')
   fi
   # A line already refused by a step no repair clears gets no rerun on main: what is not answered stays unchecked.
   [ -n "${TRIAGE_SKIP:-}" ] && unchecked=""
@@ -555,23 +549,9 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
       && timeout 900 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
       && timeout 1800 pnpm exec vitest run --maxWorkers=2 $unchecked >"$G/main-rerun.log" 2>&1 )
     # Only a run that finished checks its files: a killed or broken one leaves them unchecked for the next refusal.
-    if complete "$G/main-rerun.log"; then
-      kr_drop_passed "$G/main-rerun.log"
-      for f in $unchecked; do echo "checked $f" >>"$KR"; done
-      failing_ids "$G/main-rerun.log" | sed 's/^/red /' >>"$KR"
-      awk '!seen[$0]++' "$KR" >"$KR.tmp" && mv "$KR.tmp" "$KR"
-    fi
+    lander kr-rerun "$KR" "$G/main-rerun.log" $unchecked
   fi
-  # A carried row whose file the record ran green is not main's: the gate's failure there is new (a red in a file that
-  # also holds a known red stays filtered only while the record says the file failed).
-  green=$(sed -n 's/^green //p' "$answered")
-  if [ -n "$green" ]; then
-    printf '%s\n' "$green" >"$G/main-green.txt"
-    sed -n 's/^red //p' "$KR" | awk -v greenfile="$G/main-green.txt" 'BEGIN { while ((getline l < greenfile) > 0) G[l] = 1 }
-      { f = $0; sub(/ > .*/, "", f); if (!(f in G)) print }' >"$G/reds.main"
-  else
-    sed -n 's/^red //p' "$KR" >"$G/reds.main"
-  fi
+  lander kr-main-reds "$KR" "$answered" >"$G/reds.main"
 }
 
 RERUN_ALONE=${LAND_RERUN_ALONE:-}
@@ -583,24 +563,11 @@ rerun_where() { sed -n 's/^RERAN //p' "$G/$1.rerunwhere" 2>/dev/null | tail -1; 
 # older than LAND_FLAKE_DAYS (7), still reruns. LAND_KNOWN_FLAKES=off restores the rerun-always behaviour.
 FLAKE_DAYS=${LAND_FLAKE_DAYS:-7}
 known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (inside the window, file untouched) to flaky
-  local n=$1 id file cut
+  local cut
   [ "${LAND_KNOWN_FLAKES:-1}" = off ] && return 0
   [ -f "$FLAKES" ] || return 0
   cut=$(date -v-"${FLAKE_DAYS}"d '+%F' 2>/dev/null || date -d "${FLAKE_DAYS} days ago" '+%F' 2>/dev/null) || return 0
-  # `<date> <time> line=<branches> <file> > <test>`: the id is everything after the branches field.
-  sed -n -E 's/^([0-9]{4}-[0-9]{2}-[0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2} line=[^ ]* /\1 /p' "$FLAKES" \
-    | awk -v cut="$cut" '$1 >= cut { sub(/^[^ ]+ /, ""); print }' | sort -u >"$G/$n.known"
-  [ -s "$G/$n.known" ] || return 0
-  while IFS= read -r id; do
-    [ -n "$id" ] || continue
-    file=${id%% *}
-    # The line's own test file was edited: what flakes there is this line's, not the recorded one's.
-    case " $TESTS " in *" $file "*) continue ;; esac
-    grep -qxF "$id" "$G/$n.new" || continue
-    printf '%s\n' "$id" >>"$G/$n.flaky"
-    grep -vxF "$id" "$G/$n.new" >"$G/$n.new.next" || true
-    mv "$G/$n.new.next" "$G/$n.new"
-  done <"$G/$n.known"
+  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS
 }
 
 # F1's decision, shadow only (2026-12-14): the gate's own vitest run and its rerun each leave vitest's JSON report beside
@@ -638,7 +605,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   local answered; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null || echo 0)
   [ "$answered" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record ($(grep -c '^red ' "$G/main-record.txt" 2>/dev/null || echo 0) red on main)"
   grep -vxF -f "$G/reds.main" "$G/$n.failing" >"$G/$n.new"
-  : >"$G/$n.flaky"; : >"$G/$n.known"
+  : >"$G/$n.flaky"
   known_flaky "$n"
   if [ -s "$G/$n.flaky" ]; then
     TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.flaky" | tr -d ' ') known flake(s) in flakes.txt, no rerun"

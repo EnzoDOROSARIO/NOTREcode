@@ -1,6 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
+import { LanderFlakes } from './lander-flakes.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderRefusal } from './lander-refusal.ts'
 import { LanderTestLog } from './lander-test-log.ts'
@@ -19,6 +20,18 @@ import { LanderTestLog } from './lander-test-log.ts'
  *   log-tail <gate> <gates dir> <reds>
  *                          the last 40 lines of the red steps' logs, colors stripped
  *   kr-reds <known reds>   the red ids whose test file still exists (relative to the working directory), one per line
+ *   kr-for-main <known reds> <main sha> <time>
+ *                          start the list over for a new main, carrying the reds whose file still exists
+ *   kr-unchecked <known reds> <failing ids>
+ *                          the failing ids' files nothing checked on this main, one per line
+ *   kr-record <known reds> <record answers>
+ *                          mark the files main-check answered green or red checked; print the ones it could not answer
+ *   kr-rerun <known reds> <log> <test file>...
+ *                          after a finished rerun on main: drop what passed, mark the files checked, add the reds
+ *   kr-main-reds <known reds> <record answers>
+ *                          the reds main owns: a red whose file main-check ran green is not one
+ *   known-flaky <flakes> <gates dir> <gate> <cut day> [<test file>...]
+ *                          move `<gate>.new` ids flakes.txt recorded since the cut day to `<gate>.flaky`
  */
 
 /** A command line this tool cannot read: exit 64, as the shell's usage errors. */
@@ -48,10 +61,67 @@ const dropPassed = Effect.fn('lander known reds drop')(function* (input: { reado
   yield* fs.rename(`${input.file}.tmp`, input.file)
 })
 
+const replaceFile = Effect.fn('lander file replace')(function* (input: { readonly file: string; readonly before: string; readonly next: string }) {
+  if (input.next === input.before) return
+  const fs = yield* FileSystem.FileSystem
+  yield* fs.writeFileString(`${input.file}.tmp`, input.next)
+  yield* fs.rename(`${input.file}.tmp`, input.file)
+})
+
+const readLines = Effect.fn('lander lines read')(function* (file: string) {
+  return (yield* readLog(file)).split('\n').filter(line => line !== '')
+})
+
 const carriedReds = Effect.fn('lander known reds read')(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
 
   return yield* Effect.filter(LanderKnownReds.redIds(yield* readLog(file)), id => fs.exists(LanderKnownReds.fileOf(id)).pipe(Effect.orElseSucceed(() => false)))
+})
+
+const forMain = Effect.fn('lander known reds new main')(function* (input: { readonly file: string; readonly main: string; readonly time: string }) {
+  const knownReds = yield* readLog(input.file)
+  if (LanderKnownReds.mainOf(knownReds) === input.main) return
+  const carried = yield* carriedReds(input.file)
+  yield* replaceFile({ file: input.file, before: '', next: LanderKnownReds.forNewMain({ main: input.main, time: input.time, carried }) })
+})
+
+const addRows = Effect.fn('lander known reds add')(function* (input: { readonly file: string; readonly rows: ReadonlyArray<string> }) {
+  const knownReds = yield* readLog(input.file)
+  yield* replaceFile({ file: input.file, before: knownReds, next: LanderKnownReds.addRows({ knownReds, rows: input.rows }) })
+})
+
+const record = Effect.fn('lander known reds record')(function* (input: { readonly file: string; readonly answered: string }) {
+  const answers = LanderKnownReds.answers(yield* readLog(input.answered))
+  yield* addRows({ file: input.file, rows: answers.checked.map(file => `checked ${file}`) })
+
+  return answers.unknown
+})
+
+const rerun = Effect.fn('lander known reds rerun')(function* (input: { readonly file: string; readonly log: string; readonly files: ReadonlyArray<string> }) {
+  const log = yield* readLog(input.log)
+  if (!LanderTestLog.complete(log)) return
+  yield* dropPassed({ file: input.file, logs: [input.log] })
+  yield* addRows({ file: input.file, rows: [...input.files.map(file => `checked ${file}`), ...LanderTestLog.failingIds(log).map(id => `red ${id}`)] })
+})
+
+const knownFlaky = Effect.fn('lander known flakes move')(function* (input: {
+  readonly flakes: string
+  readonly gates: string
+  readonly gate: string
+  readonly cut: string
+  readonly tests: ReadonlyArray<string>
+}) {
+  const path = yield* Path.Path
+  const known = LanderFlakes.recent({ flakes: yield* readLog(input.flakes), cut: input.cut })
+  if (known.length === 0) return
+  const newFile = path.join(input.gates, `${input.gate}.new`)
+  const flakyFile = path.join(input.gates, `${input.gate}.flaky`)
+  const before = yield* readLog(newFile)
+  const moved = LanderFlakes.moveKnown({ known, newIds: before.split('\n').filter(line => line !== ''), tests: input.tests })
+  if (moved.flaky.length === 0) return
+  const flaky = yield* readLog(flakyFile)
+  yield* replaceFile({ file: flakyFile, before: flaky, next: `${flaky}${moved.flaky.map(id => `${id}\n`).join('')}` })
+  yield* replaceFile({ file: newFile, before, next: moved.newIds.map(id => `${id}\n`).join('') })
 })
 
 const readStepLog = Effect.fn('lander step log read')(function* (input: { readonly gates: string; readonly step: string }) {
@@ -118,13 +188,24 @@ const program = Effect.gen(function* () {
 
     return yield* printLines(tail === '' ? [] : [tail])
   }
+  const [second = '', third = '', ...rest] = logs.slice(1)
+  if (command === 'kr-for-main') return yield* forMain({ file: first, main: second, time: third })
+  if (command === 'kr-unchecked') return yield* printLines(LanderKnownReds.unchecked({ knownReds: yield* readLog(first), ids: yield* readLines(second) }))
+  if (command === 'kr-record') return yield* printLines(yield* record({ file: first, answered: second }))
+  if (command === 'kr-rerun') return yield* rerun({ file: first, log: second, files: [third, ...rest].filter(file => file !== '') })
+  if (command === 'kr-main-reds') {
+    const answers = LanderKnownReds.answers(yield* readLog(second))
+
+    return yield* printLines(LanderKnownReds.mainReds({ knownReds: yield* readLog(first), greenFiles: answers.green }))
+  }
+  if (command === 'known-flaky') return yield* knownFlaky({ flakes: first, gates: second, gate: third, cut: rest[0] ?? '', tests: rest.slice(1) })
   if (command === 'kr-drop-passed') return yield* dropPassed({ file: first, logs: logs.slice(1) })
   if (command === 'kr-reds') return yield* printLines(yield* carriedReds(first))
   if (command === 'failing-ids') return yield* printLines(LanderTestLog.failingIds(yield* readLog(first)))
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return
