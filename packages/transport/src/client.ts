@@ -16,6 +16,7 @@ import {
   Option,
   Predicate,
   Queue,
+  Record,
   Schedule,
   Schema,
   type Scope,
@@ -69,6 +70,11 @@ export interface RequestOptions {
    * draws what it last read at once while it reads again. Kept for the page's life, the newest 128 calls.
    */
   readonly remember?: boolean
+  /**
+   * `invokeById` without `readOnly` only: the reads this write can change (`OperationDef.invalidates`), so the reads in
+   * flight for every other operation keep being shared. Absent, the write ends them all.
+   */
+  readonly invalidates?: ReadonlyArray<string>
 }
 
 /** The server ended a stream because its consumer fell behind; the client resubscribes after `cursor`. */
@@ -213,7 +219,13 @@ const shareHistory = 128
 /** Answers kept for `remembered`: enough for every view of a page, never the whole session. */
 const rememberedAnswers = 128
 
-const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input)}`
+// Every object's keys sorted, so two callers that build the same input in another order share a key.
+const sortedKeys = (_key: string, value: Schema.Json) =>
+  Predicate.isObject(value) && !Array.isArray(value) ? Record.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1))) : value
+
+const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input, sortedKeys)}`
+
+const matches = (operation: string, pattern: string) => (pattern.endsWith('.*') ? operation.startsWith(pattern.slice(0, -1)) : operation === pattern)
 
 const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(100)), Schedule.spaced(Duration.seconds(5))])
 
@@ -679,6 +691,15 @@ export const connect = Effect.fn('client connect')(function* (
     if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
   }
 
+  // A read sent after a write must see it, so a write ends the joins it may change: those its `invalidates` names, or all.
+  const invalidate = (patterns: ReadonlyArray<string> | undefined) => {
+    if (patterns === undefined) return queries.clear()
+    for (const key of queries.keys()) {
+      const operation = key.slice(0, key.indexOf('\n'))
+      if (patterns.some(pattern => matches(operation, pattern))) queries.delete(key)
+    }
+  }
+
   const pump = (requests: Map<string, Shared>, key: string, shared: Shared, source: Stream.Stream<unknown, SharedError>) =>
     source.pipe(
       Stream.runForEach(element =>
@@ -752,8 +773,7 @@ export const connect = Effect.fn('client connect')(function* (
         repeatable: operation.kind === 'query' || operation.idempotent === true || operation.idempotencyKey?.(input) !== undefined,
         check: connection => checkContract(connection, operation),
       })
-      // A read sent after a write must see it, so a write ends every join.
-      if (operation.kind !== 'query') queries.clear()
+      if (operation.kind !== 'query') invalidate(operation.invalidates)
       const output =
         operation.kind === 'query' && requestOptions?.correlationId === undefined && requestOptions?.pin === undefined
           ? yield* Stream.runHead(
@@ -773,7 +793,7 @@ export const connect = Effect.fn('client connect')(function* (
         repeatable: requestOptions?.readOnly === true,
         check: () => Effect.void,
       })
-      if (requestOptions?.readOnly !== true) queries.clear()
+      if (requestOptions?.readOnly !== true) invalidate(requestOptions?.invalidates)
       if (requestOptions?.readOnly !== true || requestOptions.correlationId !== undefined || requestOptions.pin !== undefined) return run
       const key = sharingKey(operation, input)
       const keep = requestOptions.remember === true

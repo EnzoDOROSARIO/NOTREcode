@@ -13,11 +13,25 @@ class Refused extends Schema.TaggedError<Refused>()('Refused', { key: Schema.Str
 
 const read = defineOperation({ id: 'coalesce.read', kind: 'query', input: Schema.Struct({ key: Schema.String }), output: Schema.String, error: Refused })
 const write = defineOperation({ id: 'coalesce.write', kind: 'mutation', input: Schema.Struct({ key: Schema.String }), output: Schema.String })
+const writeElsewhere = defineOperation({
+  id: 'coalesce.writeElsewhere',
+  kind: 'mutation',
+  input: Schema.Struct({ key: Schema.String }),
+  output: Schema.String,
+  invalidates: ['other.*'],
+})
+const writeRead = defineOperation({
+  id: 'coalesce.writeRead',
+  kind: 'mutation',
+  input: Schema.Struct({ key: Schema.String }),
+  output: Schema.String,
+  invalidates: ['coalesce.*'],
+})
 const feed = defineOperation({ id: 'coalesce.feed', kind: 'subscription', input: Schema.Struct({ key: Schema.String }), output: Schema.Number })
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const tokens = new Map([['alice-token', alice]])
-const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.feed']
+const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.writeElsewhere', 'coalesce.writeRead', 'coalesce.feed']
 
 /** Counts every run the server makes; reads wait on `release` so the test decides when they answer. */
 const start = Effect.gen(function* () {
@@ -32,7 +46,7 @@ const start = Effect.gen(function* () {
   const plugin = definePlugin({
     id: 'coalesce',
     version: '1.0.0',
-    operations: [read, write, feed],
+    operations: [read, write, writeElsewhere, writeRead, feed],
     setup: Effect.succeed([
       contribute(read).impl({
         name: 'impl',
@@ -51,6 +65,16 @@ const start = Effect.gen(function* () {
             `wrote ${input.key}`,
           ),
       }),
+      ...[writeElsewhere, writeRead].map(operation =>
+        contribute(operation).impl({
+          name: 'impl',
+          run: input =>
+            Effect.as(
+              Ref.update(writes, count => count + 1),
+              `wrote ${input.key}`,
+            ),
+        }),
+      ),
       contribute(feed).impl({
         name: 'impl',
         run: input =>
@@ -120,6 +144,43 @@ describe('the client merges identical calls in flight', () => {
         yield* Fiber.join(before)
         yield* Fiber.join(after)
         assert.strictEqual(yield* Ref.get(t.reads), 2, 'the read after the write went to the server')
+      }),
+    )
+
+    it.effect('ten readers that order the same input differently share one request', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const inputs: ReadonlyArray<Schema.Json> = Array.from({ length: 10 }, (_, index) =>
+          index % 2 === 0 ? { key: 'a', page: { size: 50, after: null } } : { page: { after: null, size: 50 }, key: 'a' },
+        )
+        const ten = yield* Effect.forkScoped(
+          Effect.all(
+            inputs.map(input => t.client.invokeById('coalesce.read', input, { readOnly: true })),
+            { concurrency: 'unbounded' },
+          ),
+        )
+        yield* Queue.take(t.readStarted)
+        yield* Deferred.succeed(t.release, undefined)
+        yield* Fiber.join(ten)
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'one Invoke reached the server')
+      }),
+    )
+
+    it.effect('a write that names what it invalidates keeps every other read in flight and ends the matching ones', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const first = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* t.client.invoke(writeElsewhere, { key: 'x' })
+        const joined = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* t.client.invokeById('coalesce.write', { key: 'y' }, { invalidates: ['other.thing'] })
+        const joinedById = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* t.client.invoke(writeRead, { key: 'a' })
+        const fresh = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* Deferred.succeed(t.release, undefined)
+        yield* Effect.forEach([first, joined, joinedById, fresh], Fiber.join)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'only the write naming coalesce.* sent the next read to the server')
       }),
     )
 
