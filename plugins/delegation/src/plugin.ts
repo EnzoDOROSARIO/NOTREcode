@@ -13,7 +13,7 @@ import { runsGet, runsKinds, runsList } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, messagesList, messagesSend, ModelChanges, threadsCreate, threadsGet, threadsLink, ThreadTitles } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Clock, Duration, Effect, Option, Schedule, Schema } from 'effect'
+import { Cache, Clock, Duration, Effect, Option, Schedule, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -1108,6 +1108,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       /** How many settled subagents a thread's card and expanded list keep: the recent ones, never a whole history. */
       const recentSettled = 25
+      /** Finished children's rows by viewer and run, oldest first; bounded so a long-lived serve cannot grow it forever. */
+      const finishedChildren = new Map<string, TurnChild>()
+      const rememberFinished = (key: string, child: TurnChild) => {
+        finishedChildren.set(key, child)
+        if (finishedChildren.size <= 4096) return
+        const oldest = finishedChildren.keys().next()
+        if (!oldest.done) finishedChildren.delete(oldest.value)
+      }
       /**
        * One thread's subagents for its card and its expanded list: the ones still working first (in start order), then
        * the recent settled ones, newest end first. Every delegation its coordinator recorded — whether it ran inside a
@@ -1115,31 +1123,52 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        * Bounded so a long CLI thread cannot make the card's read slow enough to drop it: the card stays there while the
        * thread has children.
        */
-      const threadSubagents = (threadId: string) =>
+      const readThreadSubagents = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          const viewer = (yield* CurrentInvocation).participant.id
+          const finishedKey = (runId: string) => `${viewer}\u0000${runId}`
           const views = yield* Effect.cached(toolViews)
-          // Delegations: classified once, every running one kept and the recent settled ones capped.
+          // Delegations: classified once, every running one kept and the recent settled ones capped. A child that
+          // completed or was cancelled never changes again, so its row is read once per viewer and kept.
           const rows = yield* byParent(threadId)
-          const states = yield* Effect.forEach(rows, row => Effect.map(Effect.option(kernel.invoke(runsGet, { runId: row.run_id })), run => ({ row, run })), {
-            concurrency: 8,
-          })
+          type Classified = { readonly row: Row; readonly run: Option.Option<typeof runsGet.output.Type>; readonly known: TurnChild | null }
+          const states = yield* Effect.forEach(
+            rows,
+            (row): Effect.Effect<Classified, never, Kernel> => {
+              const known = finishedChildren.get(finishedKey(row.run_id))
+              return known === undefined
+                ? Effect.map(Effect.option(kernel.invoke(runsGet, { runId: row.run_id })), run => ({ row, run, known: null }))
+                : Effect.succeed({ row, run: Option.none<typeof runsGet.output.Type>(), known })
+            },
+            { concurrency: 8 },
+          )
           const isActive = (run: Option.Option<typeof runsGet.output.Type>) => Option.exists(run, detail => !RunStates.isTerminal(detail.state))
+          const endedAt = (state: (typeof states)[number]) =>
+            state.known?.finishedAt ?? Option.match(state.run, { onNone: () => 0, onSome: detail => detail.updatedAt })
           const activeRows = states.filter(({ run }) => isActive(run))
           const settledRows = states
             .filter(({ run }) => !isActive(run))
-            .toSorted(
-              (a, b) =>
-                Option.match(b.run, { onNone: () => 0, onSome: detail => detail.updatedAt }) -
-                  Option.match(a.run, { onNone: () => 0, onSome: detail => detail.updatedAt }) || a.row.created_at - b.row.created_at,
-            )
+            .toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at)
             .slice(0, recentSettled)
           const delegatedActive = yield* Effect.forEach(activeRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, run }), {
             concurrency: 6,
           })
-          const delegatedSettled = yield* Effect.forEach(settledRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, run }), {
-            concurrency: 6,
-          })
+          const delegatedSettled = yield* Effect.forEach(
+            settledRows,
+            ({ row, run, known }): Effect.Effect<TurnChild, never, Kernel> =>
+              known !== null
+                ? Effect.succeed(known)
+                : childRow({ row, parent: null, depth: 0, views, run }).pipe(
+                    Effect.tap(child =>
+                      Effect.sync(() => {
+                        if (Option.exists(run, detail => detail.state === 'completed' || detail.state === 'cancelled'))
+                          rememberFinished(finishedKey(row.run_id), child)
+                      }),
+                    ),
+                  ),
+            { concurrency: 6 },
+          )
           // CLI subagents: the newest messages only, never a long thread's whole transcript.
           const messages = yield* turnMessages(threadId, 0, 2)
           const launching = CallSubagents.launchingRuns(messages).slice(0, 8)
@@ -1172,6 +1201,21 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             .slice(0, recentSettled)
 
           return { active, settled }
+        })
+      /**
+       * Concurrent reads of one thread for one viewer share a single read (the card, its expanded list and
+       * `ui.contextCards` all ask at once on every change); a read that ends is not kept, so the next call is fresh.
+       */
+      const inFlight = yield* Cache.make({
+        lookup: (key: string) => readThreadSubagents(key.slice(key.indexOf('\u0000') + 1)),
+        capacity: 256,
+        timeToLive: Duration.zero,
+        requireServicesAt: 'lookup',
+      })
+      const threadSubagents = (threadId: string) =>
+        Effect.gen(function* () {
+          const viewer = (yield* CurrentInvocation).participant.id
+          return yield* Cache.get(inFlight, `${viewer}\u0000${threadId}`)
         })
 
       /**

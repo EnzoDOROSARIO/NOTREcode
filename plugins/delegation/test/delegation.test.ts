@@ -27,7 +27,7 @@ import {
 import { threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
-import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { subagentsCard } from '../src/ui-metadata.ts'
 import {
@@ -1021,6 +1021,29 @@ describe('the Subagents card of a thread', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-card-' })
         const released = yield* Deferred.make<void>()
+        const runReads = yield* Ref.make<ReadonlyArray<string>>([])
+        const readGate = yield* Ref.make(Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>())
+        const countReads = definePlugin({
+          id: 'fixture.count-run-reads',
+          version: '1.0.0',
+          operations: [],
+          setup: Effect.succeed([
+            contribute(runsGet).around({
+              name: 'count',
+              wrap: next => input =>
+                Effect.gen(function* () {
+                  yield* Ref.update(runReads, ids => [...ids, input.runId])
+                  // Holds the first read open so concurrent callers arrive while it runs, as they do over the network.
+                  const held = yield* Ref.getAndSet(readGate, Option.none())
+                  if (Option.isSome(held)) {
+                    yield* Deferred.succeed(held.value.entered, undefined)
+                    yield* Deferred.await(held.value.release)
+                  }
+                  return yield* next(input)
+                }),
+            }),
+          ]),
+        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -1061,9 +1084,32 @@ describe('the Subagents card of a thread', () => {
               card?.rows.map(row => row.label),
               ['held', 'quick'],
             )
+
+            // 2026-12-18: the card, its list and ui.contextCards re-read a busy coordinator every few seconds, each read
+            // asking runs.get of every child it ever had: serve spent its heap re-reading children that ended long ago.
+            yield* Ref.set(runReads, [])
+            const again = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            assert.deepStrictEqual(again.rows, read.rows)
+            assert.deepStrictEqual(yield* Ref.get(runReads), [held.runId], 'a finished child is not read again: only the running one')
+            yield* Ref.set(runReads, [])
+            const entered = yield* Deferred.make<void>()
+            const release = yield* Deferred.make<void>()
+            yield* Ref.set(readGate, Option.some({ entered, release }))
+            const callers = yield* Effect.forkChild(
+              Effect.all(
+                Array.from({ length: 5 }, () => kernel.invoke(delegationThreadSubagents, { threadId: thread.id })),
+                { concurrency: 'unbounded' },
+              ),
+            )
+            yield* Deferred.await(entered)
+            yield* Effect.yieldNow
+            yield* Deferred.succeed(release, undefined)
+            const together = yield* Fiber.join(callers)
+            for (const answer of together) assert.deepStrictEqual(answer.rows, read.rows)
+            assert.deepStrictEqual(yield* Ref.get(runReads), [held.runId], 'five concurrent callers share one read')
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
-          [holdFixture(released)],
+          [holdFixture(released), countReads],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
