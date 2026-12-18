@@ -297,6 +297,12 @@ const exposures = exposeTools({
  * loaded), a timeline card under the `questions.ask` tool row (`src/ui/question-card.ts`, when the web shell is loaded),
  * `notre questions …` and MCP tools. Part of the agent loop (`questions` in its config). Needs the `SqlClient`.
  */
+/** The person reads the recommended choice first (owner, 2026-12-17: "the recommended option comes first"); the rest keep their order. */
+const recommendedFirst = (options: ReadonlyArray<Question['options'][number]>) => [
+  ...options.filter(option => option.recommended === true),
+  ...options.filter(option => option.recommended !== true),
+]
+
 export const questionContributions = Effect.fn('question contributions')(function* (options: QuestionsOptions = {}) {
   const settings = yield* Schema.decodeUnknownEffect(QuestionsOptions)(options)
   const sql = yield* SqlClient.SqlClient
@@ -988,7 +994,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         ...(heldBy === undefined ? {} : { heldBy }),
         question: asked.question,
         ...(asked.header === undefined ? {} : { header: asked.header }),
-        options: asked.options ?? [],
+        options: recommendedFirst(asked.options ?? []),
         multiSelect: asked.multiSelect ?? false,
         allowCustom: asked.allowCustom ?? true,
         preview: asked.preview ?? null,
