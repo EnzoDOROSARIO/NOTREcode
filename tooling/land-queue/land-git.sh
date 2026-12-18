@@ -629,29 +629,7 @@ drop_stale_package_dirs() { # run in $W after the checkout; prints STALE_PKGDIR 
 # rewrite would come back to every workspace as a stranger and its original would linger (2026-12-17). Each commit the
 # rebase wrote (base..HEAD) gets back the change id of the original it replays, matched by author, date and message (a
 # rebase keeps all three); its children are rewritten onto it. Prints the tip to stage. A fast-forward wrote nothing.
-carry_change_ids() {
-  local base=$1 tip=$2 ids c id parent new
-  ids=$(mktemp)
-  for c in $(git rev-list "origin/main..$tip"); do
-    id=$(git cat-file commit "$c" | sed -n '/^$/q;s/^change-id //p')
-    [ -n "$id" ] && echo "$(git log -1 --format='%an%x1f%ae%x1f%at%x1f%B' "$c" | git hash-object --stdin) $id" >>"$ids"
-  done
-  new=$base
-  for c in $(git rev-list --reverse "$base..HEAD"); do
-    id=$(grep -m1 "^$(git log -1 --format='%an%x1f%ae%x1f%at%x1f%B' "$c" | git hash-object --stdin) " "$ids" | cut -d' ' -f2)
-    parent=$(git rev-parse "$c^")
-    if [ "$parent" = "$new" ] && { [ -z "$id" ] || git cat-file commit "$c" | sed '/^$/q' | grep -q '^change-id '; }; then new=$c; continue; fi
-    new=$(git cat-file commit "$c" | awk -v parent="$new" -v id="$id" '
-      body { print; next }
-      /^$/ { body = 1; print; next }
-      /^parent / { print "parent " parent; next }
-      /^change-id / && id != "" { next }
-      { print }
-      /^committer / && id != "" { print "change-id " id }' | git hash-object -t commit -w --stdin)
-  done
-  rm -f "$ids"
-  echo "$new"
-}
+carry_change_ids() { lander carry-change-ids "$1" "$2"; }
 
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
