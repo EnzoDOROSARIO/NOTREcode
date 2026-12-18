@@ -524,12 +524,6 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 169. ✓ A trigger id a message names, bare or as inline code, is a chip with the trigger's name and whether it is on, and a click opens the Triggers panel on its history. missing: none.
 170. ✓ Every row of the Questions panel shows a time: an ask that names no thread, commit or stall is dated by the commit that last wrote its line, or by the captured asks file's write time. missing: none.
 
-168. ✓ A thread's subagents read in two places only: the list under the turn that started them and the Subagents card beside the thread; there is no Subagents panel. missing: none.
-
-169. ✓ Who needs approval is chosen where it matters: a thread's choice in its Share dialog, and the default for new threads in Settings; there is no panel for it. missing: none.
-
-170. ✓ The new tab and the rail + list only views you work in; a view of one thread that is not a place to work (annotations, checkpoints, portals, archive holds…) lives beside its thread, in the thread's header and in the palette, and a saved layout keeps it. missing: none.
-
 171. ◐ An agent reloads the page onto a newer build with `page.connection.retry`, as the card's Reload does, and `web.reloadOnUpdate` (off by default) reloads every open page by itself once a newer build is served. missing: a reload deferred to a quiet moment (no open dialog, no draft being typed).
 
 172. ◐ An absolute file path an answer writes as plain text (`/tmp/report.md`, `/tmp/a.ts:12`) opens in the Files panel on a click, as one in backticks does. missing: a relative path in prose, which reads as often as words, and a folder path.
@@ -537,6 +531,12 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 173. ◐ Hovering a status bar count that lists rows ("8 at work", "3 processes") opens a card listing those threads or processes, in the words notre status prints. missing: the rows drawn as the thread list's own rows, with their state glyph, opening the thread on a click.
 
 174. ◐ An id written in a message or an agent's answer with its kind (`land:1702`, `thread:67cd6304`, `commit:8e4eb474`, `jj:nruytkwv`, `ask:nvcqa71p` or `ask00003`, `trg_79b3f74c`) is a chip that keeps the id as written; hovering it opens a card on what it names and a click opens its panel, a bare number never links, an id nothing answers stays text, and agents are told to write ids that way. Searching Workstreams or Questions for an ask id finds the ask. missing: tap-to-pin on a phone, a thread chip for a 4-character id, and a browser screenshot of each chip.
+
+175. ✓ A thread's subagents read in two places only: the list under the turn that started them and the Subagents card beside the thread; there is no Subagents panel. missing: none.
+
+176. ✓ Who needs approval is chosen where it matters: a thread's choice in its Share dialog, and the default for new threads in Settings; there is no panel for it. missing: none.
+
+177. ✓ The new tab and the rail + list only views you work in; a view of one thread that is not a place to work (annotations, checkpoints, portals, archive holds…) lives beside its thread, in the thread's header and in the palette, and a saved layout keeps it. missing: none.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
@@ -713,3 +713,5 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 55. ◐ A landing gate runs only the checks a change can reach: a static step no changed path reads is skipped, lint runs only the steps a changed path reads with oxlint on the changed files, and a batch of unit tests and notes skips the CLI bundle smoke; a toolchain change still runs everything. missing: a measured gate-time saving on a batch that skips a whole step (the last 10 gates each reached every step).
 56. ✓ Each Questions panel group (Needs you, You asked, Waiting, Answered, History) and its Earlier subgroup folds from its header, as the thread list's sections fold, and the device keeps what was folded across reloads. missing: none.
 57. ◐ A question's own answer is typed in the same composer as a thread message, on the thread card and in the Questions panel: `@` and `/` reference threads, files, skills and projects as chips, Enter sends and Shift+Enter breaks the line. missing: attachments, a picked choice shown as a chip in the field, number keys to pick a choice, and a visual council score.
+58. ○ A composer draft survives a serve restart and a page reload whole: every typed line is kept, and each `@Image` reference stays bound to the image it names. missing: the draft is kept only in the browser and only on a redraw, and a restart plus a reload lost the last line and broke an image reference while the image stayed.
+59. ○ The web page syncs like a sync engine: one cache per key that every view shares, a person's write shown at once in every view and undone if it fails, catalogs and lists that answer "not modified" or send only what changed, histories in pages, and an idle tab that costs almost nothing. missing: no shared cache past in-flight reads, no optimistic write, catalogs resent on every reload, gauges and counts still polled, thread and message streams carry no revision to resume from.
