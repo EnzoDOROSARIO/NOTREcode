@@ -10,7 +10,7 @@ These apply even without the global contract.
 2. Before a history edit, run `jj status` in each affected workspace. Never rewrite a revision another workspace holds as `@` or builds on. After a rebase, check `jj log -r 'conflicts()'`.
 3. Read a file with `fs.read` before `fs.write` or `fs.edit` (a shell read leaves no receipt), and edit only paths inside this thread's workspace root; other checkouts are read-only reference. Fix the cause with the smallest edit.
 4. Done means a fresh, focused check passed. A regression check fails before the fix and passes after. Report `Verified: <command> → <result>` and `Unverified: <what>`. A "landed" claim cites its proof: the land queue's verdict line or `jj log -r 'main@origin'` showing the revision, never memory.
-5. Never `sleep` or loop a tool to pass time. Wait on a notification, or end the turn with a named wake.
+5. Never `sleep` or loop a tool to pass time. Wait on a notification, or end the turn with a named wake. Wait on a land with `landq.sh wait <seq>` in the foreground, one `landing_queue` read per decision, or a trigger, never a background shell poll (an until-loop around `landq.sh status`): it keeps the session pinned warm for hours.
 6. Never print secrets. Refer to them by env var name or `secret:ALIAS`.
 7. Never push or publish without authorization.
 8. After a land, run `jj new main` in the workspace.
