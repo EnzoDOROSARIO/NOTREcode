@@ -11,7 +11,11 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // round New button, the More sheet that draws the status items and the layout's views as cards grouped by job, a long
 // press that opens a row's own menu (research/mobile-nav-2026-12-15.md), the touch tooltip's Copy → Copied, the gestures'
 // wiring and the phone's approval answers side by side: the PR raised both by 900 / 1 050 B gz on its base.
-export const webBudgets = { entryGzipBytes: 89_000, initialGzipBytes: 414_500 } as const
+// Entry 89 000 → 89 300, initial 414 500 → 415 300 on 2026-12-18 (bundle-budget test on emi): main measured entry
+// 88 874, initial 414 885 B gz (already over its initial budget there); one icon per view on a rail, the Thread titles,
+// the rail's own scroller, reload-on-update, the prose path refs and the status item card take it to 89 242 and 415 251.
+// All run at boot.
+export const webBudgets = { entryGzipBytes: 89_300, initialGzipBytes: 415_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
