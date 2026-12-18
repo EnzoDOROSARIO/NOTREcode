@@ -124,10 +124,30 @@ describe('pictures an agent names are copied as the message is posted', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('by default a picture outside the workspace and temp folders stays a path; anyFolder: true copies it', () =>
+    Effect.gen(function* () {
+      const outside = (artifacts: Parameters<typeof fixture>[0]) =>
+        Effect.gen(function* () {
+          const { dir, fs, kernel, thread } = yield* fixture(artifacts)
+          yield* fs.writeFile(dir.join('elsewhere', 'out.png'), pngBytes())
+          const text = `![](${dir.join('elsewhere', 'out.png')})`
+          return yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(agent))
+        })
+      const byDefault = yield* outside({})
+      assert.deepStrictEqual(copies(byDefault), [], 'the default reads only the workspace, tools.readRoots and the temp folders')
+      assert.lengthOf(unshown(byDefault), 1)
+      const opted = yield* outside({ namedMedia: { anyFolder: true } })
+      assert.deepStrictEqual(
+        copies(opted).map(ref => ref.mediaType),
+        ['image/png'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   // Owner 2026-12-17: "Nothing exists at 4-organize-both-rails.png" under a message that named the folder, then the files.
   it.live('a bare name sits under the folder the message named before it, wherever that folder is', () =>
     Effect.gen(function* () {
-      const { dir, fs, kernel, thread } = yield* fixture()
+      const { dir, fs, kernel, thread } = yield* fixture({ namedMedia: { anyFolder: true } })
       yield* fs.makeDirectory(dir.join('elsewhere', '.private'), { recursive: true })
       yield* fs.writeFile(dir.join('elsewhere', 'out.png'), pngBytes())
       yield* fs.writeFile(dir.join('elsewhere', '.private', 'key.png'), pngBytes())
@@ -147,7 +167,7 @@ describe('pictures an agent names are copied as the message is posted', () => {
 
   it.live('a picture an agent message named before it existed is copied on demand, and only one that message names', () =>
     Effect.gen(function* () {
-      const { dir, fs, kernel, thread } = yield* fixture()
+      const { dir, fs, kernel, thread } = yield* fixture({ namedMedia: { anyFolder: true } })
       const text = `Shots in ${dir.join('elsewhere')}/: later.png`
       const posted = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(mcpAgent))
       assert.deepStrictEqual(copies(posted), [])
