@@ -39,6 +39,28 @@ const drag = <E, R>(
     yield* Effect.promise(() => page.mouse.up())
   })
 
+/**
+ * A crowded rail (owner, 2026-12-18): only its views scroll, the foot (Settings, Notifications…) stays in view, as VS
+ * Code's activity bar keeps Accounts and Manage at its bottom while its view icons overflow.
+ */
+const railGeometry = (page: Page, side: 'left' | 'right') =>
+  Effect.promise(() =>
+    page.evaluate(side => {
+      const items = document.querySelector(`[data-wb-rail="${side}"] [data-wb-rail-group]`)
+      const foot = document.querySelector(`[data-wb-rail-foot-zone="${side}"]`)
+      if (items === null || foot === null) return undefined
+      return { items: items.getBoundingClientRect().height, foot: foot.getBoundingClientRect().toJSON(), viewport: window.innerHeight }
+    }, side),
+  )
+
+const scrollToLastView = (page: Page, side: 'left' | 'right') =>
+  Effect.promise(() =>
+    page.evaluate(side => {
+      const items = document.querySelectorAll(`[data-wb-rail="${side}"] [data-wb-rail-group] > *`)
+      items[items.length - 1]?.scrollIntoView({ block: 'end' })
+    }, side),
+  )
+
 const organize = (page: Page) =>
   Effect.gen(function* () {
     yield* pressKey(page, `${modKey}+k`)
@@ -86,6 +108,19 @@ describe('rail round 31', () => {
           const phone = yield* open({ name: 'phone', width: 390, height: 844, touch: true })
           const [phoneLeft, phoneRight] = yield* organizeTops(phone)
           assert.isAbove(phoneRight ?? 0, phoneLeft ?? 0, 'a phone stacks them')
+
+          const short = yield* open({ name: 'short', width: 1280, height: 360 })
+          yield* seeVisible(short, '[data-wb-rail-foot-zone="left"]', 30_000)
+          for (const side of ['left', 'right'] as const) {
+            const before = yield* railGeometry(short, side)
+            if (before === undefined) continue
+            assert.isAbove(before.items + before.foot.height, before.viewport, `${side}: the views overflow the rail`)
+            assert.isAtMost(before.foot.bottom, before.viewport, `${side}: the foot is in view`)
+            yield* scrollToLastView(short, side)
+            const after = yield* railGeometry(short, side)
+            assert.deepStrictEqual(after?.foot, before.foot, `${side}: scrolling the views leaves the foot where it was`)
+          }
+          yield* paths.shoot(short, 'rail-foot-pinned/short.png')
 
           // Traces' plugin turned off: its view leaves the rail; Organize rail greys it with the reason and a Remove.
           yield* notreCli(home, ['plugins', 'disable', 'tracing'])

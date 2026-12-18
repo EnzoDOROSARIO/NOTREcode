@@ -615,14 +615,15 @@ const styles = {
     paddingBlock: 1,
     paddingInline: 0.5,
     backgroundColor: 'bg-sidebar',
-    overflowY: 'auto',
-    scrollbarWidth: 'none',
+    overflow: 'hidden',
     '&[data-side="left"]': { borderRightWidth: '1px', borderRightStyle: 'solid', borderRightColor: 'border' },
     '&[data-side="right"]': { borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border' },
     // A drag over any of it: the whole rail takes the drop (its insertion line says where), as VS Code's activity bar.
     '&[data-target="true"]': { backgroundColor: 'accent-subtle' },
   }),
   railItems: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  // A crowded rail scrolls its views alone: the foot (settings, notifications) stays in view, as VS Code's activity bar.
+  railScroll: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '0 1 auto', minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none' }),
   railItem: css.class({
     position: 'relative',
     display: 'flex',
@@ -688,6 +689,7 @@ const styles = {
     flexDirection: 'column',
     alignItems: 'stretch',
     gap: 0.25,
+    flex: 'none',
     marginTop: 'auto',
     paddingTop: 1,
     borderRadius: 'md',
@@ -2659,27 +2661,32 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ),
         )
         .children(
-          ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
           h.div
-            .attr('role', 'tablist')
-            .class(styles.railItems)
-            .attr('aria-orientation', 'vertical')
-            .attr('aria-label', side === 'left' ? 'Left sidebar' : 'Right sidebar')
-            .attr('data-wb-rail-group', group?.id)
-            .attr('data-wb-rail-end', group === undefined ? undefined : String(group.panels.length))
+            .class(styles.railScroll)
+            .attr('data-wb-rail-scroll', side)
             .children(
-              group === undefined
-                ? []
-                : Rail.entries(Layouts.docksOf(model.layout)[side], group.panels, { hidden: 'skip' }).flatMap(entry => {
-                    if (entry._tag === 'Folder') return [folderTile(side, group, entry.folder)]
-                    const panel = drawable(entry.panel)
-                    return panel === undefined ? [] : [railItem(side, group, panel)]
-                  }),
+              ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
+              h.div
+                .attr('role', 'tablist')
+                .class(styles.railItems)
+                .attr('aria-orientation', 'vertical')
+                .attr('aria-label', side === 'left' ? 'Left sidebar' : 'Right sidebar')
+                .attr('data-wb-rail-group', group?.id)
+                .attr('data-wb-rail-end', group === undefined ? undefined : String(group.panels.length))
+                .children(
+                  group === undefined
+                    ? []
+                    : Rail.entries(Layouts.docksOf(model.layout)[side], group.panels, { hidden: 'skip' }).flatMap(entry => {
+                        if (entry._tag === 'Folder') return [folderTile(side, group, entry.folder)]
+                        const panel = drawable(entry.panel)
+                        return panel === undefined ? [] : [railItem(side, group, panel)]
+                      }),
+                ),
+              ...(dock.stack?.edge === 'top' ? [] : stackedItems),
+              railTopZone(side),
+              group !== undefined && railAddButton(side),
+              inputs.railBelowAdd?.(side) ?? null,
             ),
-          ...(dock.stack?.edge === 'top' ? [] : stackedItems),
-          railTopZone(side),
-          group !== undefined && railAddButton(side),
-          inputs.railBelowAdd?.(side) ?? null,
           !(group === undefined && foot === null) && railFootZone(side, group, foot, footTarget),
         )
       const shown = group === undefined ? undefined : model.layout.panels[group.active]
