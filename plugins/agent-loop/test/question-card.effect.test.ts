@@ -4,6 +4,7 @@ import { Checkbox, CheckboxEvents, RadioGroup, RadioGroupEvents } from '@effect/
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { composerEditorTag, PluginComposer } from '@notrecode/web-plugin/composer'
+import { FitFrame } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
 import { questionTimelineCard } from '../src/ui-metadata.ts'
@@ -46,10 +47,20 @@ const question = (over: Partial<Question> = {}): Question => ({
 const answered = question({ status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })
 
 /** The shown question's own-answer field mounts the lent composer's completion: a scene acknowledges it running. */
-const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion>) => S }>(s: S, values: ReadonlyArray<Question>): S =>
-  values.slice(0, 1).some(value => value.status === 'open' && value.allowCustom && value.heldBy === undefined)
-    ? s.expectMount(PluginComposer.Completion({}))
-    : s
+const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion> | ReturnType<typeof FitFrame>) => S }>(
+  s: S,
+  values: ReadonlyArray<Question>,
+): S => {
+  const shown = values.slice(0, 1).filter(value => value.status === 'open' && value.heldBy === undefined)
+  const fences = shown.flatMap(value => QuestionAnswer.richParts(value.question).flatMap(part => (part._tag === 'Html' ? [part.title || 'Preview'] : [])))
+  const choices = shown.flatMap(value => value.options.flatMap(option => (option.preview == null ? [] : [`Preview: ${option.label}`])))
+  // Each sandboxed preview fits its page: a fence up to 320 px, a choice's up to 200 px.
+  const framed = [...fences.map(label => FitFrame({ label, min: 48, max: 320 })), ...choices.map(label => FitFrame({ label, min: 48, max: 200 }))].reduce(
+    (scene, frame) => scene.expectMount(frame),
+    s,
+  )
+  return shown.some(value => value.allowCustom) ? framed.expectMount(PluginComposer.Completion({})) : framed
+}
 
 const loaded = (value: Question) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
@@ -79,6 +90,8 @@ describe('the question card', () => {
         .expectHas(ReadQuestion.make())
         .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()] }))
         .expectMount(PluginComposer.Completion({}))
+        .expectMount(FitFrame({ label: 'Preview: Yes', min: 48, max: 200 }))
+        .expectMount(FitFrame({ label: 'Preview: No', min: 48, max: 200 }))
         .expect(Locator.attr('data-question', 'open'))
         .toExist()
         .expect(Locator.attr('data-question-submit', 'q-1'))
