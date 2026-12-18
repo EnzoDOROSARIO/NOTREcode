@@ -212,6 +212,28 @@ describe('the timeline layer', () => {
     }),
   )
 
+  // Owner 2026-12-18: on a busy host the popover's add failed with `Expected a value with a length of at least 1 at
+  // ["threadId"]` until a reload: the layer knew its thread only once the drafts watch answered.
+  it.effect('names its thread before the drafts watch answers, and offers no Annotate while the thread is unknown', () =>
+    Effect.gen(function* () {
+      const unknown = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
+      unknown.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      unknown.mounted(Surface, { _tag: 'Selected', passage })
+      unknown.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
+
+      const s = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
+      s.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      s.subscription('drafts', LayerMessage.Bound({ threadId: 't1' }))
+      s.mounted(Surface, { _tag: 'Selected', passage })
+      s.click(Locator.attr('data-annotations', 'annotate'))
+      s.mounted(FocusField)
+      s.type(Locator.attr('data-annotations', 'comment-field'), 'why three?')
+      s.click(Locator.attr('data-annotations', 'save'))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
+    }),
+  )
+
   it.effect('Cancel drops the passage; a touch selection gets the 44 px button', () =>
     Effect.gen(function* () {
       const s = yield* layer()
