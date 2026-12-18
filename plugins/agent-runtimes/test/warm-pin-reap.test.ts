@@ -42,7 +42,11 @@ describe('a warm session pinned by a background task', () => {
       const directory = path.join(home, 'agent-runtimes', 'keepers')
       yield* fs.makeDirectory(directory, { recursive: true })
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
-      const keeper = Effect.fn(function* (input: { readonly id: string; readonly usedAt: number; readonly background?: { readonly tasks: number; readonly polls: number } }) {
+      const keeper = Effect.fn(function* (input: {
+        readonly id: string
+        readonly usedAt: number
+        readonly background?: { readonly tasks: number; readonly polls: number }
+      }) {
         const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
         yield* Effect.forkScoped(
           server.run(socket =>

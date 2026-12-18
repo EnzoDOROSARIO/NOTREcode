@@ -6,7 +6,12 @@ import { Option, Schema } from 'effect'
  * is a poll holds its CLI for nothing but a wake-up, so `ClaudeSessions.makeRoom` stops it before an idle one.
  */
 
-const ToolUse = Schema.Struct({ type: Schema.Literal('tool_use'), id: Schema.String, name: Schema.String, input: Schema.Struct({ command: Schema.optionalKey(Schema.String) }) })
+const ToolUse = Schema.Struct({
+  type: Schema.Literal('tool_use'),
+  id: Schema.String,
+  name: Schema.String,
+  input: Schema.Struct({ command: Schema.optionalKey(Schema.String) }),
+})
 const CliLine = Schema.Union([
   Schema.Struct({
     type: Schema.Literal('assistant'),

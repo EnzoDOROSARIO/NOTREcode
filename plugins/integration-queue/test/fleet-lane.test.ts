@@ -265,7 +265,10 @@ describe('fleet lane', () => {
       Effect.gen(function* () {
         const { fs, path, root, lane, scenario, events } = yield* fixture
         yield* scenario('red-slow')
-        yield* fs.writeFileString(path.join(root, 'known-reds.txt'), 'main abc 2026-12-18 05:00:00\nred p/a.system.test.ts > a > b\nred p/c.system.test.ts > c\n')
+        yield* fs.writeFileString(
+          path.join(root, 'known-reds.txt'),
+          'main abc 2026-12-18 05:00:00\nred p/a.system.test.ts > a > b\nred p/c.system.test.ts > c\n',
+        )
         yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 10, branch: 'l-j' }])
         const [failed = '', refused = ''] = yield* events(10)
         assert.match(failed, /^host-failed gate over its 1 s budget, /u)
