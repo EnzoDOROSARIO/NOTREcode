@@ -68,10 +68,11 @@ const parseLog = (output: string): ReadonlyArray<IncomingRevision> =>
     .map(entry => entry.trim())
     .filter(entry => entry.length > 0)
     .flatMap(entry => {
-      const [commit, at, author, subject] = entry.split(field)
+      const [commit, at, author, subject, trailer = ''] = entry.split(field)
+      const changelog = trailer.trim()
       return commit === undefined || at === undefined || author === undefined || subject === undefined
         ? []
-        : [{ commit, short: commit.slice(0, 8), subject, author, at: Number(at) * 1000 }]
+        : [{ commit, short: commit.slice(0, 8), subject, author, at: Number(at) * 1000, ...(changelog === '' ? {} : { changelog }) }]
     })
 
 const unavailableStatus = (unavailable: string): UpdateStatus => ({
@@ -280,7 +281,14 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       const incoming =
         behind === 0
           ? []
-          : parseLog(yield* git(directory, ['log', `--max-count=${listed}`, `--format=%H${field}%ct${field}%an${field}%s${record}`, `HEAD..${tracking}`]))
+          : parseLog(
+              yield* git(directory, [
+                'log',
+                `--max-count=${listed}`,
+                `--format=%H${field}%ct${field}%an${field}%s${field}%(trailers:key=Changelog,valueonly,separator=%x20)${record}`,
+                `HEAD..${tracking}`,
+              ]),
+            )
       const incomingFiles =
         behind === 0 ? [] : (yield* git(directory, ['diff', '--name-only', `HEAD...${tracking}`])).split('\n').filter(line => line.length > 0)
       const local = ahead === 0 ? [] : (yield* git(directory, ['log', `--max-count=${named}`, '--format=%h %s', `${tracking}..HEAD`])).split('\n')

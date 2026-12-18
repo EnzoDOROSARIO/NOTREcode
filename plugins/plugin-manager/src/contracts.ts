@@ -450,6 +450,8 @@ export const IncomingRevision = Schema.Struct({
   author: Schema.String,
   /** Commit time, epoch milliseconds. */
   at: Schema.Int,
+  /** The revision's `Changelog:` trailer as written (`none` when it changes nothing a person sees); absent when it has none. */
+  changelog: Schema.optionalKey(Schema.String),
 })
 export type IncomingRevision = typeof IncomingRevision.Type
 

@@ -59,7 +59,7 @@ describe('Update notrecode: the checkout it runs from', () => {
     'reads nothing new until fetched, lists the fetched revisions newest first, then fast-forwards onto them',
     () =>
       Effect.gen(function* () {
-        const { checkout } = yield* fixture(['feat: one', 'fix: two', 'docs: three'])
+        const { checkout } = yield* fixture(['feat: one\n\nChangelog: One is here.', 'fix: two\n\nChangelog: none', 'docs: three'])
         const update = yield* make(checkout)
 
         // Reading never fetches: the clone's view of origin is still the first revision.
@@ -78,6 +78,11 @@ describe('Update notrecode: the checkout it runs from', () => {
             ['fix: two', 'Ada'],
             ['feat: one', 'Ada'],
           ],
+        )
+        // What's new reads each revision's `Changelog:` trailer as written; a revision with none has no field.
+        assert.deepStrictEqual(
+          fetched.incoming.map(revision => revision.changelog),
+          [undefined, 'none', 'One is here.'],
         )
         // Every row carries its commit time (`%ct`, epoch ms), newest first: the panel and the CLI print that date.
         const commitTimes = yield* Effect.forEach(fetched.incoming, revision =>
