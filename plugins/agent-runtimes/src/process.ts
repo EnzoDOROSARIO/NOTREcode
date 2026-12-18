@@ -799,6 +799,9 @@ export const runExternalProcess = <E>(
           KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
           const kill = yield* Ref.make<Effect.Effect<void>>(Effect.void)
           yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
+          // `onAttached` registers the CLI's kill, which closes over these options and, through `authorize`, over the
+          // turn's whole history: kept past the turn, every turn's history stayed alive.
+          yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
           // Leaving before the CLI ended stops it unless this server handed the turn over. It runs inside the
           // connection's own scope, before that scope closes the socket: a Kill written after it is never delivered.
           /** Set when a wake turn leaves its CLI unanswered on purpose: the warm session keeps running for the next turn. */
