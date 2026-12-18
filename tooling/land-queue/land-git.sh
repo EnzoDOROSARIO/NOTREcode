@@ -598,13 +598,13 @@ triage_skip_step() { # → the first red step no repair clears (typecheck, lint)
 triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
-  local n=$1 files rr old new flaky
+  local n=$1 files rr
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   known_reds "$G/$n.failing"
   local answered; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null || echo 0)
   [ "$answered" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record ($(grep -c '^red ' "$G/main-record.txt" 2>/dev/null || echo 0) red on main)"
-  grep -vxF -f "$G/reds.main" "$G/$n.failing" >"$G/$n.new"
+  lander triage-new "$G" "$n"
   : >"$G/$n.flaky"
   known_flaky "$n"
   if [ -s "$G/$n.flaky" ]; then
@@ -624,17 +624,13 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
       timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1; rr=$?
       echo "RERAN lander" >"$G/$n.rerunwhere"
     fi
-    failing_ids "$G/$n-rerun.log" >"$G/$n.rerun"
-    grep -xF -f "$G/$n.rerun" "$G/$n.new" >"$G/$n.still"  # only what was rerun counts: a new id there is noise
-    # A rerun that failed without naming a test proves nothing passed: every new failure stands.
-    [ "$rr" != 0 ] && ! [ -s "$G/$n.rerun" ] && cp "$G/$n.new" "$G/$n.still"
-    grep -vxF -f "$G/$n.still" "$G/$n.new" >"$G/$n.flaky"
-    mv "$G/$n.still" "$G/$n.new"
+    # Only what was rerun counts (a new id there is noise); a rerun that failed naming no test proves nothing passed.
+    lander triage-rerun "$G" "$n" "$rr"
   fi
   # Every flake is rewritten with today's line, whether the rerun proved it or flakes.txt already knew it: the entry keeps
   # its owner and its date, so a flake nobody fixes still ages out of the window (and the unit suite still fails on an
   # entry older than 14 days).
-  while IFS= read -r id; do [ -n "$id" ] && printf '%s line=%s %s\n' "$(date '+%F %T')" "$(IFS=,; echo "${MEMBERS[*]}")" "$id" >>"$FLAKES"; done <"$G/$n.flaky"
+  lander triage-flakes "$G" "$n" "$FLAKES" "$(date '+%F %T')" "$(IFS=,; echo "${MEMBERS[*]}")"
   # F1's shadow: the pair decides per failed test (a flake, a quarantine hit, already red on the base, this line's own
   # red) and its answer is logged beside the gate's own flaky=N — in this note, in the refusal line and in select.note.
   local shadow; shadow=$(flake_shadow "$n" "$G/$n.vitest.json" "$G/$n-rerun.vitest.json")
@@ -643,11 +639,10 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     printf '%s\n' "$shadow" >"$G/$n.shadow"
     printf '%s %s flake-shadow %s\n' "$(date '+%F %T')" "$n" "$shadow" >>"$G/select.note"
   fi
-  old=$(grep -cxF -f "$G/reds.main" "$G/$n.failing"); new=$(wc -l <"$G/$n.new" | tr -d ' '); flaky=$(wc -l <"$G/$n.flaky" | tr -d ' ')
-  if [ "$new" = 0 ] && { [ "$old" = 0 ] || [ "${LAND_STRICT_REDS:-0}" != 1 ]; }; then
+  local verdict note
+  if verdict=$(lander triage-verdict "$G" "$n" "${LAND_STRICT_REDS:-0}"); then
     echo 0 >"$G/$n.rc"
-    [ "$old" != 0 ] && TESTNOTE="$TESTNOTE; $n: $old already red on main"
-    [ "$flaky" != 0 ] && TESTNOTE="$TESTNOTE; $n: FLAKY $flaky $([ -f "$G/$n.rerunwhere" ] && echo "passed alone on $(rerun_where "$n")" || echo 'known in flakes.txt, not rerun') ($(head -1 "$G/$n.flaky" | cut -c1-120)), recorded in flakes.txt"
+    while IFS= read -r note; do [ -n "$note" ] && TESTNOTE="$TESTNOTE; $note"; done <<<"$verdict"
   fi
   return 0
 }

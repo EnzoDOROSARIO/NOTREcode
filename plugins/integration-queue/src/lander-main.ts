@@ -5,6 +5,7 @@ import { LanderFlakes } from './lander-flakes.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderRefusal } from './lander-refusal.ts'
 import { LanderTestLog } from './lander-test-log.ts'
+import { LanderTriage } from './lander-triage.ts'
 
 /**
  * `node plugins/integration-queue/src/lander-main.ts <command> <log>...`, run by `land-git.sh` on the lander
@@ -32,6 +33,14 @@ import { LanderTestLog } from './lander-test-log.ts'
  *                          the reds main owns: a red whose file main-check ran green is not one
  *   known-flaky <flakes> <gates dir> <gate> <cut day> [<test file>...]
  *                          move `<gate>.new` ids flakes.txt recorded since the cut day to `<gate>.flaky`
+ *   triage-new <gates dir> <gate>
+ *                          write `<gate>.new`: the `<gate>.failing` ids `reds.main` does not hold
+ *   triage-rerun <gates dir> <gate> <rerun exit code>
+ *                          read `<gate>-rerun.log`: what failed again stays in `<gate>.new`, the rest goes to `<gate>.flaky`
+ *   triage-flakes <gates dir> <gate> <flakes> <time> <line branches>
+ *                          append one flakes.txt row per `<gate>.flaky` id
+ *   triage-verdict <gates dir> <gate> <strict 0|1>
+ *                          print the notes of a gate triage passes; exit 1 when it does not pass
  */
 
 /** A command line this tool cannot read: exit 64, as the shell's usage errors. */
@@ -40,6 +49,12 @@ class LanderUsage extends Schema.TaggedError<LanderUsage>()('LanderUsage', { mes
 }
 /** A log vitest did not finish: exit 1 with nothing printed, as `grep -q` answers. */
 class LanderIncomplete extends Schema.TaggedError<LanderIncomplete>()('LanderIncomplete', { log: Schema.String, hint: Schema.String }) {
+  override readonly [Runtime.errorExitCode] = 1
+  override readonly [Runtime.errorReported] = false
+}
+
+/** A test gate triage does not pass: exit 1 with nothing more printed. */
+class LanderRefused extends Schema.TaggedError<LanderRefused>()('LanderRefused', { gate: Schema.String, hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 1
   override readonly [Runtime.errorReported] = false
 }
@@ -124,6 +139,62 @@ const knownFlaky = Effect.fn('lander known flakes move')(function* (input: {
   yield* replaceFile({ file: newFile, before, next: moved.newIds.map(id => `${id}\n`).join('') })
 })
 
+const gateFile = Effect.fn('lander gate file')(function* (input: { readonly gates: string; readonly name: string }) {
+  const path = yield* Path.Path
+
+  return path.join(input.gates, input.name)
+})
+
+const writeLines = Effect.fn('lander lines write')(function* (input: { readonly file: string; readonly lines: ReadonlyArray<string> }) {
+  const fs = yield* FileSystem.FileSystem
+  yield* fs.writeFileString(input.file, input.lines.map(line => `${line}\n`).join(''))
+})
+
+const triageNew = Effect.fn('lander triage new reds')(function* (input: { readonly gates: string; readonly gate: string }) {
+  const failing = yield* readLines(yield* gateFile({ gates: input.gates, name: `${input.gate}.failing` }))
+  const mainReds = yield* readLines(yield* gateFile({ gates: input.gates, name: 'reds.main' }))
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.new` }), lines: LanderTriage.newReds({ failing, mainReds }) })
+})
+
+const triageRerun = Effect.fn('lander triage rerun split')(function* (input: { readonly gates: string; readonly gate: string; readonly rerunCode: number }) {
+  const rerunIds = LanderTestLog.failingIds(yield* readLog(yield* gateFile({ gates: input.gates, name: `${input.gate}-rerun.log` })))
+  const newFile = yield* gateFile({ gates: input.gates, name: `${input.gate}.new` })
+  const split = LanderTriage.afterRerun({ newIds: yield* readLines(newFile), rerunIds, rerunCode: input.rerunCode })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.rerun` }), lines: rerunIds })
+  yield* writeLines({ file: newFile, lines: split.newIds })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` }), lines: split.flaky })
+})
+
+const triageFlakes = Effect.fn('lander triage flakes record')(function* (input: {
+  readonly gates: string
+  readonly gate: string
+  readonly flakes: string
+  readonly time: string
+  readonly members: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const flaky = yield* readLines(yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` }))
+  const rows = LanderTriage.flakeRows({ time: input.time, members: input.members.split(','), flaky })
+  if (rows !== '') yield* fs.writeFileString(input.flakes, rows, { flag: 'a' })
+})
+
+const triageVerdict = Effect.fn('lander triage verdict')(function* (input: { readonly gates: string; readonly gate: string; readonly strict: boolean }) {
+  const fs = yield* FileSystem.FileSystem
+  const read = (name: string) => gateFile({ gates: input.gates, name }).pipe(Effect.flatMap(readLines))
+  const whereFile = yield* gateFile({ gates: input.gates, name: `${input.gate}.rerunwhere` })
+  const rerunWhere = (yield* fs.exists(whereFile)) ? LanderTriage.rerunWhere(yield* readLog(whereFile)) : undefined
+
+  return LanderTriage.verdict({
+    gate: input.gate,
+    failing: yield* read(`${input.gate}.failing`),
+    mainReds: yield* read('reds.main'),
+    newIds: yield* read(`${input.gate}.new`),
+    flaky: yield* read(`${input.gate}.flaky`),
+    strict: input.strict,
+    rerunWhere,
+  })
+})
+
 const readStepLog = Effect.fn('lander step log read')(function* (input: { readonly gates: string; readonly step: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -199,13 +270,23 @@ const program = Effect.gen(function* () {
     return yield* printLines(LanderKnownReds.mainReds({ knownReds: yield* readLog(first), greenFiles: answers.green }))
   }
   if (command === 'known-flaky') return yield* knownFlaky({ flakes: first, gates: second, gate: third, cut: rest[0] ?? '', tests: rest.slice(1) })
+  if (command === 'triage-new') return yield* triageNew({ gates: first, gate: second })
+  if (command === 'triage-rerun') return yield* triageRerun({ gates: first, gate: second, rerunCode: Number.parseInt(third, 10) || 0 })
+  if (command === 'triage-flakes') return yield* triageFlakes({ gates: first, gate: second, flakes: third, time: rest[0] ?? '', members: rest[1] ?? '' })
+  if (command === 'triage-verdict') {
+    const verdict = yield* triageVerdict({ gates: first, gate: second, strict: third === '1' })
+    yield* printLines(verdict.notes)
+    if (verdict.pass) return
+
+    return yield* new LanderRefused({ gate: second, hint: 'Fix the new reds the gate names, or quarantine a flaky test.' })
+  }
   if (command === 'kr-drop-passed') return yield* dropPassed({ file: first, logs: logs.slice(1) })
   if (command === 'kr-reds') return yield* printLines(yield* carriedReds(first))
   if (command === 'failing-ids') return yield* printLines(LanderTestLog.failingIds(yield* readLog(first)))
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return
