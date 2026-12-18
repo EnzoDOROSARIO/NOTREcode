@@ -1,5 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlCommand } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import * as HtmlKeyboard from '@effect/ui/html/HtmlKeyboard'
 import { css } from '@notrecode/design/css'
@@ -791,6 +791,8 @@ const hitBody = BranchMapDef.fragment((h, model: BranchMapModel, hit: FinderHit)
 const laneLabels = { all: 'All', branch: 'Branches', revision: 'Revisions', file: 'Files' } as const satisfies Record<FinderLane, string>
 const groupLabels = { branch: 'Branches', revision: 'Revisions', file: 'Files' } as const
 
+const searchRef = Html.ref('BranchMapSearch', 'input')
+
 const finder = BranchMapDef.fragment((h, model: BranchMapModel) => {
   const { groups, hits } = finderResults(model)
   const items = hits.map(hit => ({ value: hitValue(hit), label: hit.branch }))
@@ -824,7 +826,7 @@ const finder = BranchMapDef.fragment((h, model: BranchMapModel) => {
             .attr('placeholder', 'Branch, change id, commit id, title, thread…  after:3d before:2026-12-10')
             .attr('autocomplete', 'off')
             .attr('spellcheck', 'false')
-            .attr('autofocus', '')
+            .ref(searchRef)
             .attr('data-branch-map-search', '')
             .class(styles.finderInput)
             .on('keydown', ({ key, shift }) => finderKey({ key, shift, lane: model.lane }), { preventDefault: true }),
@@ -967,7 +969,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
       const next = select($.model, id)
       return $.evolve(next).run(branchMapUrl.save({ branch: id, ...unfolded($.model, next) }))
     },
-    OpenedFinder: $ => $.evolve({ finder: true, legend: false, menu: false }),
+    OpenedFinder: $ => $.evolve({ finder: true, legend: false, menu: false }).run(HtmlCommand.focus(searchRef, () => BranchMapMessage.Ignored())),
     ClosedFinder: $ => $.evolve({ finder: false, search: '' }).run(branchMapUrl.save({ search: '' })),
     TypedSearch: ($, { value }) => $.evolve({ search: value }).run(branchMapUrl.save({ search: value }, 'replace')),
     PickedLane: ($, { lane }) => $.evolve({ lane: laneOf(lane) }).run(branchMapUrl.save({ lane: laneOf(lane) }, 'replace')),

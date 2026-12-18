@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { Combobox, ComboboxEvents, Menu, MenuEvents } from '@effect/ui-kit'
+import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -203,6 +204,7 @@ describe('the Branch map panel', () => {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
         .click(Locator.attr('data-branch-map-find'))
+        .resolve(HtmlCommand.Focus, { found: true })
         .expect(Locator.attr('data-branch-map-finder'))
         .toExist()
         .childEmit(Combobox, 'branch-map-finder', ComboboxEvents.RequestedInputValue({ inputValue: 'nvklm', reason: 'input-change' }))
