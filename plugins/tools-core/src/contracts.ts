@@ -536,6 +536,27 @@ export const shellKill = defineOperation({
   error: JobError,
 })
 
+export const ShellGuardInput = Schema.Union([
+  Schema.TaggedStruct('Claim', { command: Schema.String, key: Schema.String }),
+  Schema.TaggedStruct('Release', { key: Schema.String }),
+])
+export type ShellGuardInput = typeof ShellGuardInput.Type
+
+export const ShellGuardResult = Schema.Union([
+  Schema.TaggedStruct('Allowed', {}),
+  Schema.TaggedStruct('Refused', { message: Schema.String, hint: Schema.String }),
+])
+export type ShellGuardResult = typeof ShellGuardResult.Type
+
+export const shellGuard = defineOperation({
+  id: 'shell.guard',
+  kind: 'mutation',
+  description:
+    "Checks a command another agent's own shell tool is about to run (a launched Claude Code or Codex session) against the guards `shell.run` applies, without running it. `Claim` takes the command's spawn slot under `key` (the tool call id) or answers Refused with the reason and a recovery hint; `Release` gives the slot back once the command ended. A claim nobody releases expires after the longest shell timeout. Runs from the launched session's hook, not on a person's request.",
+  input: ShellGuardInput,
+  output: ShellGuardResult,
+})
+
 /** `full-access` asks for nothing anywhere; `full-auto` is its older name and means the same. */
 const approvalModes = ['ask', 'auto-edit', 'full-auto', 'full-access'] as const
 export const ApprovalMode = Schema.Literals(approvalModes)
@@ -606,6 +627,8 @@ export const toolOperations = [
   shellOutput,
   shellKill,
 ] as const
+/** Seams for agents NOTREcode launches but whose own tools it does not run: their hooks call these, no agent gets them as tools. */
+export const shellGuardOperations = [shellGuard] as const
 export const approvalOperations = [approvalsGetMode, approvalsSetMode] as const
 /**
  * Opening any path on the machine, for the owner alone: registered by the plugin and reachable from the owner's page

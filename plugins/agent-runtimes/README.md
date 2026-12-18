@@ -452,6 +452,15 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
 10. **A model that narrates a context limit is routed away, not patched.** `gpt-6.1-terra` stops long multi-phase
     delegation briefs at a few percent of its 500k window and says its context is used up; the same model through Codex
     CLI reads past 600k without the claim. Keep it for bounded single-purpose turns.
+11. **A launched CLI's own shell meets notrecode's shell guards** (`shellHook`, on by default, with `mcpGateway`).
+    Claude Code gets a per-launch `--settings` and Codex `-c hooks.PreToolUse` / `hooks.PostToolUse`, both running
+    `notre agent-runtimes shell-hook`, which asks `shell.guard`: a command that moves local `main` or runs past its
+    spawn limit is denied before it runs, and the Post event gives the slot back (a 15-minute lease frees a lost one).
+    The account's own settings are never edited for Claude Code. Codex runs a session-flag hook only once its config
+    trusts the hook's hash, so before a turn a short `codex app-server` lists the hooks and records that trust through
+    Codex's own `config/batchWrite` (`src/codex-hook-trust.ts`); a turn whose trust cannot be recorded fails with the
+    way out. Limits: a background Bash call frees its slot when it starts, slots are shared only while `notre serve`
+    runs, and Codex runs a command when the hook process itself dies.
 
 ## Tests
 

@@ -761,6 +761,40 @@ describe('the MCP gateway a CLI turn is handed', () => {
   })
 })
 
+describe('the shell hook a CLI turn is handed', () => {
+  const gateway = McpGatewayServers.for({
+    home: '/tmp/a home/.notrecode',
+    host: { execPath: '/nix/node', script: '/repo/apps/cli/dist/main.mjs' },
+    shellHook: true,
+  })
+  const hookCommand = "NOTRECODE_HOME='/tmp/a home/.notrecode' /nix/node /repo/apps/cli/dist/main.mjs agent-runtimes shell-hook"
+
+  it('runs this installation’s CLI with the same command for every thread, so Codex trusts it once', () => {
+    assert.strictEqual(gateway.shellHook, hookCommand)
+  })
+
+  it('goes in a per-launch Claude Code --settings: Bash checked before it runs, its slot given back after', () => {
+    const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: gateway })
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1] ?? 'null')
+    assert.deepStrictEqual(settings.hooks.PreToolUse, [{ matcher: 'Bash', hooks: [{ type: 'command', command: hookCommand, onFailure: 'block' }] }])
+    assert.deepStrictEqual(settings.hooks.PostToolUse, [{ matcher: 'Bash', hooks: [{ type: 'command', command: hookCommand }] }])
+    assert.deepStrictEqual(settings.hooks.PostToolUseFailure, settings.hooks.PostToolUse)
+  })
+
+  it('goes in Codex’s -c hooks overrides as TOML', () => {
+    const args = codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: gateway })
+    const handler = `[{ matcher = "Bash", hooks = [{ type = "command", command = ${JSON.stringify(hookCommand)} }] }]`
+    assert.include(args, `hooks.PreToolUse=${handler}`)
+    assert.include(args, `hooks.PostToolUse=${handler}`)
+  })
+
+  it('is left out when the shell hook is turned off', () => {
+    const off = McpGatewayServers.for({ home: '/h', host: { execPath: '/opt/notre/bin/notre', script: undefined } })
+    assert.notInclude(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: off }), '--settings')
+    assert.isFalse(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: off }).some(arg => arg.startsWith('hooks.')))
+  })
+})
+
 /** Provides a plugin's services from the test entry point, as an entry point does at boot. */
 const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({

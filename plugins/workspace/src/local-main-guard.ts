@@ -1,6 +1,6 @@
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { shellRun } from '@notrecode/tools-core/contracts'
+import { shellGuard, shellRun } from '@notrecode/tools-core/contracts'
 import { Effect } from 'effect'
 
 /**
@@ -239,15 +239,26 @@ export const localMainMoveOf = (command: string): string | undefined => {
 const refusal = (segment: string): string =>
   `\`${segment}\` would move or publish the local main bookmark, which is the repository's landed line: changes land through the landing queue. Leave local main alone; land this thread with \`landing.enqueue\`, or keep work on a bookmark of its own with \`jj bookmark create <name> -r @\`.`
 
+const verdictOf = (command: string) => {
+  const segment = localMainMoveOf(command)
+  return segment === undefined ? Verdict.allow : Verdict.deny(refusal(segment))
+}
+
+/**
+ * On `shell.run` and on `shell.guard`, the hook a launched Claude Code or Codex session runs before its own shell tool,
+ * so their commands meet the same rule.
+ */
 export const localMainGuardContributions = () => [
   whenLoaded(
     contribute(shellRun).admit({
       name: 'local-main-guard',
-      guard: input =>
-        Effect.sync(() => {
-          const segment = localMainMoveOf(input.command)
-          return segment === undefined ? Verdict.allow : Verdict.deny(refusal(segment))
-        }),
+      guard: input => Effect.sync(() => verdictOf(input.command)),
+    }),
+  ),
+  whenLoaded(
+    contribute(shellGuard).admit({
+      name: 'local-main-guard',
+      guard: input => Effect.sync(() => (input._tag === 'Claim' ? verdictOf(input.command) : Verdict.allow)),
     }),
   ),
 ]

@@ -924,6 +924,16 @@ export const runExternalProcess = <E>(
 
           return { exitCode: result.exitCode, signal: result.signal }
         })
+      if (request.protocol.prepareLaunch !== undefined && request.keeper?.spooled === undefined)
+        yield* request.protocol.prepareLaunch({
+          spawner,
+          binary: request.binary,
+          extraArgs: request.extraArgs,
+          gateway: request.mcpGateway,
+          cwd: request.cwd,
+          environment,
+          extendEnv: false,
+        })
       const exit = request.keeper === undefined ? yield* direct : yield* kept(request.keeper)
       const unhandledLines = yield* Ref.get(unhandled)
       const events = yield* Ref.get(seen)

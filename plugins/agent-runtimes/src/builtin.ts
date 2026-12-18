@@ -68,6 +68,11 @@ export const AgentRuntimesConfig = Schema.Struct({
       "Hand each Claude Code, Codex and OpenCode turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  shellHook: Schema.Boolean.annotate({
+    description:
+      "With mcpGateway: run each command a Claude Code or Codex turn on this machine starts with its own shell tool past the guards notrecode's own shell tool has (the local main bookmark stays the landing queue's, the processes plugin's command limits), through a hook handed to that turn only. A command the guards refuse is refused in the CLI with the reason. Codex asks to trust a hook once: notrecode records that trust in the account's Codex config. Default true.",
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   globalInstructions: Schema.Boolean.annotate({
     description:
       "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",

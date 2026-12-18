@@ -134,6 +134,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 36. ◐ A Claude Code turn's subagent calls read as dshfiles' rows: a launch reads as its task with its model and a live time, "Done · 1h 19m" or "Turn failed", and a press opens its subagent's thread; a message reads "Send message", the subagent it went to (never its raw id) and whether it arrived; a group of them says "coordinated subagents". missing: the "Wait ended" row (no wait tool in a Claude Code stream yet), a press on the title itself opening the thread, older calls than the thread's newest 1 000 messages reading their state.
 
 37. ✓ Another agent's mail in a thread sits on the left under a rule down its sender and body, so it never looks like my own message, which keeps the filled bubble on the right. missing: nothing.
+38. ◐ A Claude Code or Codex session notrecode launches meets the same shell guards as notrecode's own shell: a Bash call that moves local main or runs past a command's spawn limit is refused before it runs. missing: a background Bash call gives its spawn slot back as soon as it starts, spawn limits count across calls only while notre serve runs, Codex runs a command when the hook itself crashes, and no live Claude Code or Codex turn has been recorded hitting the guard.
 
 ## 4. Tools and code intelligence
 

@@ -64,6 +64,9 @@ const gatewayCore = [
   'usage.thread',
 ]
 
+/** One word for `sh`: bare when it is plainly safe, single-quoted otherwise. */
+const shellQuote = (word: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
+
 /** How the gateway a CLI turn is handed is built. */
 export class McpGatewayServers {
   /**
@@ -72,7 +75,12 @@ export class McpGatewayServers {
    * process was started as (`host`: the compiled binary, or `node <entry>` from sources or the bundle), never the `notre`
    * first on PATH, which can be another build with other operations.
    */
-  static for(options: { readonly home: string; readonly host: Pick<HostShape, 'execPath' | 'script'> }): McpGatewayServer {
+  static for(options: {
+    readonly home: string
+    readonly host: Pick<HostShape, 'execPath' | 'script'>
+    /** Also hand the CLI's own shell tool the `shell.guard` hook (`McpGatewayServer.shellHook`). */
+    readonly shellHook?: boolean
+  }): McpGatewayServer {
     const serve = [
       'mcp',
       'serve',
@@ -85,17 +93,18 @@ export class McpGatewayServers {
       ...gatewayCore.flatMap(id => ['--core', id]),
     ]
     const entry = options.host.script
-    return {
-      name: 'notrecode',
-      command: options.host.execPath,
-      args: entry === undefined || !/\.(?:[cm]?[jt]s)$/u.test(entry) ? serve : [entry, ...serve],
-      env: { NOTRECODE_HOME: options.home },
-    }
+    const notre = entry === undefined || !/\.(?:[cm]?[jt]s)$/u.test(entry) ? [options.host.execPath] : [options.host.execPath, entry]
+    const server = { name: 'notrecode', command: options.host.execPath, args: [...notre.slice(1), ...serve], env: { NOTRECODE_HOME: options.home } }
+    if (options.shellHook !== true) return server
+    // The same line for every turn of this installation: Codex trusts a hook by the hash of its command, so a thread or run
+    // id in it would ask for trust again on each turn. The guard is installation-wide and needs neither.
+    const words = [`NOTRECODE_HOME=${shellQuote(options.home)}`, ...[...notre, 'agent-runtimes', 'shell-hook'].map(shellQuote)]
+    return { ...server, shellHook: words.join(' ') }
   }
 
   /** `for` the CLI this process runs as. */
-  static of(home: string): Effect.Effect<McpGatewayServer> {
-    return Effect.map(Host, host => McpGatewayServers.for({ home, host }))
+  static of(home: string, options: { readonly shellHook?: boolean } = {}): Effect.Effect<McpGatewayServer> {
+    return Effect.map(Host, host => McpGatewayServers.for({ home, host, ...options }))
   }
 
   /**

@@ -2538,6 +2538,9 @@ importers:
       '@notrecode/agent-runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/agent-runtime-contracts
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -9975,6 +9978,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.7
     devDependencies:
+      '@notrecode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../agent-runtimes
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -9984,6 +9990,9 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
+      '@notrecode/processes':
+        specifier: workspace:*
+        version: link:../processes
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../packages/web-testing

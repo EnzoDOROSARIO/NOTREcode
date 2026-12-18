@@ -412,6 +412,7 @@ sessions.settings.preview
 sessions.show
 sessions.sources
 shell.environment
+shell.guard
 shell.kill
 shell.output
 shell.run

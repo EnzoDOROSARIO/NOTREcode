@@ -19,6 +19,7 @@ import type {
 } from '@notrecode/agent-runtime-contracts/protocol'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
+import { ensureCodexHookTrust } from './codex-hook-trust.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
 import { piProtocol } from './protocol-pi.ts'
@@ -588,7 +589,20 @@ const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
         JSON.stringify({ mcpServers: { [gateway.name]: { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env } } }),
         '--allowedTools',
         `mcp__${gateway.name}`,
+        ...(gateway.shellHook === undefined ? [] : ['--settings', JSON.stringify(claudeShellHookSettings(gateway.shellHook))]),
       ]
+
+/**
+ * Claude Code's hooks around its Bash tool, for this run only (`--settings` merges them over the account's own settings,
+ * which stay untouched): the claim before the command, the release after it ends or fails. `onFailure: block` refuses
+ * the command when the hook itself cannot run, so a broken guard never lets a command past silently.
+ */
+const claudeShellHookSettings = (command: string) => {
+  const release = [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }]
+  return {
+    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, onFailure: 'block' }] }], PostToolUse: release, PostToolUseFailure: release },
+  }
+}
 
 /**
  * Claude Code's own permission mode: `bypassPermissions` on a full-access thread; when the person answers its asks
@@ -929,6 +943,7 @@ export const codexProtocol: ExternalProtocol = {
   toolViews: codexToolViews,
   // An ask-mode turn of this runtime runs on the app-server, which asks its questions on the thread.
   asksQuestions: true,
+  prepareLaunch: ensureCodexHookTrust,
 }
 
 /** The protocol adapters this package ships; a distribution registers its own beside them. */
