@@ -301,5 +301,26 @@ describe('the client merges identical calls in flight', () => {
         assert.strictEqual(yield* Ref.get(t.reads), 3, 'remembering never stands in for the read')
       }),
     )
+
+    it.effect('views that read the same page within its max age share one answer, until a write that can change it', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const page = { readOnly: true, maxAge: 60_000 }
+        for (const _view of [1, 2, 3]) assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }, page), 'value of a')
+        for (const _view of [1, 2, 3]) assert.strictEqual(yield* t.client.invoke(read, { key: 'a' }, { maxAge: 60_000 }), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'three views by id and three typed ones walked the page once')
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true })
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'a read without a max age always asks the server')
+        yield* t.client.invoke(writeElsewhere, { key: 'a' })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, page)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'a write that cannot change the page keeps its answer')
+        yield* t.client.invoke(writeRead, { key: 'a' })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, page)
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a write that can change the page sends the next view to the server')
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, maxAge: 0 })
+        assert.strictEqual(yield* Ref.get(t.reads), 4, 'a max age of 0 takes nothing kept')
+      }),
+    )
   })
 })

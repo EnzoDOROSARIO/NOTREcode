@@ -71,6 +71,12 @@ export interface RequestOptions {
    */
   readonly remember?: boolean
   /**
+   * A read only: an answer this client got for the same operation and input less than `maxAge` milliseconds ago, and no
+   * write that can change it since, is returned without asking the server, so several views of one page walk it once.
+   * The answer is kept as `remember` keeps it. Absent, the call always asks the server.
+   */
+  readonly maxAge?: number
+  /**
    * `invokeById` without `readOnly` only: the reads this write can change (`OperationDef.invalidates`), so the reads in
    * flight for every other operation keep being shared. Absent, the write ends them all.
    */
@@ -683,22 +689,49 @@ export const connect = Effect.fn('client connect')(function* (
   const queries = new Map<string, Shared>()
   const feeds = new Map<string, Shared>()
   // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
-  const answers = new Map<string, Schema.Json>()
-  const remember = (key: string, answer: Schema.Json) => {
+  // `at` is when the answer arrived, or -Infinity once a write that can change it ran: still drawn, never reused.
+  const answers = new Map<string, { readonly value: Schema.Json; at: number }>()
+  // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh.
+  let writes = 0
+  const remember = (key: string, value: Schema.Json, at: number) => {
     answers.delete(key)
-    answers.set(key, answer)
+    answers.set(key, { value, at })
     const oldest = answers.size > rememberedAnswers ? answers.keys().next() : undefined
     if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
   }
 
   // A read sent after a write must see it, so a write ends the joins it may change: those its `invalidates` names, or all.
   const invalidate = (patterns: ReadonlyArray<string> | undefined) => {
-    if (patterns === undefined) return queries.clear()
-    for (const key of queries.keys()) {
-      const operation = key.slice(0, key.indexOf('\n'))
-      if (patterns.some(pattern => matches(operation, pattern))) queries.delete(key)
-    }
+    writes += 1
+    const affected = (key: string) => patterns === undefined || patterns.some(pattern => matches(key.slice(0, key.indexOf('\n')), pattern))
+    for (const key of queries.keys()) if (affected(key)) queries.delete(key)
+    for (const [key, answer] of answers) if (affected(key)) answer.at = Number.NEGATIVE_INFINITY
   }
+
+  // A read shared with every identical one in flight, or answered from `answers` while younger than `maxAge`.
+  const read = (options: {
+    readonly key: string
+    readonly run: Effect.Effect<unknown, SharedError>
+    readonly maxAge: number | undefined
+    readonly keep: boolean
+  }) =>
+    Effect.gen(function* () {
+      const kept = options.maxAge === undefined ? undefined : answers.get(options.key)
+      if (kept !== undefined && (yield* Clock.currentTimeMillis) - kept.at < (options.maxAge ?? 0)) return kept.value
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
+      const writesBefore = writes
+      const answer = Option.getOrNull(
+        yield* Stream.runHead(join({ requests: queries, key: options.key, source: Stream.fromEffect(options.run), replay: true, rendezvous: false })),
+      )
+      // The wire carries JSON and a shared read decodes after this, so the answer is one already (`frame.output` above).
+      // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
+      // the assertion only names that fact for a call whose contract cannot.
+      const value = answer as Schema.Json
+      const answeredAt = writes === writesBefore ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
+      if (options.keep || options.maxAge !== undefined) remember(options.key, value, answeredAt)
+
+      return value
+    })
 
   const pump = (requests: Map<string, Shared>, key: string, shared: Shared, source: Stream.Stream<unknown, SharedError>) =>
     source.pipe(
@@ -776,9 +809,7 @@ export const connect = Effect.fn('client connect')(function* (
       if (operation.kind !== 'query') invalidate(operation.invalidates)
       const output =
         operation.kind === 'query' && requestOptions?.correlationId === undefined && requestOptions?.pin === undefined
-          ? yield* Stream.runHead(
-              join({ requests: queries, key: sharingKey(operation.id, encoded), source: Stream.fromEffect(run), replay: true, rendezvous: false }),
-            ).pipe(Effect.map(Option.getOrUndefined))
+          ? yield* read({ key: sharingKey(operation.id, encoded), run, maxAge: requestOptions?.maxAge, keep: false })
           : yield* run
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure, contractsMatch(operation))))
@@ -795,18 +826,10 @@ export const connect = Effect.fn('client connect')(function* (
       })
       if (requestOptions?.readOnly !== true) invalidate(requestOptions?.invalidates)
       if (requestOptions?.readOnly !== true || requestOptions.correlationId !== undefined || requestOptions.pin !== undefined) return run
-      const key = sharingKey(operation, input)
-      const keep = requestOptions.remember === true
-      // The wire carries JSON and this call has no contract to decode with, so the shared answer is one already (`frame.output` above).
-      // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
-      // the assertion only names that fact for a call whose contract cannot.
-      return Stream.runHead(join({ requests: queries, key, source: Stream.fromEffect(run), replay: true, rendezvous: false })).pipe(
-        Effect.map(answer => Option.getOrNull(answer) as Schema.Json),
-        Effect.tap(answer => Effect.sync(() => (keep ? remember(key, answer) : undefined))),
-      )
+      return read({ key: sharingKey(operation, input), run, maxAge: requestOptions.maxAge, keep: requestOptions.remember === true })
     })
 
-  const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))
+  const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))?.value
 
   /** One `Stream` request, resubscribed across reconnects and lags; elements are the server's encoded output. */
   const subscribe = (
