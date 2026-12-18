@@ -525,6 +525,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 168. ✓ A thread's subagents read in two places only: the list under the turn that started them and the Subagents card beside the thread; there is no Subagents panel. missing: none.
 
+169. ✓ Who needs approval is chosen where it matters: a thread's choice in its Share dialog, and the default for new threads in Settings; there is no panel for it. missing: none.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

@@ -87,7 +87,6 @@ export const pluginIslands = {
   '@notrecode/leftovers/ui/panel': () => import('@notrecode/leftovers/ui/panel'),
   '@notrecode/leftovers/ui/settings': () => import('@notrecode/leftovers/ui/settings'),
   '@notrecode/mcp/ui/servers': () => import('@notrecode/mcp/ui/servers'),
-  '@notrecode/members/ui/approvals': () => import('@notrecode/members/ui/approvals'),
   '@notrecode/members/ui/members': () => import('@notrecode/members/ui/members'),
   '@notrecode/memory/ui/memory': () => import('@notrecode/memory/ui/memory'),
   '@notrecode/models/ui/models': () => import('@notrecode/models/ui/models'),
