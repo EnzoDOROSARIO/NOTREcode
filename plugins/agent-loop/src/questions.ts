@@ -9,7 +9,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsTree } from '@notrecode/threads/contracts'
-import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schema, Stream, Struct } from 'effect'
+import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schema, Scope, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { QuestionNotices } from './notification.ts'
 import { askToolView, askUserQuestionTimelineCard, askUserQuestionView, questionsCard, questionsPanel, questionTimelineCard } from './ui-metadata.ts'
@@ -306,6 +306,7 @@ const recommendedFirst = (options: ReadonlyArray<Question['options'][number]>) =
 export const questionContributions = Effect.fn('question contributions')(function* (options: QuestionsOptions = {}) {
   const settings = yield* Schema.decodeUnknownEffect(QuestionsOptions)(options)
   const sql = yield* SqlClient.SqlClient
+  const scope = yield* Scope.Scope
   yield* migrate({ plugin: 'agent-loop-questions', migrations })
   const defaultTimeout = settings.defaultTimeoutSeconds ?? 1_800
   const parentWindow = settings.parentWindowSeconds ?? 300
@@ -1067,9 +1068,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
           },
         ],
       })
-      yield* kernel
-        .invoke(agentRun, { threadId: question.threadId })
-        .pipe(Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: the late answer is posted; no agent turn started`, cause)))
+      // The person's press is answered once the answer is posted; starting the turn resolves routes and accounts, seconds on a busy host.
+      yield* kernel.invoke(agentRun, { threadId: question.threadId }).pipe(
+        Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: the late answer is posted; no agent turn started`, cause)),
+        Effect.forkIn(scope),
+      )
     }).pipe(Effect.catchCause(cause => Effect.logWarning(`question ${question.id}: the late answer is stored, but the asking thread was not told`, cause)))
 
   /** A question still waiting on its person is unfinished work: auto-archive would hide it. */

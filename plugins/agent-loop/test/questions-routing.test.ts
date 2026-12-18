@@ -362,3 +362,32 @@ describe('a timeout with a recommended option', () => {
     assert.strictEqual(decode({ questions: [{ question: 'Pick', multiSelect: true, options: two }] })._tag, 'Success')
   })
 })
+
+describe('answering a question asked without waiting', () => {
+  it.live('returns once the answer is stored and posted, while the turn that reads it is still starting', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([
+        exposureBase,
+        uiHostPlugin(),
+        threadsPlugin,
+        runsPlugin(),
+        makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
+        definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions({ pollMillis: 10 }) }),
+        definePlugin({
+          id: 'stalled-turns',
+          version: '1.0.0',
+          operations: [agentRun],
+          setup: Effect.succeed([contribute(agentRun).impl({ name: 'stalled', strength: 'default', run: () => Effect.never })]),
+        }),
+      ])
+      const thread = yield* createThread(kernel, 'Detached')
+      const asked = yield* kernel
+        .invoke(questionsAsk, { questions: [{ question: 'Ship it?', options: [{ label: 'Yes' }] }], wait: false })
+        .pipe(withInvocation(agentIn(thread.id, 'run-detached')))
+      const answered = yield* kernel
+        .invoke(questionsAnswer, { id: asked.questionId, selected: ['Yes'] })
+        .pipe(withInvocation(alice), Effect.timeout('2 seconds'))
+      assert.strictEqual(answered.status, 'answered')
+    }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
