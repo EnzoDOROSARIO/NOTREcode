@@ -856,3 +856,14 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | Secrets list kept fresh across tab switches (stale-while-revalidate) | DEFERRED | The transport only shares in-flight reads (`packages/transport/src/client.ts`); a page-level answer cache belongs to the network/sync owner, and a cache inside one panel would be a second system. |
 | Health, Decisions, Past sessions, History as panels                  | DEFERRED | Informational views still drawn in Settings; each needs a panel kind, a header and its own two-instance test.                                                                                       |
 | Members, Devices, Budgets out of Settings                            | DEFERRED | Mix configuration with live lists; splitting them needs a decision on which half stays a setting.                                                                                                   |
+
+## Owner lessons (2026-12-18)
+
+| Item                                                  | Status   | Why                                                                                                                                       |
+| ----------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code PreToolUse hook warning on the Agent tool | DEFERRED | It fires only for Claude seats; Flash executors never see it. The empty-thread fix (plans/work/owner-lessons.md L11) removes the symptom. |
+| Serve watchdog health item (tsrs count, serve RSS)    | DEFERRED | The `checks.run` slot limit (L1) prevents the load first; revisit if the M4 overloads again.                                              |
+| `disk.headroom` alarm below 10 GB                     | DEFERRED | Overlaps `notre doctor` and the leftovers reap.                                                                                           |
+| Per-thread token budget alarm on `usage.thread`       | DEFERRED | The cache-hit bench (L10) catches the root cause first.                                                                                   |
+| Land-reaches-serve end-to-end check as a landing gate | DEFERRED | Too slow for a gate; it runs as a periodic check (L8).                                                                                    |
+| `obvious:check` lint for bare ids in FEEDBACK NEEDED  | DEFERRED | The text is an agent's reply, which no check reads today.                                                                                 |
