@@ -76,7 +76,10 @@ export const installedNotificationKinds = async (catalog: ReadonlyArray<BuiltinP
 }
 
 /** What the inbox and the router read about notifications from this runtime, against the configuration as it is now. */
-export const notificationInstallationLayer = (options: { readonly currentConfig: Effect.Effect<NotrecodeConfig>; readonly catalog: ReadonlyArray<BuiltinPlugin> }) =>
+export const notificationInstallationLayer = (options: {
+  readonly currentConfig: Effect.Effect<NotrecodeConfig>
+  readonly catalog: ReadonlyArray<BuiltinPlugin>
+}) =>
   Layer.succeed(NotificationInstallation, {
     kinds: Effect.promise(() => installedNotificationKinds(options.catalog)),
     channels: Effect.map(options.currentConfig, installedChannels),
