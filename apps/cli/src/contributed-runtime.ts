@@ -31,6 +31,7 @@ import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
 import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { serverTarget, thinServerTarget } from './remote.ts'
+import { served } from './served.ts'
 import { invokeServer } from './server-call.ts'
 import { tuiReplayHost } from './tui-replay-host.ts'
 import type { RemoteTarget } from './remote-flags.ts'
@@ -201,6 +202,11 @@ const liveServe = Effect.fn('live serve')(function* () {
   )
 })
 
+/** Whether a live `notre serve` holds this home's lock, answering yet or not. */
+const heldServe = Effect.flatMap(Effect.option(served.home), home => (Option.isSome(home) ? served.heldLive(home.value) : Effect.succeed(false))).pipe(
+  Effect.orElseSucceed(() => false),
+)
+
 export const runContribution = (options: {
   readonly command: CliCommand
   readonly input: CliInput
@@ -222,13 +228,14 @@ export const runContribution = (options: {
       const prepared =
         options.command.prepare === undefined
           ? undefined
-          : yield* options.command
-              .prepare(options.input)
-              .pipe(
-                Effect.mapError(cliErrors.renderError),
-                Effect.provideService(Scope.Scope, scope),
-                Effect.provideService(LiveServe, { connection: liveServe().pipe(Effect.provideContext(context)) }),
-              )
+          : yield* options.command.prepare(options.input).pipe(
+              Effect.mapError(cliErrors.renderError),
+              Effect.provideService(Scope.Scope, scope),
+              Effect.provideService(LiveServe, {
+                connection: liveServe().pipe(Effect.provideContext(context)),
+                held: heldServe.pipe(Effect.provideContext(context)),
+              }),
+            )
       const run = (services: {
         readonly caller: typeof Caller.Service
         readonly server: ServerShape

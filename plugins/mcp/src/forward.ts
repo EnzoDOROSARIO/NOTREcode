@@ -1,6 +1,6 @@
 import type { ServeConnection } from '@notrecode/cli-plugin'
 import type { ScopeChain } from '@notrecode/kernel/invocation'
-import { Effect, Option, Queue, Redacted, Result, Schema, Semaphore, type Sink, Stream } from 'effect'
+import { type Duration, Effect, Option, Queue, Redacted, Result, Schedule, Schema, Semaphore, type Sink, Stream } from 'effect'
 import { Sse } from 'effect/encoding'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 
@@ -94,6 +94,8 @@ const messagesOf = (response: HttpClientResponse.HttpClientResponse): Stream.Str
   return Stream.empty
 }
 
+class ServeSilent extends Schema.TaggedError<ServeSilent>()('ServeSilent', { waited: Schema.String, hint: Schema.String }) {}
+
 const rpcError = (id: string | number | null, message: string) => JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message } })
 
 /**
@@ -104,10 +106,15 @@ const rpcError = (id: string | number | null, message: string) => JSON.stringify
  *
  * A serve that restarted forgets the session (404): the client's `initialize` is replayed once, the request retried on the
  * new session and the client told the tool list changed. A serve that moved is found again through `reconnect`.
+ *
+ * A child born while the serve restarts has no `connection` yet: its first message, and any message whose POST fails,
+ * waits up to `wait` for `reconnect` to find the serve, and is refused with the next step when none answers by then.
  */
 export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
-  readonly connection: ServeConnection
+  readonly connection: ServeConnection | undefined
   readonly reconnect: Effect.Effect<Option.Option<ServeConnection>>
+  /** How long a message waits for a restarting serve to answer again. */
+  readonly wait: Duration.Input
   readonly claim: ForwardedCaller
   readonly post: ForwardPost
   /** The client's messages, one JSON-RPC message per line. */
@@ -123,17 +130,27 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
   let initialize: string | undefined
   let initialized: string | undefined
 
-  /** A connection failure (the serve is restarting) is retried against wherever the serve answers now. */
-  const send = (body: string, using: string | undefined) =>
-    options.post({ connection, body, session: using, claim }).pipe(
-      Effect.catch(error =>
-        Effect.flatMap(options.reconnect, found => {
-          if (Option.isNone(found)) return Effect.fail(error)
-          connection = found.value
-          return options.post({ connection, body, session: using, claim })
-        }),
-      ),
+  const awaitServe = options.reconnect.pipe(
+    Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced('250 millis') }),
+    Effect.timeoutOption(options.wait),
+    Effect.map(Option.flatten),
+    Effect.flatMap(found => {
+      if (Option.isNone(found))
+        return Effect.fail(
+          new ServeSilent({ waited: String(options.wait), hint: 'Start it with notre serve, or replace a wedged one with notre serve --restart.' }),
+        )
+      connection = found.value
+      return Effect.succeed(found.value)
+    }),
+  )
+  const post = (body: string, using: string | undefined) =>
+    Effect.flatMap(connection === undefined ? awaitServe : Effect.succeed(connection), found =>
+      options.post({ connection: found, body, session: using, claim }),
     )
+  /** A connection failure (the serve is restarting) is retried against wherever the serve answers next. */
+  const send = (body: string, using: string | undefined) =>
+    post(body, using).pipe(Effect.catch(() => awaitServe.pipe(Effect.flatMap(found => options.post({ connection: found, body, session: using, claim })))))
+  const where = () => (connection === undefined ? 'notre serve' : `notre serve at ${connection.url}`)
 
   /** Replays the client's handshake on a new session; a second request that saw the same stale session waits and reuses it. */
   const reopen = (stale: string | undefined) =>
@@ -168,8 +185,7 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
       if (message.method === 'initialize') session = reply.headers['mcp-session-id']
       if (reply.status >= 400) {
         yield* reply.text
-        if (message.id !== undefined)
-          yield* Queue.offer(out, rpcError(message.id, `notre serve at ${connection.url} answered ${reply.status}; next: notre serve status`))
+        if (message.id !== undefined) yield* Queue.offer(out, rpcError(message.id, `${where()} answered ${reply.status}; next: notre serve status`))
         return
       }
       yield* messagesOf(reply).pipe(Stream.runForEach(text => Queue.offer(out, text)))
@@ -180,7 +196,7 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
           onSome: message =>
             message.id === undefined
               ? Effect.logWarning('an MCP notification did not reach notre serve', error)
-              : Queue.offer(out, rpcError(message.id, `notre serve at ${connection.url} did not answer; next: notre serve status`)),
+              : Queue.offer(out, rpcError(message.id, `${where()} did not answer; next: notre serve status`)),
         }),
       ),
     )

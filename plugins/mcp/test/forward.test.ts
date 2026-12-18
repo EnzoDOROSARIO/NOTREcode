@@ -107,6 +107,7 @@ const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly cl
     yield* forwardStdio({
       connection,
       reconnect: Effect.succeed(Option.some(connection)),
+      wait: '5 seconds',
       claim: options.claim,
       post: request => Effect.flatMap(options.post, post => post(request)),
       input: Stream.fromQueue(input),
@@ -143,7 +144,7 @@ const textOf = (line: typeof Line.Type) => {
 }
 
 describe('notre mcp serve forwarding to the running serve', () => {
-  it.live('boots no kernel of its own when a serve answers MCP, and one when none does or it predates the endpoint', () =>
+  it.live('boots no kernel of its own while a serve holds the home, answering or restarting, and one only when none does', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const prepare = serve.prepare
@@ -161,28 +162,31 @@ describe('notre mcp serve forwarding to the running serve', () => {
           diagnostic: () => Effect.void,
         }
         const recorded = Option.some({ url: 'http://127.0.0.1:1', token: Redacted.make(ownerToken) })
-        const prepared = (options: { readonly connection: typeof recorded; readonly fetch: typeof globalThis.fetch }) =>
+        const prepared = (options: { readonly connection: typeof recorded; readonly held: boolean; readonly fetch: typeof globalThis.fetch }) =>
           prepare(input).pipe(
-            Effect.provideService(LiveServe, { connection: Effect.succeed(options.connection) }),
+            Effect.provideService(LiveServe, { connection: Effect.succeed(options.connection), held: Effect.succeed(options.held) }),
             Effect.provideService(Output, quiet),
             Effect.provideService(FetchHttpClient.Fetch, options.fetch),
             Effect.scoped,
           )
         const current: typeof globalThis.fetch = (url, init) => handler(new Request(url, init))
         const older: typeof globalThis.fetch = () => Promise.resolve(new Response('Not Found', { status: 404 }))
+        const draining: typeof globalThis.fetch = () => Promise.resolve(new Response('Service Unavailable', { status: 503 }))
 
-        const live = yield* prepared({ connection: recorded, fetch: current })
+        const live = yield* prepared({ connection: recorded, held: true, fetch: current })
         assert.strictEqual(live.boot, 'none')
-        assert.deepStrictEqual(statuses, [])
-        const predates = yield* prepared({ connection: recorded, fetch: older })
-        assert.notStrictEqual(predates.boot, 'none')
-        assert.strictEqual(predates.value, undefined)
-        assert.strictEqual(statuses.length, 1)
-        assert.include(statuses[0], 'runs its own kernel')
-        const alone = yield* prepared({ connection: Option.none(), fetch: current })
+        // A serve handing over to its successor (2026-12-18 01:23): its lock is held, its address answers nowhere yet.
+        const restarting = yield* prepared({ connection: Option.none(), held: true, fetch: current })
+        assert.strictEqual(restarting.boot, 'none')
+        assert.propertyVal(restarting.value, 'connection', undefined)
+        const unavailable = yield* prepared({ connection: recorded, held: true, fetch: draining })
+        assert.strictEqual(unavailable.boot, 'none')
+        const predates = yield* Effect.flip(prepared({ connection: recorded, held: true, fetch: older }))
+        assert.include(String(predates), 'answers no MCP here')
+        const alone = yield* prepared({ connection: Option.none(), held: false, fetch: current })
         assert.notStrictEqual(alone.boot, 'none')
         assert.strictEqual(alone.value, undefined)
-        assert.strictEqual(statuses.length, 1)
+        assert.deepStrictEqual(statuses, [])
       }),
     ).pipe(Effect.provide(services())),
   )
@@ -203,6 +207,42 @@ describe('notre mcp serve forwarding to the running serve', () => {
         assert.isUndefined(answer.error)
         assert.strictEqual(textOf(answer), '0')
         assert.isTrue(lines.some(line => line.method === 'notifications/tools/list_changed'))
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a child born while the serve restarts waits for it, then runs its handshake and call on the serve kernel', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin, extraPlugin])
+        const post = yield* endpoint(kernel)
+        const connection = { url: 'http://notrecode.local', token: Redacted.make(ownerToken) }
+        let silentFor = 3
+        const input = yield* Queue.unbounded<string>()
+        const output = yield* Queue.unbounded<string>()
+        yield* forwardStdio({
+          connection: undefined,
+          reconnect: Effect.sync(() => (silentFor-- > 0 ? Option.none() : Option.some(connection))),
+          wait: '5 seconds',
+          claim: { scope: { project: '/p' } },
+          post,
+          input: Stream.fromQueue(input),
+          output: Sink.forEach((line: string) => Queue.offer(output, line)),
+        }).pipe(Effect.forkScoped)
+        const answerTo = (id: number) =>
+          Queue.take(output).pipe(
+            Effect.map(line => decodeLine(line.trimEnd())),
+            Effect.repeat({ until: line => line.id === id }),
+          )
+
+        yield* Queue.offer(input, initializeWith({}))
+        assert.isUndefined((yield* answerTo(1)).error)
+        yield* Queue.offer(input, initialized)
+        yield* Queue.offer(input, call(2, 'notes.count'))
+        const answer = yield* answerTo(2)
+        assert.isUndefined(answer.error, JSON.stringify(answer))
+        assert.strictEqual(textOf(answer), '0')
+        assert.isBelow(silentFor, 0)
       }),
     ).pipe(Effect.provide(services())),
   )

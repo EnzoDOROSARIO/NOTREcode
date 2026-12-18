@@ -39,9 +39,12 @@ const warnUnmatchedExposes = Effect.fn('warn unmatched exposes')(function* (kern
 /** The NOTRE_THREAD_ID an agent CLI's turn (agent-runtimes) spawns this server with, like every shell command of a turn. */
 const turnThread = Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
-/** The running `notre serve` this command pipes its client to, and how to find it again after it moved. */
+/**
+ * The running `notre serve` this command pipes its client to, and how to find it again after it moved. `undefined` while
+ * the serve that holds the home restarts and answers nowhere yet.
+ */
 interface Forwarding {
-  readonly connection: ServeConnection
+  readonly connection: ServeConnection | undefined
   readonly reconnect: Effect.Effect<Option.Option<ServeConnection>>
 }
 
@@ -58,6 +61,7 @@ const forward = Effect.fn('mcp serve forward')(function* (options: {
   return yield* forwardStdio({
     connection: options.forwarding.connection,
     reconnect: options.forwarding.reconnect,
+    wait: '60 seconds',
     claim: {
       scope: Option.match(thread, { onNone: () => ({ project }), onSome: id => ({ project, thread: id }) }),
       ...(options.include.length === 0 ? {} : { include: options.include }),
@@ -70,13 +74,13 @@ const forward = Effect.fn('mcp serve forward')(function* (options: {
 }, Effect.provide(FetchHttpClient.layer))
 
 /**
- * Whether the serve answers MCP on `/mcp` with this token. A serve that predates the endpoint or has it off
- * (`mcp.http.enabled: false`) answers 404 or 405, one that refuses the token 401 or 403; the child then boots its own
- * kernel instead of forwarding into a refusal. The probe carries no `initialize`, so it opens no session.
+ * How the serve answers MCP on `/mcp` with this token. A serve that predates the endpoint or has it off
+ * (`mcp.http.enabled: false`) answers 404 or 405, one that refuses the token 401 or 403 (`refuses`); a serve that is
+ * restarting fails the request or answers 5xx (`silent`). The probe carries no `initialize`, so it opens no session.
  */
 const notServing = new Set([401, 403, 404, 405])
 
-const servesMcp = Effect.fn('mcp serve probe')(
+const mcpAnswer = Effect.fn('mcp serve probe')(
   function* (connection: ServeConnection) {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(
@@ -86,18 +90,21 @@ const servesMcp = Effect.fn('mcp serve probe')(
       ),
     )
 
-    return response.status < 500 && !notServing.has(response.status)
+    if (notServing.has(response.status)) return 'refuses' as const
+    return response.status < 500 ? ('serves' as const) : ('silent' as const)
   },
-  Effect.orElseSucceed(() => false),
+  Effect.orElseSucceed(() => 'silent' as const),
   Effect.provide(FetchHttpClient.layer),
 )
 
 /**
- * `notre mcp serve`: the harness as an MCP server on stdin/stdout. When this home's `notre serve` answers, the command
+ * `notre mcp serve`: the harness as an MCP server on stdin/stdout. While a `notre serve` holds this home, the command
  * boots nothing: it pipes its client to that server's MCP endpoint, whose kernel runs every call, so a turn's tool call
- * never drives a second copy of the thread here and a child older than the server runs the server's code. Otherwise
- * every capability boots (exposed tools may come from any of them) — the manifest row omits `capabilities` — and plugin
- * files load as configured. Stdout carries only MCP messages, diagnostics go to stderr.
+ * never drives a second copy of the thread here — a second kernel would start its own keeper for a warm session the
+ * serve already keeps — and a child older than the server runs the server's code. A child born while that serve
+ * restarts waits for it on its first message. Only a home no serve holds boots every capability here (exposed tools
+ * may come from any of them) — the manifest row omits `capabilities` — and plugin files load as configured. Stdout
+ * carries only MCP messages, diagnostics go to stderr.
  */
 export const serve = defineCliCommand({
   args: Schema.Struct({}),
@@ -109,19 +116,22 @@ export const serve = defineCliCommand({
     Effect.gen(function* () {
       const live = yield* LiveServe
       const found = yield* live.connection
-      const connection = Option.isSome(found) && (yield* servesMcp(found.value)) ? found : Option.none<ServeConnection>()
-      // Once per child: its every call then runs on this process's own kernel, beside the serve's.
-      if (Option.isSome(found) && Option.isNone(connection)) {
-        const output = yield* Output
-        yield* output.status(
-          `notre serve at ${found.value.url} answers no MCP here, so this client runs its own kernel; run notre serve restart to share the serve's.`,
-        )
-      }
-
-      return Option.match(connection, {
-        onNone: (): CliPreparation<Forwarding | undefined> => ({ pluginLoad: 'config', value: undefined }),
-        onSome: (found): CliPreparation<Forwarding | undefined> => ({ boot: 'none', value: { connection: found, reconnect: live.connection } }),
+      const answer = Option.isSome(found) ? yield* mcpAnswer(found.value) : ('silent' as const)
+      const forwarding = (connection: ServeConnection | undefined): CliPreparation<Forwarding | undefined> => ({
+        boot: 'none',
+        value: { connection, reconnect: live.connection },
       })
+      if (Option.isSome(found) && answer === 'serves') return forwarding(found.value)
+      if (answer === 'refuses' && Option.isSome(found))
+        return yield* failure(
+          `notre serve at ${found.value.url} answers no MCP here, and a second kernel beside it would drive its threads twice`,
+          'Run notre serve --restart, or notre config set mcp.http.enabled true if it is off.',
+          'server_unreachable',
+        )
+      if (yield* live.held) return forwarding(undefined)
+      const ownKernel: CliPreparation<Forwarding | undefined> = { pluginLoad: 'config', value: undefined }
+
+      return ownKernel
     }),
   run: ({ flags, prepared }) =>
     Effect.gen(function* () {
