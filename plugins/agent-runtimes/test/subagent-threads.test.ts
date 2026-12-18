@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { SubagentThreads } from '../src/subagent-threads.ts'
+import { SubagentLaunches, SubagentThreads } from '../src/subagent-threads.ts'
 
 /** Owner 2026-12-14: a CLI's own subagent opens as any other thread, so each one is mirrored into a thread of its own. */
 describe("a CLI subagent's own thread", () => {
@@ -39,6 +39,26 @@ describe("a CLI subagent's own thread", () => {
       assert.strictEqual(SubagentThreads.routeOf({ ...turn, launch: undefined, started: 'claude-code/sonnet' })?.model, 'claude-code/sonnet')
       // Unknown is not absent: with no model named anywhere, nothing is recorded.
       assert.isNull(SubagentThreads.routeOf({ ...turn, turnModel: null, launch: undefined, started: null }))
+    }),
+  )
+
+  it.effect('a turn keeps only the calls that launch or resume a subagent, so a long thread of edits is not held whole', () =>
+    Effect.sync(() => {
+      const launches = new SubagentLaunches()
+      for (let index = 0; index < 300; index++) {
+        launches.noteCall(`write-${index}`, 'Write', { file_path: `f${index}`, content: 'x'.repeat(1000) })
+        launches.noteResult(`write-${index}`, { output: 'agentId: not-a-launch' })
+      }
+      launches.noteCall('launch', 'Agent', { description: 'Map', prompt: 'Read it' })
+      launches.noteResult('launch', { output: 'Started. agentId: agent-7' })
+      launches.noteCall('resume', 'SendMessage', { to: 'agent-7', message: 'go on' })
+      launches.noteCall('stray', 'SendMessage', { to: 'not-a-launch', message: 'hi' })
+
+      assert.strictEqual(launches.size, 3)
+      assert.strictEqual(launches.launchOf('resume'), 'launch')
+      assert.strictEqual(launches.launchOf('stray'), 'stray')
+      assert.deepStrictEqual(launches.inputOf('launch'), { description: 'Map', prompt: 'Read it' })
+      assert.isUndefined(launches.inputOf('write-0'))
     }),
   )
 })
