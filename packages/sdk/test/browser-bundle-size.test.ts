@@ -60,7 +60,11 @@ import { rolldown } from 'rolldown'
 // 80 700 → 81 150 (2026-12-17): the sync-reads line measures 81 021 B gz on emi (Linux) against main@origin acf5c571
 // under 80 700, with no new module in the chunk: runs.watch's threadId, threads.watch's limit and the operation stats'
 // bytes-out fields with their descriptions (80 900), then the transport client's remembered answers (+121).
-const budgetGzipBytes = 81_150
+// 81 150 → 81 650 (2026-12-18): main@origin a788da62 measures 81 116 B gz on this Mac (the lander reads 81 248). The web
+// sync engine's first slices add the transport client's own code, no new module in the chunk: sharing reads by a key with
+// sorted object keys and letting a write name the reads it invalidates (+173), then reusing an answer within a read's
+// `maxAge` (+105), 81 394 here. That code runs on every read the page makes, so no lazy split applies.
+const budgetGzipBytes = 81_650
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
