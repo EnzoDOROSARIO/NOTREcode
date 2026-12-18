@@ -327,6 +327,8 @@ triage-verdict <gates dir> <gate> <strict 0|1>
                        print the notes of a gate triage passes; exit 1 when it does not pass
 derived-owned <gates dir>
                        exit 0 when the only red steps are the generated output derived_fix repairs, else 1
+red-line <gate> <gates dir>
+                       the one line a refusal names that red step by
 budget-slow <results.json> <max seconds> <gates dir> <test file>...
                        print the files recorded at most that long; write the others to `slow.files`
 budget-full <results.json> <gates dir> <guards file> <budget> <max files> <overhead> <unknown cost> <changed> <file>...

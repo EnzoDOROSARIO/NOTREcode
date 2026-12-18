@@ -5,6 +5,7 @@ import { LanderBudget } from './lander-budget.ts'
 import { LanderDerived } from './lander-derived.ts'
 import { LanderFlakes } from './lander-flakes.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
+import { LanderRedLine } from './lander-red-line.ts'
 import { LanderRefusal } from './lander-refusal.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { LanderTriage } from './lander-triage.ts'
@@ -278,6 +279,29 @@ const floorSplit = Effect.fn('lander floor split')(function* (input: {
   yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: 'extra.files' }), lines: split.extra })
 })
 
+const redLine = Effect.fn('lander red line')(function* (input: { readonly gate: string; readonly gates: string }) {
+  const file = (suffix: string) => gateFile({ gates: input.gates, name: `${input.gate}${suffix}` })
+  const text = (suffix: string) =>
+    file(suffix).pipe(
+      Effect.flatMap(readLog),
+      Effect.map(content => content.replace(/\n+$/u, '')),
+    )
+  const lines = (suffix: string) => file(suffix).pipe(Effect.flatMap(readLines))
+
+  return LanderRedLine.of({
+    gate: input.gate,
+    log: yield* readLog(yield* file('.log')),
+    rc: (yield* text('.rc')).trim(),
+    failing: yield* lines('.failing'),
+    mainReds: yield* readLines(yield* gateFile({ gates: input.gates, name: 'reds.main' })),
+    newIds: yield* lines('.new'),
+    flaky: yield* lines('.flaky'),
+    rerunWhere: LanderTriage.rerunWhere(yield* text('.rerunwhere')),
+    shadow: yield* text('.shadow'),
+    m3: yield* text('.m3'),
+  })
+})
+
 const printLines = (lines: ReadonlyArray<string>) => (lines.length === 0 ? Effect.void : Console.log(lines.join('\n')))
 
 const program = Effect.gen(function* () {
@@ -337,6 +361,7 @@ const program = Effect.gen(function* () {
 
     return yield* new LanderRefused({ gate: 'derived', hint: 'A red step derived_fix does not own refuses the line: fix it.' })
   }
+  if (command === 'red-line') return yield* Console.log(yield* redLine({ gate: first, gates: second }))
   if (command === 'budget-slow') return yield* printLines(yield* budgetSlow({ results: first, maxSeconds: Number(second), gates: third, files: rest }))
   if (command === 'budget-full') {
     const [budget = '', maxFiles = '', overhead = '', unknownCost = '', changed = '', ...files] = rest
@@ -367,7 +392,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, derived-owned, budget-slow, budget-full, budget-note, floor-split, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

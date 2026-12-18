@@ -508,7 +508,6 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
 }
 
 RERUN_ALONE=${LAND_RERUN_ALONE:-}
-rerun_where() { sed -n 's/^RERAN //p' "$G/$1.rerunwhere" 2>/dev/null | tail -1; }
 # A known flake costs no rerun (2026-12-13, owner cut 9): the flake log already recorded this exact test id failing in a
 # gate and passing alone, so a line that did not touch that test file meets the same test again without paying the 30-120 s
 # rerun inside its gate (82 rerun events in three days; 14 refusals carried flaky>0). It is still written to flakes.txt
@@ -834,25 +833,9 @@ static_shadow() { # static_shadow <step>...
   done
   return 0
 }
-red_line() { # red_line <step> → the one line a refusal names that red step by
-  local n=$1 line
-  case $n in tests|system)  # a test gate's verdict names a failing test id, never a log line
-    line=$(failing_ids "$G/$n.log" | head -1 | cut -c1-200)
-    [ -s "$G/$n.new" ] && line="reds new=$(wc -l <"$G/$n.new" | tr -d ' ') already-red-on-main=$(grep -cxF -f "$G/reds.main" "$G/$n.failing") flaky=$(wc -l <"$G/$n.flaky" | tr -d ' '); first new: $(head -1 "$G/$n.new" | cut -c1-160); reran alone on $(rerun_where "$n")"
-    # F1's shadow verdict sits beside the gate's own count: the number answers "how many", this line names what the
-    # decision made of each one. It never changes the refusal.
-    [ -s "$G/$n.shadow" ] && line="$line; flake-shadow $(cat "$G/$n.shadow")"
-    [ -z "$line" ] && line="vitest exited $(cat "$G/$n.rc") without naming a failing test (gate-logs/$n.log)"
-    echo "$line"; return ;;
-  esac
-  line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -m1 -E '^ FAIL ' | cut -c1-200)
-  [ -z "$line" ] && line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -E 'error|Error|FAIL|✗|over cap' | grep -vE 'oxlint: 0 errors|within caps|Tests +[0-9]+' | head -1 | cut -c1-200)
-  [ -z "$line" ] && line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -v '^\s*$' | tail -1 | cut -c1-200)
-  # M3's shadow: what the comparison would decide for this red step, beside the gate's own verdict. Logged by
-  # static_shadow; it never changes this line's red (shadow rollout, M3 brief).
-  [ -s "$G/$n.m3" ] && line="$line; $(cut -c1-140 "$G/$n.m3")"
-  echo "$line"
-}
+# red_line <step> → the one line a refusal names that red step by: a test gate's failing id or triage counts (with F1's
+# flake shadow), another step's first FAIL or error line (with M3's static shadow). The shadows never change the red.
+red_line() { lander red-line "$1" "$G"; }
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set otherwise
   rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s); load_cap
   # The gate ends itself before the queue's budget can (owner target, 2026-12-13: a batch lands in ≤5 min, ≤10 on a busy
