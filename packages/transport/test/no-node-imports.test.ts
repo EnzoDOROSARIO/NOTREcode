@@ -26,6 +26,9 @@ const adapters = [
   "packages/host/src/process-name.ts: from 'node:fs",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",
+  // The warm-session system test writes a heap snapshot of its own process to prove a running turn keeps no spool: no
+  // Effect platform service takes one.
+  "plugins/agent-runtimes/test/claude-live.system.test.ts: from 'node:v8",
   // The fake `claude` a test spawns replays a recorded capture of the real CLI: a plain child script with no Effect
   // runtime in its process, which reads its capture file and nothing else.
   "plugins/agent-runtimes/test/fixtures/claude-live/fake-claude.mjs: from 'node:fs",
