@@ -80,6 +80,31 @@ export class LaneGate {
     return `cd '${gates}' 2>/dev/null && now=$(date +%s) && for f in *.cmd; do [ -f "$f" ] || continue; n=\${f%.cmd}; [ -f "$n.rc" ] && continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); printf '%s %ss, ' "$n" "$((now - t))"; done`
   }
 
+  /**
+   * The lander script naming the tests a gate killed at its budget had already seen fail: per `system` and `tests` step
+   * that ended red (an `.rc` other than 0, not one the deadline killed), `<step>\t<count>\t<first failing id>\t<checked>`
+   * from its log's FAIL lines (the parse `failing_ids` in land-git.sh makes), less the ids the lander's known reds hold
+   * red on main. Without a known-reds file the ids stay unchecked; a step left with no id prints nothing.
+   */
+  static redSteps(input: { readonly gates: string; readonly knownReds: string }) {
+    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; kr='${input.knownReds}'; for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; ids=$(sed 's/\x1b\[[0-9;]*m//g' "$n.log" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u); c=no; if [ -n "$kr" ] && [ -f "$kr" ]; then ids=$(printf '%s\n' "$ids" | awk 'NR == FNR { if (sub(/^red /, "")) k[$0] = 1; next } $0 != "" && !($0 in k)' "$kr" -); c=yes; fi; [ -n "$ids" ] || continue; printf '%s\t%s\t%s\t%s\n' "$n" "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" "$(printf '%s\n' "$ids" | head -1 | cut -c1-200)" "$c"; done`
+  }
+
+  /** A lone line's refusal for the red tests its gate had named when the budget ran out; none when it named none. */
+  static redAtBudget(input: { readonly budget: number; readonly host: string; readonly reds: string }) {
+    const steps = Array.flatMap(input.reds.split('\n'), line => {
+      const [step = '', count = '', first = '', checked = ''] = line.split('\t')
+      if (step === '' || first === '') return []
+      const more = Number(count) > 1 ? `+${String(Number(count) - 1)} more, ` : ''
+      const against = checked === 'yes' ? 'not red on main' : 'not checked against main'
+
+      return [`${step} ${first} (${more}gate-logs/${step}.log on ${input.host}; ${against})`]
+    })
+    if (Array.isReadonlyArrayEmpty(steps)) return Option.none<string>()
+
+    return Option.some(`red before its ${String(input.budget)} s budget ran out: ${steps.join('; ')}`)
+  }
+
   /** The budget kill's reason: the step it timed out at, or that every step had ended. */
   static over(budget: number, running: string) {
     const steps = running.replace(/,\s*$/u, '')
@@ -161,7 +186,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         while (true) {
           yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
           const ended = yield* Ref.get(done)
-          if (Option.isSome(ended)) return { code: ended.value, over: '' }
+          if (Option.isSome(ended)) return { code: ended.value, over: '', reds: '' }
           const now = yield* seconds
           if (now - polled < limits.pollSeconds) continue
           polled = now
@@ -173,9 +198,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           }
           if (now < deadlineAt && Option.isNone(yield* Ref.get(done))) continue
           const over = LaneGate.over(budget, yield* input.read(LaneGate.runningSteps(gates)))
+          const reds = yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS') }))
           yield* input.run('p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true')
           yield* handle.kill().pipe(Effect.ignore)
-          return { code: 143, over }
+          return { code: 143, over, reds }
         }
       }),
     )
@@ -222,6 +248,12 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           yield* forget
           yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
           yield* fs.writeFileString(path.join(input.directory, 'down', host.name), `${String(yield* seconds)} ssh ${String(ran.code)}\n`).pipe(Effect.ignore)
+        }
+        // A lone line whose own test went red is refused for it; a batch's red cannot be pinned on one line, so it splits.
+        const red = lines.length === 1 ? LaneGate.redAtBudget({ budget: limits.budget, host: host.name, reds: ran.reds }) : Option.none<string>()
+        if (Option.isSome(red)) {
+          yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', red.value))
+          break
         }
         yield* each(lines, line => input.verdicts.hostFailed(line.seq, line.branch, why, lines.length))
         break

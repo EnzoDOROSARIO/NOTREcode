@@ -40,7 +40,7 @@ const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(queue, 'probe', 'host-a'), '0|ok\n')
   yield* fs.writeFileString(
     path.join(queue, 'probe', 'host-a.env'),
-    `LANDER_CLONE=${lander}\nLANDER_GATES=${gates}\nLANDER_GATES_FILE=${path.join(root, 'gates.jsonl')}\n`,
+    `LANDER_CLONE=${lander}\nLANDER_GATES=${gates}\nLANDER_GATES_FILE=${path.join(root, 'gates.jsonl')}\nLANDER_KNOWN_REDS=${path.join(root, 'known-reds.txt')}\n`,
   )
   yield* git(root, ['init', '-q', '--bare', origin])
   yield* git(root, ['init', '-q', '-b', 'main', lander])
@@ -63,6 +63,7 @@ const fixture = Effect.gen(function* () {
       '  refused) echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$1 NOT_PUSHED agent-imp-$1 gate=tests first=reds" ;;',
       '  silent) exit 255 ;;',
       `  slow) : >'${gates}/typecheck.cmd'; : >'${gates}/typecheck.rc'; : >'${gates}/tests.cmd'; exec sleep 30 ;;`,
+      `  red-slow) : >'${gates}/system.cmd'; echo 1 >'${gates}/system.rc'; printf ' FAIL  |system| p/a.system.test.ts > a > b\\n FAIL  p/c.system.test.ts > c 12ms\\n' >'${gates}/system.log'; : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; exec sleep 30 ;;`,
       'esac',
       '',
     ].join('\n'),
@@ -228,6 +229,62 @@ describe('fleet lane', () => {
         assert.match(refused, /^refused gate over its budget alone: split the line/u)
         assert.isTrue(sent.some(remote => remote.endsWith("/landq.deadline'")))
         assert.isTrue(sent.some(remote => remote.includes('/tmp/land-git.lock/pid')))
+      }),
+    ),
+  )
+
+  it.live('past its budget a lone line whose system or tests step already went red is refused naming the red test, not a host failure', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 6, branch: 'l-f' }])
+        assert.deepStrictEqual(yield* events(6), [
+          'refused red before its 1 s budget ran out: system p/a.system.test.ts > a > b (+1 more, gate-logs/system.log on host-a; not checked against main)',
+        ])
+      }),
+    ),
+  )
+
+  it.live("past its budget a red already in main's known reds is dropped before the refusal names the line's own", () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* fs.writeFileString(path.join(root, 'known-reds.txt'), 'main abc 2026-12-18 05:00:00\nchecked *\nred p/a.system.test.ts > a > b\n')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 9, branch: 'l-i' }])
+        assert.deepStrictEqual(yield* events(9), [
+          'refused red before its 1 s budget ran out: system p/c.system.test.ts > c (gate-logs/system.log on host-a; not red on main)',
+        ])
+      }),
+    ),
+  )
+
+  it.live('past its budget a lone line whose only reds are red on main is refused for its budget, never for them', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* fs.writeFileString(path.join(root, 'known-reds.txt'), 'main abc 2026-12-18 05:00:00\nred p/a.system.test.ts > a > b\nred p/c.system.test.ts > c\n')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 10, branch: 'l-j' }])
+        const [failed = '', refused = ''] = yield* events(10)
+        assert.match(failed, /^host-failed gate over its 1 s budget, /u)
+        assert.match(refused, /^refused gate over its budget alone: split the line/u)
+      }),
+    ),
+  )
+
+  it.live('past its budget a batch with a red step still splits: the red cannot be pinned on one line', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [
+          { seq: 7, branch: 'l-g' },
+          { seq: 8, branch: 'l-h' },
+        ])
+        const [failed = ''] = yield* events(7)
+        assert.match(failed, /^host-failed gate over its 1 s budget, /u)
       }),
     ),
   )
