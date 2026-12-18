@@ -61,6 +61,12 @@ export const agentQueueAdd = defineOperation({
     text: Schema.String.annotate({ description: 'The message text to queue.' }),
     /** Pictures and files sent with the text, as the composer attaches them (`AttachmentRef` parts). */
     attachments: Schema.optionalKey(Schema.Array(MessagePart)),
+    annotations: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "Ids of the caller's own draft annotations this message carries as quotes, as the composer lists them. A draft not listed is never attached; an id that is not one of the caller's drafts is ignored.",
+      }),
+    ),
     clientId: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:

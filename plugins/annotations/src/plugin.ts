@@ -26,7 +26,7 @@ import { annotationsCard, annotationsPanel, composerChip, pageCommands, selectio
 /**
  * Annotations, ported from DSH's chat annotations (`@dshfiles/chat`, MIT): draft quotes with comments on a thread, in
  * this plugin's SQLite table, that ride with the person's next message as quote parts. The send path is a contribution
- * to `messages.send`: `prepare` adds the caller's drafts to the message, `finalize` settles them once it is written, so a
+ * to `messages.send`: `prepare` adds the caller's drafts the message lists (`annotations`) to it, `finalize` settles them once it is written, so a
  * send that fails keeps them. The timeline layer, the composer chip and the list are its islands (`./ui/*`).
  */
 export const annotationsPlugin = () =>
@@ -51,7 +51,7 @@ export const annotationsPlugin = () =>
           contribute(messagesSend).prepare({
             name: 'annotations-attach',
             map: input =>
-              drafts.quotesFor(input.thread, Quotes.of(input.parts)).pipe(
+              drafts.quotesFor(input.thread, input.annotations ?? [], Quotes.of(input.parts)).pipe(
                 Effect.map(quotes => (quotes.length === 0 ? input : { ...input, parts: [...input.parts, ...quotes] })),
                 // Never a send that silently drops the person's annotations: it fails, and the drafts wait for a retry.
                 Effect.mapError(error => new MessageAttachmentFailed({ message: `the annotations could not be attached: ${error.message}`, hint: error.hint })),
@@ -76,7 +76,7 @@ export const annotationsPlugin = () =>
           contribute(agentQueueAdd).prepare({
             name: 'annotations-queue',
             map: input =>
-              drafts.quotesFor(input.threadId, Quotes.of(input.attachments ?? [])).pipe(
+              drafts.quotesFor(input.threadId, input.annotations ?? [], Quotes.of(input.attachments ?? [])).pipe(
                 Effect.map(quotes => (quotes.length === 0 ? input : { ...input, attachments: [...(input.attachments ?? []), ...quotes] })),
                 Effect.mapError(error => new QueueFailure({ message: `the annotations could not be queued: ${error.message}`, hint: error.hint })),
               ),

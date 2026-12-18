@@ -53,10 +53,10 @@ describe('the composer chip', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       s.subscription('drafts', drafts([]))
-      s.emitted(IslandEvents.SendableChanged({ count: 0 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: [] }))
       s.expect(chip).toBeAbsent()
       s.subscription('drafts', drafts([annotation(1), annotation(2)]))
-      s.emitted(IslandEvents.SendableChanged({ count: 2 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1', 'a2'] }))
       s.expect(chip).toHaveText('2 annotations')
       s.expect(popover).toBeAbsent()
     }),
@@ -68,7 +68,7 @@ describe('the composer chip', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       s.subscription('drafts', drafts([]))
-      s.emitted(IslandEvents.SendableChanged({ count: 0 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: [] }))
       const quotes = [
         { text: 'The watcher misses a read.', comment: 'Why twice?', messageId: 'm1' },
         { text: 'const retries = 2', comment: '', messageId: 'm2', path: 'src/retries.ts', startLine: 4, endLine: 4 },
@@ -87,7 +87,7 @@ describe('the composer chip', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       s.subscription('drafts', drafts([annotation(1), annotation(2, { comment: '' })]))
-      s.emitted(IslandEvents.SendableChanged({ count: 2 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1', 'a2'] }))
       s.click(chip)
       s.expectMount(Dismiss({}))
       s.expect(popover).toExist()
@@ -112,7 +112,7 @@ describe('the composer chip', () => {
       s.expectHas(CallDrafts.make({ threadId: 't1', action: 'remove', id: 'a2', comment: '' }))
       s.resolve(CallDrafts, DraftsMessage.Answered())
       s.subscription('drafts', drafts([annotation(1)]))
-      s.emitted(IslandEvents.SendableChanged({ count: 1 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1'] }))
       s.expect(rows).toHaveCount(1)
       s.expect(chip).toHaveText('1 annotation')
 

@@ -661,6 +661,12 @@ export const messagesSend = defineOperation({
           'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
       }),
     ),
+    annotations: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "Ids of the caller's own draft annotations this message carries as quotes, as the composer lists them. A draft not listed is never attached; an id that is not one of the caller's drafts is ignored.",
+      }),
+    ),
     idempotencyKey: idempotencyKeyField,
   }),
   output: Message,

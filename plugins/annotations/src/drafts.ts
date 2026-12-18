@@ -190,14 +190,18 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     )
 
   /**
-   * The parts a message the caller sends to `thread` gains: one quote per draft it does not carry already (a queued
-   * message took its drafts with it), in order. The drafts stay until the message is written (`sent`), so a send that
-   * fails keeps them.
+   * The parts a message the caller sends to `thread` gains: one quote per draft it lists and does not carry already (a
+   * queued message took its drafts with it), in order. Only a listed draft rides: a send from anywhere but the person's
+   * composer (an agent's `notre ops run messages.send` under the owner's identity) lists none and takes none. The drafts
+   * stay until the message is written (`sent`), so a send that fails keeps them.
    */
-  const quotesFor = Effect.fn('annotations attach')(function* (thread: string, carried: ReadonlyArray<Quote> = []) {
+  const quotesFor = Effect.fn('annotations attach')(function* (thread: string, listed: ReadonlyArray<string>, carried: ReadonlyArray<Quote> = []) {
+    if (listed.length === 0) return []
     const owner = yield* ownerOf(thread)
+    const wanted = new Set(listed)
     const left = [...carried]
     const annotations = (yield* store.list(owner)).filter(annotation => {
+      if (!wanted.has(annotation.id)) return false
       const at = left.findIndex(quote => carries(quote, annotation))
       if (at < 0) return true
       left.splice(at, 1)
@@ -292,6 +296,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     const message = yield* kernel
       .invoke(messagesSend, {
         thread: target.id,
+        annotations: drafts.map(draft => draft.id),
         parts: request.text === undefined || request.text.trim() === '' ? [] : [{ _tag: 'Text', text: request.text.trim() }],
       })
       .pipe(

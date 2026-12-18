@@ -1510,7 +1510,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     Option.getOrUndefined(
       Option.flatMap(decodeIslandEvent(event), (decoded): Option.Option<M> => {
         if (decoded._tag === 'SendableChanged')
-          return Option.some(toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: decoded.count })))
+          return Option.some(toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, ids: decoded.ids })))
         if (decoded._tag === 'ThreadSettingDrafted')
           return Option.some(toThreadView(ThreadViewMessage.DraftedSetting({ key: decoded.key, value: decoded.value })))
         return Option.none()
