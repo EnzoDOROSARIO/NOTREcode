@@ -284,6 +284,11 @@ const exposures = exposeTools({
         ],
       },
     },
+    {
+      _tag: 'Internal',
+      operation: questionsWatch.id,
+      reason: 'subscription: an open question form follows it to read its thread again; questions.pending is the exposed read',
+    },
   ],
 })
 
