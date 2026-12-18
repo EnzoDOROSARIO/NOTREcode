@@ -112,3 +112,5 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Turn the last seven days of session learnings into actionable changes: AGENTS.md, skills, scripts or plugins ^f1rqamse state:open seen:#1797529578000
 - [ ] List every owner question of the last seven days with its answer, deduplicated ^fvw57mhj state:open seen:#1797529578000
 - [ ] Merge the six open GitHub pull requests into the landings ^gaba3zsd state:open seen:#1797529578000
+- [ ] Keep a running notre process (mcp serve, keeper, supervisor) able to import its lazy chunks after installation update rebuilds dist several times, instead of failing with Cannot find module. ^kma5nhqt state:open seen:#1 reason:"owner message c88ef8f5 and 2a73e745"
+- [ ] Fix the four reds on main: exposed-flag-descriptions 580>579, exposure-audiences, exposure-channels, replay no-projector. ^b1mdjjxf state:open seen:#2 reason:"owner message c88ef8f5 and 2a73e745"
