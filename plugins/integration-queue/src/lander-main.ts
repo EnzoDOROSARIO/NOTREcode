@@ -7,6 +7,7 @@ import { LanderFlakes } from './lander-flakes.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderRedLine } from './lander-red-line.ts'
 import { LanderRefusal } from './lander-refusal.ts'
+import { LanderStaticShadow } from './lander-static-shadow.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { LanderTriage } from './lander-triage.ts'
 
@@ -214,6 +215,21 @@ const hostVerdict = Effect.fn('lander host verdict')(function* (input: { readonl
   return yield* new LanderRefused({ gate: input.step, hint: 'The retried step is still red: the gate names it.' })
 })
 
+const staticShadowRecord = Effect.fn('lander static shadow record')(function* (input: {
+  readonly step: string
+  readonly rc: number
+  readonly gates: string
+  readonly time: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const file = (name: string) => gateFile({ gates: input.gates, name })
+  const record = LanderStaticShadow.record({ step: input.step, rc: input.rc, output: yield* readLog(yield* file(`${input.step}.m3.log`)), time: input.time })
+  yield* fs.writeFileString(yield* file(`${input.step}.m3.rc`), `${input.rc}\n`)
+  if (record.line !== '') yield* fs.writeFileString(yield* file(`${input.step}.m3`), `${record.line}\n`)
+  yield* fs.writeFileString(yield* file('static-shadow.log'), record.shadowLog, { flag: 'a' })
+  if (record.note !== '') yield* fs.writeFileString(yield* file('select.note'), record.note, { flag: 'a' })
+})
+
 const readStepLog = Effect.fn('lander step log read')(function* (input: { readonly gates: string; readonly step: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -407,6 +423,11 @@ const program = Effect.gen(function* () {
   if (command === 'host-retry-steps')
     return yield* printLines(LanderTriage.hostRetrySteps(yield* Effect.forEach(hostSteps, step => stepState({ gates: first, step }))))
   if (command === 'host-verdict') return yield* hostVerdict({ step: first, why: second, gates: third })
+  if (command === 'static-shadow-steps')
+    return yield* printLines(
+      LanderStaticShadow.steps(yield* Effect.forEach(['typecheck', 'lint', 'fmt', 'regen', 'map', 'features'], step => stepState({ gates: first, step }))),
+    )
+  if (command === 'static-shadow-record') return yield* staticShadowRecord({ step: first, rc: Number(second), gates: third, time: rest.join(' ') })
   if (command === 'red-line') return yield* Console.log(yield* redLine({ gate: first, gates: second }))
   if (command === 'budget-slow') return yield* printLines(yield* budgetSlow({ results: first, maxSeconds: Number(second), gates: third, files: rest }))
   if (command === 'budget-full') {
@@ -438,7 +459,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

@@ -797,7 +797,7 @@ host_retry() { # host_retry <step> → 0 when the retried step passes; writes <s
 # refusals can be measured for flips. The base is origin/main's sha, whose diagnostics main-check wrote; the candidate is
 # the step's own log (raw, or the result cache's wrapper, which the module unwraps).
 static_shadow() { # static_shadow <step>...
-  local n h base line rc
+  local n h base
   base=$(git -C "$R" rev-parse "${BASE:-origin/main}" 2>/dev/null) || base=""
   [ -n "$base" ] || base=$(git -C "$R" rev-parse origin/main 2>/dev/null) || base=""
   h=$(helper static-diff-main.ts tooling/land-queue)
@@ -813,12 +813,7 @@ static_shadow() { # static_shadow <step>...
   for n in "$@"; do
     [ -f "$G/$n.log" ] || continue
     ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --base "$base" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
-    rc=$?
-    echo "$rc" >"$G/$n.m3.rc"
-    line=$(head -1 "$G/$n.m3.log" | cut -c1-140)
-    [ -n "$line" ] && printf '%s\n' "$line" >"$G/$n.m3"
-    { echo "== $n"; cat "$G/$n.m3.log"; } >>"$G/static-shadow.log"
-    [ -n "$line" ] && printf '%s m3 %s rc=%s\n' "$(date '+%F %T')" "$line" "$rc" >>"$G/select.note"
+    lander static-shadow-record "$n" "$?" "$G" "$(date '+%F %T')"
   done
   return 0
 }
@@ -1085,11 +1080,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   derived_owned && derived_fix
   # M3's shadow (refusal-drop): every static step this gate ran red gets the comparison's answer logged beside the
   # gate's own, after the derived repair so it reads the logs the verdict reads. It changes no verdict (shadow rollout).
-  local m3_steps=""
-  for n in typecheck lint fmt regen map features; do
-    [ -f "$G/$n.killed" ] && continue
-    [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ] && m3_steps="$m3_steps $n"
-  done
+  local m3_steps
+  m3_steps=$(lander static-shadow-steps "$G")
   [ -n "$m3_steps" ] && static_shadow $m3_steps
   verdict_notes
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')

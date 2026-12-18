@@ -333,6 +333,10 @@ host-retry-steps <gates dir>
                        the red steps the host killed and no deadline stopped: each one is retried once
 host-verdict <step> <why> <gates dir>
                        after that retry: exit 0 when the step passed, else 1; a second host kill writes `<step>.host`
+static-shadow-steps <gates dir>
+                       the red static steps the host did not kill: M3's comparison is asked about each one
+static-shadow-record <step> <rc> <gates dir> <time>
+                       log `<step>.m3.log`'s answer: `<step>.m3.rc`, its first line in `<step>.m3` and select.note, the whole in static-shadow.log
 derived-owned <gates dir>
                        exit 0 when the only red steps are the generated output derived_fix repairs, else 1
 red-line <gate> <gates dir>
