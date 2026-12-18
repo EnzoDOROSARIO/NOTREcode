@@ -434,4 +434,14 @@ describe('the branch map edge chips', () => {
       assert.isTrue(Math.abs((matrix[4] ?? 0) - inset.x) > 1e-3, 'Fit must not use a gutter-inset viewport')
     })
   })
+
+  it('reopens a view saved against an older map on the map, not on empty space beside it', () => {
+    const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
+    withCanvas(inputFor(snapshot, 'landscape', { k: 1, x: -40_000, y: -40_000 }), ({ host }) => {
+      const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
+      const matrix = (match?.[1] ?? '').split(' ').map(Number)
+      const [x, y] = toScreen('landscape', { k: matrix[0] ?? 0, x: matrix[4] ?? 0, y: matrix[5] ?? 0 }, tipOf(snapshot, 'live'))
+      assert.isTrue(x > 0 && x < width && y > 0 && y < height, `the live tip is at ${x},${y} in a ${width}×${height} map`)
+    })
+  })
 })

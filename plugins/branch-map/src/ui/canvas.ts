@@ -272,13 +272,23 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   const reach = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom, share: 1 })
   const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins(), reach()))
 
-  /** The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. */
+  /**
+   * The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. A view
+   * more than a screen past where a drag can reach was saved against a bigger map than today's and would open on empty
+   * space, so it is pulled back onto the map; a nearer one reopens exactly as left.
+   */
   const place = () => {
     if (layout === null || viewport.clientWidth === 0) return
     const root = input.snapshot?.root ?? ''
-    camera =
-      restoredView({ saved: decodeView(input.saved), root, orientation: input.orientation, now: now(), branches: viewBranches() }) ??
-      openingView({ layout, orientation: input.orientation, viewport: size(), branches: viewBranches() }).camera
+    const restored = restoredView({ saved: decodeView(input.saved), root, orientation: input.orientation, now: now(), branches: viewBranches() })
+    if (restored === undefined) {
+      camera = openingView({ layout, orientation: input.orientation, viewport: size(), branches: viewBranches() }).camera
+      placed = true
+      return
+    }
+    const pulled = held(restored)
+    const stale = Math.abs(pulled.x - restored.x) > size().width || Math.abs(pulled.y - restored.y) > size().height
+    camera = stale ? pulled : restored
     placed = true
   }
 
