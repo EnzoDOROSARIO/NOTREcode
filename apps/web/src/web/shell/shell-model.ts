@@ -95,6 +95,8 @@ export const ShellModel = Schema.Struct({
   reconnected: Schema.Boolean,
   /** A newer build is served whose shell this page cannot swap in place (`build-skew.ts`): the bar offers the reload. */
   updateReady: Schema.Boolean,
+  /** `web.reloadOnUpdate`: the page reloads by itself onto a newer build instead of offering the reload (off by default). */
+  reloadOnUpdate: Schema.Boolean,
   /** The connection dropped and came back since this page booted: a build offered after that came from a restarted server. */
   restarted: Schema.Boolean,
   /**
@@ -268,6 +270,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   RetriedConnection: {},
   /** A newer build needs a reload (`build-skew.ts`): the connection bar offers it, and its button reloads. */
   ReceivedUpdate: {},
+  /** `web.reloadOnUpdate`, followed live. */
+  ReceivedReloadOnUpdate: { on: Schema.Boolean },
   /** The "Back online" moment ended: the card goes away. */
   SettledReconnect: {},
   /** The drop outlasted its grace: the card shows it. */

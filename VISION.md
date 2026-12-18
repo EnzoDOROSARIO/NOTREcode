@@ -529,6 +529,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 170. ✓ The new tab and the rail + list only views you work in; a view of one thread that is not a place to work (annotations, checkpoints, portals, archive holds…) lives beside its thread, in the thread's header and in the palette, and a saved layout keeps it. missing: none.
 
+171. ◐ An agent reloads the page onto a newer build with `page.connection.retry`, as the card's Reload does, and `web.reloadOnUpdate` (off by default) reloads every open page by itself once a newer build is served. missing: a reload deferred to a quiet moment (no open dialog, no draft being typed).
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

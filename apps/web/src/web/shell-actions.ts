@@ -3155,11 +3155,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: ['connection'],
     paletteless: 'the connection card has its own Retry now, and shows only while the page is not connected',
     webmcpLocal: true,
-    title: 'Reconnect now',
+    title: 'Reconnect or reload',
     description:
-      'While the page is reconnecting, dials the server at once instead of waiting out the delay, as the reconnect bar’s Retry now does; once the connection gave up, reloads the page, as its Reload does. Nothing is sent.',
+      'While the page is reconnecting, dials the server at once instead of waiting out the delay, as the reconnect bar’s Retry now does; once the connection gave up, or once a newer build waits, reloads the page, as the card’s Reload does. Nothing is sent.',
     input: noInput,
-    run: call => (call.model.status === 'connected' ? 'The page is connected: there is nothing to retry.' : [call.m.RetriedConnection()]),
+    run: call =>
+      call.model.status === 'connected' && !call.model.updateReady
+        ? 'The page is connected and runs the served build: there is nothing to retry or reload.'
+        : [call.m.RetriedConnection()],
   }),
   action({
     name: 'connection.later',

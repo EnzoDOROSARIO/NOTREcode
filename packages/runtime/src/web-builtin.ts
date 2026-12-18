@@ -65,6 +65,13 @@ const WebConfig = Schema.Struct({
       default: 'tab',
     }),
   ),
+  reloadOnUpdate: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Reload the page by itself once the server serves a newer build, instead of offering Reload. A reload keeps drafts and the layout, and drops what only the page held (an open menu, a scroll position). Every open page follows a change.',
+      default: false,
+    }),
+  ),
   maxTabs: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 })).annotate({
       description:

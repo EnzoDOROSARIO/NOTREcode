@@ -829,7 +829,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       SettledReconnect: (): ShellStep => step({ ...model, reconnected: false }),
       OfflineLasted: (): ShellStep => step({ ...model, offlineShown: model.status !== 'connected' }),
       DismissedUpdate: (): ShellStep => step({ ...model, updateReady: false }),
-      ReceivedUpdate: (): ShellStep => step({ ...model, updateReady: true }),
+      ReceivedUpdate: (): ShellStep => step({ ...model, updateReady: true }, model.reloadOnUpdate ? [ReloadPage.make()] : []),
+      ReceivedReloadOnUpdate: (message): ShellStep =>
+        step({ ...model, reloadOnUpdate: message.on }, message.on && model.updateReady ? [ReloadPage.make()] : []),
       UndidRailHide: (): ShellStep => {
         const undo = model.railUndo
         if (undo === null) return step(model)
@@ -1443,6 +1445,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       offlineShown: false,
       reconnected: false,
       updateReady: false,
+      reloadOnUpdate: false,
       restarted: false,
       railUndo: null,
       follow: null,
