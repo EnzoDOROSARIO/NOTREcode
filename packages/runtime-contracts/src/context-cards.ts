@@ -400,12 +400,7 @@ const view = (options: {
 }
 
 /** Each declared tab's rows, drawn with the card's row template without its divider: a tab is one flat list. */
-const tabsOf = (options: {
-  readonly card: ContextCard
-  readonly answer: Schema.Json
-  readonly threadId: string
-  readonly since: number | null
-}) => {
+const tabsOf = (options: { readonly card: ContextCard; readonly answer: Schema.Json; readonly threadId: string; readonly since: number | null }) => {
   const template = options.card.rows
   if (options.card.tabs === undefined || template === undefined) return {}
   const flat = Struct.omit(template, ['divider'])
