@@ -1,3 +1,4 @@
+import { Component } from '@effect/ui'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -10,7 +11,17 @@ import { ContextCard, ContextCards } from '@notrecode/runtime-contracts/context-
 import { questionBoardOf } from '../src/question-board.ts'
 import type { QuestionBoard, QuestionRow } from '../src/question-contracts.ts'
 import { questionsCard, questionsPanel } from '../src/ui-metadata.ts'
-import { AnswerQuestion, LoadBoard, Questions, QuestionsMessage, ReadOpening, ReadThreadsSeen, UseReplyCommand, questionsUrl } from '../src/ui/questions.ts'
+import {
+  AnswerQuestion,
+  LoadBoard,
+  Questions,
+  QuestionsMessage,
+  ReadOpening,
+  ReadThreadsSeen,
+  RememberQuestionFolds,
+  UseReplyCommand,
+  questionsUrl,
+} from '../src/ui/questions.ts'
 
 /**
  * The Questions panel (`plugins/agent-loop/README.md`): one list of "Asked you" and "You asked",
@@ -503,6 +514,30 @@ describe('Questions panel', () => {
         .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a group header folds its rows and this device remembers it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expect(Locator.attr('data-questions-fold', 'needs'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toExist()
+        .click(Locator.attr('data-questions-fold', 'needs'))
+        .expectHas(RememberQuestionFolds.make({ folded: ['needs'] }))
+        .resolve(RememberQuestionFolds, Component.noop)
+        .expect(Locator.attr('data-questions-fold', 'needs'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-questions-group-head', 'needs'))
+        .toHaveText(/^Needs you/u)
+        .click(Locator.attr('data-questions-fold', 'needs'))
+        .expectHas(RememberQuestionFolds.make({ folded: [] }))
+        .resolve(RememberQuestionFolds, Component.noop)
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toExist()
     }),
   )
 

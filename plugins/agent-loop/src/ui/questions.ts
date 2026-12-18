@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -11,6 +11,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
@@ -96,6 +97,8 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   Answered: { id: Schema.String },
   /** `questions.answer` refused the row's answer: the row goes back to waiting, with why. */
   AnswerFailed: { id: Schema.String, message: Schema.String },
+  /** A group's or an "Earlier" subgroup's header pressed: it folds, or opens again. */
+  Folded: { key: Schema.String },
   /** The viewer's last read of each listed thread (`threads.seen`): the baseline that thread's card counts new from. */
   SawThreads: { seen: Schema.Array(Schema.Struct({ thread: Schema.String, at: Schema.NullOr(Schema.Number) })) },
 })
@@ -169,6 +172,13 @@ export class LoadBoard extends Command.Service<LoadBoard>()('questions-island/Lo
     }),
   )
 }
+
+/** The groups this device folded ("needs", "answered-earlier"): presentation, kept like the thread list's folds, never the URL. */
+const foldsStore = deviceStore('notrecode.questions.folds', Schema.Array(Schema.String), [])
+
+export const RememberQuestionFolds = Command.make('RememberQuestionFolds', { args: { folded: Schema.Array(Schema.String) } }, ({ folded }) =>
+  Effect.sync(() => foldsStore.write(folded)).pipe(Effect.as(Component.noop)),
+)
 
 /** The question a row stands for: a row id is `q:<question id>`, and `questions.answer` takes the bare id. */
 const questionIdOf = (rowId: string): string => (rowId.startsWith('q:') ? rowId.slice('q:'.length) : rowId)
@@ -388,6 +398,23 @@ const styles = {
     fontWeight: 'normal',
     color: 'fg-subtle',
   }),
+  /** A group header's whole line is its fold button: the header's own type and colour, no button chrome. */
+  foldButton: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'inherit',
+    flex: '1 1 auto',
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    border: 'none',
+    background: 'none',
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+  }),
+  chevronOpen: css.class({ transform: 'rotate(90deg)' }),
   subgroupRule: css.class({ flex: '1 1 auto', height: '1px', backgroundColor: 'border' }),
   subgroupList: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
   groupCount: css.class({ marginInlineStart: '4px', color: 'fg-muted', fontWeight: 'medium', fontVariantNumeric: 'tabular-nums' }),
@@ -575,6 +602,7 @@ const QuestionsModel = Schema.Struct({
   /** Answers pressed that no read shows yet, by row id: the row reads as settled until the board agrees or the answer fails. */
   pending: Schema.Record(Schema.String, Draft),
   open: Schema.Array(Schema.String),
+  folded: Schema.Array(Schema.String),
   loaded: Schema.Boolean,
   error: Schema.String,
   /** When the list was read: the clock the rows' relative times count from. */
@@ -722,6 +750,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
       drafts: {},
       pending: {},
       open: [],
+      folded: foldsStore.read(),
       loaded: false,
       error: '',
       now: 0,
@@ -803,6 +832,10 @@ export const QuestionsNoDeps = QuestionsDef.make({
       $.emit(IslandEvents.OpenPanel({ kind: 'vcs-history', params: threadId === '' ? { revision } : { threadId, revision } })),
     Answered: ($, { id }) =>
       $.evolve({ drafts: { ...$.model.drafts, [id]: { selected: [], custom: '' } } }).run(LoadBoard.make({ thread: $.model.url.thread })),
+    Folded: ($, { key }) => {
+      const folded = $.model.folded.includes(key) ? $.model.folded.filter(each => each !== key) : [...$.model.folded, key]
+      return $.evolve({ folded }).run(RememberQuestionFolds.make({ folded }))
+    },
     AnswerFailed: ($, { id, message }) => {
       const { [id]: _rolledBack, ...pending } = $.model.pending
       return $.evolve({ pending, error: message })
@@ -840,17 +873,38 @@ export const QuestionsNoDeps = QuestionsDef.make({
       h.span.class(styles.glyphCell).attr('aria-hidden', 'true').children(h.span.class(className).attr('data-questions-mark', mark)),
     ]
     // "Earlier" is a subgroup of its group: a quiet label and its count over the rows it holds, nested in the list.
-    const earlierView = (sectionId: string, rows: ReadonlyArray<QuestionRow>) =>
-      h.li
-        .key(`divider:${sectionId}-earlier`)
-        .attr('data-questions-subgroup', `${sectionId}-earlier`)
+    // A header's press folds what it holds, as the thread list's sections fold: a chevron that turns, the rows gone.
+    const foldButton = (key: string, ...children: View.Children<typeof QuestionsMessage.Type>) => {
+      const folded = model.folded.includes(key)
+      return h.button
+        .attr('type', 'button')
+        .class(styles.foldButton)
+        .attr('data-questions-fold', key)
+        .attr('aria-expanded', folded ? 'false' : 'true')
+        .attr('aria-controls', `questions-rows-${key}`)
+        .on('click', QuestionsMessage.Folded({ key }))
+        .children(...children, h.span.class(`${iconMasks.chevron} ${folded ? '' : styles.chevronOpen}`).attr('aria-hidden', 'true'))
+    }
+    const earlierView = (sectionId: string, rows: ReadonlyArray<QuestionRow>) => {
+      const key = `${sectionId}-earlier`
+      return h.li
+        .key(`divider:${key}`)
+        .attr('data-questions-subgroup', key)
         .children(
           h.h4
             .class(styles.subgroup)
-            .attr('data-questions-divider', `${sectionId}-earlier`)
-            .children(`Earlier · ${String(rows.length)}`, h.span.class(styles.subgroupRule).attr('aria-hidden', 'true')),
-          h.ul.class(styles.subgroupList).children(...rows.map(row => rowView(row, sectionId))),
+            .attr('data-questions-divider', key)
+            .children(foldButton(key, `Earlier · ${String(rows.length)}`, h.span.class(styles.subgroupRule).attr('aria-hidden', 'true'))),
+          ...(model.folded.includes(key)
+            ? []
+            : [
+                h.ul
+                  .attr('id', `questions-rows-${key}`)
+                  .class(styles.subgroupList)
+                  .children(...rows.map(row => rowView(row, sectionId))),
+              ]),
         )
+    }
     const rowView = (row: QuestionRow, section: string) => {
       const expanded = model.open.includes(row.id)
       const draft = draftOf(model, row.id)
@@ -1020,27 +1074,35 @@ export const QuestionsNoDeps = QuestionsDef.make({
                   .class(styles.group)
                   .attr('data-questions-group-head', section.id)
                   .children(
-                    ...glyphView(
-                      section.id === 'answered' ? 'check' : 'ring',
-                      section.id === 'answered' ? `${styles.groupMarkDone} ${iconMasks.check}` : styles.groupMark,
+                    foldButton(
+                      section.id,
+                      ...glyphView(
+                        section.id === 'answered' ? 'check' : 'ring',
+                        section.id === 'answered' ? `${styles.groupMarkDone} ${iconMasks.check}` : styles.groupMark,
+                      ),
+                      section.title,
+                      h.span.class(styles.groupCount).children(String(section.rows.length)),
+                      ...(delta === ''
+                        ? []
+                        : [
+                            h.span
+                              .class(styles.groupNew)
+                              .attr('data-questions-new', section.id)
+                              .children(sep(), `${delta}${sinceOf([...fresh, ...answered])}`),
+                          ]),
                     ),
-                    section.title,
-                    h.span.class(styles.groupCount).children(String(section.rows.length)),
-                    ...(delta === ''
-                      ? []
-                      : [
-                          h.span
-                            .class(styles.groupNew)
-                            .attr('data-questions-new', section.id)
-                            .children(sep(), `${delta}${sinceOf([...fresh, ...answered])}`),
-                        ]),
                   ),
-                h.ul
-                  .class(styles.list)
-                  .children(
-                    ...(fresh.length === 0 ? earlier : fresh).map(row => rowView(row, section.id)),
-                    ...(fresh.length === 0 || earlier.length === 0 ? [] : [earlierView(section.id, earlier)]),
-                  ),
+                ...(model.folded.includes(section.id)
+                  ? []
+                  : [
+                      h.ul
+                        .attr('id', `questions-rows-${section.id}`)
+                        .class(styles.list)
+                        .children(
+                          ...(fresh.length === 0 ? earlier : fresh).map(row => rowView(row, section.id)),
+                          ...(fresh.length === 0 || earlier.length === 0 ? [] : [earlierView(section.id, earlier)]),
+                        ),
+                    ]),
               )
           }),
           h.p
