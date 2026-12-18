@@ -961,7 +961,10 @@ export const fleetPlugin = (options: FleetOptions) =>
             phase: 'finalize',
             name: 'fleet-hosts',
             map: (machines: ReadonlyArray<unknown>) =>
-              Effect.map(hostList, hosts => [...machines, ...hosts.map(host => ({ did: null, name: host.id, kind: 'worker', online: host.connected }))]),
+              Effect.map(hostList, hosts => [
+                ...machines,
+                ...hosts.map(host => ({ id: `fleet:${host.id}`, name: host.id, kind: 'worker', online: host.connected })),
+              ]),
           }),
         }),
         // Plugins add the machines they find around this; the fleet answers none of its own and leaves out every machine it

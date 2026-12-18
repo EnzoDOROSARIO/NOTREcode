@@ -710,7 +710,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 }
                 const peers = yield* Effect.forEach([...byOwner], ([did, resource]) =>
                   Effect.map(store.hostRecord(resource), host => ({
-                    did,
+                    id: did,
                     name: URL.parse(host?.record.url ?? '')?.host ?? `…${did.slice(-8)}`,
                     kind: 'peer',
                     online: null,

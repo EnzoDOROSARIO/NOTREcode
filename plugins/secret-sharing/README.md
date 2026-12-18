@@ -6,7 +6,8 @@ Share a `secret:ALIAS` with another of the owner's machines for one kind of run.
 ## How it works
 
 1. A grant is secret × machine × scope. The machine is the other installation's key (`did:key:…`, `notre federation id`
-   on that machine); the scope is the run kind (`bridge`, `fleet`, `agent`, a plugin id).
+   on that machine), or `fleet:<worker>` for a fleet worker, which its join credential vouches for; the scope is the run
+   kind (`bridge`, `fleet`, `agent`, a plugin id).
 2. Anyone may propose a grant (`secrets.grants.propose`); it waits as `proposed`. Only a person who owns the
    installation approves it (`secrets.grants.approve`): an agent is refused with the command the person runs.
 3. The worker runs `notre secrets run --owner <url> --scope bridge --secrets '[{"secret":"DISCORD_TOKEN"}]' --command

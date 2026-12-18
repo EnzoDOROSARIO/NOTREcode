@@ -89,7 +89,7 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
             Effect.gen(function* () {
               const self = yield* ownDid
 
-              return Option.isNone(self) ? machines : machines.filter(machine => machine.did !== self.value)
+              return Option.isNone(self) ? machines : machines.filter(machine => machine.id !== self.value)
             }),
         }),
         contribute(secretsShareResolve).impl({ name: 'sqlite', strength: 'default', run: sharing.resolve }),
