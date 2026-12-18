@@ -4,7 +4,7 @@ import { CallerGrant, CallerOwner, type Invocation, type Participant, type Scope
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
-import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schedule, Schema, Scope, Semaphore, Sink, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
@@ -343,6 +343,8 @@ interface ListedSurface {
   readonly flatClients: ReadonlyArray<string>
 }
 
+const updateWindow = '250 millis'
+
 /**
  * Registers the exposed operations as MCP tools and the exposed resources, and keeps both in step with kernel
  * generations: a new, changed or removed tool sends `notifications/tools/list_changed` (additions through `addTool`,
@@ -383,6 +385,9 @@ export const registrations = (options: McpServeOptions) =>
           : Effect.sync(() => watching.add(resource.uri)).pipe(
               Effect.andThen(
                 options.kernel.streamEncoded(resource.watch, resource.watchInput).pipe(
+                  // `resources/updated` only says "read it again", and effect's notification queue is unbounded, so a
+                  // burst (a journal replay, a busy run) collapses to one notification per window.
+                  Stream.aggregateWithin(Sink.drain, Schedule.spaced(updateWindow)),
                   Stream.runForEach(() => server.notifications['notifications/resources/updated']({ uri: resource.uri }).pipe(Effect.ignore)),
                   withInvocation(serverInvocation),
                   Effect.catchCause(cause => Effect.logWarning(`resource ${resource.uri} stopped watching ${resource.watch}`, Cause.pretty(cause))),
