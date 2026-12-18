@@ -8,8 +8,10 @@ import { Effect } from 'effect'
  * "Choose a view" launcher. Both read the same registry through `PanelOffers`; this test reads every `ui-metadata`
  * module the plugins ship, so a new kind that neither menu would list fails here the day it lands.
  *
- * Two declarations are deliberately not bare offers: the new-tab picker itself (`newTab`: the launcher) and a kind
- * that needs a named value (`plugin`: its detail view opens from a plugin row).
+ * Three kinds of declaration are deliberately not bare offers: the new-tab picker itself (`newTab`: the launcher), a
+ * kind that needs a named value (`plugin`: its detail view opens from a plugin row), and a view of one thread that is not
+ * a work surface (`workSurface`): it lives beside its thread (context cards, the thread header, the palette), not in the
+ * menus of views (owner 2026-12-18).
  */
 
 declare global {
@@ -30,6 +32,7 @@ interface PanelKindEntry {
   readonly needs?: ReadonlyArray<string> | undefined
   readonly instanceKey?: string | undefined
   readonly rail?: boolean | undefined
+  readonly workSurface?: boolean | undefined
 }
 
 const isPanelKind = (entry: unknown): entry is PanelKindEntry =>
@@ -41,7 +44,13 @@ const kindsLoaded = Effect.promise(() =>
   ),
 )
 
-const bareOffer = (kind: PanelKindEntry) => kind.newTab !== true && !(kind.needs ?? []).some(param => param !== 'threadId')
+const threadView = (kind: PanelKindEntry) =>
+  (kind.params ?? []).includes('threadId') || (kind.needs ?? []).includes('threadId') || kind.instanceKey === 'threadId'
+
+const bareOffer = (kind: PanelKindEntry) =>
+  kind.newTab !== true && !(kind.needs ?? []).some(param => param !== 'threadId') && (!threadView(kind) || kind.workSurface === true)
+
+const workSurfaces = ['files', 'review', 'agent-browser', 'preview', 'branch-map', 'side-chat']
 
 describe('panel reachability', () => {
   it.effect('every contributed panel is offered by the rail + and the new tab launcher, from the same registry policy', () =>
@@ -70,13 +79,32 @@ describe('panel reachability', () => {
       // it, since a rail view follows whichever thread is focused next. The two non-bare kinds stay out of both.
       const bare = PanelOffers.of(kinds, { threadId: '' }).map(kind => kind.id)
       assert.notInclude(bare, 'branch-map')
-      assert.include(
-        PanelOffers.railAdd(kinds, { onRail: [] }).map(kind => kind.id),
-        'annotations',
-      )
+      assert.include(railIds, 'branch-map')
       assert.notInclude(bare, 'launcher')
       assert.notInclude(bare, 'plugin')
       assert.include(bare, 'discover')
+    }),
+  )
+
+  it.effect('a view of one thread is offered by the menus of views only when it is a work surface', () =>
+    Effect.gen(function* () {
+      const kinds = yield* kindsLoaded
+      const launcherIds = PanelOffers.of(kinds, { threadId: 'thread-1' }).map(kind => kind.id)
+      const railIds = PanelOffers.railAdd(kinds, { onRail: [] }).map(kind => kind.id)
+      const offered = new Set([...launcherIds, ...railIds])
+      assert.deepStrictEqual(
+        kinds.filter(kind => threadView(kind) && kind.workSurface !== true && offered.has(kind.id)).map(kind => kind.id),
+        [],
+        'a thread-only view is still offered by the rail + or the new tab launcher',
+      )
+      for (const id of workSurfaces) {
+        assert.include(launcherIds, id)
+        assert.include(railIds, id)
+      }
+      for (const id of ['annotations', 'checkpoints', 'portals', 'approval-mode', 'threads.holds']) {
+        assert.notInclude(launcherIds, id)
+        assert.notInclude(railIds, id)
+      }
     }),
   )
 })

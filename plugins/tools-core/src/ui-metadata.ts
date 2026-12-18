@@ -25,6 +25,7 @@ export const filesPanel = {
   _tag: 'PanelKind',
   plugin: 'tools-core',
   id: 'files',
+  workSurface: true,
   title: 'Files',
   category: 'code',
   icon: 'folder',

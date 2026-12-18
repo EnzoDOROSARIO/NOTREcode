@@ -527,6 +527,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 169. ✓ Who needs approval is chosen where it matters: a thread's choice in its Share dialog, and the default for new threads in Settings; there is no panel for it. missing: none.
 
+170. ✓ The new tab and the rail + list only views you work in; a view of one thread that is not a place to work (annotations, checkpoints, portals, archive holds…) lives beside its thread, in the thread's header and in the palette, and a saved layout keeps it. missing: none.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.
