@@ -22,7 +22,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
-import { composerRequest, composerRequests } from '@notrecode/web-plugin/composer-requests'
+import { composerMenuOpens, composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { mentionIcon } from '@notrecode/threads/web/mention-chips'
 import { bindReferences } from '@notrecode/threads/web/mention-references'
 import { type CommandRun, type MentionAnswer, type MentionRow, MentionRows } from '@notrecode/threads/web/mention-rows'
@@ -471,10 +471,8 @@ export const compose = (host: Host) =>
       let browse = false
 
       // The `+` beside this composer opens its list: requests name the menu by its host's id.
-      yield* composerRequests.pipe(
-        Stream.runForEach(request =>
-          Effect.sync(() => (request._tag === 'OpenCommands' && request.menuId === menu.id ? Queue.offerUnsafe(events, { _tag: 'Browse' }) : undefined)),
-        ),
+      yield* composerMenuOpens(menu.id).pipe(
+        Stream.runForEach(() => Effect.sync(() => Queue.offerUnsafe(events, { _tag: 'Browse' }))),
         Effect.forkScoped,
       )
 
