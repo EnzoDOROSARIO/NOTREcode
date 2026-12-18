@@ -213,17 +213,28 @@ const localMediaOf = (text: string): ReadonlyArray<string> => {
 /** A folder a text names: an absolute or `~/` path that ends in `/` (`They are in ~/shots/:`). */
 const folderRef = /(?<![\w/.:@~-])((?:~\/|\/)(?:[\w@.-]+\/)+)(?![\w@.-])/gu
 
+/** Where a text first names `named` on its own, not as the tail of a longer path (`2.png` inside `/a/12.png`). */
+const standaloneAt = (text: string, named: string): number =>
+  new RegExp(`(?<![\\w@./~-])${named.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`, 'u').exec(text)?.index ?? text.indexOf(named)
+
 /**
  * Each local file a text names as media, with where it is: a bare or relative name (`4-board.png`) sits under the last
- * folder the text named before it, the way a person reads "They are in ~/shots/:" followed by a list of names. A name
- * with no folder before it, and an absolute or `~/` path, is where it says.
+ * folder the text named before it, the way a person reads "They are in ~/shots/:" followed by a list of names. That
+ * folder is one written as such (ending in `/`), or, for a bare name only, the folder of an absolute or `~/` picture the
+ * text shows or writes (`![](/tmp/shots/1.png)` then `2.png`); a relative path (`shots/b.png`) stays under the workspace. A name with no folder before it, and an absolute or `~/` path, is where it says.
  */
 const placedMediaOf = (text: string): ReadonlyArray<{ readonly named: string; readonly path: string }> => {
-  const folders = [...text.matchAll(folderRef)].map(match => ({ at: match.index, folder: match[1] ?? '' }))
-  return localMediaOf(text).map(named => {
-    if (named.startsWith('/') || named.startsWith('~/')) return { named, path: named }
-    const at = text.indexOf(named)
-    const folder = folders.findLast(each => each.at < at)?.folder
+  const media = localMediaOf(text)
+  const absolute = (named: string) => named.startsWith('/') || named.startsWith('~/')
+  const folders = [
+    ...[...text.matchAll(folderRef)].map(match => ({ at: match.index, folder: match[1] ?? '', bareOnly: false })),
+    ...media.filter(absolute).map(named => ({ at: text.indexOf(named), folder: named.slice(0, named.lastIndexOf('/') + 1), bareOnly: true })),
+  ].toSorted((left, right) => left.at - right.at)
+  return media.map(named => {
+    if (absolute(named)) return { named, path: named }
+    const at = standaloneAt(text, named)
+    const bare = !named.includes('/')
+    const folder = folders.findLast(each => each.at < at && (bare || !each.bareOnly))?.folder
     return { named, path: folder === undefined ? named : `${folder}${named.replace(/^\.\//u, '')}` }
   })
 }

@@ -461,6 +461,20 @@ describe('what a message names', () => {
     assert.strictEqual(InlineRefs.embedOf('page', 'notes.html'), null)
   })
 
+  it('places a bare picture name under the folder of the last absolute picture path before it', () => {
+    const text = 'Board: ![](/tmp/shots/1-board.png), ignore /etc/app/x.conf, then `2-board.png` and ![](3-board.png); also /work/b/4.png'
+    assert.deepStrictEqual(InlineRefs.placedMediaOf(text), [
+      { named: '/tmp/shots/1-board.png', path: '/tmp/shots/1-board.png' },
+      { named: '2-board.png', path: '/tmp/shots/2-board.png' },
+      { named: '3-board.png', path: '/tmp/shots/3-board.png' },
+      { named: '/work/b/4.png', path: '/work/b/4.png' },
+    ])
+    assert.deepStrictEqual(InlineRefs.placedMediaOf('Shots in ~/a/: ![](~/b/1.png) and 2.png'), [
+      { named: '~/b/1.png', path: '~/b/1.png' },
+      { named: '2.png', path: '~/b/2.png' },
+    ])
+  })
+
   it.effect('draws `![alt](path)` as the picture or video itself, in place, with no stray "!"', () =>
     Effect.gen(function* () {
       const Embeds = Html.component({ name: 'Embeds', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
