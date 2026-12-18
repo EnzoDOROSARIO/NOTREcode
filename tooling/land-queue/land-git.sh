@@ -783,35 +783,10 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
 # every red a generator does not own, still refuses. Costs a green gate nothing: it runs only after a failure.
 # Tests that only read a generated file: their red is the generator's too (2026-12-08: l-r70-ui's stale operations
 # tables failed `regen --check` and these readers together, and the repair refused because a test was red).
-derived_test_readers() { # every new failing test of gate $1 is a file that only reads generated output
-  local id file
-  [ -s "$G/$1.new" ] || return 1
-  while IFS= read -r id; do
-    file=${id%% *}
-    case $file in
-      apps/cli/test/generated.test.ts | apps/cli/test/help-tiers.test.ts | apps/cli/test/command-aliases.test.ts | apps/cli/test/exposed-flag-descriptions.test.ts | packages/sdk/test/codegen.test.ts | packages/sdk/test/codegen-ref-escaping.test.ts | tooling/regen/test/*.test.ts) ;;
-      *) return 1 ;;
-    esac
-  done <"$G/$1.new"
-  return 0
-}
 # A features red beside a generator red is the generator's too (2026-12-13: two lines were refused at features for a
 # web scene "in no declaration of tooling/ui-scenes/index.json", a generated index regen rewrites): derived_fix
 # regenerates, then checks features again. A features red with every generator green still refuses.
-derived_owned() { # the only red steps are the ones derived_fix owns → 0
-  local n reds=0 gen=0 feat=0
-  for n in typecheck lint fmt regen map features tests system; do
-    [ "$(cat "$G/$n.rc" 2>/dev/null)" = 0 ] && continue
-    case $n in
-      fmt | regen | map) reds=$((reds + 1)); gen=1 ;;
-      features) feat=1 ;;
-      tests) derived_test_readers tests && reds=$((reds + 1)) || return 1 ;;
-      *) return 1 ;;
-    esac
-  done
-  [ $feat = 1 ] && [ $gen = 0 ] && return 1
-  [ $reds -gt 0 ]
-}
+derived_owned() { lander derived-owned "$G"; } # the only red steps are the ones derived_fix owns → 0
 derived_fix() { # regenerate, format, write the map's registry columns, commit what changed, re-check the three
   local t; t=$(date +%s)
   ( timeout 900 node --run regen >"$G/derived-regen.log" 2>&1

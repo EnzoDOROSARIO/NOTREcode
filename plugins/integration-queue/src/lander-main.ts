@@ -1,6 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
+import { LanderDerived } from './lander-derived.ts'
 import { LanderFlakes } from './lander-flakes.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderRefusal } from './lander-refusal.ts'
@@ -41,6 +42,8 @@ import { LanderTriage } from './lander-triage.ts'
  *                          append one flakes.txt row per `<gate>.flaky` id
  *   triage-verdict <gates dir> <gate> <strict 0|1>
  *                          print the notes of a gate triage passes; exit 1 when it does not pass
+ *   derived-owned <gates dir>
+ *                          exit 0 when the only red steps are the generated output derived_fix repairs, else 1
  */
 
 /** A command line this tool cannot read: exit 64, as the shell's usage errors. */
@@ -195,6 +198,21 @@ const triageVerdict = Effect.fn('lander triage verdict')(function* (input: { rea
   })
 })
 
+const derivedOwned = Effect.fn('lander derived owned')(function* (gates: string) {
+  const fs = yield* FileSystem.FileSystem
+  const rcs = Object.fromEntries(
+    yield* Effect.forEach(LanderDerived.steps, step =>
+      gateFile({ gates, name: `${step}.rc` }).pipe(
+        Effect.flatMap(file => fs.readFileString(file)),
+        Effect.map(rc => [step, rc.trim()] as const),
+        Effect.orElseSucceed(() => [step, undefined] as const),
+      ),
+    ),
+  )
+
+  return LanderDerived.owned({ rcs, newTests: yield* readLines(yield* gateFile({ gates, name: 'tests.new' })) })
+})
+
 const readStepLog = Effect.fn('lander step log read')(function* (input: { readonly gates: string; readonly step: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -280,13 +298,18 @@ const program = Effect.gen(function* () {
 
     return yield* new LanderRefused({ gate: second, hint: 'Fix the new reds the gate names, or quarantine a flaky test.' })
   }
+  if (command === 'derived-owned') {
+    if (yield* derivedOwned(first)) return
+
+    return yield* new LanderRefused({ gate: 'derived', hint: 'A red step derived_fix does not own refuses the line: fix it.' })
+  }
   if (command === 'kr-drop-passed') return yield* dropPassed({ file: first, logs: logs.slice(1) })
   if (command === 'kr-reds') return yield* printLines(yield* carriedReds(first))
   if (command === 'failing-ids') return yield* printLines(LanderTestLog.failingIds(yield* readLog(first)))
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, derived-owned, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return
