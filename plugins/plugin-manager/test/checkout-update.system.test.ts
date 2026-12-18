@@ -139,9 +139,9 @@ describe('Update notrecode: the checkout it runs from', () => {
         yield* fs.writeFileString(path.join(checkout, 'README.md'), 'a local edit\n')
         const dirty = yield* update.fetch()
         assert.isFalse(dirty.canApply)
-        assert.include(dirty.blocked ?? '', 'uncommitted edits')
+        assert.include(dirty.blocked ?? '', 'local changes in README.md')
         const refused = yield* Effect.flip(update.apply())
-        assert.include(refused.message, 'uncommitted edits')
+        assert.include(refused.message, 'local changes in README.md')
         assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'README.md')), 'a local edit\n')
 
         yield* commit(checkout, 'local.txt', 'feat: local work')
@@ -224,6 +224,74 @@ describe('Update notrecode: the checkout it runs from', () => {
         assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'local.txt')), 'a local edit\n')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
+  )
+
+  /** Owner 2026-12-18: the panel's Keep and Drop replace the `jj commit` / `jj restore` a person had to type. */
+  it.effect(
+    'keeps a jj working copy\'s changes in a revision beside it, or drops them only when confirmed, then the update applies',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-update-jj-keep-' })
+        const origin = path.join(root, 'origin')
+        const checkout = path.join(root, 'checkout')
+        yield* fs.makeDirectory(origin)
+        yield* git(origin, 'init', '--quiet', '--initial-branch=main')
+        yield* commit(origin, 'README.md', 'chore: first revision')
+        yield* jj(root, 'git', 'clone', '--colocate', origin, checkout)
+        yield* commit(origin, 'one.txt', 'feat: one')
+        const update = yield* make(checkout)
+
+        yield* fs.writeFileString(path.join(checkout, 'local.txt'), 'kept\n')
+        assert.deepStrictEqual((yield* update.fetch()).changed, ['local.txt'])
+        const kept = yield* update.keep()
+        assert.deepStrictEqual(kept.files, ['local.txt'])
+        assert.isTrue(kept.status.canApply, 'the update can move the checkout once the changes are set aside')
+        assert.isFalse(yield* fs.exists(path.join(checkout, 'local.txt')))
+        assert.strictEqual(yield* jj(checkout, 'file', 'show', '-r', kept.kept, 'local.txt'), 'kept')
+        assert.include(kept.reapply, kept.kept)
+
+        yield* fs.writeFileString(path.join(checkout, 'README.md'), 'dropped\n')
+        const preview = yield* update.drop({})
+        assert.isFalse(preview.applied)
+        assert.deepStrictEqual(preview.files, ['README.md'])
+        assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'README.md')), 'dropped\n', 'a drop without confirm changes nothing')
+        const dropped = yield* update.drop({ confirm: true })
+        assert.isTrue(dropped.applied)
+        assert.isTrue(dropped.status.canApply)
+        assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'README.md')), 'chore: first revision\n')
+
+        assert.strictEqual((yield* update.apply()).count, 1)
+        assert.strictEqual(yield* jj(checkout, 'file', 'show', '-r', kept.kept, 'local.txt'), 'kept', 'the kept revision outlives the update')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.effect(
+    'stashes a git checkout\'s edits or drops them only when confirmed, then the update fast-forwards',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { checkout } = yield* fixture(['feat: upstream'])
+        const update = yield* make(checkout)
+        yield* fs.writeFileString(path.join(checkout, 'README.md'), 'kept\n')
+        assert.deepStrictEqual((yield* update.fetch()).changed, ['README.md'])
+        const kept = yield* update.keep()
+        assert.isTrue(kept.status.canApply)
+        assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'README.md')), 'chore: first revision\n')
+        assert.match(kept.reapply, /^git stash apply [0-9a-f]{8}$/u)
+
+        yield* fs.writeFileString(path.join(checkout, 'README.md'), 'dropped\n')
+        assert.isFalse((yield* update.drop({})).applied)
+        assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'README.md')), 'dropped\n')
+        assert.isTrue((yield* update.drop({ confirm: true })).status.canApply)
+        assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'README.md')), 'chore: first revision\n')
+        assert.strictEqual((yield* update.apply()).count, 1)
+        assert.include(yield* git(checkout, 'stash', 'list'), 'wip: local changes set aside to update NOTREcode')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
   )
 
   /**

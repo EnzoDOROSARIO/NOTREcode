@@ -491,6 +491,8 @@ export const UpdateStatus = Schema.Struct({
   canApply: Schema.Boolean,
   /** Why it cannot, with the next step, while revisions wait. */
   blocked: Schema.NullOr(Schema.String),
+  /** The files the working copy changes while revisions wait: `installation.keepLocalChanges` or `dropLocalChanges` clears them. */
+  changed: Schema.Array(Schema.String),
   /** The commands that update the checkout by hand. */
   commands: Schema.Array(Schema.String),
   /** Why there is nothing to check, with what updates this installation instead. */
@@ -566,6 +568,49 @@ export const installationUpdate = defineOperation({
     'Fetch the remote branch the NOTREcode checkout this installation runs from follows, then move the checkout onto it (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle. Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing. Once the build passes, the server restarts onto it as `plugin-manager.updates.autoRestart` says (default: once no run is driving); `next` names the restart when that is off or a step failed. Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true) }),
   output: UpdateApplied,
+  error: PluginManagerError,
+})
+
+export const LocalChangesKept = Schema.Struct({
+  /** The files set aside. */
+  files: Schema.Array(Schema.String),
+  /** Where they are: the jj revision beside the working copy, or the git stash entry. */
+  kept: Schema.String,
+  /** The command that brings them back into the working copy. */
+  reapply: Schema.String,
+  status: UpdateStatus,
+})
+export type LocalChangesKept = typeof LocalChangesKept.Type
+
+export const installationKeepLocalChanges = defineOperation({
+  id: 'installation.keepLocalChanges',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Set the local changes of the NOTREcode checkout this installation runs from aside, so `installation.update` can move it: a jj checkout keeps them in a revision beside the working copy, a git one in a stash entry. Nothing is dropped; `reapply` names the command that brings them back. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: LocalChangesKept,
+  error: PluginManagerError,
+})
+
+export const LocalChangesDropped = Schema.Struct({
+  /** False for a preview: without confirm: true nothing changes and `files` names what would be dropped. */
+  applied: Schema.Boolean,
+  files: Schema.Array(Schema.String),
+  status: UpdateStatus,
+})
+export type LocalChangesDropped = typeof LocalChangesDropped.Type
+
+export const installationDropLocalChanges = defineOperation({
+  id: 'installation.dropLocalChanges',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Drop the local changes of the NOTREcode checkout this installation runs from (`jj restore`, or `git restore` of the changed files), so `installation.update` can move it. Without confirm: true it only names the files it would drop. A jj checkout can bring them back with `jj undo`; a git one cannot. Runs only when the user asked.',
+  input: Schema.Struct({
+    confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Drop the files; without it, only name them.' })),
+  }),
+  output: LocalChangesDropped,
   error: PluginManagerError,
 })
 
@@ -1510,6 +1555,8 @@ export const operations = [
   installationUpdates,
   installationFetchUpdates,
   installationUpdate,
+  installationKeepLocalChanges,
+  installationDropLocalChanges,
   packsList,
   packsPreview,
   packsInstall,

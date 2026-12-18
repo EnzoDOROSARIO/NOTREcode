@@ -22,6 +22,7 @@ const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
     fetchedAt: null,
     canApply: false,
     blocked: null,
+    changed: [],
     commands: [],
     unavailable: null,
   },

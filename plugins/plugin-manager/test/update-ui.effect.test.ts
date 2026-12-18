@@ -12,8 +12,11 @@ import { InstallationVersion, UpdateStatus, type IncomingRevision, type UpdateCh
 import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
 import {
   ApplyUpdate,
+  AskDrop,
   AskUpdate,
+  DropChanges,
   FetchUpdates,
+  KeepChanges,
   LoadStatus,
   LoadUptime,
   LoadVersion,
@@ -67,6 +70,7 @@ const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
   fetchedAt: now - 3 * 60 * 60_000,
   canApply: false,
   blocked: null,
+  changed: [],
   commands: ['cd /srv/notrecode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
   unavailable: null,
   ...over,
@@ -338,6 +342,47 @@ describe('Update NOTREcode', () => {
         .toHaveText('The checkout has uncommitted edits: commit or stash them (`git stash`), then Update.')
         .expect(HtmlLocator.role('button', { name: 'Update…' }))
         .toHaveAttribute('disabled')
+    }),
+  )
+
+  /**
+   * Owner 2026-12-18: local changes in the installed checkout greyed Update and said to run jj commit or jj restore. The
+   * panel offers both: Keep in a revision sets them aside, Drop… asks first and drops only on the confirmation.
+   */
+  it.effect('panel: local changes offer Keep in a revision, and Drop… drops them only once the dialog confirms', () =>
+    Effect.gen(function* () {
+      const dirty = { ...behind, canApply: false, changed: ['README.md', 'local.txt'], blocked: 'The checkout has local changes' }
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: dirty, now }))
+        .expect(Locator.attr('id', 'update-blocked'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'update-local-changes'))
+        .toHaveText('Local changes in README.md, local.txtKeep in a revisionDrop…')
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('2 new revisions for notrecode: review them, then Update')
+        .click(HtmlLocator.role('button', { name: 'Keep in a revision' }))
+        .expectExact(KeepChanges.make())
+        .expect(HtmlLocator.role('button', { name: 'Keeping…' }))
+        .toBeDisabled()
+        .resolve(KeepChanges, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(Locator.attr('id', 'update-local-changes'))
+        .toBeAbsent()
+        .expect(HtmlLocator.role('button', { name: 'Update…' }))
+        .toBeDisabled(false)
+      const dropping = yield* panel()
+      dropping
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: dirty, now }))
+        .click(HtmlLocator.role('button', { name: 'Drop…' }))
+        .expectExact(AskDrop.make({ files: ['README.md', 'local.txt'] }))
+        .resolve(AskDrop, UpdateMessage.CancelledDrop())
+        .expect(Locator.attr('id', 'update-local-changes'))
+        .toHaveText('Local changes in README.md, local.txtKeep in a revisionDrop…')
+        .click(HtmlLocator.role('button', { name: 'Drop…' }))
+        .resolve(AskDrop, UpdateMessage.ConfirmedDrop())
+        .expectExact(DropChanges.make())
+        .resolve(DropChanges, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(Locator.attr('id', 'update-local-changes'))
+        .toBeAbsent()
     }),
   )
 

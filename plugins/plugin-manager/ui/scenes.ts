@@ -83,6 +83,7 @@ const upToDate: UpdateStatus = {
   fetchedAt: null,
   canApply: false,
   blocked: null,
+  changed: [],
   commands: ['cd /home/pat/notrecode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
   unavailable: null,
 }

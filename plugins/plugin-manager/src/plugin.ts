@@ -64,6 +64,8 @@ import {
   pluginsWhatsNewAck,
   installationFetchUpdates,
   installationUpdate,
+  installationKeepLocalChanges,
+  installationDropLocalChanges,
   type UpdateApplied,
   installationUpdates,
   installationVersion,
@@ -456,6 +458,23 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool' as const,
+      operation: installationKeepLocalChanges.id,
+      render: { _tag: 'Text' as const, lines: ['set aside {files|count} file(s) in {kept}', 'bring them back: {reapply}'] },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: installationDropLocalChanges.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{applied|yes:dropped}{applied|no:would drop}:',
+          { each: 'files', lines: ['  {.}'] },
+          { when: '{applied|no:x}', lines: ['`notre installation drop-local-changes --confirm` drops them.'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
       operation: pluginsWhatsNewAck.id,
       cli: { path: ['plugins', 'whats-new', 'ack'], positional: ['through'] },
       render: {
@@ -675,6 +694,8 @@ export const makePluginManagerPlugin = (options: {
         contribute(installationFetchUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.fetch()) }),
         contribute(installationUpdate).impl({ name: 'manager', run: () => run(checkoutUpdate.apply()) }),
         contribute(installationUpdate).finalize({ name: 'auto-restart', map: applied => Effect.as(scheduleRestart(applied), applied) }),
+        contribute(installationKeepLocalChanges).impl({ name: 'manager', run: () => run(checkoutUpdate.keep()) }),
+        contribute(installationDropLocalChanges).impl({ name: 'manager', run: input => run(checkoutUpdate.drop(input)) }),
         contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
         contribute(packsPreview).impl({ name: 'manager', run: input => run(manager.packsPreview(input)) }),
         contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),

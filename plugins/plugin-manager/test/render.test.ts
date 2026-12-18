@@ -39,6 +39,7 @@ const waiting: UpdateStatus = {
   fetchedAt: now - 3 * 60 * 60_000,
   canApply: true,
   blocked: null,
+  changed: [],
   commands: ['cd /srv/notrecode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
   unavailable: null,
 }

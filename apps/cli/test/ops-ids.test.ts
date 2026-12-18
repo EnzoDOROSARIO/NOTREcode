@@ -205,7 +205,9 @@ inbox.snooze
 inbox.threadCounts
 inbox.unarchive
 inbox.watch
+installation.dropLocalChanges
 installation.fetchUpdates
+installation.keepLocalChanges
 installation.update
 installation.updates
 installation.version
