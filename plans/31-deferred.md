@@ -833,6 +833,14 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | Zuul-style speculative parallel batches and a predicted-time admission | DEFERRED | Batch halving on timeout and recorded gate times cover the current failure; speculation and admission models need per-file data the book is only starting to hold (council round 2). |
 | Seed the lander's system timing book from main-system's durations      | DEFERRED | The first gate of each file times it; a seed needs main-system's book copied to every lander on each run.                                                                            |
 
+## Landing gate time (2026-12-18)
+
+| Item                                                                                                        | Status   | Why                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Predict a whole gate (install + max(static, unit, system × contention)) before its first attempt, in shadow | DEFERRED | Council: the gates.jsonl record holds only pushed gates, so a predictor trained on it is biased low; record timed-out gates and read the system step deadline's numbers first. |
+| Advise a split at enqueue when a line's own system files exceed the budget                                  | DEFERRED | Council: advisory only, after the plan prices can be trusted; a hard refusal on a prediction would refuse lines that pass.                                                     |
+| Stream per-file system durations so a killed run still teaches the book                                     | DEFERRED | The deadline now ends runs before the queue kill and their floor report is recorded; a killed extra run still loses its times.                                                 |
+
 ## Shell polish: auto-restart and empty drafts (2026-12-17)
 
 | Item                                                       | Status   | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Source           | Date       |
