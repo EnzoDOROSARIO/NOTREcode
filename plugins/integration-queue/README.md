@@ -211,6 +211,10 @@ the checkout landq.conf names, and only when that is the code running. `LANDQ_SE
 ```text
 enqueue <branch>... [--by <who>]   `QUEUED <seq> <branch>`, or `QUEUED <seq> <branch> (already <state>)`; then starts
                                    the consumer in the background (LANDQ_NO_START=1: not)
+stage <tip> <bookmark>             rebase the line at commit <tip> onto main@origin, resolve its routine conflicts
+  [--repo <ws>] [--forget-workspace <name>] [--by <who>]
+                                   (src/landing-staging.ts, tooling/land-line/README.md), push it as <bookmark>,
+                                   then enqueue it as above; exit 1 unreadable tip, 2 a real conflict, 4 push refused
 cancel <seq|branch> [--by <who>]   `CANCELLED <seq> <branch>`; exit 1 when nothing is queued or it is running
 wait <seq> [--timeout <s>]         the final ledger row; exit 1 for an unknown entry, 2 on timeout
 status [--json] [--all]            the consumer, the lander it picked, each lane and the entries; a refused entry in

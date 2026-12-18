@@ -5,6 +5,7 @@ consumer, an owned lock and one state per entry. Nobody waits to enqueue.
 
 ```sh
 landq.sh enqueue <branch>... [--by <who>]   # prints QUEUED <seq> <branch>; starts the consumer if none runs
+landq.sh stage <tip-commit> <bookmark>      # rebase, resolve, push and enqueue one line (tooling/land-line)
 landq.sh status [--json] [--all]            # entries, the consumer, the lander it picked and the ones it skipped
 landq.sh cancel <seq|branch>                # a queued entry; a running one finishes its gate first
 landq.sh wait <seq> [--timeout <s>]         # block until pushed, refused or cancelled
@@ -122,7 +123,7 @@ publish with the same guarantee.
 
 ## Captures
 
-A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `tooling/land-line/land-line.sh`) take main's
+A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `landq.sh stage`) take main's
 side of a conflicted picture or capture stamp, a deletion included, and put every stamp that commit changed back to
 main's (`tooling/land-line/classify.ts` `capture`), so the group reads stale instead of trusted. After each push the
 queue runs the `retake_main` command, `RETAKE_MAIN_WORKTREE=<a clone it owns> node tooling/land-queue/retake-main.ts`:
