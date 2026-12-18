@@ -64,7 +64,11 @@ import { rolldown } from 'rolldown'
 // sync engine's first slices add the transport client's own code, no new module in the chunk: sharing reads by a key with
 // sorted object keys and letting a write name the reads it invalidates (+173), then reusing an answer within a read's
 // `maxAge` (+105), 81 394 here. That code runs on every read the page makes, so no lazy split applies.
-const budgetGzipBytes = 81_650
+// 81 650 → 81 930 (2026-12-18): optimistic writes and `watch` in the transport client (web sync engine S1 overlays)
+// measure 81 672 B gz on this Mac against 81 394 for the read cache under them (+278, after folding the overlay removal
+// into one helper, -25), no new module in the chunk (PubSub already loads with SubscriptionRef). The lander reads ~130 B
+// more than this Mac, so ~81 800 there. Every view's read runs this code, so no lazy split applies.
+const budgetGzipBytes = 81_930
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
