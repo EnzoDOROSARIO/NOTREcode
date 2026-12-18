@@ -110,3 +110,29 @@ export const branchMapRead = defineOperation({
   output: BranchMapSnapshot,
   error: BranchMapUnavailable,
 })
+
+/** How many branches stand in each live state, and how many are parked: the Branch map card's one glance. */
+export const BranchMapCounts = Schema.Struct({
+  root: Schema.String,
+  question: Schema.Int,
+  conflict: Schema.Int,
+  landing: Schema.Int,
+  working: Schema.Int,
+  live: Schema.Int,
+  parked: Schema.Int,
+  readAt: Schema.Number,
+})
+export type BranchMapCounts = typeof BranchMapCounts.Type
+
+export const branchMapCounts = defineOperation({
+  id: 'branchMap.counts',
+  kind: 'query',
+  description:
+    'How many branches on the Branch map wait on a question, are conflicted, landing or worked on, and how many are parked. Answers from the last read for 30 seconds and reads again behind it. Read-only.',
+  input: Schema.Struct({
+    root: Schema.optionalKey(Schema.String).annotate({ description: 'A repository folder; defaults to the thread’s project, else the server’s.' }),
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Count the repository of this thread’s project.' }),
+  }),
+  output: BranchMapCounts,
+  error: BranchMapUnavailable,
+})

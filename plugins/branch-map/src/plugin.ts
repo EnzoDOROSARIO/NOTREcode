@@ -9,10 +9,10 @@ import { runsList } from '@notrecode/runs/contracts'
 import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { vcsLog } from '@notrecode/workspace/contracts'
-import { Clock, Effect } from 'effect'
-import { type BranchSource, BranchMapUnavailable, branchMapRead, type TrunkSync } from './contracts.ts'
-import { deriveBranches, type ThreadFacts, withinWindow } from './model.ts'
-import { branchMapPanel } from './ui-metadata.ts'
+import { Clock, Effect, Fiber } from 'effect'
+import { type BranchMapCounts, type BranchSource, BranchMapUnavailable, branchMapCounts, branchMapRead, type TrunkSync } from './contracts.ts'
+import { countsOf, deriveBranches, type ThreadFacts, withinWindow } from './model.ts'
+import { branchMapCard, branchMapPanel } from './ui-metadata.ts'
 
 export interface BranchMapOptions {
   /** Parked branches untouched for longer leave the map. Default 14 days. */
@@ -23,6 +23,8 @@ const defaultWindowDays = 14
 /** The most revisions one read lists: a busy repository's whole fleet of agents, bounded. */
 const revisionLimit = 1_000
 const day = 86_400_000
+/** How long the card's counts answer from the last read before it reads again behind them. */
+const countsFresh = 30_000
 
 /** The ledger writes its own local `YYYY-MM-DD HH:MM:SS`; a line it never saw counts as queued now. */
 const ledgerTime = (since: string | null, now: number) => {
@@ -97,7 +99,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
   definePlugin({
     id: 'branch-map',
     version: '0.1.0',
-    operations: [branchMapRead],
+    operations: [branchMapRead, branchMapCounts],
     setup: Effect.sync(() => {
       const read = Effect.fn('branch-map read')(function* (input: typeof branchMapRead.input.Type) {
         const kernel = yield* Kernel
@@ -170,9 +172,41 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
         return { root: log.root, trunk, trunkSync, branches, sources, truncated: log.truncated, windowDays, readAt: now }
       })
 
+      const cached = new Map<string, BranchMapCounts>()
+      const reading = new Map<string, Fiber.Fiber<BranchMapCounts, BranchMapUnavailable>>()
+      /** One read per repository at a time, detached so a card that stops waiting still leaves the next answer warm. */
+      const readCounts = Effect.fn('branch-map read counts')(function* (key: string, input: typeof branchMapCounts.input.Type) {
+        const running = reading.get(key)
+        if (running !== undefined) return running
+        const fiber = yield* read(input).pipe(
+          Effect.map(countsOf),
+          Effect.tap(counts => Effect.sync(() => cached.set(key, counts))),
+          Effect.ensuring(Effect.sync(() => reading.delete(key))),
+          Effect.forkDetach,
+        )
+        reading.set(key, fiber)
+
+        return fiber
+      })
+      /**
+       * A whole read lists a thousand revisions and takes longer than a card waits, so the owner's counts answer from the
+       * last read while it is fresh, and from the stale one while the next runs. A caller under a grant reads its own.
+       */
+      const counts = Effect.fn('branch-map counts')(function* (input: typeof branchMapCounts.input.Type) {
+        if ((yield* CallerGrant) !== undefined) return countsOf(yield* read(input))
+        const key = `${input.thread ?? ''}\n${input.root ?? ''}`
+        const now = yield* Clock.currentTimeMillis
+        const last = cached.get(key)
+        if (last !== undefined && now - last.readAt < countsFresh) return last
+        const fiber = yield* readCounts(key, input)
+        if (last !== undefined) return last
+        return yield* Fiber.join(fiber)
+      })
+
       return [
-        contributeUi({ plugin: 'branch-map', entries: [branchMapPanel] }),
+        contributeUi({ plugin: 'branch-map', entries: [branchMapPanel, branchMapCard] }),
         contribute(branchMapRead).impl({ name: 'jj', strength: 'default', run: read }),
+        contribute(branchMapCounts).impl({ name: 'jj', strength: 'default', run: counts }),
         whenLoaded(exposeTools({ name: 'branch-map', entries: [branchMapExposure] })),
       ]
     }),

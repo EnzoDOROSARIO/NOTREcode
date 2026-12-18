@@ -1,5 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- the one graph-reading seam: the read operation derives branches and windows them, and the tests drive each step by name. */
-import { type Branch, type BranchRevision, type BranchState, liveStates } from './contracts.ts'
+import { type Branch, type BranchMapCounts, type BranchMapSnapshot, type BranchRevision, type BranchState, liveStates } from './contracts.ts'
 
 /**
  * From a jj revision graph to the map's branches, pure. A branch ends at a marker: a revision a local bookmark names or a
@@ -195,3 +195,19 @@ export const withinWindow = (branches: ReadonlyArray<Branch>, since: number): Re
 
 /** The live branches and the stacks they stand on: what the map draws while parked work is folded away. */
 export const liveStacks = (branches: ReadonlyArray<Branch>): ReadonlyArray<Branch> => withinWindow(branches, Number.POSITIVE_INFINITY)
+
+/** The map's counts as its chips show them: each live state, all live, and the rest parked. */
+export const countsOf = (snapshot: BranchMapSnapshot): BranchMapCounts => {
+  const count = (state: BranchState) => snapshot.branches.filter(branch => branch.state === state).length
+  const live = snapshot.branches.filter(branch => liveStates.has(branch.state)).length
+  return {
+    root: snapshot.root,
+    question: count('question'),
+    conflict: count('conflict'),
+    landing: count('landing'),
+    working: count('working'),
+    live,
+    parked: snapshot.branches.length - live,
+    readAt: snapshot.readAt,
+  }
+}

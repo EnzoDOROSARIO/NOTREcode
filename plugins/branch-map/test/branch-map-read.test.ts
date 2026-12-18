@@ -10,7 +10,7 @@ import { vcsLog } from '@notrecode/workspace/contracts'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
-import { branchMapRead } from '../src/contracts.ts'
+import { branchMapCounts, branchMapRead } from '../src/contracts.ts'
 import { branchMapPlugin } from '../src/index.ts'
 
 /**
@@ -119,7 +119,13 @@ const logFor = (options: { readonly vcs: 'jj' | 'git'; readonly behind?: number 
 }
 
 /** The owners of the four reads; `owners` names the ones present, as plugins a person turned on. */
-const ownersPlugin = (options: { readonly vcs: 'jj' | 'git'; readonly owners: ReadonlyArray<'runs' | 'questions' | 'landing'>; readonly behind?: number }) =>
+const ownersPlugin = (options: {
+  readonly vcs: 'jj' | 'git'
+  readonly owners: ReadonlyArray<'runs' | 'questions' | 'landing'>
+  readonly behind?: number
+  /** Counts the repository reads, to tell an answer from the last read from a new one. */
+  readonly reads?: { count: number }
+}) =>
   definePlugin({
     id: 'branch-map-owners',
     version: '1.0.0',
@@ -130,7 +136,16 @@ const ownersPlugin = (options: { readonly vcs: 'jj' | 'git'; readonly owners: Re
       ...(options.owners.includes('landing') ? [landingQueue] : []),
     ],
     setup: Effect.sync(() => [
-      whenLoaded(contribute(vcsLog).impl({ name: 'fixture', run: input => Effect.succeed(logFor(options, input.revset)) })),
+      whenLoaded(
+        contribute(vcsLog).impl({
+          name: 'fixture',
+          run: input =>
+            Effect.sync(() => {
+              if (options.reads !== undefined) options.reads.count += 1
+              return logFor(options, input.revset)
+            }),
+        }),
+      ),
       ...(options.owners.includes('runs') ? [whenLoaded(contribute(runsList).impl({ name: 'fixture', run: () => Effect.succeed([run('t-work')]) }))] : []),
       ...(options.owners.includes('questions')
         ? [whenLoaded(contribute(questionsList).impl({ name: 'fixture', run: () => Effect.succeed([question('t-ask', 'Keep the old row height?')]) }))]
@@ -219,6 +234,24 @@ describe('branchMap.read', () => {
       const error = yield* readWith({ vcs: 'git', owners: [] }).pipe(Effect.flip)
       assert.strictEqual(error._tag, 'BranchMapUnavailable')
       assert.match(error._tag === 'BranchMapUnavailable' ? error.hint : '', /jj repository/)
+    }),
+  )
+
+  it.effect('counts the branches like the chips, answering from the last read for 30 seconds and reading again behind a stale one', () =>
+    Effect.gen(function* () {
+      const reads = { count: 0 }
+      yield* TestClock.setTime(now)
+      const kernel = yield* makeKernel([ownersPlugin({ vcs: 'jj', owners: ['runs', 'questions', 'landing'], reads }), branchMapPlugin()])
+      const first = yield* kernel.invoke(branchMapCounts, {})
+      assert.deepStrictEqual(first, { root: '/repo', question: 1, conflict: 0, landing: 1, working: 1, live: 3, parked: 0, readAt: now })
+      yield* TestClock.adjust(29_000)
+      assert.deepStrictEqual(yield* kernel.invoke(branchMapCounts, {}), first)
+      assert.strictEqual(reads.count, 1)
+      yield* TestClock.adjust(2_000)
+      assert.deepStrictEqual(yield* kernel.invoke(branchMapCounts, {}), first)
+      const refreshed = yield* kernel.invoke(branchMapCounts, {}).pipe(Effect.repeat({ until: counts => counts.readAt !== now, times: 1_000 }))
+      assert.strictEqual(refreshed.readAt, now + 31_000)
+      assert.strictEqual(reads.count, 2)
     }),
   )
 })
