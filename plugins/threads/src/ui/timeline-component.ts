@@ -2373,7 +2373,7 @@ export const Timeline = TimelineDef.make({
               .class(classes(mail === null ? styles.turnUser : styles.turnMail, 'group'))
               .attr('data-turn', 'user')
               .attr('data-message-id', item.messageId)
-              .attr('data-mail', mail?.id)
+              .attr('data-mail', mail?.id ?? undefined)
               .children(
                 ...(mail !== null
                   ? [
