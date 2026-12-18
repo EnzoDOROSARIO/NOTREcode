@@ -443,6 +443,9 @@ const styles = {
     flexDirection: 'column',
     gap: 1,
     minWidth: 0,
+    // The turn's width is definite: a mail's wide table would otherwise size the card past the turn's start edge.
+    maxWidth: '100%',
+    boxSizing: 'border-box',
     paddingBlock: 1,
     paddingInline: 1.75,
     borderRadius: 'xl',
