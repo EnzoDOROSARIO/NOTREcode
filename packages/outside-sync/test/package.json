@@ -1,5 +1,5 @@
 {
-  "name": "@notrecode/sync-test",
+  "name": "@notrecode/outside-sync-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,7 +8,7 @@
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/sync": "workspace:*",
+    "@notrecode/outside-sync": "workspace:*",
     "effect": "catalog:"
   }
 }

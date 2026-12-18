@@ -1,9 +1,9 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@notrecode/storage'
-import type { LocalEntity, Ownership, RemoteEntity } from '@notrecode/sync/contracts'
-import { SyncReconcile } from '@notrecode/sync/reconcile'
-import { makeSyncStore, SyncStore } from '@notrecode/sync/store'
+import type { LocalEntity, Ownership, RemoteEntity } from '@notrecode/outside-sync/contracts'
+import { SyncReconcile } from '@notrecode/outside-sync/reconcile'
+import { makeSyncStore, SyncStore } from '@notrecode/outside-sync/store'
 import { Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
 

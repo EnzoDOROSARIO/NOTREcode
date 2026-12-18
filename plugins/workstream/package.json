@@ -24,7 +24,7 @@
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/sync": "workspace:*",
+    "@notrecode/outside-sync": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },

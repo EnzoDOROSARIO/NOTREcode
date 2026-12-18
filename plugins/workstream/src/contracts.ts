@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { PullPage, Plan, Written, WriteRequest } from '@notrecode/sync/contracts'
+import { PullPage, Plan, Written, WriteRequest } from '@notrecode/outside-sync/contracts'
 import { Effect, Schema } from 'effect'
 import { FilterFields, WorkstreamFilters } from './filters.ts'
 import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './markdown.ts'
@@ -308,7 +308,7 @@ export const workstreamSync = defineOperation({
 
 /**
  * The half of the seam each tracker plugin implements: one registered backend, matched on its id, reads its objects one
- * page at a time and sends one frozen write. The engine (packages/sync) decides what to write; the backend only speaks
+ * page at a time and sends one frozen write. The engine (packages/outside-sync) decides what to write; the backend only speaks
  * the tracker's protocol, so guards, approvals and observers see every remote call. Internal: a person or an agent calls
  * `workstream.sync`, never these.
  */

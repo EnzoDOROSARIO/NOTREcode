@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SyncReconcile } from '@notrecode/sync/reconcile'
-import { makeMemoryRemote } from '@notrecode/sync/testing'
+import { SyncReconcile } from '@notrecode/outside-sync/reconcile'
+import { makeMemoryRemote } from '@notrecode/outside-sync/testing'
 import { Effect, Option } from 'effect'
 
 /**

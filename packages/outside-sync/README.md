@@ -1,4 +1,4 @@
-# @notrecode/sync
+# @notrecode/outside-sync
 
 The pure parts of one sync engine for anything with a local and a remote state (first consumer: `workstream.sync`
 against Linear). It schedules nothing and calls no remote by itself.

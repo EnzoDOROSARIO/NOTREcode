@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Link, LocalEntity, Ownership, RemoteEntity } from '@notrecode/sync/contracts'
-import { SyncReconcile } from '@notrecode/sync/reconcile'
+import type { Link, LocalEntity, Ownership, RemoteEntity } from '@notrecode/outside-sync/contracts'
+import { SyncReconcile } from '@notrecode/outside-sync/reconcile'
 import { Option, Schema } from 'effect'
 
 /**
- * The three-way reconcile (packages/sync/README.md): local state at a commit, the last agreed
+ * The three-way reconcile (packages/outside-sync/README.md): local state at a commit, the last agreed
  * base and the remote state decide, per field and by its owner, what to push, apply, propose or settle — never by time.
  */
 

@@ -345,7 +345,7 @@ Totals: 34 self-contained · 9 needs-rewrite · 82 needs-split · 3 delete/reloc
 2. **FOLD then delete: ≈77 notes** into the owner README "Design" section (one revision per plugin, comments in
    code repointed to the README anchor). Notes whose code still sits in a shell (replay, Settings, setup, Health,
    carets, Discover) fold **in the revision that moves the code** (waves 3–5), never into `apps/web/README.md`. Two
-   become package docs: `sync-engine-2026-12-07.md` §9.9 → new `packages/sync/README.md`; `thread-questions` → the
+   become package docs: `sync-engine-2026-12-07.md` §9.9 → new `packages/outside-sync/README.md`; `thread-questions` → the
    questions owner's README. `composition-audit-2.md` → `tooling/composition/README.md` (a test reads it by path).
 3. **DELETE: ≈67 notes + all council/artifact folders** (≈55 MB, ≈190 files; every decision is already a `plans/` row).
 4. Order: deletes first (S), folds per plugin with its wave, the `research/` move last.
@@ -601,7 +601,7 @@ Totals: 34 self-contained · 9 needs-rewrite · 82 needs-split · 3 delete/reloc
 2. **FOLD then delete: ≈77 notes** into the owner README "Design" section (one revision per plugin, comments in
    code repointed to the README anchor). Notes whose code still sits in a shell (replay, Settings, setup, Health,
    carets, Discover) fold **in the revision that moves the code** (waves 3–5), never into `apps/web/README.md`. Two
-   become package docs: `sync-engine-2026-12-07.md` §9.9 → new `packages/sync/README.md`; `thread-questions` → the
+   become package docs: `sync-engine-2026-12-07.md` §9.9 → new `packages/outside-sync/README.md`; `thread-questions` → the
    questions owner's README. `composition-audit-2.md` → `tooling/composition/README.md` (a test reads it by path).
 3. **DELETE: ≈67 notes + all council/artifact folders** (≈55 MB, ≈190 files; every decision is already a `plans/` row).
 4. Order: deletes first (S), folds per plugin with its wave, the `research/` move last.

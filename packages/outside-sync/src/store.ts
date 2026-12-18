@@ -6,7 +6,7 @@ import { SyncReconcile } from './reconcile.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * The sync state of one consumer, in that consumer's own SQLite (packages/sync/README.md): links
+ * The sync state of one consumer, in that consumer's own SQLite (packages/outside-sync/README.md): links
  * with their agreed base values, the outbox of frozen writes, the proposals waiting on a person, and the last scanned
  * commit. Tables carry the consumer's prefix and run inside the consumer's own `migrate`, so two consumers in one
  * database never share a table. Written against Effect `SqlClient` only: the same code runs on a Node file database and
