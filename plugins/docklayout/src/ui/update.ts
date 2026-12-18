@@ -1216,7 +1216,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const next = model.menu === message.menu ? null : message.menu
         // The group menu and the status bar's layout chip both list the saved layouts, read as they open.
         if (next?.startsWith('menu:') === true || next === layoutsMenu)
-          return step({ ...model, menu: next, presetName: '', presetForm: null }, [LoadPresets.make()])
+          return step({ ...model, menu: next, presetName: '', presetForm: null, menuText: '' }, [LoadPresets.make()])
         // A folder's popover opens with its name in its field; the rail `+` with an empty search.
         if (next?.startsWith(folderMenu) === true || next?.startsWith('add:') === true) {
           const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''

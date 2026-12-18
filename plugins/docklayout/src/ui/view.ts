@@ -1845,7 +1845,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const menuKey = `menu:${group.id}`
       const tabsKey = `tabs:${group.id}`
       const open = model.menu
-      const kinds = registry.kinds()
+      const railPopoversLoaded = loadedPopovers(model)
       const items: ReadonlyArray<Out> =
         open === menuKey
           ? [
@@ -1862,19 +1862,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     icon: restores ? 'restore' : item.action,
                   })
                 }),
-              // Every registered kind, plugins' included: the "new tab" chooser lives in the group's menu.
-              ...kinds.map(kind =>
-                h.button
-                  .attr('type', 'button')
-                  .attr('role', 'menuitem')
-                  .class(styles.menuItem, kind === kinds[0] && styles.menuSeparated)
-                  .attr('data-wb-open-kind', kind.id)
-                  .on('click', wrap(LayoutMessage.OpenedPanel({ kind: kind.id, params: {}, to: { _tag: 'Center', group: group.id } })))
-                  .children(
-                    kind.icon !== undefined && h.span.class(styles.icon).attr('aria-hidden', 'true').children(h.span.class(kind.icon)),
-                    `New ${kind.title}`,
-                  ),
-              ),
+              h.div.class(styles.menuSeparated),
+              // The views load with the rail popovers' chunk: a page whose group menu nobody opens carries none of them.
+              ...(railPopoversLoaded === undefined
+                ? [h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))]
+                : railPopoversLoaded.groupViews(popoverInputs, { group: group.id, threadId: inputs.focusedThreadId })),
               ...presetItems({ separated: true }),
             ]
           : open === tabsKey

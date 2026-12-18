@@ -10,12 +10,47 @@ import type { LayoutMessage as Messages, LayoutModel } from './model.ts'
 import type { LayoutChild } from './view.ts'
 
 /**
- * What a rail popover holds once open: a folder's name field, views and actions, or the rail `+`'s search and list. A
- * lazy chunk, fetched the first time one opens (`view.ts` draws the popover itself, empty until then), so a page whose
+ * What a rail popover holds once open: a folder's name field, views and actions, or the rail `+`'s search and list; and
+ * the group menu's searched views. A lazy chunk, fetched the first time one opens (`view.ts` draws the popover itself, empty until then), so a page whose
  * rail nobody opens carries none of it.
  */
 
 const styles = {
+  // The group menu's views (`groupViews`).
+  menuSearch: css.class({
+    boxSizing: 'border-box',
+    flex: 'none',
+    width: '100%',
+    minHeight: '32px',
+    marginTop: 0.5,
+    marginBottom: 0.5,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    touch: { minHeight: '44px', fontSize: 'base' },
+    phone: { minHeight: '44px', fontSize: 'base' },
+  }),
+  // Seven 32 px rows, five and a half 44 px ones on touch: the rest scrolls inside, the actions and layouts stay put.
+  // Short of room, the views give way first, down to three rows, so the group's actions and the layouts stay on screen; a list
+  // of three rows or fewer keeps its height.
+  menuViews: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '0 1 auto',
+    minHeight: '96px',
+    maxHeight: '232px',
+    overflowY: 'auto',
+    '&:not(:has(> :nth-child(4)))': { minHeight: 'auto', overflowY: 'visible' },
+  }),
+  menuEmpty: css.class({ margin: 0, paddingInline: 1, paddingBlock: 1, color: 'fg-muted', fontSize: 'sm' }),
   // A phone's More sheet (`phoneMore`): rows down one column, a row with its close at the end.
   phoneMore: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   phoneMoreRow: css.class({ display: 'flex', alignItems: 'center', minWidth: 0, '& > [role="menuitem"]': { flex: 1, minWidth: 0 } }),
@@ -211,6 +246,7 @@ interface ListedKind {
   readonly needs?: ReadonlyArray<string>
   readonly opensIn?: string
   readonly rail?: boolean
+  readonly workSurface?: boolean
 }
 
 export interface RailPopoverInputs<M, R> {
@@ -403,11 +439,7 @@ const categories = [
 
 const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArray<string>) => {
   const recent = inputs.model.recent.flatMap(id => inputs.model.layout.panels[id]?.kind ?? [])
-  const rank = (id: string) => {
-    const at = recent.indexOf(id)
-    return at === -1 ? recent.length : at
-  }
-  return PanelOffers.railAdd(inputs.kinds, { onRail }).toSorted((a, b) => rank(a.id) - rank(b.id) || PanelOffers.title(a).localeCompare(PanelOffers.title(b)))
+  return PanelOffers.recentFirst(PanelOffers.railAdd(inputs.kinds, { onRail }), recent)
 }
 
 /** The icon a folder picked, beside its name on a phone's sheet; none while it previews its views. */
@@ -493,9 +525,7 @@ const addContents = <M, R>(
   const rail = model.phone && model.menuText.trim() === '' ? railShown(inputs, options.side, options.tabs) : []
   const onRail = rail.length > 0
   const query = model.menuText.trim().toLowerCase()
-  const kinds = addableKinds(inputs, options.onRail).filter(
-    kind => query === '' || [kind.title, kind.id, kind.keywords ?? ''].some(words => words.toLowerCase().includes(query)),
-  )
+  const kinds = PanelOffers.matching(addableKinds(inputs, options.onRail), query)
   // A view open elsewhere (one instance) moves onto the rail: the + adds to the sidebar, it does not only show. A thread
   // view opens on no thread, so it follows the focused one.
   const openKind = (kind: ListedKind) =>
@@ -819,8 +849,71 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
   })
 }
 
+/** The new-thread page's kind: the group menu's views start with it. */
+const newThreadKind = 'thread'
+
+/**
+ * The group menu's views (owner 2026-12-18): New thread first, as on the new tab's launcher (the thread view is no work
+ * surface, so the offers leave it out), then what the new tab offers, recent first, under one search (VS Code's quick
+ * open, Raycast). The list scrolls within its own height, so the group's actions and the layouts stay in view.
+ */
+const groupViews = <M, R>(
+  inputs: RailPopoverInputs<M, R>,
+  options: { readonly group: string; readonly threadId: string | undefined },
+): ReadonlyArray<LayoutChild<M, R>> => {
+  const { h, wrap, model, messages: LayoutMessage } = inputs
+  const recent = model.recent.flatMap(id => model.layout.panels[id]?.kind ?? [])
+  const newThread = inputs.kinds.flatMap(kind => (kind.id === newThreadKind ? [{ ...kind, title: 'New thread' }] : []))
+  const offered = PanelOffers.recentFirst(PanelOffers.of(inputs.kinds, { threadId: options.threadId }), recent)
+  const views = PanelOffers.matching([...newThread, ...offered], model.menuText)
+  const openView = (kind: ListedKind) =>
+    wrap(
+      LayoutMessage.OpenedPanel({
+        kind: kind.id,
+        params: kind.workSurface === true && options.threadId !== undefined ? { threadId: options.threadId } : {},
+        to: { _tag: 'Center', group: options.group },
+      }),
+    )
+  return [
+    h.input
+      .attr('type', 'search')
+      .class(styles.menuSearch)
+      .attr('aria-label', 'Search views')
+      .attr('placeholder', 'Search views')
+      .attr('data-wb-menu-search', options.group)
+      .value(model.menuText)
+      .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
+      // Enter opens the first match, as Raycast and VS Code's quick open do.
+      .on('keydown', ({ key }) => (key === 'Enter' && views[0] !== undefined ? openView(views[0]) : undefined)),
+    h.div
+      .class(styles.menuViews)
+      .attr('data-wb-menu-views', options.group)
+      .children(
+        ...(views.length === 0
+          ? [h.p.class(styles.menuEmpty).attr('data-wb-menu-empty', options.group).children(`No view matches “${model.menuText.trim()}”.`)]
+          : views.map(kind =>
+              h.button
+                .key(kind.id)
+                .attr('type', 'button')
+                .attr('role', 'menuitem')
+                .class(inputs.classes.menuItem)
+                .attr('data-wb-open-kind', kind.id)
+                .on('click', openView(kind))
+                .children(
+                  h.span
+                    .class(inputs.classes.icon)
+                    .attr('aria-hidden', 'true')
+                    .children(h.span.class(inputs.iconOf(kind.id))),
+                  h.span.class(inputs.classes.grow).children(kind.id === newThreadKind ? kind.title : PanelOffers.title(kind)),
+                ),
+            )),
+      ),
+  ]
+}
+
 /** The rail popovers' contents and the kit popover they hang in, loaded on first open. */
 export class RailPopovers {
+  static readonly groupViews = groupViews
   static readonly folderContents = folderContents
   static readonly addContents = addContents
   static readonly phoneMore = phoneMore

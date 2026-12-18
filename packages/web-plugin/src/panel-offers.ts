@@ -65,9 +65,38 @@ const offerTitle = (kind: Pick<OfferablePanel, 'title' | 'params' | 'needs' | 'i
   return `Thread ${second === second.toLowerCase() ? kind.title.charAt(0).toLowerCase() : kind.title.charAt(0)}${kind.title.slice(1)}`
 }
 
-/** The menu-offer policy both the rail `+` and the new tab's launcher read from the one registry. */
+/**
+ * The kinds a menu's search keeps: every word of the query starts a word of the title, the id or the declared keywords, as
+ * VS Code's quick open and Raycast match. The description line is prose, and a word met inside another (`us` in `plugins`) is noise.
+ */
+const matchingOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, query: string): ReadonlyArray<K> => {
+  const words = (text: string) =>
+    text
+      .trim()
+      .toLowerCase()
+      .split(/[\s\-_.:/]+/u)
+      .filter(word => word !== '')
+  const asked = words(query)
+  return kinds.filter(kind => {
+    const named = words(`${offerTitle(kind)} ${kind.id} ${kind.keywords ?? ''}`)
+    return asked.every(word => named.some(name => name.startsWith(word)))
+  })
+}
+
+/** The kinds in the order a menu lists them: the kinds of the panels shown most recently first, then A–Z. */
+const recentFirst = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, recent: ReadonlyArray<string>): ReadonlyArray<K> => {
+  const rank = (id: string) => {
+    const at = recent.indexOf(id)
+    return at === -1 ? recent.length : at
+  }
+  return kinds.toSorted((a, b) => rank(a.id) - rank(b.id) || offerTitle(a).localeCompare(offerTitle(b)))
+}
+
+/** The menu-offer policy the rail `+`, the group menu and the new tab's launcher read from the one registry. */
 export class PanelOffers {
   static readonly of = panelOffers
   static readonly railAdd = railAddOffers
   static readonly title = offerTitle
+  static readonly matching = matchingOffers
+  static readonly recentFirst = recentFirst
 }
