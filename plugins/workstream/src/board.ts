@@ -87,7 +87,7 @@ const marks = { queued: 'idle', 'in-progress': 'running', built: 'waiting', land
 >
 
 const stageTextOf = (input: { readonly stage: BoardStage; readonly attention: BoardRow['attention']; readonly queue: BoardRow['queue'] }) => {
-  if (input.attention !== null) return `${stageWords[input.stage]} · needs your ${input.attention.action === 'close' ? 'close' : 'decision'}`
+  if (input.attention !== null) return `${stageWords[input.stage]} · needs your decision`
   if (input.queue !== null) return `${stageWords[input.stage]} · #${String(input.queue.position)} to land`
   return stageWords[input.stage]
 }
@@ -95,7 +95,6 @@ const stageTextOf = (input: { readonly stage: BoardStage; readonly attention: Bo
 /** The one command that takes a needing row's next move: what the CLI prints under it, and the TUI's own action. */
 const commandOf = (row: { readonly id: string; readonly attention: BoardRow['attention']; readonly questions: BoardRow['questions'] }) => {
   if (row.attention === null) return null
-  if (row.attention.action === 'close') return `notre workstream asks close ${row.id} --words "…" --apply`
   if (row.questions.length > 0) return `notre workstream asks decide ${row.id} --option A --apply`
   return `notre workstream asks decide ${row.id} --words "…" --apply`
 }
@@ -221,13 +220,9 @@ const compute = (input: {
       const commits = [...written, ...done]
       const threads = threadsOf(ask.id)
       const stage = askStage(ask, commits, threads.length > 0)
-      const landedAt = commits.filter(commit => commit.onTrunk).map(commit => revisionOf(commit.id)?.at ?? 0)
+      // A landed ask is done for the person (owner, 2026-12-18): only an open decision of theirs needs them.
       const attention =
-        stage === 'landed'
-          ? { action: 'close' as const, since: landedAt.length > 0 ? Math.max(...landedAt) : null }
-          : ask.owner === 'person' && (ask.state === 'open' || ask.state === 'answered')
-            ? { action: 'decide' as const, since: null }
-            : null
+        stage !== 'landed' && ask.owner === 'person' && (ask.state === 'open' || ask.state === 'answered') ? { action: 'decide' as const } : null
       const queue = stage === 'built' ? queueOf(threads) : null
       rows.push({
         key: `${input.project}:${ask.id}`,

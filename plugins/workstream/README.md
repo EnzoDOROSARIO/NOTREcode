@@ -88,8 +88,9 @@ revisions or file contents at a revision.
 stalled handoff and landing-queue place computed server-side; the panel and the thread's Workstream card both read it.
 
 1. **Delivery and attention are two axes.** The stage is derived, never typed: Queued → In progress → Built → Landed →
-   Closed, the same for items and asks. "Needs you" is a separate badge and preset naming the action due (decide,
-   close) and how long it waited. Stalled is a text label, a filter and a sort key, not a colour.
+   Closed, the same for items and asks. "Needs you" is a separate badge and preset for the one action due, a decision
+   on an ask the person owns that has not landed; a landed ask needs no one (owner, 2026-12-18), though Close stays on
+   it. Stalled is a text label, a filter and a sort key, not a colour.
 2. **Linear's list and peek, Plane's peek anatomy, GitHub Projects' status column.** A stage glyph plus the line's own
    status word, sticky group bands with counts, 36 px rows (44 on a phone), a peek floating over the list's right
    (Enter peeks; one level is enough for seven facts), j/k and Esc with focus returned to the row, a Board on a desktop

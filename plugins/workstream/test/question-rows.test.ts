@@ -76,21 +76,24 @@ describe('workstream ask rows', () => {
           stageText: 'In progress',
           mark: 'running',
           state: 'open',
-          attention: { action: 'decide', since: null },
+          attention: { action: 'decide' },
         }),
         row({
           id: 'ak000002',
           text: 'Files: reveal in Finder',
           stage: 'landed',
-          stageText: 'Landed · needs your close',
+          stageText: 'Landed',
           mark: 'done',
           state: 'landed',
-          attention: { action: 'close', since: 1 },
         }),
         row({ id: 'ak000003', text: 'Remove the sound', stage: 'closed', stageText: 'Closed', mark: 'idle', state: 'closed-by-owner' }),
       ])
       assert.deepStrictEqual([waiting?.needsPerson, waiting?.missingWorkLink], [true, true])
-      assert.deepStrictEqual([landed?.needsPerson, landed?.missingWorkLink], [true, true], 'landed without a proven commit still needs the link')
+      assert.deepStrictEqual(
+        [landed?.needsPerson, landed?.missingWorkLink],
+        [false, true],
+        'landed needs no one, yet without a proven commit it still needs the link',
+      )
       assert.deepStrictEqual([closed?.status, closed?.needsPerson, closed?.missingWorkLink], ['closed', false, false])
     }),
   )

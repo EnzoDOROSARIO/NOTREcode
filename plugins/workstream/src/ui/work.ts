@@ -1723,10 +1723,9 @@ const groupRestRef = (stage: BoardStage) => Html.ref(`WorkGroupRest-${stage}`, '
 
 const ageOf = (model: Pick<WorkModel, 'now'>, at: number | null) => (at === null ? '' : TextKit.age({ now: model.now, at, style: 'row' }))
 
-/** The row's own date: its newest commit, else what the person owes or the handoff that stalled. Never invented. */ const rowDate = (row: BoardRow) => {
+/** The row's own date: its newest commit, else the handoff that stalled. Never invented. */ const rowDate = (row: BoardRow) => {
   const newest = row.commits.reduce<number | null>((at, commit) => (commit.at === null ? at : at === null ? commit.at : Math.max(at, commit.at)), null)
   if (newest !== null) return { at: newest, waiting: false }
-  if (row.attention !== null && row.attention.since !== null) return { at: row.attention.since, waiting: true }
   if (row.stalled !== null) return { at: row.stalled.since, waiting: true }
   return null
 }
@@ -1917,7 +1916,7 @@ const ownerCellOf = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, marked =
     return [
       h.span
         .attr('data-work-needs', marked ? row.attention.action : undefined)
-        .attr('data-tip', row.attention.action === 'close' ? 'Needs your close' : 'Needs your decision')
+        .attr('data-tip', 'Needs your decision')
         .class(`${panelClasses.chipAccent} ${styles.you}`)
         .children('You'),
     ]

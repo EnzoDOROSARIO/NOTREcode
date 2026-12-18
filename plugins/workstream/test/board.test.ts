@@ -129,8 +129,16 @@ describe('WorkstreamBoard', () => {
       'in-progress/answered',
     ])
     assert.isUndefined(rows.find(row => row.id === 'ak000006'))
-    assert.deepStrictEqual(rows.find(row => row.id === 'ak000004')?.attention, { action: 'close', since: now - 50 * hour })
-    assert.deepStrictEqual(rows.find(row => row.id === 'ak000008')?.attention, { action: 'decide', since: null })
+    // A landed ask no longer needs the person (owner, 2026-12-18): it is done, not waiting on a close.
+    assert.isNull(rows.find(row => row.id === 'ak000004')?.attention)
+    assert.strictEqual(rows.find(row => row.id === 'ak000004')?.stageText, 'Landed')
+    assert.notInclude(
+      WorkstreamBoard.groups(rows)
+        .find(group => group.id === 'needs-you')
+        ?.rows.map(row => row.id) ?? [],
+      'ak000004',
+    )
+    assert.deepStrictEqual(rows.find(row => row.id === 'ak000008')?.attention, { action: 'decide' })
     assert.deepStrictEqual(rows.find(row => row.id === 'ak000007')?.questions, [
       {
         question: 'Which one?',
@@ -193,7 +201,7 @@ describe('WorkstreamBoard', () => {
   })
 
   it('counts each stage and the rows that need the person', () => {
-    assert.deepStrictEqual(WorkstreamBoard.counts(compute().rows), { queued: 3, inProgress: 6, built: 2, landed: 2, closed: 1, needsYou: 2 })
+    assert.deepStrictEqual(WorkstreamBoard.counts(compute().rows), { queued: 3, inProgress: 6, built: 2, landed: 2, closed: 1, needsYou: 1 })
   })
 
   it('lands an ask a trunk commit names in Work-Done, with no rev: written in the file', () => {
@@ -216,7 +224,7 @@ describe('WorkstreamBoard', () => {
     const row = rows.find(each => each.id === 'ak000009')
     assert.strictEqual(row?.stage, 'landed')
     assert.deepStrictEqual(row?.commits, [{ id: 'eeeeeeee1111', onTrunk: true, at: now - 3 * hour }])
-    assert.deepStrictEqual(row?.attention, { action: 'close', since: now - 3 * hour })
+    assert.isNull(row?.attention)
   })
 
   // A git-batch land pushes a rewritten copy; the pre-push copy stays visible off trunk under the same change id, or under

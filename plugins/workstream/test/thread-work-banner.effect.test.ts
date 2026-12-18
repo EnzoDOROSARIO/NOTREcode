@@ -62,7 +62,7 @@ describe('the thread work dock item', () => {
         LoadThreadWork,
         ThreadWorkBannerMessage.Loaded({
           rows: [
-            { ...row('ak000001'), title: 'Board stages from Work-Done', stage: 'landed', stageText: 'Landed · needs your close' },
+            { ...row('ak000001'), title: 'Board stages from Work-Done', stage: 'landed', stageText: 'Landed' },
             { ...row('ak000002'), title: 'Questions without waiting', stage: 'built', stageText: 'Built · #2 to land' },
             { ...row('ak000003'), title: 'Workstream banner', stage: 'in-progress', stageText: 'In progress' },
           ],

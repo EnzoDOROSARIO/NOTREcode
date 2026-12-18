@@ -588,7 +588,7 @@ export const BoardRow = Schema.Struct({
   /** The indented prose under the checklist line, the item's description; absent when the line has none. */
   body: Schema.optionalKey(Schema.String),
   stage: BoardStage,
-  /** The stage in words with what it waits on (`Landed · needs your close`, `Built · #2 to land`): what a card or a CLI line prints. */
+  /** The stage in words with what it waits on (`In progress · needs your decision`, `Built · #2 to land`): what a card or a CLI line prints. */
   stageText: Schema.String,
   /** The stage in the context column's mark vocabulary: in progress runs, built waits on the landing, landed is done. */
   mark: Schema.Literals(['running', 'waiting', 'done', 'idle']),
@@ -599,10 +599,10 @@ export const BoardRow = Schema.Struct({
   threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, at: Schema.optionalKey(Schema.Int) })),
   /** The commits that name it: `at` is the commit's committer time in ms, null when this read did not see the commit. */
   commits: Schema.Array(Schema.Struct({ id: Schema.String, onTrunk: Schema.Boolean, at: Schema.NullOr(Schema.Int) })),
-  /** What the person owes it, apart from its stage: `close` a landed ask, `decide` an ask whose owner is the person. */
-  attention: Schema.NullOr(Schema.Struct({ action: Schema.Literals(['decide', 'close']), since: Schema.NullOr(Schema.Int) })),
+  /** What the person owes it, apart from its stage: `decide` an ask whose owner is the person and that has not landed. */
+  attention: Schema.NullOr(Schema.Struct({ action: Schema.Literal('decide') })),
   /** The one word a row names as the person's next move, what a channel prints as the next action. */
-  next: Schema.NullOr(Schema.Literals(['decide', 'close'])),
+  next: Schema.NullOr(Schema.Literal('decide')),
   /** The command that takes that move, for a channel that prints one; the TUI and the panel run the operation instead. */
   command: Schema.NullOr(Schema.String),
   /** An ask's questions, options, recommendation and decision; empty for a work item. */
