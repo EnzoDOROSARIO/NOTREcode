@@ -5,6 +5,7 @@ import { WireError } from '@notrecode/kernel/errors'
 import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import { layerEnvSecrets, type NotrecodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime'
 import { sameAddress } from '@notrecode/runtime-contracts/servers'
+import type { CallerShape as Caller } from '@notrecode/cli-plugin'
 import type { Connection } from '@notrecode/sdk/client'
 import type { ClientInfo } from '@notrecode/transport/client'
 import { Config, Effect, type FileSystem, Option, type Path, Redacted, Schema, Stream } from 'effect'
@@ -14,7 +15,7 @@ import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
 import { serversOf } from './servers-config.ts'
-import { ServerHttp, type ServerTarget } from './server-call.ts'
+import { invokeServer, ServerHttp, type ServerTarget } from './server-call.ts'
 import { served } from './served.ts'
 import { version } from './version.ts'
 
@@ -198,12 +199,33 @@ const exchange = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E
     ),
   )
 
+/** The operation's own error when the wire carries it (`OperationFailed`), else the failure a command prints. */
+const typedFailure = <E>(operation: { readonly error?: Schema.Codec<E, unknown> }, error: WireError | CliFailure): CliFailure | E => {
+  if (!Schema.is(WireError)(error)) return error
+  if (error._tag !== 'OperationFailed' || operation.error === undefined) return cliErrors.renderCommandError(error)
+  return Option.getOrElse(Schema.decodeUnknownOption(Schema.toCodecJson(operation.error))(error.error), () => cliErrors.renderCommandError(error))
+}
+
 /**
  * The installation's HTTP surface, grouped so this module keeps two callable exports (`serverTarget`, `thinServerTarget`); one
  * untyped call is `invokeServer` in `./server-call.ts`.
  * `wire` and `rendered` take the operation contract, so the input Schema validates a typed value before it crosses.
  */
 export class ServerCalls {
+  /** A server behind a `Caller`: one `POST /invoke/<id>` per call and the WebSocket transport per stream, no runtime. */
+  static readonly caller = (server: ServerTarget): Caller => ({
+    remote: true,
+    invoke: (operation, input) => ServerCalls.rendered(server, operation, input),
+    invokeTyped: (operation, input) => ServerCalls.wire(server, operation, input).pipe(Effect.mapError(error => typedFailure(operation, error))),
+    invokeEncoded: (operationId, input) =>
+      invokeServer(server, { id: operationId, output: Schema.Unknown }, input, { renderError: cliErrors.renderWireError }).pipe(
+        Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Json)(output)),
+        Effect.mapError(cliErrors.renderError),
+      ),
+    stream: (operation, input) => ServerCalls.stream(server, operation, input),
+    streamEncoded: (operationId, input) => ServerCalls.streamEncoded(server, operationId, input),
+  })
+
   /** One call with wire failures kept: a command that reads the operation's own error needs it. */
   static readonly wire = exchange
 

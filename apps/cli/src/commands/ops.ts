@@ -3,12 +3,15 @@ import { type AnyOperation } from '@notrecode/kernel/operation'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { operationsExplain } from '@notrecode/runtime'
 import { Config, Effect, Option, Schema, Stream } from 'effect'
-import { withCaller } from '../caller.ts'
+import { type Caller, withCaller } from '../caller.ts'
 import { contractsPlugin } from '../contracts.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
+import { onServer, ownedByTheInstallation } from '../on-server.ts'
+import { ServerCalls } from '../remote.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
+import type { CliRequirements } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
 
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
@@ -222,26 +225,105 @@ const suggestStreaming = Effect.fn('suggest streaming')(function* (wanted: strin
   )
 })
 
+/** What `ops run` adds to the generated routing: a turn belongs to the serve that keeps its runtimes warm. */
+const servedOperations: ReadonlySet<string> = new Set([...ownedByTheInstallation, 'agent.run'])
+
+/**
+ * Where a call with no explicit target runs, as a generated command routes it: a query on this home's shared daemon, an
+ * installation-owned mutation or `agent.run` on the live `notre serve` (a one-shot boot drove the whole turn itself,
+ * ~450 MB per waiting agent), and everything else in this process. `undefined` is this process; `--local` forces it.
+ */
+const routeOf = Effect.fn('ops route')(function* (options: { readonly operationId: string; readonly local: boolean }) {
+  if (options.local) return undefined
+  const kind = (yield* registry).find(operation => operation.id === options.operationId)?.kind
+  if (kind === 'query') {
+    const route = yield* Effect.flatMap(
+      Effect.promise(() => import('../shared-server/query-target.ts')),
+      module => module.queryRoute,
+    )
+    return route._tag === 'Daemon' ? { _tag: 'Remote' as const, url: route.url, token: route.token } : undefined
+  }
+  if (!servedOperations.has(options.operationId)) return undefined
+  // No live serve is no owner: the call runs here, as it always did.
+  const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
+
+  return Option.getOrUndefined(Option.map(live, url => ({ _tag: 'Remote' as const, url })))
+})
+
+/** What `agent.run` answers; `state` is read as text so a state this CLI does not know still ends the wait. */
+const RunStarted = Schema.Struct({
+  runId: Schema.String,
+  started: Schema.Boolean,
+  state: Schema.String,
+  messageId: Schema.optionalKey(Schema.String),
+  eventsFrom: Schema.optionalKey(Schema.Number),
+})
+const RunRead = Schema.Struct({ state: Schema.String })
+const InputFields = Schema.Record(Schema.String, Schema.Json)
+const workingStates: ReadonlySet<string> = new Set(['queued', 'running'])
+
+/** Reads the run every two seconds until it leaves `queued`/`running`: completed, failed, cancelled, or parked. */
+const restedState = (caller: Caller, runId: string): Effect.Effect<string, CliFailure> =>
+  Effect.flatMap(caller.invokeEncoded('runs.get', { runId }), detail => {
+    const state = Option.getOrElse(
+      Option.map(Schema.decodeUnknownOption(RunRead)(detail), run => run.state),
+      () => 'unknown',
+    )
+    return workingStates.has(state) ? Effect.andThen(Effect.sleep('2 seconds'), restedState(caller, runId)) : Effect.succeed(state)
+  })
+
+/**
+ * `agent.run` with `wait: true` on a server: one request held open for a whole turn outlives the HTTP client's header
+ * timeout (five minutes), so the run starts without waiting and is read until it rests. The answer is the one a local
+ * wait gives: the start's fields with the state the run rested in.
+ */
+const invokeOn = Effect.fn('ops invoke')(function* (caller: Caller, operationId: string, input: Schema.Json) {
+  const fields = Schema.decodeUnknownOption(InputFields)(input)
+  if (!caller.remote || operationId !== 'agent.run' || Option.isNone(fields) || fields.value['wait'] !== true)
+    return yield* caller.invokeEncoded(operationId, input)
+  const { wait: _wait, ...withoutWait } = fields.value
+  const answered = yield* caller.invokeEncoded(operationId, withoutWait)
+  const run = Schema.decodeUnknownOption(RunStarted)(answered)
+  if (Option.isNone(run) || !workingStates.has(run.value.state)) return answered
+  const state = yield* restedState(caller, run.value.runId)
+
+  return { ...run.value, state }
+})
+
+/**
+ * Runs `use` where the call belongs: an explicit target as asked, else `routeOf`'s server with no runtime, else this
+ * process. `use` needs nothing a runtime provides, so the same body serves all three.
+ */
+const routed = <A, E>(
+  options: { readonly operation: string; readonly target: RemoteTarget; readonly local: boolean },
+  use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliRequirements>,
+) => {
+  if (options.target._tag === 'Remote') return withCaller(options.target, {}, use)
+  return Effect.flatMap(routeOf({ operationId: options.operation, local: options.local }), route =>
+    route === undefined ? withCaller(options.target, {}, use) : onServer(route, server => use(ServerCalls.caller(server))),
+  )
+}
+
 /**
  * `notre ops run`: one encoded call, printed as JSON (the output is already the operation's encoded result). The operation
  * is named at runtime, so it goes by id: on `--remote` the server decodes the same JSON with the same schema and answers
- * the same document.
+ * the same document. Without a target it routes like a generated command (`routeOf`).
  */
-const run = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
-  withCaller(options.target, {}, caller =>
+const run = (options: OpsCallOptions & { readonly target: RemoteTarget; readonly local: boolean }) =>
+  routed(options, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = yield* withTurnThread(options.operation, yield* parseInput(options))
-      const output = yield* caller
-        .invokeEncoded(options.operation, input)
-        .pipe(Effect.catchIf(unknownOperation, error => suggestStreaming(options.operation, error)))
+      const output = yield* invokeOn(caller, options.operation, input).pipe(
+        Effect.catchIf(unknownOperation, error => suggestStreaming(options.operation, error)),
+      )
       yield* out.line(yield* formats.prettyJson(output))
     }),
   )
 
 /** `notre ops watch`: every encoded element of a streaming operation, one compact JSON document per line. */
-const watch = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
-  withCaller(options.target, {}, caller =>
+const watch = (options: OpsCallOptions & { readonly target: RemoteTarget; readonly local: boolean }) =>
+  routed(options, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = yield* withTurnThread(options.operation, yield* parseInput(options))
