@@ -504,17 +504,10 @@ const topThreadsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usage
                 .attr('data-part', 'usage-top-thread')
                 .class(styles.thread)
                 .children(
-                  Link.on(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-usage-thread', '')
-                      .attr('data-list-row', '')
-                      .class(UsageParts.partStyles.link),
-                    {
-                      as: 'button',
-                      activate: intent => UsageMessage.OpenedThread({ threadId: thread.thread, title, intent }),
-                    },
-                  ).children(
+                  Link.on(h.button.attr('type', 'button').attr('data-usage-thread', '').attr('data-list-row', '').class(UsageParts.partStyles.link), {
+                    as: 'button',
+                    activate: intent => UsageMessage.OpenedThread({ threadId: thread.thread, title, intent }),
+                  }).children(
                     h.span
                       .class(styles.threadName)
                       .children(
