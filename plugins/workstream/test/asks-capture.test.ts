@@ -179,7 +179,7 @@ describe('workstream.asks.capture', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it('has no setting that captures agent mail: only a person\'s words are asks (WH36)', () => {
+  it("has no setting that captures agent mail: only a person's words are asks (WH36)", () => {
     const decoded = Schema.decodeUnknownExit(WorkstreamOptions)({ relayThreads: ['t-orchestrator'] }, { onExcessProperty: 'error' })
     assert.isTrue(Exit.isFailure(decoded))
   })

@@ -625,7 +625,10 @@ const localChangesView = UpdateDef.fragment((h, model: UpdateModel, status: Upda
     .class(styles.head)
     .attr('id', 'update-local-changes')
     .children(
-      h.p.class(panelClasses.note).attr('role', 'status').children(`Local changes in ${shown.join(', ')}${more}`),
+      h.p
+        .class(panelClasses.note)
+        .attr('role', 'status')
+        .children(`Local changes in ${shown.join(', ')}${more}`),
       Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedKeep() })
         .attr('data-update-action', 'keep')
         .class(buttonClasses.secondarySm)

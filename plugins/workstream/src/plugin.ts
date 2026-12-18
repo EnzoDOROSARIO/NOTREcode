@@ -510,11 +510,19 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         const acquire = Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           yield* fs.makeDirectory(`${locations.dataDir}/workstream/asks`, { recursive: true })
-          const claimed = yield* fs.writeFileString(lock, '', { flag: 'wx' }).pipe(Effect.as(true), Effect.orElseSucceed(() => false))
+          const claimed = yield* fs.writeFileString(lock, '', { flag: 'wx' }).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          )
           if (claimed) return
           const now = yield* Clock.currentTimeMillis
           const modified = yield* fs.stat(lock).pipe(
-            Effect.map(info => Option.getOrElse(Option.map(info.mtime, mtime => mtime.getTime()), () => now)),
+            Effect.map(info =>
+              Option.getOrElse(
+                Option.map(info.mtime, mtime => mtime.getTime()),
+                () => now,
+              ),
+            ),
             Effect.orElseSucceed(() => now),
           )
           if (now - modified > staleLockMs) yield* fs.remove(lock, { force: true })
@@ -528,7 +536,13 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           yield* fs.remove(lock, { force: true })
         }).pipe(Effect.ignore)
 
-        return askWrites.withPermits(1)(Effect.acquireUseRelease(acquire, () => edit, () => release))
+        return askWrites.withPermits(1)(
+          Effect.acquireUseRelease(
+            acquire,
+            () => edit,
+            () => release,
+          ),
+        )
       }
 
       /** Replaces a work file in one rename, so a reader in another process never sees it half written. */

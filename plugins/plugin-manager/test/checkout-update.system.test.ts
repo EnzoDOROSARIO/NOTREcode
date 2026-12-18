@@ -228,7 +228,7 @@ describe('Update notrecode: the checkout it runs from', () => {
 
   /** Owner 2026-12-18: the panel's Keep and Drop replace the `jj commit` / `jj restore` a person had to type. */
   it.effect(
-    'keeps a jj working copy\'s changes in a revision beside it, or drops them only when confirmed, then the update applies',
+    "keeps a jj working copy's changes in a revision beside it, or drops them only when confirmed, then the update applies",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -269,7 +269,7 @@ describe('Update notrecode: the checkout it runs from', () => {
   )
 
   it.effect(
-    'stashes a git checkout\'s edits or drops them only when confirmed, then the update fast-forwards',
+    "stashes a git checkout's edits or drops them only when confirmed, then the update fast-forwards",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

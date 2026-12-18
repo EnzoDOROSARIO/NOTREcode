@@ -372,7 +372,13 @@
       "title": "Update NOTREcode from the status bar",
       "summary": "The status bar's Update \u00b7 N counts the revisions the NOTREcode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update\u2026 and Open details for Update notrecode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update\u2026 (after the page dialog: a git fast-forward or, in a jj checkout, a new working-copy revision on the fetched trunk, then the install when the lockfile changed and the bundle build, leaving Restart server; refused for local changes or a diverged history, naming them, with the commands to update by hand).",
       "surfaces": ["web", "agent", "mcp"],
-      "operations": ["installation.updates", "installation.fetchUpdates", "installation.update", "installation.keepLocalChanges", "installation.dropLocalChanges"],
+      "operations": [
+        "installation.updates",
+        "installation.fetchUpdates",
+        "installation.update",
+        "installation.keepLocalChanges",
+        "installation.dropLocalChanges"
+      ],
       "proof": [
         {
           "kind": "system",

@@ -198,9 +198,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    * its last command first, which only a person's check or update does: a read never writes jj's operation log.
    */
   const changedFiles = (vcs: UpdateCheckout['vcs'], directory: string, snapshot: boolean) => {
-    const viaGit = Effect.map(git(directory, ['diff', '--name-only', 'HEAD']), output =>
-      output.split('\n').filter(line => line.length > 0),
-    )
+    const viaGit = Effect.map(git(directory, ['diff', '--name-only', 'HEAD']), output => output.split('\n').filter(line => line.length > 0))
     if (vcs === 'git') return viaGit
     const args = ['diff', '--name-only', '-r', '@', ...(snapshot ? [] : ['--ignore-working-copy'])]
     return provide(text({ command: 'jj', args, cwd: directory })).pipe(
