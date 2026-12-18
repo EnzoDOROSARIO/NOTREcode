@@ -495,7 +495,7 @@ export const workstreamAsksCapture = defineOperation({
   id: 'workstream.asks.capture',
   kind: 'mutation',
   description:
-    "Propose asks from the owner's messages and annotations: one per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the asks file (`plans/work/asks.md` by default), skipping an ask the file already holds, and reports each written line. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
+    "Propose asks from the owner's messages and annotations: one per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
   input: Schema.Struct({
     root: Root,
     messages: Schema.Array(CaptureMessage).check(Schema.isMaxLength(2_000)),
@@ -503,10 +503,39 @@ export const workstreamAsksCapture = defineOperation({
     cursor: Schema.optionalKey(Schema.Int.annotate({ description: 'Only messages and annotations after this sequence are proposed.' })),
     apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the proposals into the asks file; without it, nothing changes.' })),
     path: Schema.optionalKey(
-      Schema.String.check(Schema.isMinLength(1)).annotate({ description: 'The work file to append to; default plans/work/asks.md under the first work root.' }),
+      Schema.String.check(Schema.isMinLength(1)).annotate({
+        description:
+          "The work file to append to, relative to the repository; default the captured asks file in the installation's data directory (plans/work/asks.md under the first work root when notrecode runs without one).",
+      }),
     ),
   }),
   output: CaptureView,
+  error: WorkstreamFailure,
+})
+
+export const workstreamAsksExport = defineOperation({
+  id: 'workstream.asks.export',
+  kind: 'mutation',
+  description:
+    "Move captured asks from the installation's data directory into a work file of the repository (`plans/work/asks.md` under the first work root by default), so they can be reviewed and committed with the plans. A preview writes nothing; with `apply: true` it appends each ask's lines to the work file and drops them from the captured file. It never commits. An ask the work files already hold stays captured and is reported as skipped. Runs only when the user asked.",
+  input: Schema.Struct({
+    root: Root,
+    ids: Schema.optionalKey(
+      Schema.Array(WorkId).check(Schema.isMinLength(1), Schema.isMaxLength(2_000)).annotate({ description: 'The captured asks to move; default every one.' }),
+    ),
+    path: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1)).annotate({
+        description: 'The work file to append to, relative to the repository; default plans/work/asks.md under the first work root.',
+      }),
+    ),
+    apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the work file and drop the moved asks; without it, nothing changes.' })),
+  }),
+  output: Schema.Struct({
+    applied: Schema.Boolean,
+    path: Schema.String,
+    moved: Schema.Array(Schema.Struct({ id: WorkId, text: Schema.String, line: Schema.Int })),
+    skipped: Schema.Array(WorkId),
+  }),
   error: WorkstreamFailure,
 })
 
@@ -921,6 +950,7 @@ export const operations = [
   workstreamThread,
   workstreamAsksGet,
   workstreamAsksCapture,
+  workstreamAsksExport,
   workstreamAsksStale,
   workstreamAsksList,
   workstreamAsksDecide,

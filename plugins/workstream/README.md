@@ -31,6 +31,9 @@ trailers naming ids no file holds, and an ask whose `rev:` is not an ancestor of
 
 An ask is a line kind beside the checklist item ([WH30](../../plans/work/work-hierarchy.md)). The same checklist row
 carries `state:` and the fields that prove it; `plans/work/asks.md` is the seeded ledger, any work file may hold asks.
+A capture writes to the installation's data directory (`<dataDir>/workstream/asks/`), never the checkout, so an
+installed checkout stays clean for `installation.update`; every ask read sees that file beside the work files, and
+`workstream.asks.export` moves captured asks into a work file of the repository on request (it never commits).
 
 ```md
 - [ ] The comment popover layout feels wrong ^k7f2m9qa state:closed-by-owner seen:#42033 answer:#42067 owner:person
@@ -67,6 +70,7 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 | `workstream.unlink`       | mutation | removes links                                                                                                   |
 | `workstream.thread`       | query    | a thread's links; the context column's **Work** card reads it                                                   |
 | `workstream.asks.capture` | mutation | proposes asks from owner messages and annotations; `apply: true` appends them to the asks file                  |
+| `workstream.asks.export`  | mutation | moves captured asks from the data directory into `plans/work/asks.md` (or `path`); `apply: true` writes         |
 | `workstream.asks.stale`   | query    | answered, built and landed asks going stale, the agent's 5 lines, the person's 3 nudges, `medianCloseMs`        |
 | `workstream.asks.get`     | query    | one ask with its answer message, commits and threads                                                            |
 | `workstream.asks.close`   | mutation | the person's close or decline, with their words; `by: owner` required                                           |

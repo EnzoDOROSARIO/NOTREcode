@@ -5,6 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import { relayedAsks } from '../src/asks.ts'
@@ -104,9 +105,23 @@ const rulesJudge = definePlugin({
 
 const body = 'Two things:\n- Files: reveal it in the Finder\n- Branch map: draw the landed stacks folded\n- Thanks for the quick fix there'
 
+/** What the relay captured: the one asks file under the installation's data directory, never the checkout. */
+const capturedOf = (dataDir: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const folder = path.join(dataDir, 'workstream', 'asks')
+    const names = yield* fs.readDirectory(folder)
+    assert.strictEqual(names.length, 1, 'one captured asks file per repository')
+    return yield* fs.readFileString(path.join(folder, names[0] ?? ''))
+  })
+
 const scene = <A, E>(
   judge: boolean,
-  run: (input: { readonly kernel: Effect.Success<ReturnType<typeof makeKernel>>; readonly file: string }) => Effect.Effect<A, E, FileSystem.FileSystem>,
+  run: (input: {
+    readonly kernel: Effect.Success<ReturnType<typeof makeKernel>>
+    readonly captured: Effect.Effect<string, unknown, FileSystem.FileSystem | Path.Path>
+  }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -115,11 +130,20 @@ const scene = <A, E>(
     const file = path.join(root, 'plans', 'work', 'asks.md')
     yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
     yield* fs.writeFileString(file, asks)
-    const database = path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db')
+    const home = yield* fs.makeTempDirectoryScoped()
+    const dataDir = path.join(home, 'data')
+    const database = path.join(home, 'workstream.db')
     yield* Effect.gen(function* () {
       const kernel = yield* makeKernel([mailFixture(root), ...(judge ? [rulesJudge] : []), workstreamPlugin({ relayThreads: ['t-orchestrator'] })])
-      yield* run({ kernel, file })
-    }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })))
+      yield* run({ kernel, captured: capturedOf(dataDir) })
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })), Effect.provideService(RuntimeLocations, { home, dataDir, project: root }))
+
+    // The installed checkout stays clean: `installation.update` refuses a dirty one (checkout-update.ts).
+    assert.strictEqual(yield* fs.readFileString(file), asks, 'a relayed capture leaves the checkout file unchanged')
+    assert.deepStrictEqual(
+      yield* fs.readDirectory(root, { recursive: true }),
+      ['plans', 'plans/work', 'plans/work/asks.md'].map(each => path.normalize(each)),
+    )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const linkedTo = (kernel: Effect.Success<ReturnType<typeof makeKernel>>, threadId: string, count: number) =>
@@ -137,9 +161,8 @@ describe('relayed owner asks', () => {
   it.live(
     "captures each bullet the judge passes from the orchestrator's thread, with its verdict, and nothing from an executor sharing its sender",
     () =>
-      scene(true, ({ kernel, file }) =>
+      scene(true, ({ kernel, captured }) =>
         Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
           yield* kernel.invoke(agentsSend, { to: 't-executor>t-other', body: '- Branch map: an executor report bullet' })
           yield* kernel.invoke(agentsSend, { to: 't-orchestrator>t-relay', body })
 
@@ -152,7 +175,7 @@ describe('relayed owner asks', () => {
           )
           assert.strictEqual(fresh?.kind, 'ask')
 
-          const written = yield* fs.readFileString(file)
+          const written = yield* captured
           assert.include(
             written,
             `Branch map: draw the landed stacks folded ^${fresh?.id ?? ''} state:open seen:#42900 reason:"judge pass (rules): asks for a change"`,
@@ -169,15 +192,11 @@ describe('relayed owner asks', () => {
   it.live(
     'keeps every bullet when no judge is loaded, and says so on the ask',
     () =>
-      scene(false, ({ kernel, file }) =>
+      scene(false, ({ kernel, captured }) =>
         Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
           yield* kernel.invoke(agentsSend, { to: 't-orchestrator>t-relay', body: 'Thanks for the quick fix there' })
           const linked = yield* linkedTo(kernel, 't-relay', 1)
-          assert.include(
-            yield* fs.readFileString(file),
-            `Thanks for the quick fix there ^${linked.nodes[0]?.id ?? ''} state:open seen:#42900 reason:"relayed; no judge"`,
-          )
+          assert.include(yield* captured, `Thanks for the quick fix there ^${linked.nodes[0]?.id ?? ''} state:open seen:#42900 reason:"relayed; no judge"`)
         }),
       ),
     30_000,

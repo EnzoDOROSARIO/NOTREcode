@@ -1,4 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
+import { ContentHash } from '@notrecode/kernel/hash'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -9,6 +10,7 @@ import { runsFence, runsStart } from '@notrecode/runs/contracts'
 import { Written } from '@notrecode/sync/contracts'
 import { SyncStore } from '@notrecode/sync/store'
 import { SyncReconcile } from '@notrecode/sync/reconcile'
+import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -18,6 +20,7 @@ import { WorkstreamCheck } from './check.ts'
 import {
   operations,
   workstreamAsksCapture,
+  workstreamAsksExport,
   workstreamAsksClose,
   workstreamAsksDecide,
   workstreamAsksGet,
@@ -258,6 +261,11 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool',
+      operation: workstreamAsksExport.id,
+      render: { _tag: 'Text', lines: [{ each: 'moved', lines: ['{id} {text} ({line})'], empty: 'no captured ask to move.' }] },
+    },
+    {
+      _tag: 'Tool',
       operation: workstreamAsksStale.id,
       render: {
         _tag: 'Text',
@@ -446,6 +454,36 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const history = WorkstreamHistory.makeStore(sql)
       const boardCache = makeBoardCacheStore(sql)
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
+      const locations = Option.getOrNull(Option.flatMap(yield* Effect.serviceOption(RuntimeLocations), Option.fromNullishOr))
+
+      /**
+       * Where captured asks live: the installation's data directory, one file per repository, never the checkout, which
+       * `installation.update` refuses to move once it is dirty. A setup outside a runtime has none and captures into the
+       * repository's asks file as before; `workstream.asks.export` copies captured asks into the plans on request.
+       */
+      const capturedPath = (root: string) =>
+        Effect.gen(function* () {
+          if (locations === null) return null
+          const path = yield* Path.Path
+          const canonical = yield* WorkstreamRepo.canonicalRoot(root)
+          const name = `${path.basename(canonical.root).replace(/[^A-Za-z0-9._-]+/gu, '-')}-${ContentHash.long(canonical.root).slice(0, 12)}.md`
+
+          return path.join(locations.dataDir, 'workstream', 'asks', name)
+        })
+
+      const capturedSeed = (root: string) =>
+        ['---', 'work: workstream', `id: ${ContentHash.long(`captured asks ${root}`).slice(0, 8)}`, '---', '# Captured asks', ''].join('\n')
+
+      /** The working copy's work files, then the captured asks file when it exists: what every ask read sees. */
+      const askSources = (root: string) =>
+        Effect.gen(function* () {
+          const files = yield* WorkstreamRepo.workingFiles({ root, roots })
+          const captured = yield* capturedPath(root)
+          const fs = yield* FileSystem.FileSystem
+          if (captured === null || !(yield* fs.exists(captured).pipe(Effect.mapError(asksFileFailure)))) return files
+
+          return [...files, { path: captured, text: yield* fs.readFileString(captured).pipe(Effect.mapError(asksFileFailure)) }]
+        })
 
       const readWindow = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
         Effect.gen(function* () {
@@ -606,7 +644,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
       const resolve = (root: string, ids: ReadonlyArray<string>, now: number) =>
         Effect.gen(function* () {
-          const files = workFiles(yield* WorkstreamRepo.workingFiles({ root, roots }))
+          const files = workFiles(yield* askSources(root))
           const nodes = new Map<string, ThreadWork['nodes'][number]>()
           for (const file of files) {
             nodes.set(file.id, { id: file.id, kind: file.kind, title: file.title, path: file.path, linkedAt: now })
@@ -706,7 +744,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
        */
       const titlesOf = (root: string) =>
         Effect.map(
-          Effect.option(WorkstreamRepo.workingFiles({ root, roots }).pipe(Effect.provideContext(services))),
+          Effect.option(askSources(root).pipe(Effect.provideContext(services))),
           Option.match({
             onNone: () => new Map<string, string>(),
             onSome: sources =>
@@ -775,7 +813,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       /** The ask `id` names in the work files, with the file that holds it; an id no file holds fails naming itself. */
       const locateAsk = (root: string, id: string) =>
         Effect.gen(function* () {
-          const files = workFiles(yield* WorkstreamRepo.workingFiles({ root, roots }))
+          const files = workFiles(yield* askSources(root))
           const found = files.flatMap(file => file.asks.map(ask => ({ ask, path: file.path }))).find(each => each.ask.id === id)
           if (found === undefined)
             return yield* new WorkstreamFailure({
@@ -832,7 +870,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         readonly since: number
       }) =>
         Effect.gen(function* () {
-          const files = workFiles(yield* WorkstreamRepo.workingFiles({ root: input.root, roots }))
+          const files = workFiles(yield* askSources(input.root))
           const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
           // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
           // to the full read inside it, so the board never reads less than it did.
@@ -1025,7 +1063,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         Effect.gen(function* () {
           const root = yield* rootOf(input.root)
           const chosen = yield* selectedBackends(input.backend)
-          const files = workFiles(yield* WorkstreamRepo.workingFiles({ root, roots }))
+          const files = workFiles(yield* askSources(root))
           const pathOf = new Map(files.map(file => [file.id, file.path]))
           return yield* Intake.intakeProposals({
             root,
@@ -1175,7 +1213,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const root = yield* rootOf(input.root)
-              const files = yield* WorkstreamRepo.workingFiles({ root, roots })
+              const files = yield* askSources(root)
               const revisions = yield* WorkstreamRepo.pending({ root, revset: 'trunk()..@' })
               const proven = yield* WorkstreamRepo.ancestors({ root, revisions: WorkstreamCheck.landedRevs(files) })
 
@@ -1221,21 +1259,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const root = yield* rootOf(input.root)
-              const files = workFiles(yield* WorkstreamRepo.workingFiles({ root, roots }))
+              const files = workFiles(yield* askSources(root))
               const existing = files.flatMap(file => file.asks)
               const result = proposeCaptures({ messages: input.messages, annotations: input.annotations ?? [], existing, cursor: input.cursor })
               if (input.apply !== true) return { applied: false, proposed: [...result.proposed], written: [], skipped: result.skipped }
-              const target = input.path ?? `${roots[0] ?? 'plans'}/work/asks.md`
+              const captured = input.path === undefined ? yield* capturedPath(root) : null
+              const target = input.path ?? captured ?? `${roots[0] ?? 'plans'}/work/asks.md`
               const file = files.find(each => each.path === target)
-              if (file === undefined)
+              if (file === undefined && captured === null)
                 return yield* new WorkstreamFailure({
                   message: `no work file to capture into at ${target}`,
                   hint: 'Seed `plans/work/asks.md` with front matter `work: workstream` and an `id:` (plans/work/work-hierarchy.md §3), or pass --path <work file>.',
                 })
               const fs = yield* FileSystem.FileSystem
               const path = yield* Path.Path
-              const fullPath = path.join(root, target)
-              const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
+              const fullPath = path.resolve(root, target)
+              const current = file === undefined ? capturedSeed(root) : yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
               const ids = new Set(files.flatMap(each => each.asks.map(ask => ask.id)))
               const fresh = result.proposed.filter(proposal => !ids.has(proposal.id))
               if (fresh.length === 0) return { applied: true, proposed: [...result.proposed], written: [], skipped: result.skipped + result.proposed.length }
@@ -1256,6 +1295,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               )
               const endsWithNewline = current.endsWith('\n')
               const firstLine = current.split('\n').length + (endsWithNewline ? 0 : 1)
+              yield* fs.makeDirectory(path.dirname(fullPath), { recursive: true }).pipe(Effect.mapError(asksFileFailure))
               yield* fs.writeFileString(fullPath, `${current}${endsWithNewline ? '' : '\n'}${lines.join('\n')}\n`).pipe(Effect.mapError(asksFileFailure))
 
               return {
@@ -1266,13 +1306,59 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks capture')),
         }),
+        contribute(workstreamAsksExport).impl({
+          name: 'jj',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const root = yield* rootOf(input.root)
+              const target = input.path ?? `${roots[0] ?? 'plans'}/work/asks.md`
+              const captured = yield* capturedPath(root)
+              const fs = yield* FileSystem.FileSystem
+              if (captured === null || !(yield* fs.exists(captured).pipe(Effect.mapError(asksFileFailure))))
+                return { applied: input.apply === true, path: target, moved: [], skipped: [] }
+              const files = workFiles(yield* askSources(root))
+              const file = files.find(each => each.path === target)
+              const source = files.find(each => each.path === captured)
+              if (file === undefined)
+                return yield* new WorkstreamFailure({
+                  message: `no work file to export into at ${target}`,
+                  hint: 'Seed `plans/work/asks.md` with front matter `work: workstream` and an `id:` (plans/work/work-hierarchy.md §3), or pass --path <work file>.',
+                })
+              const wanted = input.ids === undefined ? undefined : new Set(input.ids)
+              const held = new Set(files.filter(each => each.path !== captured).flatMap(each => each.asks.map(ask => ask.id)))
+              const chosen = (source?.asks ?? []).filter(ask => wanted === undefined || wanted.has(ask.id))
+              const moving = chosen.filter(ask => !held.has(ask.id))
+              const skipped = chosen.filter(ask => held.has(ask.id)).map(ask => ask.id)
+              const path = yield* Path.Path
+              const fullPath = path.resolve(root, target)
+              const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
+              const endsWithNewline = current.endsWith('\n')
+              const firstLine = current.split('\n').length + (endsWithNewline ? 0 : 1)
+              const capturedLines = (yield* fs.readFileString(captured).pipe(Effect.mapError(asksFileFailure))).split('\n')
+              const blocks = moving.map(ask => capturedLines.slice(ask.line - 1, ask.lineEnd))
+              const moved = moving.map((ask, index) => ({
+                id: ask.id,
+                text: ask.text,
+                line: firstLine + blocks.slice(0, index).reduce((sum, block) => sum + block.length, 0),
+              }))
+              if (input.apply !== true || moving.length === 0) return { applied: input.apply === true, path: target, moved, skipped }
+              yield* fs
+                .writeFileString(fullPath, `${current}${endsWithNewline ? '' : '\n'}${blocks.flat().join('\n')}\n`)
+                .pipe(Effect.mapError(asksFileFailure))
+              const dropped = new Set(moving.flatMap(ask => Array.range(ask.line, ask.lineEnd)))
+              yield* fs.writeFileString(captured, capturedLines.filter((_, index) => !dropped.has(index + 1)).join('\n')).pipe(Effect.mapError(asksFileFailure))
+
+              return { applied: true, path: target, moved, skipped }
+            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks export')),
+        }),
         contribute(workstreamAsksStale).impl({
           name: 'jj',
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
               const root = yield* rootOf(input.root)
-              const files = workFiles(yield* WorkstreamRepo.workingFiles({ root, roots }))
+              const files = workFiles(yield* askSources(root))
               const asks = files.flatMap(file => file.asks)
               const revs = yield* WorkstreamRepo.commitTimes({ root, revisions: asks.flatMap(ask => ask.revs) })
               const now = input.now ?? (yield* Clock.currentTimeMillis)
@@ -1322,7 +1408,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (input.apply !== true) return { applied: false, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
               const fs = yield* FileSystem.FileSystem
               const path = yield* Path.Path
-              const fullPath = path.join(root, found.path)
+              const fullPath = path.resolve(root, found.path)
               const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(next).split('\n'))
@@ -1393,7 +1479,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (input.apply !== true) return { applied: false, ask: yield* viewOfAsk({ root, files: found.files, ask: settled, path: found.path }) }
               const fs = yield* FileSystem.FileSystem
               const path = yield* Path.Path
-              const fullPath = path.join(root, found.path)
+              const fullPath = path.resolve(root, found.path)
               const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(settled).split('\n'))
@@ -1437,7 +1523,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (moved) {
                 const fs = yield* FileSystem.FileSystem
                 const path = yield* Path.Path
-                const fullPath = path.join(root, canonical.path)
+                const fullPath = path.resolve(root, canonical.path)
                 const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
                 const lines = current.split('\n')
                 lines.splice(canonical.ask.line - 1, canonical.ask.lineEnd - canonical.ask.line + 1, ...WorkstreamMarkdown.renderAsk(settled).split('\n'))
@@ -1445,7 +1531,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               }
               const fs = yield* FileSystem.FileSystem
               const path = yield* Path.Path
-              const fullPath = path.join(root, found.path)
+              const fullPath = path.resolve(root, found.path)
               const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(merged).split('\n'))
@@ -1518,7 +1604,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const change = yield* changeOf({ root: project.root, jj: project.jj, id: input.change })
               const fs = yield* FileSystem.FileSystem
               const path = yield* Path.Path
-              const files = workFiles(yield* WorkstreamRepo.workingFiles({ root: project.root, roots }))
+              const files = workFiles(yield* askSources(project.root))
               const ask = files.flatMap(file => file.asks.map(each => ({ ask: each, path: file.path }))).find(each => each.ask.id === change.item)
               const item = files.flatMap(file => file.items.map(each => ({ item: each, path: file.path }))).find(each => each.item.id === change.item)
               const target = ask ?? item
@@ -1527,7 +1613,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   message: `no work file under ${roots.join(', ')} holds ^${change.item} any more`,
                   hint: 'A removed line comes back by restoring the file by hand (`jj restore --from <revision> <file>`); `notre workstream history --item <id>` names the commit that removed it.',
                 })
-              const fullPath = path.join(project.root, target.path)
+              const fullPath = path.resolve(project.root, target.path)
               const lines = (yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))).split('\n')
               const first = ask === undefined ? (item?.item.line ?? 1) : ask.ask.line
               const last = ask === undefined ? first : ask.ask.lineEnd

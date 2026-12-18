@@ -499,6 +499,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "workstream.asks.capture",
   "workstream.asks.close",
   "workstream.asks.decide",
+  "workstream.asks.export",
   "workstream.asks.get",
   "workstream.asks.list",
   "workstream.asks.merge",
@@ -1374,6 +1375,7 @@ export interface ExposedOperations {
   readonly "workstream.asks.capture": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly messages: ReadonlyArray<{ readonly seq: number; readonly text: string; readonly reason?: string }>; readonly annotations?: ReadonlyArray<{ readonly seq: number; readonly text: string; readonly message: number }>; readonly cursor?: number; readonly apply?: boolean; readonly path?: string }; readonly output: { readonly applied: boolean; readonly proposed: ReadonlyArray<{ readonly id: string; readonly text: string; readonly state: "open"; readonly seen: string; readonly dupe: string | null; readonly reason: string | null }>; readonly written: ReadonlyArray<{ readonly id: string; readonly path: string; readonly line: number }>; readonly skipped: number } }
   readonly "workstream.asks.close": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly id: string; readonly state?: "closed-by-owner" | "declined"; readonly words: string; readonly answer?: string; readonly by: "owner"; readonly apply?: boolean }; readonly output: WorkstreamAsksCloseOutput }
   readonly "workstream.asks.decide": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly id: string; readonly option?: string; readonly words?: string; readonly question?: number; readonly date?: string; readonly by: "owner"; readonly apply?: boolean }; readonly output: WorkstreamAsksCloseOutput }
+  readonly "workstream.asks.export": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly ids?: ReadonlyArray<string>; readonly path?: string; readonly apply?: boolean }; readonly output: { readonly applied: boolean; readonly path: string; readonly moved: ReadonlyArray<{ readonly id: string; readonly text: string; readonly line: number }>; readonly skipped: ReadonlyArray<string> } }
   readonly "workstream.asks.get": { readonly kind: "query"; readonly input: { readonly id: string; readonly root?: string; readonly messages?: ReadonlyArray<{ readonly seq: number; readonly text: string }> }; readonly output: Ask }
   readonly "workstream.asks.list": { readonly kind: "query"; readonly input: { readonly root?: string; readonly since?: number; readonly now?: number; readonly stage?: ReadonlyArray<"queued" | "in-progress" | "built" | "landed" | "closed">; readonly needsYou?: boolean; readonly workstream?: string; readonly plan?: string; readonly project?: string; readonly query?: string; readonly limit?: number }; readonly output: WorkstreamAsksListOutput }
   readonly "workstream.asks.merge": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly id: string; readonly into: string; readonly apply?: boolean }; readonly output: { readonly applied: boolean; readonly merged: Ask; readonly canonical: Ask } }
