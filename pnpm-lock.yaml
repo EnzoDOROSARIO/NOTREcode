@@ -10032,9 +10032,6 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
-      '@notrecode/agent-mail':
-        specifier: workspace:*
-        version: link:../agent-mail
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin

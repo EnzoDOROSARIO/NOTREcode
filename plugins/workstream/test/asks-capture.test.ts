@@ -3,8 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Path } from 'effect'
-import { workstreamAsksCapture, workstreamAsksExport, workstreamAsksGet } from '../src/contracts.ts'
+import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { WorkstreamOptions, workstreamAsksCapture, workstreamAsksExport, workstreamAsksGet } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -149,4 +149,9 @@ describe('workstream.asks.capture', () => {
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it('has no setting that captures agent mail: only a person\'s words are asks (WH36)', () => {
+    const decoded = Schema.decodeUnknownExit(WorkstreamOptions)({ relayThreads: ['t-orchestrator'] }, { onExcessProperty: 'error' })
+    assert.isTrue(Exit.isFailure(decoded))
+  })
 })

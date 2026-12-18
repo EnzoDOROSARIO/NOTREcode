@@ -22,11 +22,6 @@ export const WorkstreamOptions = Schema.Struct({
       'Where a thread shows the work it moves: `banner` (the folded line above the composer), `card` (the context column), `both` or `none`. Default both.',
     default: 'both',
   }),
-  relayThreads: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(20))).annotate({
-    description:
-      "Threads whose `agents.send` mail relays the owner's words (an orchestrator's thread): each bullet of such a mail that the `decide.ask` judge passes (or every bullet when no judge is loaded) is captured as an open ask with the verdict as its `reason:`, and linked to the receiving thread. Matched on the sending thread, since an orchestrator and its executors share one MCP sender id. Default [].",
-    default: [],
-  }),
 })
 export type WorkstreamOptions = typeof WorkstreamOptions.Type
 

@@ -92,15 +92,6 @@ const bulletsOf = (text: string): ReadonlyArray<string> =>
     })
     .filter(chunk => chunk.length > 0)
 
-/**
- * What a relayed owner message proposes (owner 2026-12-17: per bullet, never per sentence): each bullet as one ask, or
- * the whole message as one when it has none. The relay judges each one before it is captured.
- */
-export const relayedAsks = (body: string): ReadonlyArray<string> => {
-  const bullets = bulletsOf(body)
-  return bullets.length > 0 ? bullets : [body.replace(/\s+/gu, ' ').trim()]
-}
-
 /** One bullet is one ask; a message without bullets gives one ask per sentence (never per clause). */
 const chunksOf = (text: string): ReadonlyArray<string> => {
   const bullets = bulletsOf(text)
