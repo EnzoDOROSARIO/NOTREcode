@@ -17,7 +17,8 @@ const wideMail = [
   '| - | - | - | - |',
   ...Array.from(
     { length: 14 },
-    (_, row) => `| landed 6b18637260${String(row)} | Debugging fullscreen setup and stuck turns ${String(row)} | ${'f'.repeat(40)} | pushed after the gate ${String(row)} |`,
+    (_, row) =>
+      `| landed 6b18637260${String(row)} | Debugging fullscreen setup and stuck turns ${String(row)} | ${'f'.repeat(40)} | pushed after the gate ${String(row)} |`,
   ),
 ].join('\n')
 
