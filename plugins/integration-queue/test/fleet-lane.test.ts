@@ -217,15 +217,15 @@ describe('fleet lane', () => {
     ),
   )
 
-  it.live('past its budget the gate is told to land what it has, ended after the grace, names the step it timed out at, and requeues', () =>
+  it.live('past its budget the gate is told to land what it has, ended after the grace, names the step it timed out at, and refuses a lone line', () =>
     live(
       Effect.gen(function* () {
         const { lane, scenario, events, sent } = yield* fixture
         yield* scenario('slow')
         yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 4, branch: 'l-d' }])
-        const [failed = '', requeued] = yield* events(4)
+        const [failed = '', refused = ''] = yield* events(4)
         assert.match(failed, /^host-failed gate over its 1 s budget, timed out at step tests \d+s, after landing what it had$/u)
-        assert.strictEqual(requeued, 'queued requeued after a timeout')
+        assert.match(refused, /^refused gate over its budget alone: split the line/u)
         assert.isTrue(sent.some(remote => remote.endsWith("/landq.deadline'")))
         assert.isTrue(sent.some(remote => remote.includes('/tmp/land-git.lock/pid')))
       }),

@@ -133,18 +133,16 @@ describe('fleet verdicts', () => {
     ),
   )
 
-  it.effect('a lone line past its budget re-gates once and is refused the second time, naming the step it timed out at', () =>
+  it.effect('a lone line past its budget is refused at once, naming the step it timed out at (PR #36: no identical re-gate)', () =>
     run(
       Effect.gen(function* () {
         const { verdicts, events } = yield* fixture(false)
-        const over = 'gate over its 600 s budget, timed out at step tests 540s, after landing what it had'
+        const over = 'gate over its 600 s budget, timed out at step system 560s, after landing what it had'
         yield* verdicts.record({ output: '', lines: lines.slice(1, 2), pushWhy: '', over, lander: 'h' })
-        assert.deepStrictEqual(yield* events(2), [`host-failed ${over}`, 'queued requeued after a timeout'])
-        yield* verdicts.hostFailed(2, 'l-b', over)
-        assert.strictEqual(
-          (yield* events(2)).at(-1),
-          'refused gate over its budget twice alone: split the line or speed up the step it timed out at, then requeue (600 s budget, timed out at step tests 540s, after landing what it had)',
-        )
+        assert.deepStrictEqual(yield* events(2), [
+          `host-failed ${over}`,
+          'refused gate over its budget alone: split the line or speed up the step it timed out at, then requeue (600 s budget, timed out at step system 560s, after landing what it had)',
+        ])
       }),
     ),
   )

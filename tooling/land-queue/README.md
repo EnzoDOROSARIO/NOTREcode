@@ -20,7 +20,7 @@ verdict or sat in its own wait.
 
 1. **Ledger.** `$LANDQ_DIR/ledger.tsv` is append-only, one event per line: `<seq> <time> <branch> <state> <detail>`
    (tab-separated). An entry's state is its last event: `queued`, `running`, `pushed`, `refused` (with the lander's
-   reason), `host-failed` (requeued, at most twice; a timeout requeues the line alone and refuses it the second time),
+   reason), `host-failed` (requeued, at most twice; a timeout halves a batch and refuses a lone line at once),
    `cancelled`. Re-enqueueing a queued or running branch returns its
    seq.
 2. **One consumer, a heartbeat, budgets.** `consumer.lock/owner` holds `<pid> <host> <start epoch> landq run` and

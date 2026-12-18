@@ -10,15 +10,14 @@ import type { makeLandingLedger } from './landing-ledger.ts'
  * budget kill are host failures (requeued twice, then refused), a missing verdict otherwise is infrastructure, and any
  * other kind is a refusal unless the guard excuses it as main's red. A gate past its budget is slow, not red (plan item
  * 51, after bors-ng and Zuul's window halving): every line of a batch requeues with half the batch as its next cap and
- * the same selection, a lone line requeues once, and a second lone timeout refuses it with the step it timed out at
- * (owner, 2026-12-17: a line that cannot pass its selected gate in the budget is refused, never given a longer gate).
+ * the same selection, and a lone line is refused on its first timeout with the step it timed out at (owner, 2026-12-17:
+ * a line that cannot pass its selected gate in the budget is refused, never given a longer gate; 2026-12-18, PR #36: the
+ * lone re-gate ran the same selection on the same budget and timed out again, one wasted gate per chunk).
  */
 
 type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
 type Guard = Effect.Success<ReturnType<typeof makeLandingGuard>>
 
-const lone = 'requeued after a timeout'
-const loneTimeoutsBeforeRefusal = 1
 const capPattern = /the next batch takes at most (\d+)$/u
 
 export class TimeoutRules {
@@ -30,9 +29,8 @@ export class TimeoutRules {
     )
   }
 
-  /** The requeue detail after a timeout in a batch of `size` lines. */
+  /** The requeue detail after a timeout in a batch of `size` (more than one) lines. */
   static requeue(size: number) {
-    if (size <= 1) return lone
     return `requeued after a timeout in a batch of ${String(size)}: the next batch takes at most ${String(Math.ceil(size / 2))}`
   }
 }
@@ -73,18 +71,17 @@ export const makeLandingVerdicts = (input: {
 }) => {
   const { ledger } = input
 
-  /** `host_failed`: a host failure requeues twice, then refuses; a gate past its budget splits its batch (`TimeoutRules`) or refuses a lone line on its second. */
+  /** `host_failed`: a host failure requeues twice, then refuses; a gate past its budget splits its batch (`TimeoutRules`) or refuses a lone line. */
   const hostFailed = Effect.fn('landing verdicts host failed')(function* (seq: number, branch: string, why: string, batchSize = 1) {
     const rows = yield* ledger.rows
     if (why.startsWith('gate over its')) {
       yield* ledger.append(seq, branch, 'host-failed', why)
-      const lonesBefore = Array.filter(rows, row => row.seq === seq && row.state === 'queued' && row.detail === lone).length
-      if (batchSize <= 1 && lonesBefore >= loneTimeoutsBeforeRefusal) {
+      if (batchSize <= 1) {
         return yield* ledger.append(
           seq,
           branch,
           'refused',
-          `gate over its budget twice alone: split the line or speed up the step it timed out at, then requeue (${why.replace(/^gate over its /u, '')})`,
+          `gate over its budget alone: split the line or speed up the step it timed out at, then requeue (${why.replace(/^gate over its /u, '')})`,
         )
       }
       return yield* ledger.append(seq, branch, 'queued', TimeoutRules.requeue(batchSize))
