@@ -7723,6 +7723,9 @@ importers:
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../federation
+      '@notrecode/secret-stores':
+        specifier: workspace:*
+        version: link:../secret-stores
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite

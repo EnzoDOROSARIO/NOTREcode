@@ -107,14 +107,14 @@ rejected or dropped item leaves this index for [dropped/](dropped/README.md).
 
 ## Secrets
 
-| Item                                                               | Status   | Why                                                                                                                                               | Source                 | Date       |
-| ------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------- |
-| Windows credential store (`@napi-rs/keyring`)                      | DEFERRED | opt-in plugin, later                                                                                                                              | secrets-store.md       | 2026-11-26 |
-| Vault writes (`secrets.writeTo`: `secret` CLI, `op`, 1Password, …) | DEFERRED | vaults are read-only in v1; the write target is a later setting                                                                                   | secrets-store.md       | 2026-11-26 |
-| Persistent secret grant per machine (age at rest, service user)    | DEFERRED | slice 2 of secret sharing, for long-lived services                                                                                                | secret-sharing-plan.md | 2026-12-05 |
-| Inbox card when a secret grant is proposed                         | DEFERRED | slice 1 shows proposals on the Secrets page and in the CLI                                                                                        | secret-sharing-plan.md | 2026-12-05 |
-| Chat bridge resolves through secret sharing                        | DEFERRED | fleet `RunStream` is wired (D16–D19); the bridge comes next                                                                                       | secret-sharing-plan.md | 2026-12-18 |
-| Fleet worker advertises its installation key in `Hello`            | DEFERRED | `notre worker join` boots no kernel, so it has no key to send; the share picker names a worker and asks for its key (`notre federation id` there) | secret-sharing-plan.md | 2026-12-05 |
+| Item                                                               | Status   | Why                                                                                                                        | Source                 | Date       |
+| ------------------------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------- |
+| Windows credential store (`@napi-rs/keyring`)                      | DEFERRED | opt-in plugin, later                                                                                                       | secrets-store.md       | 2026-11-26 |
+| Vault writes (`secrets.writeTo`: `secret` CLI, `op`, 1Password, …) | DEFERRED | vaults are read-only in v1; the write target is a later setting                                                            | secrets-store.md       | 2026-11-26 |
+| Persistent secret grant per machine (age at rest, service user)    | DEFERRED | slice 2 of secret sharing, for long-lived services                                                                         | secret-sharing-plan.md | 2026-12-05 |
+| Inbox card when a secret grant is proposed                         | DONE     | a proposal puts an Approve / Deny card in the owner's inbox (`secret-sharing/src/notification.ts`)                         | secret-sharing-plan.md | 2026-12-05 |
+| Chat bridge resolves through secret sharing                        | DONE     | `secret-sharing.ownerMachine` reads `secret:DISCORD_BOT_TOKEN` from the owner per read, sealed, under scope `bridge` (D20) | secret-sharing-plan.md | 2026-12-18 |
+| Fleet worker advertises its installation key in `Hello`            | DONE     | superseded: the share picker names a worker by its fleet id (`fleet:<id>`), vouched for by its join credential             | secret-sharing-plan.md | 2026-12-05 |
 
 ## Runtimes
 

@@ -27,6 +27,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/federation": "workspace:*",
+    "@notrecode/secret-stores": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "happy-dom": "catalog:"
   },

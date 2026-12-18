@@ -160,6 +160,26 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "owner-machine-store",
+      "title": "A service reads its token from the owner machine",
+      "summary": "`secret-sharing.ownerMachine` adds a read-only `owner-machine` store to this machine's `secret:ALIAS` chain for the listed aliases: each read is sealed to a key made for it, needs an approved grant under scope `bridge`, and keeps the value nowhere.",
+      "surfaces": ["server"],
+      "operations": ["secrets.backend.get", "secrets.share.resolve"],
+      "settings": ["secret-sharing.ownerMachine"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/owner-backend.test.ts",
+          "test": "a granted bridge token resolves through the chain from the owner, audited under the bridge scope and cached nowhere"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/owner-backend.test.ts",
+          "test": "a revoked grant fails the next read with the owner refusal: no value was kept from the first one"
+        }
+      ]
     }
   ]
 }
