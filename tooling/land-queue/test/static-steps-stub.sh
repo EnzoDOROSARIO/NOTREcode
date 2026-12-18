@@ -42,9 +42,9 @@ check "the runner exits 0 even when a step is red: its rc is the step's own" '[ 
 check "each of the six steps keeps its own log" '[ "$(ls "$T/out"/*.log 2>/dev/null | wc -l | tr -d " ")" = 6 ]'
 check "each of the six steps keeps its own exit code" '[ "$(cat "$T/out/lint.rc" 2>/dev/null)" = 1 ] && [ "$(cat "$T/out/typecheck.rc" 2>/dev/null)" = 1 ] && [ "$(cat "$T/out/fmt.rc" 2>/dev/null)" = 0 ]'
 check "the steps really ran the gate's commands" 'grep -q "steps red: oxlint" "$T/out/lint.log" && grep -q "error TS2307" "$T/out/typecheck.log"'
-check "one red step does not stop the others" '[ -f "$T/out/features.log" ] && [ "$(wc -l <"$T/out/steps.note")" = 6 ]'
+check "one red step does not stop the others" '[ -f "$T/out/features.log" ] && [ "$(wc -l <"$T/out/steps.note" | tr -d " ")" = 6 ]'
 TAB=$(printf '\t')
-check "the findings are one step-annotated tab row each, read with --findings" '[ "$(wc -l <"$T/diagnostics")" = 6 ] && grep -q "lint${TAB}<ws>/tooling/a.ts${TAB}lint(no-unused-vars)${TAB}" "$T/diagnostics"'
+check "the findings are one step-annotated tab row each, read with --findings" '[ "$(wc -l <"$T/diagnostics" | tr -d " ")" = 6 ] && grep -q "lint${TAB}<ws>/tooling/a.ts${TAB}lint(no-unused-vars)${TAB}" "$T/diagnostics"'
 check "the diagnostics reach the file the caller names" 'cmp -s "$T/diagnostics" "$T/out/diagnostics"'
 check "the summary names every step and its rc" 'grep -q "^static: .*typecheck 1 " "$T/stdout" && grep -q "lint 1 " "$T/stdout" && grep -q "features 0 " "$T/stdout"'
 

@@ -40,8 +40,8 @@ echo "LANDER_VITEST_CACHE_DIR=$T/vcache" >>"$T/conf/lander.conf"
 cache=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; echo "$LAND_VITEST_CACHE_DIR"' _ "$LG")
 check "LANDER_VITEST_CACHE_DIR is exported as LAND_VITEST_CACHE_DIR" '[ "$cache" = "$T/vcache" ]'
 # A local run's scratch space (2026-12-08): on build-box /tmp is a 7.8 GB tmpfs under fleet.minFreeDiskMb's 8 GB floor, so
-every fleet placement test failed on main and a full /tmp broke the reruns and the leak check. LANDER_LOCAL_TMP moves the
-whole gate's temp root onto the gate volume; unset keeps the host's own.
+# every fleet placement test failed on main and a full /tmp broke the reruns and the leak check. LANDER_LOCAL_TMP moves the
+# whole gate's temp root onto the gate volume; unset keeps the host's own.
 echo "LANDER_LOCAL_TMP=$T/gate-tmp" >>"$T/conf/lander.conf"
 localtmp=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; echo "${TMPDIR:-}"' _ "$LG")
 check "LANDER_LOCAL_TMP moves a local run's temp root onto the gate volume" '[ "$localtmp" = "$T/gate-tmp" ] && [ -d "$T/gate-tmp" ]'
@@ -94,7 +94,7 @@ const out = process.argv[3]
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(out + "/rc", "0\\n")
 EOF
-LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
 check "a sharded selection says sharding in select.note before its shards start, never FULL" 'grep -q "sharding" "$T/note-during-shards" && ! grep -q "FULL" "$T/note-during-shards"'
 # LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs a bounded list here, on
 # LANDER_MAX_WORKERS workers, never the whole unit project and never shard-unit.ts (owner target, 2026-12-13).
@@ -115,8 +115,8 @@ esac
 EOF
 chmod +x "$T/nbin/"*
 printf 'LANDER_NO_SHARD=1\nLANDER_MAX_WORKERS=4\n' >>"$T/conf/lander.conf"
-LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/nbin:$PATH" bash -c '. "$1"; unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
-check "no-shard: no shard is called, the bounded list runs here" '! grep -q "maxWorkers=4$" "$T/pnpm.log" && grep -q "vitest run --project unit --maxWorkers=4 a.test.ts" "$T/pnpm.log"'
+LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/nbin:$PATH" bash -c '. "$1"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+check "no-shard: no shard is called, the bounded list runs here" '! grep -q "maxWorkers=4$" "$T/pnpm.log" && grep -q "vitest run --project unit --maxWorkers=4 .* a.test.ts$" "$T/pnpm.log"'
 check "no-shard: the note says bounded and unsharded, never FULL" 'grep -q "^bounded, unsharded (4 workers)" "$T/gates/select.note"'
 # A killed child is the host's failure, not the line's (2026-12-10): the OOM killer takes tsrs, the step's log carries
 # `PlatformError: Unknown … signal: 'SIGKILL'`, and the gate retries once before naming the host — never `gate=typecheck`.

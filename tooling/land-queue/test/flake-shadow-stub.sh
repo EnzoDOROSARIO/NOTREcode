@@ -30,6 +30,10 @@ printf ' FAIL  %s > flakes under load 42ms\n' "\${3:-apps/flaky.test.ts}" >"\$2"
 exit 1
 EOF
 chmod +x "$T/rr.sh"
+# `triage` calls `node "$RERUN_ALONE"`: the stub rerun is a shell script, everything else goes to the real node.
+mkdir -p "$T/bin"
+printf '#!/usr/bin/env bash\ncase "${1:-}" in *rr.sh) exec bash "$@" ;; esac\nexec %q "$@"\n' "$(command -v node)" >"$T/bin/node"
+chmod +x "$T/bin/node"
 # The decision CLI stub: records its call and answers one verdict, refused or waived by DECIDE_RC.
 cat >"$T/decide.js" <<EOF
 const fs = require('node:fs')
@@ -65,7 +69,7 @@ run_with_pair
 check "triage puts the gate's run and the rerun to flake-decision-main.ts" 'grep -q "decide --kind tests --first $G/tests.vitest.json --retry $G/tests-rerun.vitest.json --quarantine tooling/quarantine/quarantine.json" "$T/decide.called"'
 check "the verdict lands in the note beside the gate's flaky count" 'case $TRIAGE_NOTE in *flake-shadow*waived-rerun*"verdict=waived"*"FLAKY 1"*) true ;; *) false ;; esac'
 check "select.note keeps the same shadow line" 'grep -q "tests flake-shadow waived-rerun" "$G/select.note"'
-check "shadow decides nothing: the rerun alone still makes the flake and the gate passes" '[ "$TRIAGE_RC" = 0 ] && [ "$(wc -l <"$T/x/flakes.txt")" = 1 ]'
+check "shadow decides nothing: the rerun alone still makes the flake and the gate passes" '[ "$TRIAGE_RC" = 0 ] && [ "$(wc -l <"$T/x/flakes.txt" | tr -d " ")" = 1 ]'
 
 # 2. A refused rerun: the CLI's refusing exit changes no rc, and the note still carries the answer.
 RR_PASS=0 DECIDE_RC=1 run_with_pair

@@ -36,6 +36,10 @@ printf ' FAIL  %s > flakes under load 42ms\n' "\${3:-apps/flaky.test.ts}" >"\$2"
 exit 1
 EOF
 chmod +x "$T/rr.sh"
+# `triage` calls `node "$RERUN_ALONE"`: the stub rerun is a shell script, everything else goes to the real node.
+mkdir -p "$T/bin"
+printf '#!/usr/bin/env bash\ncase "${1:-}" in *rr.sh) exec bash "$@" ;; esac\nexec %q "$@"\n' "$(command -v node)" >"$T/bin/node"
+chmod +x "$T/bin/node"
 day() { date -v-"$1"d '+%F' 2>/dev/null || date -d "$1 days ago" '+%F'; }
 flake_row() { printf '%s 12:00:00 line=l-old %s\n' "$1" "$ID"; }
 run_triage() { # run_triage <gate> <line's own test files>; TRIAGE_RC, TRIAGE_NOTE
