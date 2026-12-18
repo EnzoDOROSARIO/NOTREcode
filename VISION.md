@@ -533,6 +533,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 172. ◐ An absolute file path an answer writes as plain text (`/tmp/report.md`, `/tmp/a.ts:12`) opens in the Files panel on a click, as one in backticks does. missing: a relative path in prose, which reads as often as words, and a folder path.
 
+173. ◐ Hovering a status bar count that lists rows ("8 at work", "3 processes") opens a card listing those threads or processes, in the words notre status prints. missing: the rows drawn as the thread list's own rows, with their state glyph, opening the thread on a click.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.
