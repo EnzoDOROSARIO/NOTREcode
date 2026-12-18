@@ -54,8 +54,20 @@ const panelOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options:
 const railAddOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options: { readonly onRail: ReadonlyArray<string> }): ReadonlyArray<K> =>
   kinds.filter(kind => offerable(kind) && !options.onRail.includes(kind.id))
 
+/**
+ * A view's title in a menu of views: a view of one thread reads `Thread …` (owner, 2026-12-18), so the thread views group
+ * in a search and never read like the list of every thread beside them (`Thread review` and `Reviews`).
+ */
+const offerTitle = (kind: Pick<OfferablePanel, 'title' | 'params' | 'needs' | 'instanceKey'>): string => {
+  if (!needsThread(kind)) return kind.title
+  if (/^thread\b/iu.test(kind.title)) return kind.title
+  const second = kind.title.charAt(1)
+  return `Thread ${second === second.toLowerCase() ? kind.title.charAt(0).toLowerCase() : kind.title.charAt(0)}${kind.title.slice(1)}`
+}
+
 /** The menu-offer policy both the rail `+` and the new tab's launcher read from the one registry. */
 export class PanelOffers {
   static readonly of = panelOffers
   static readonly railAdd = railAddOffers
+  static readonly title = offerTitle
 }

@@ -407,7 +407,7 @@ const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArr
     const at = recent.indexOf(id)
     return at === -1 ? recent.length : at
   }
-  return PanelOffers.railAdd(inputs.kinds, { onRail }).toSorted((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title))
+  return PanelOffers.railAdd(inputs.kinds, { onRail }).toSorted((a, b) => rank(a.id) - rank(b.id) || PanelOffers.title(a).localeCompare(PanelOffers.title(b)))
 }
 
 /** The icon a folder picked, beside its name on a phone's sheet; none while it previews its views. */
@@ -552,7 +552,7 @@ const addContents = <M, R>(
       kind: kind.id,
       plugin: kind.plugin ?? kind.id,
       category: kind.category,
-      title: kind.title,
+      title: PanelOffers.title(kind),
       message: openKind(kind),
     })),
   ]

@@ -108,3 +108,32 @@ describe('panel reachability', () => {
     }),
   )
 })
+
+/** A title stem: case and a trailing plural apart, so `Review` and `Reviews` collide. */
+const stem = (title: string) => title.toLowerCase().replace(/s$/u, '')
+
+describe('panel titles in a menu of views', () => {
+  it.effect('a view of one thread reads "Thread …", and no two offered views differ only by a plural (owner, 2026-12-18)', () =>
+    Effect.gen(function* () {
+      const kinds = yield* kindsLoaded
+      // The shell's own thread view joins the plugins' (`shell-layout.ts`); a kind exported twice counts once.
+      const shellThread: PanelKindEntry = { _tag: 'PanelKind', plugin: 'shell', id: 'thread', title: 'Thread', instanceKey: 'threadId' }
+      const unique = [...new Map([shellThread, ...kinds].map(kind => [kind.id, kind])).values()]
+      const offered = PanelOffers.railAdd(unique, { onRail: [] })
+      const titles = offered.map(kind => ({ id: kind.id, title: PanelOffers.title(kind) }))
+      const byStem = Map.groupBy(titles, entry => stem(entry.title))
+      assert.deepStrictEqual(
+        [...byStem.values()].filter(group => group.length > 1).map(group => group.map(entry => `${entry.id}: ${entry.title}`)),
+        [],
+        'two offered views read alike',
+      )
+      const review = titles.find(entry => entry.id === 'review')
+      assert.strictEqual(review?.title, 'Thread review')
+      assert.strictEqual(titles.find(entry => entry.id === 'reviews')?.title, 'Reviews', 'a view of every thread keeps its title')
+      assert.isUndefined(
+        titles.find(entry => entry.id === 'thread'),
+        'the thread view is no work surface, so it never sits beside Threads',
+      )
+    }),
+  )
+})
