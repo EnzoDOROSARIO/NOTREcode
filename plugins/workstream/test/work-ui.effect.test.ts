@@ -211,6 +211,11 @@ describe('Workstreams panel', () => {
         'a landed ask needs no one: only the un-landed decision is the person’s',
       )
       assert.deepStrictEqual(
+        WorkRows.kindOptions.map(option => option.label),
+        ['Items and questions', 'Items', 'Questions'],
+        'an ask is a row of the Questions panel (You asked), so the kind filter says Questions as that panel does',
+      )
+      assert.deepStrictEqual(
         WorkRows.visible(rows, { ...base, kind: 'ask', project: '/dev/other' }).map(each => each.id),
         ['ak000002'],
       )

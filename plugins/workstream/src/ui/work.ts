@@ -1930,11 +1930,18 @@ const ownerCellOf = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, marked =
 }
 
 /**
- * The row's kind and its own state as one chip (`Ask`, `Ask · decided`, `Item · ticked, no trailer`): the one state
+ * The row's kind and its own state as one chip (`Question`, `Question · decided`, `Item · ticked, no trailer`): the one state
  * language of the list and the board. A plain item says nothing, so its title starts where the chip would.
  */
+/** An ask reads as a row of the Questions panel ("You asked"), so the panel names it a question too. */
+const kindOptions = [
+  { value: 'all', label: 'Items and questions' },
+  { value: 'item', label: 'Items' },
+  { value: 'ask', label: 'Questions' },
+]
+
 const kindWords = (row: BoardRow, sourced = false) => {
-  const kind = row.kind === 'ask' ? 'Ask' : 'Item'
+  const kind = row.kind === 'ask' ? 'Question' : 'Item'
   const state = statusWord(row)
   // A bare `Ask` beside a source column that already says `Asks` says one fact twice (council round 18).
   if (state === '') return row.kind === 'ask' && !sourced ? kind : ''
@@ -3185,9 +3192,9 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         h.div.class(styles.peekHead).children(
           h.span
             .attr('data-work-detail-kind', row.kind)
-            .attr('data-tip', row.kind === 'ask' ? 'Ask' : 'Item')
+            .attr('data-tip', row.kind === 'ask' ? 'Question' : 'Item')
             .class(`${row.kind === 'ask' ? iconMasks.at : iconMasks.listChecks} ${styles.kindGlyph}`),
-          h.span.class(srOnly).children(row.kind === 'ask' ? 'Ask:' : 'Item:'),
+          h.span.class(srOnly).children(row.kind === 'ask' ? 'Question:' : 'Item:'),
           h.h2.attr('data-work-detail-title', '').class(styles.peekTitle).children(titleParts(row.title).title),
         ),
         // The key properties under the title on one strip (council round 19): Stage · Owner · Age, each value after its icon.
@@ -3495,11 +3502,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
               label: 'Kind',
               value: model.kind,
               wide,
-              options: [
-                { value: 'all', label: 'Items and asks' },
-                { value: 'item', label: 'Items' },
-                { value: 'ask', label: 'Asks' },
-              ],
+              options: kindOptions,
             },
             onEmit: ({ value }) => WorkMessage.Picked({ patch: { kind: value } }),
           }),
@@ -4071,6 +4074,7 @@ const workUrlValues = (model: WorkModel): WorkUrl => ({
 
 /** The panel's pure reads of a board, for its tests: the rows the filters keep, their order, the changelog by day and the sheet's parts. */
 export class WorkRows {
+  static readonly kindOptions = kindOptions
   static readonly visible = visible
   static readonly drawnOrder = drawnOrder
   static readonly changelogDays = changelogDays
