@@ -102,7 +102,7 @@ describe('the page reads of a thread refuse a person who cannot read it', () => 
           const strangers = yield* copy(stranger)
           assert.isTrue(Exit.isFailure(strangers), `artifacts.copyNamed copied for a stranger: ${JSON.stringify(strangers)}`)
           // messages.list runs as the caller, so the members guard refuses the read the copy starts from.
-          assert.include(JSON.stringify(strangers), `message ${posted.seq} could not be read`)
+          assert.include(JSON.stringify(strangers), `message ${posted.seq} could not be read: you are not a reader of thread ${thread.id}`)
           assert.isTrue(Exit.isSuccess(yield* copy(person)), 'the thread’s reader gets the copy')
         }).pipe(Effect.provide(NodeServices.layer)),
       ),

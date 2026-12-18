@@ -232,8 +232,13 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
   const copyNamed = (input: { readonly thread: string; readonly seq: number; readonly named: string }) =>
     Effect.gen(function* () {
       const page = yield* invoke(messagesList, { thread: input.thread, cursor: input.seq + 1, order: 'desc', limit: 1 }).pipe(
-        Effect.mapError(
-          error => new ArtifactNamedUnread({ message: `message ${input.seq} could not be read: ${error.message}`, hint: 'Open the thread again.' }),
+        Effect.mapError(error =>
+          error._tag === 'OperationDenied'
+            ? new ArtifactNamedUnread({
+                message: `message ${input.seq} could not be read: you are not a reader of thread ${input.thread}`,
+                hint: 'Ask a member of the thread’s organization to add you, or to copy the picture.',
+              })
+            : new ArtifactNamedUnread({ message: `message ${input.seq} could not be read: ${error.message}`, hint: 'Open the thread again.' }),
         ),
       )
       const message = page.messages.find(each => each.seq === input.seq)
