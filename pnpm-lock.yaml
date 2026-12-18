@@ -5258,6 +5258,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/drop':
+        specifier: workspace:*
+        version: link:../drop
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -5276,6 +5279,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/secret-sharing':
+        specifier: workspace:*
+        version: link:../secret-sharing
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -5318,6 +5324,12 @@ importers:
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/secret-sharing':
+        specifier: workspace:*
+        version: link:../../secret-sharing
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
