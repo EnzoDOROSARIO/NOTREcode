@@ -1,11 +1,9 @@
-import { makeKernel } from '@notrecode/kernel/kernel'
 import { type AnyOperation } from '@notrecode/kernel/operation'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
-import { operationsExplain } from '@notrecode/runtime'
 import { Config, Effect, Option, Schema, Stream } from 'effect'
 import { type Caller, withCaller } from '../caller.ts'
-import { contractsPlugin } from '../contracts.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
+import { builtinOperations } from '../exposed/builtin-operations.gen.ts'
 import { formats } from '../format.ts'
 import { onServer, ownedByTheInstallation } from '../on-server.ts'
 import { ServerCalls } from '../remote.ts'
@@ -17,15 +15,33 @@ import { readInput } from '../stdin.ts'
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
 type OperationKind = (typeof operationKinds)[number]
 
-/** The registry without a runtime: contracts only, no SQLite, no provider, no tools. That is why `ops` is the startup benchmark. */
+/**
+ * The registry without a runtime: contracts only, no SQLite, no provider, no tools. That is why `ops` is the startup
+ * benchmark. Imported on demand: a call routed to a server never reads it.
+ */
 const registry = Effect.scoped(
   Effect.gen(function* () {
+    const { makeKernel } = yield* Effect.promise(() => import('@notrecode/kernel/kernel'))
+    const { contractsPlugin } = yield* Effect.promise(() => import('../contracts.ts'))
     const kernel = yield* makeKernel([yield* contractsPlugin])
     const operations = yield* kernel.operations
 
     return [...operations].sort((left, right) => left.id.localeCompare(right.id))
   }),
 )
+
+/**
+ * An operation's kind and input JSON Schema: an exposed one's from the generated table, so a call that only needs these
+ * (every `ops run` inside an agent turn) never boots the contracts registry; any other one's from the registry.
+ */
+const contractOf = Effect.fn('ops contract')(function* (operationId: string) {
+  const exposed = builtinOperations.find(operation => operation.operation === operationId)
+  if (exposed !== undefined) return { kind: exposed.kind, inputSchema: exposed.inputSchema }
+  const registered = (yield* registry).find(operation => operation.id === operationId)
+  if (registered === undefined) return undefined
+
+  return { kind: registered.kind, inputSchema: Schema.toJsonSchemaDocument(registered.input).schema }
+})
 
 /** Every registered operation id, for completion and nearest-match hints. */
 const operationIds = Effect.map(registry, operations => operations.map(operation => operation.id))
@@ -174,6 +190,9 @@ const parseInput = Effect.fn('input parse')(function* (options: OpsCallOptions) 
 const InputObject = Schema.Record(Schema.String, Schema.Json)
 const TopLevelProperties = Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) })
 
+/** What `ops run` adds to the generated routing: a turn belongs to the serve that keeps its runtimes warm. */
+const servedOperations: ReadonlySet<string> = new Set([...ownedByTheInstallation, 'agent.run'])
+
 /** Mutations whose `thread` only labels or scopes the call, so filling it from the turn cannot act on that thread. */
 const threadLabelMutations: ReadonlySet<string> = new Set(['fleet.run'])
 
@@ -187,11 +206,12 @@ const threadLabelMutations: ReadonlySet<string> = new Set(['fleet.run'])
 const withTurnThread = Effect.fn('ops turn thread fill')(function* (operationId: string, input: Schema.Json) {
   const thread = yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
   const object = Schema.decodeUnknownOption(InputObject)(input)
-  if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value) return input
-  const operation = (yield* registry).find(candidate => candidate.id === operationId)
+  // A served operation is a mutation that acts on what it names: it is never filled, and never needs the registry to say so.
+  if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value || servedOperations.has(operationId)) return input
+  const operation = yield* contractOf(operationId)
 
-  if (operation === undefined || (operation.kind !== 'query' && !threadLabelMutations.has(operation.id))) return input
-  const declared = Schema.decodeUnknownOption(TopLevelProperties)(Schema.toJsonSchemaDocument(operation.input).schema)
+  if (operation === undefined || (operation.kind !== 'query' && !threadLabelMutations.has(operationId))) return input
+  const declared = Schema.decodeUnknownOption(TopLevelProperties)(operation.inputSchema)
   return Option.isSome(declared) && 'thread' in declared.value.properties ? { ...object.value, thread: thread.value } : input
 })
 
@@ -225,9 +245,6 @@ const suggestStreaming = Effect.fn('suggest streaming')(function* (wanted: strin
   )
 })
 
-/** What `ops run` adds to the generated routing: a turn belongs to the serve that keeps its runtimes warm. */
-const servedOperations: ReadonlySet<string> = new Set([...ownedByTheInstallation, 'agent.run'])
-
 /**
  * Where a call with no explicit target runs, as a generated command routes it: a query on this home's shared daemon, an
  * installation-owned mutation or `agent.run` on the live `notre serve` (a one-shot boot drove the whole turn itself,
@@ -235,19 +252,21 @@ const servedOperations: ReadonlySet<string> = new Set([...ownedByTheInstallation
  */
 const routeOf = Effect.fn('ops route')(function* (options: { readonly operationId: string; readonly local: boolean }) {
   if (options.local) return undefined
-  const kind = (yield* registry).find(operation => operation.id === options.operationId)?.kind
-  if (kind === 'query') {
+  if (servedOperations.has(options.operationId)) {
+    // No live serve is no owner: the call runs here, as it always did.
+    const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
+    return Option.getOrUndefined(Option.map(live, url => ({ _tag: 'Remote' as const, url })))
+  }
+  if ((yield* contractOf(options.operationId))?.kind === 'query') {
     const route = yield* Effect.flatMap(
       Effect.promise(() => import('../shared-server/query-target.ts')),
       module => module.queryRoute,
     )
+
     return route._tag === 'Daemon' ? { _tag: 'Remote' as const, url: route.url, token: route.token } : undefined
   }
-  if (!servedOperations.has(options.operationId)) return undefined
-  // No live serve is no owner: the call runs here, as it always did.
-  const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
 
-  return Option.getOrUndefined(Option.map(live, url => ({ _tag: 'Remote' as const, url })))
+  return undefined
 })
 
 /** What `agent.run` answers; `state` is read as text so a state this CLI does not know still ends the wait. */
@@ -298,7 +317,7 @@ const routed = <A, E>(
   options: { readonly operation: string; readonly target: RemoteTarget; readonly local: boolean },
   use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliRequirements>,
 ) => {
-  if (options.target._tag === 'Remote') return withCaller(options.target, {}, use)
+  if (options.target._tag === 'Remote') return onServer(options.target, server => use(ServerCalls.caller(server)))
   return Effect.flatMap(routeOf({ operationId: options.operation, local: options.local }), route =>
     route === undefined ? withCaller(options.target, {}, use) : onServer(route, server => use(ServerCalls.caller(server))),
   )
@@ -339,6 +358,7 @@ const explain = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = yield* parseInput(options)
+      const { operationsExplain } = yield* Effect.promise(() => import('@notrecode/runtime/runtime-operations'))
       const plan = yield* caller
         .invoke(operationsExplain, { operation: options.operation, ...(options.input === '{}' ? {} : { input }) })
         .pipe(Effect.mapError(cliErrors.renderError))

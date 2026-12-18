@@ -4,7 +4,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { ServerCalls, serverTarget } from './remote.ts'
 import type { RemoteTarget } from './remote-flags.ts'
-import { type CliEnvironment, type CliRequirements, type CliRuntimeOptions, withCliRuntime, withCoreRuntime } from './runtime.ts'
+import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from './runtime.ts'
 
 import type { CallerShape as Caller } from '@notrecode/cli-plugin'
 export type { CallerShape as Caller } from '@notrecode/cli-plugin'
@@ -38,11 +38,16 @@ export const withCaller = <A, E = never>(
   profile: CliRuntimeOptions,
   use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>,
 ): Effect.Effect<A, CliFailure | E, CliRequirements> =>
-  target._tag === 'Remote'
-    ? withCoreRuntime(
-        () =>
-          Effect.flatMap(serverTarget({ url: target.url, server: target.server }), server => use(ServerCalls.caller(server))),
-        // The paired token is a `secret:` reference: this profile resolves it, so it needs the store behind it.
-        { pluginLoad: 'off', secrets: true },
-      )
-    : withCliRuntime(({ kernel }) => use(callerOf(kernel)), profile)
+  // Imported on demand: a command that routes to a server through `onServer` imports this module and must load no runtime.
+  Effect.flatMap(Effect.promise(() => import('./runtime.ts')), runtime =>
+    target._tag === 'Remote'
+      ? runtime.withCoreRuntime(
+          ({ runtime: booted }) =>
+            Effect.flatMap(serverTarget({ url: target.url, server: target.server, config: booted.config }), server =>
+              use(ServerCalls.caller(server)),
+            ),
+          // The paired token is a `secret:` reference: this profile resolves it, so it needs the store behind it.
+          { pluginLoad: 'off', secrets: true },
+        )
+      : runtime.withCliRuntime(({ kernel }) => use(callerOf(kernel)), profile),
+  )

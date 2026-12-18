@@ -73,8 +73,7 @@ const serverService = Effect.fn('server service')(function* (target: RemoteTarge
   const named: ServerTarget = target._tag === 'Remote' ? { url: target.url, server: target.server } : {}
   return {
     invoke: (operation, input, at = named) =>
-      serverTarget(at).pipe(
-        Effect.provideService(Runtime, runtime),
+      serverTarget({ ...at, config: runtime.config }).pipe(
         Effect.provideService(Secrets, secrets),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.flatMap(server => invokeServer(server, operation, input)),

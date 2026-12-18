@@ -40,10 +40,10 @@ export const onServer = <A, E = never>(
     Effect.promise(() => import('./runtime.ts')),
     runtime =>
       runtime.withCoreRuntime(
-        () =>
+        ({ runtime: booted }) =>
           Effect.flatMap(
             Effect.promise(() => import('./remote.ts')),
-            remote => Effect.flatMap(remote.serverTarget({ url: target.url, server: target.server }), use),
+            remote => Effect.flatMap(remote.serverTarget({ url: target.url, server: target.server, config: booted.config }), use),
           ),
         // The server target resolves a `secret:` reference, which only this profile's store can answer.
         { pluginLoad: 'off', secrets: true },

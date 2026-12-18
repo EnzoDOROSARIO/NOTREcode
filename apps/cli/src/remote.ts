@@ -3,7 +3,8 @@
    runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
 import { WireError } from '@notrecode/kernel/errors'
 import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
-import { layerEnvSecrets, type NotrecodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime'
+import type { NotrecodeConfig } from '@notrecode/runtime/config'
+import { layerEnvSecrets, type SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { sameAddress } from '@notrecode/runtime-contracts/servers'
 import type { CallerShape as Caller } from '@notrecode/cli-plugin'
 import type { Connection } from '@notrecode/sdk/client'
@@ -64,11 +65,11 @@ const clientIdentity = Effect.gen(function* () {
 export const serverTarget = (options: {
   readonly url?: string | undefined
   readonly server?: string | undefined
-}): Effect.Effect<ServerTarget, CliFailure, Runtime | Secrets | ChildProcessSpawner.ChildProcessSpawner> =>
+  readonly config: NotrecodeConfig
+}): Effect.Effect<ServerTarget, CliFailure, Secrets | ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
-    const runtime = yield* Runtime
     const secrets = yield* Secrets
-    return yield* targetFrom({ url: options.url, server: options.server, config: runtime.config, secrets })
+    return yield* targetFrom({ url: options.url, server: options.server, config: options.config, secrets })
   }).pipe(Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))))
 
 /**
