@@ -584,15 +584,24 @@ export const landingDrop = defineOperation({
   error: LandingError,
 })
 
+/**
+ * A fleet bookmark the landing files are named for (`refused/<bookmark>.txt`, `gate-logs/<ts>-<bookmark>`): jj's own
+ * `intake/pr-36` slashes are kept, so each slash-separated part starts with a letter or digit, which also refuses `..`
+ * and an empty part before the name reaches a path.
+ */
+const FleetBookmark = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(128),
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/u),
+)
+
 export const landingRequeue = defineOperation({
   id: 'landing.requeue',
   kind: 'mutation',
   description:
     'Queues a fleet line again by its bookmark, as `landq.sh enqueue` does: a new queued event in the ledger, owned by whoever queued the line last, so the consumer gates the branch’s current tip at the back of the line. A line already queued or running keeps its entry. Answers the queue as it now reads. Runs only when the user asked.',
   input: Schema.Struct({
-    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/u)).annotate({
-      description: 'The fleet branch to queue again, e.g. `l-r115-landq`.',
-    }),
+    bookmark: FleetBookmark.annotate({ description: 'The fleet branch to queue again, e.g. `l-r115-landq`.' }),
   }),
   output: Schema.Array(LandingQueueEntry),
   error: LandingError,
@@ -631,9 +640,7 @@ export const landingLog = defineOperation({
   description:
     'The refusal note and gate log a refused fleet line left on this host: the `refused/<bookmark>.txt` note beside the configured ledger, the `gate-logs/<ts>-<bookmark>` directory the note names, and the last 4 000 characters of the `.log` files it holds, the failed gate’s own log first. Read-only.',
   input: Schema.Struct({
-    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u)).annotate({
-      description: 'The fleet bookmark the refusal note and gate log are named for.',
-    }),
+    bookmark: FleetBookmark.annotate({ description: 'The fleet bookmark the refusal note and gate log are named for, e.g. `intake/pr-36`.' }),
     gate: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64), Schema.isPattern(/^[A-Za-z][A-Za-z0-9_-]*$/u)).annotate({
         description: 'The gate that failed (`lint`, `tests`, `fmt`…): its `<gate>.log` comes first when the directory holds it.',

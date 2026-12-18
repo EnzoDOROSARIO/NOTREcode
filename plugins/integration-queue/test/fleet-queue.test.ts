@@ -10,7 +10,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder, landingRequeue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { scratchJjRepo } from './scratch-jj-repo.ts'
@@ -334,6 +334,36 @@ describe('landing.log and plain-word refusals', () => {
           assert.isNull(result.gateDir)
           assert.deepStrictEqual(result.files, [])
           assert.include(result.note, 'gate log:')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a bookmark with a slash (intake/pr-36-c2) reads its nested note and gate log; one climbing out with .. is refused',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const directory = path.dirname(fleet.ledger)
+          const gateDir = path.join(directory, 'state', 'gate-logs', '20261218-002839-intake', 'pr-36-c2')
+          yield* fs.makeDirectory(path.join(directory, 'refused', 'intake'), { recursive: true })
+          yield* fs.makeDirectory(gateDir, { recursive: true })
+          yield* fs.writeFileString(path.join(directory, 'refused', 'intake', 'pr-36-c2.txt'), `intake/pr-36-c2 refused\ngate log: ${gateDir}\n`)
+          yield* fs.writeFileString(path.join(gateDir, 'tests.log'), 'tests output')
+          const result = yield* kernel.invoke(landingLog, { bookmark: 'intake/pr-36-c2', gate: 'tests' }).pipe(withInvocation(alice))
+          assert.strictEqual(result.gateDir, gateDir)
+          assert.deepStrictEqual(
+            result.files.map(file => file.name),
+            ['tests.log'],
+          )
+          for (const operation of [landingLog, landingRequeue]) {
+            assert.isTrue(Exit.isSuccess(Schema.decodeUnknownExit(operation.input)({ bookmark: 'intake/pr-36-c2' })), operation.id)
+            for (const bookmark of ['intake/../../escape', 'intake//pr', 'intake/', '/abs']) {
+              assert.isTrue(Exit.isFailure(Schema.decodeUnknownExit(operation.input)({ bookmark })), `${operation.id} ${bookmark}`)
+            }
+          }
         }),
       ),
     20_000,
