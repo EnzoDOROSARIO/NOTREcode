@@ -90,6 +90,8 @@ const kindLabels = {
 } satisfies Record.ReadonlyRecord<AccountKind, string>
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])
 
+/** Every surface lists a reading's windows shortest first (session before weekly), however they were read or merged. */
+const shortestFirst = (left: QuotaWindow, right: QuotaWindow) => (left.windowMinutes ?? Infinity) - (right.windowMinutes ?? Infinity)
 const planWindows = (quota: Pick<Quota, 'windows'>) => quota.windows.filter(window => planKinds.has(window.kind))
 
 /** A window whose reset already passed describes a period that is over: it neither blocks nor sets the headroom. */
@@ -617,7 +619,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return {
       account: account.id,
       state: 'known',
-      windows: reading.windows,
+      windows: reading.windows.toSorted(shortestFirst),
       extraUsage: reading.extraUsage,
       plan: reading.plan,
       exhausted,
