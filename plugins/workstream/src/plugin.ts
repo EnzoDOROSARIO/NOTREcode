@@ -485,6 +485,53 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return [...files, { path: captured, text: yield* fs.readFileString(captured).pipe(Effect.mapError(asksFileFailure)) }]
         })
 
+      /** One annotate per work file and trunk head, reused while the file's text stays the same. */
+      const annotated = new Map<string, { readonly key: string; readonly lines: ReadonlyMap<number, number> }>()
+
+      /**
+       * When each ask's line was last written, by path then line number: the trunk commit that last changed it, matched by
+       * its text so a working-copy edit elsewhere in the file keeps the rest dated, and the captured file's write time for
+       * asks captured outside the checkout. A file without asks costs nothing.
+       */
+      const writtenTimes = (input: {
+        readonly root: string
+        readonly sources: ReadonlyArray<{ readonly path: string; readonly text: string }>
+        readonly files: ReadonlyArray<WorkFile>
+      }) =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const fs = yield* FileSystem.FileSystem
+          const withAsks = new Set(input.files.filter(file => file.asks.length > 0).map(file => file.path))
+          const sources = input.sources.filter(source => withAsks.has(source.path))
+          if (sources.length === 0) return new Map<string, ReadonlyMap<number, number>>()
+          const head = yield* WorkstreamRepo.boardTrunkHead({ root: input.root })
+          const linesOf = (source: { readonly path: string; readonly text: string }) =>
+            Effect.gen(function* () {
+              const lines = source.text.split('\n')
+              if (path.isAbsolute(source.path)) {
+                const modified = Option.getOrNull(Option.flatMap(yield* Effect.option(fs.stat(source.path)), info => info.mtime))
+                return modified === null ? new Map<number, number>() : new Map(lines.map((_, index) => [index + 1, modified.getTime()] as const))
+              }
+              const key = `${head}\u0000${source.text}`
+              const cacheKey = `${input.root}\u0000${source.path}`
+              const cached = annotated.get(cacheKey)
+              if (cached !== undefined && cached.key === key) return cached.lines
+              const times = yield* WorkstreamRepo.lineTimes({ root: input.root, revision: head, path: source.path })
+              const dated = new Map(
+                lines.flatMap((line, index) => {
+                  const at = times.get(line)
+                  return at === undefined ? [] : [[index + 1, at] as const]
+                }),
+              )
+              annotated.set(cacheKey, { key, lines: dated })
+
+              return dated
+            })
+          const dated = yield* Effect.forEach(sources, source => Effect.map(linesOf(source), lines => [source.path, lines] as const), { concurrency: 4 })
+
+          return new Map<string, ReadonlyMap<number, number>>(dated)
+        })
+
       const readWindow = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
         Effect.gen(function* () {
           const root = yield* rootOf(input.root)
@@ -870,11 +917,13 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         readonly since: number
       }) =>
         Effect.gen(function* () {
-          const files = workFiles(yield* askSources(input.root))
+          const sources = yield* askSources(input.root)
+          const files = workFiles(sources)
           const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
           // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
           // to the full read inside it, so the board never reads less than it did.
           const revisions = input.jj ? yield* readCachedBoardRevisions({ store: boardCache, root: input.root, roots, revs, since: input.since }) : []
+          const written = input.jj ? yield* writtenTimes({ root: input.root, sources, files }) : undefined
 
           return {
             error: null,
@@ -886,6 +935,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               queue: input.queue,
               now: input.now,
               since: input.since,
+              written,
             }),
           }
         }).pipe(

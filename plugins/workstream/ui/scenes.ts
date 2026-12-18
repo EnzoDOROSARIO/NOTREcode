@@ -21,6 +21,7 @@ const row = (over: Partial<Omit<BoardRow, 'title' | 'label' | 'note'>> & Pick<Bo
   plan: { id: 'pn000001', title: 'Highlighting' },
   threads: [],
   commits: [],
+  writtenAt: null,
   attention: null,
   questions: [],
   waitingQuestions: [],

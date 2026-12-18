@@ -64,7 +64,7 @@ const askRowOf = (row: BoardRow): QuestionRow => {
     links,
     askedAt: row.threads[0]?.at ?? null,
     answeredAt: null,
-    updatedAt: row.stalled?.since ?? null,
+    updatedAt: row.stalled?.since ?? row.writtenAt,
     expiresAt: null,
     needsPerson: row.attention !== null,
     followUp: true,

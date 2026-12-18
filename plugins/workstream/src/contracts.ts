@@ -599,6 +599,8 @@ export const BoardRow = Schema.Struct({
   threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, at: Schema.optionalKey(Schema.Int) })),
   /** The commits that name it: `at` is the commit's committer time in ms, null when this read did not see the commit. */
   commits: Schema.Array(Schema.Struct({ id: Schema.String, onTrunk: Schema.Boolean, at: Schema.NullOr(Schema.Int) })),
+  /** When its line was last written, in ms: the trunk commit that last changed it, else the captured file's write time; null when unknown. */
+  writtenAt: Schema.NullOr(Schema.Int),
   /** What the person owes it, apart from its stage: `decide` an ask whose owner is the person and that has not landed. */
   attention: Schema.NullOr(Schema.Struct({ action: Schema.Literal('decide') })),
   /** The one word a row names as the person's next move, what a channel prints as the next action. */

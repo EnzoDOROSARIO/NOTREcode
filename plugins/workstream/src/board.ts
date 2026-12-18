@@ -127,6 +127,8 @@ const compute = (input: {
   readonly now: number
   readonly since: number
   readonly filter?: BoardFilter | undefined
+  /** When each line of a work file was last written, by path then line number. */
+  readonly written?: ReadonlyMap<string, ReadonlyMap<number, number>> | undefined
 }): BoardProjection => {
   const ordered = input.revisions.toSorted((left, right) => left.at - right.at || (left.commit < right.commit ? -1 : 1))
   const onTrunk = new Map(ordered.map(revision => [revision.commit, revision]))
@@ -141,6 +143,7 @@ const compute = (input: {
   const revisionOf = (rev: string) => ordered.find(revision => revision.commit.startsWith(rev))
   const queueOf = (threads: ReadonlyArray<ThreadRef>) => threads.map(thread => input.queue.get(thread.id)).find(place => place !== undefined) ?? null
   const threadsOf = (id: WorkId) => input.threads.get(id) ?? []
+  const writtenAt = (path: string, line: number) => input.written?.get(path)?.get(line) ?? null
   const asks = input.files.flatMap(file => file.asks)
   const stale = WorkstreamStale.compute({
     asks,
@@ -198,6 +201,7 @@ const compute = (input: {
         ...crumb,
         threads: [...threads],
         commits,
+        writtenAt: writtenAt(file.path, item.line),
         attention: null,
         questions: [],
         waitingQuestions: [],
@@ -238,6 +242,7 @@ const compute = (input: {
         ...crumb,
         threads: [...threads],
         commits,
+        writtenAt: writtenAt(file.path, ask.line),
         attention,
         questions: [...ask.questions],
         waitingQuestions: [],

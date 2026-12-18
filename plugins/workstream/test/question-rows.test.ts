@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { questionBoardOf } from '@notrecode/agent-loop/question-board'
 import { Effect } from 'effect'
 import type { BoardRow } from '../src/contracts.ts'
 import { askRowsOf } from '../src/question-rows.ts'
@@ -19,6 +20,7 @@ const row = (over: Partial<BoardRow> & Pick<BoardRow, 'id' | 'text' | 'stage' | 
   plan: null,
   threads: [],
   commits: [],
+  writtenAt: null,
   questions: [],
   waitingQuestions: [],
   next: null,
@@ -95,6 +97,16 @@ describe('workstream ask rows', () => {
         'landed needs no one, yet without a proven commit it still needs the link',
       )
       assert.deepStrictEqual([closed?.status, closed?.needsPerson, closed?.missingWorkLink], ['closed', false, false])
+    }),
+  )
+  it.effect('dates an ask that names no thread, commit or stall by when its line was written', () =>
+    Effect.sync(() => {
+      const now = Date.UTC(2026, 11, 18, 12)
+      const asks = askRowsOf([
+        row({ id: 'ak000003', text: 'Show a time on every row', stage: 'landed', stageText: 'Landed', mark: 'done', state: 'landed', writtenAt: now - 3 * 86_400_000 }),
+      ])
+      assert.strictEqual(asks[0]?.updatedAt, now - 3 * 86_400_000)
+      assert.notStrictEqual(questionBoardOf(asks, { now, viewer: 'person' }).rows[0]?.age, '', 'every row shows when it last moved')
     }),
   )
 })
