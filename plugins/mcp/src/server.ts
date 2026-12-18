@@ -268,12 +268,14 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
   }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
 
 const readResource = Effect.fn('resource read')(function* (options: McpServeOptions, resource: ResourceDescriptor) {
-  const invocation = yield* invocationOf(options).pipe(
-    Effect.map(caller => caller.invocation),
-    Effect.mapError(error => new McpSchema.InternalError({ message: error.message })),
-  )
-  const output = yield* options.kernel.invokeEncoded(resource.read, resource.readInput).pipe(
-    withInvocation(invocation),
+  const caller = yield* invocationOf(options).pipe(Effect.mapError(error => new McpSchema.InternalError({ message: error.message })))
+  // The same grant check a tool call gets: a resource is its read operation, so a key whose grant leaves it out reads nothing.
+  if (caller.granted !== undefined && !caller.granted.has(resource.read))
+    return yield* new McpSchema.InternalError({
+      message: `${resource.uri} reads ${resource.read}, which this credential’s grant does not include.\nnext: ask the installation’s owner for a credential whose grant includes ${resource.read}, then reconnect.`,
+    })
+  const output = yield* granted(caller, ownerEffect(caller, options.kernel.invokeEncoded(resource.read, resource.readInput))).pipe(
+    withInvocation(caller.invocation),
     Effect.mapError(error => new McpSchema.InternalError({ message: `${resource.read}: ${error._tag}` })),
   )
 
