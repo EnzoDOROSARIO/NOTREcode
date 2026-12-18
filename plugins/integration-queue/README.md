@@ -341,6 +341,8 @@ map-age-note <clone> <test map dir> <stale commits>
                        the verdict's note on a test map with no sha, a sha the clone lacks, or one more than the stale count behind origin/main
 carry-change-ids <base> <original tip>
                        in the rebased clone: give each commit base..HEAD its original's jj change id, print the tip to stage
+rebase-resolve <classify.ts> <merge-tool.ts> <budget file>...
+                       at a stopped rebase: resolve each conflict as classify.ts names it, print REGEN=1/BUDGETS=1; exit 1 when one stays
 derived-owned <gates dir>
                        exit 0 when the only red steps are the generated output derived_fix repairs, else 1
 red-line <gate> <gates dir>

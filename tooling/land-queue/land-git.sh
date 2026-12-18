@@ -586,28 +586,6 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   return 0
 }
 
-# merge_markdown <path>: the same word-level three-way merge land-line runs (tooling/land-line/merge-tool.ts), on git's
-# rebase stages (:1 base, :2 main, :3 line). A side that changes lines the other touches is not resolved: NotResolvable.
-merge_markdown() {
-  local f=$1 d=$W/.tmp-land-merge
-  mkdir -p "$d"
-  git show ":1:$f" >"$d/base" 2>/dev/null || : >"$d/base"
-  git show ":2:$f" >"$d/main" 2>/dev/null || return 1
-  git show ":3:$f" >"$d/line" 2>/dev/null || return 1
-  node "$W/tooling/land-line/merge-tool.ts" "$d/base" "$d/main" "$d/line" "$W/$f" "$f" >"$d/out" 2>&1 && return 0
-  # A fresh worktree has no node_modules yet: one offline install, then one retry (the merge tool imports effect).
-  ( cd "$W" && timeout 600 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 )
-  node "$W/tooling/land-line/merge-tool.ts" "$d/base" "$d/main" "$d/line" "$W/$f" "$f" >"$d/out" 2>&1
-}
-
-# take_main <path>: main's side of a path during the rebase (HEAD is main plus the line's commits replayed so far), staged.
-# A path main deleted is deleted: `git checkout --ours` has no side to take there, which refused a line that retook a PNG
-# main had replaced by its WebP.
-take_main() {
-  if git cat-file -e "HEAD:$1" 2>/dev/null; then git checkout -q HEAD -- "$1" 2>/dev/null
-  else git rm -q -f --cached -- "$1" >/dev/null 2>&1; rm -f -- "$1"; fi
-}
-
 # A package directory the tree deleted keeps its ignored content behind: `git clean -fd` never removes a file git ignores,
 # so a deleted package survives as a directory holding only its `node_modules`. A walk over the tree then reads a package
 # that is not there (2026-12-08: `plugins/price-tag/` left one, and the notes' backticked `plugins/price-tag/test/quote.test.ts`
@@ -656,28 +634,13 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     [ -f "$classify" ] || classify=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/classify.ts
     [ -f "$classify" ] || classify=$(cd "$(dirname "${BASH_SOURCE[0]}")/../land-line" 2>/dev/null && pwd)/classify.ts
     [ -f "$classify" ] || { echo "land-git: no classify.ts (looked in $W/tooling/land-line and beside $0); deploy it with land-git.sh" >&2; classify=""; }
-    # classify.ts imports effect: a fresh gate worktree has no node_modules yet (the same retry merge_markdown makes).
+    # classify.ts imports effect: a fresh gate worktree has no node_modules yet (the same retry the merge tool makes).
     [ "$classify" != "$W/tooling/land-line/classify.ts" ] || [ -d node_modules/effect ] || timeout 600 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1
-    classify_file() { [ -n "$classify" ] && node "$classify" "$1"; }
     while [ $ok = 0 ]; do
-      u=$(git diff --name-only --diff-filter=U)
-      [ -n "$u" ] || break
-      handled=1 capture=0
-      for f in $u; do
-        case " $BUDGET_FILES " in *" $f "*) BUDGETS=1 ;; esac
-        case $(classify_file "$f") in
-          main) take_main "$f" || handled=0 ;;
-          capture) take_main "$f" && capture=1 || handled=0 ;;
-          line) git checkout --theirs -- "$f" >/dev/null 2>&1 && git add -- "$f" || handled=0 ;;
-          main-regen) take_main "$f" && REGEN=1 || handled=0 ;;
-          merge | stamps) merge_markdown "$f" && git add -- "$f" || handled=0 ;;
-          *) handled=0 ;;
-        esac
-      done
-      # A picture that took main's side no longer matches the line's stamp: every stamp this commit changed goes back to
-      # main's, so captures:check reads the group stale and main retakes it after the push instead of trusting it.
-      [ "$capture" = 1 ] && for f in $(git diff --cached --name-only HEAD -- apps/web/artifacts/capture-stamps); do take_main "$f" || handled=0; done
-      [ "$handled" = 1 ] || break
+      out=$(lander rebase-resolve "$classify" "$W/tooling/land-line/merge-tool.ts" $BUDGET_FILES); rc=$?
+      case $out in *REGEN=1*) REGEN=1 ;; esac
+      case $out in *BUDGETS=1*) BUDGETS=1 ;; esac
+      [ "$rc" = 0 ] || break
       GIT_EDITOR=true git rebase --continue >>/tmp/land-git-pick.log 2>&1 && ok=1
     done
     if [ $ok = 0 ]; then
