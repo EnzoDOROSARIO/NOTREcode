@@ -79,7 +79,7 @@ never green.
 
 ## The fleet queue's preflight stamp
 
-`notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it hands the line to `qadd.sh`. A green
+`notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it queues the line in the ledger. A green
 `node --run test:remote -- preflight` writes `.notrecode/preflight/<merged tree>.json` in the workspace it ran from. The
 key is the tree the landing would test: `@` merged onto main@origin. The stamp also binds main@origin's commit, a hash of
 the check plan (the files `checks.select` picks, every tree guard and the static steps) and a hash of the toolchain

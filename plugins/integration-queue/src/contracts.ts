@@ -295,8 +295,7 @@ const LandingError = Schema.Union([LandingQueueUnavailable, LandingQueueBusy, La
 
 /**
  * The fleet's queue as the lead's scripts keep it (`tooling/land-queue/README.md`): `queue` and `ledger` are absolute
- * paths this host can read; `qadd` is the script that owns the precheck and the enqueue refusals, and `repo` the jj
- * checkout it reads to resolve the commit. Off by default: no path, no fleet view, and the shell consumer keeps going.
+ * paths this host can read, and `repo` the jj checkout the enqueue resolves the commit in. Off by default: no path, no fleet view, and the shell consumer keeps going.
  */
 export const LandingFleet = Schema.Struct({
   queue: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
@@ -305,14 +304,9 @@ export const LandingFleet = Schema.Struct({
   ledger: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
     description: 'Absolute path of the queue’s `ledger.tsv` (one event per line: n, time, bookmark, state, detail).',
   }),
-  qadd: Schema.optionalKey(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
-      description: 'Absolute path of the `qadd.sh` that runs the precheck and appends or replaces a line. Default: `qadd.sh` beside `queue`.',
-    }),
-  ),
   repo: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
-      description: 'The jj checkout `qadd` reads to resolve the commit and check its stack. Required to enqueue.',
+      description: 'The jj checkout the enqueue resolves the commit in and checks its stack against. Required to enqueue.',
     }),
   ),
 })
@@ -399,7 +393,7 @@ export const IntegrationQueueOptions = Schema.Struct({
    */
   fleet: Schema.optionalKey(LandingFleet).annotate({
     description:
-      'The fleet landing queue this installation shows in the Fleet panel: the absolute `queue` and `ledger` paths, and optionally `qadd` and `repo`. Off by default; without it the `landing.*` operations refuse and say how to point it at the files.',
+      'The fleet landing queue this installation shows in the Fleet panel: the absolute `queue` and `ledger` paths, and optionally `repo`. Off by default; without it the `landing.*` operations refuse and say how to point it at the files.',
   }),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
@@ -550,7 +544,7 @@ export const landingEnqueue = defineOperation({
   id: 'landing.enqueue',
   kind: 'mutation',
   description:
-    'Adds a line to the fleet landing queue by handing the 12-hex id and the bookmark to the configured `qadd.sh`, which owns the precheck and the refusals (an unknown commit, a wip revision, a conflict, a bookmark already queued), then answers the queue as it now reads. Refused and nothing appended when the script refuses. Runs only when the user asked.',
+    'Queues the bookmark in the fleet ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), then answers the queue as it now reads. Refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u)).annotate({ description: 'The commit to land, exactly 12 lowercase hex characters.' }),
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({

@@ -48,6 +48,26 @@ export const capture = (program: string, argv: ReadonlyArray<string>, env?: Reco
     Effect.orElseSucceed(() => ({ ok: false, code: -1, output: '' })),
   )
 
+/**
+ * A branch origin does not have would wait its turn only to be refused `NOT_PUSHED`. `ls-remote --exit-code` answers 2
+ * only for a missing ref; any other failure (offline, no remote) is unknown and enqueues as before.
+ */
+export const unpushedBranches = Effect.fn('fleet queue unpushed branches')(function* (input: {
+  readonly repo: string
+  readonly branches: ReadonlyArray<string>
+}) {
+  const missing = yield* Effect.forEach(
+    input.branches,
+    branch =>
+      capture('git', ['-C', input.repo, 'ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`]).pipe(
+        Effect.map(ran => (ran.code === 2 ? [branch] : [])),
+      ),
+    { concurrency: 4 },
+  )
+
+  return missing.flat()
+})
+
 /** The trimmed stdout of one short command, empty when it fails to start. */
 export const output = (program: string, argv: ReadonlyArray<string>) =>
   Effect.gen(function* () {

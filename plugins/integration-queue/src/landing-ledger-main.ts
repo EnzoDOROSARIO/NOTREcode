@@ -7,7 +7,7 @@ import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './la
 import { makeLandingConsumer, runConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
-import { capture, makeLandingHostSteps, output } from './landing-host-steps.ts'
+import { capture, makeLandingHostSteps, output, unpushedBranches } from './landing-host-steps.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
 import { readRedLog } from './landing-red-log.ts'
 import { makePostMergeJob, type PostMergeRevertInput } from './post-merge.ts'
@@ -98,23 +98,6 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
   }
 
   return decoded
-})
-
-/**
- * A branch origin does not have would wait its turn only to be refused `NOT_PUSHED`. `ls-remote --exit-code` answers 2
- * only for a missing ref; any other failure (offline, no remote) is unknown and enqueues as before.
- */
-const unpushedBranches = Effect.fn('fleet queue unpushed branches')(function* (input: { readonly repo: string; readonly branches: ReadonlyArray<string> }) {
-  const missing = yield* Effect.forEach(
-    input.branches,
-    branch =>
-      capture('git', ['-C', input.repo, 'ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`]).pipe(
-        Effect.map(ran => (ran.code === 2 ? [branch] : [])),
-      ),
-    { concurrency: 4 },
-  )
-
-  return missing.flat()
 })
 
 /** `enqueue` starts the consumer: a second start exits at once while one holds the lock. */
