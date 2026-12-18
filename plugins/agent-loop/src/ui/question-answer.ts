@@ -1,7 +1,9 @@
+import { Component, Mount } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Checkbox, RadioGroup } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { choiceMark } from '@notrecode/web-plugin/choice-mark'
+import { composerDrafted, PluginComposer } from '@notrecode/web-plugin/composer'
 import { classes } from '@notrecode/web-plugin/design'
 import { InlineMarkdown, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
@@ -38,6 +40,8 @@ export interface AnswerDraft {
 interface BodyOptions<M> {
   /** What the form's data attributes name: a panel row id, or the question id on the card. */
   readonly id: string
+  /** The thread the question was asked in: the `@` list's rows are relative to it, `''` for none. */
+  readonly threadId: string
   readonly options: ReadonlyArray<AnswerOption>
   readonly multiSelect: boolean
   readonly allowCustom: boolean
@@ -47,6 +51,8 @@ interface BodyOptions<M> {
   readonly busy: boolean
   readonly onChoice: (label: string) => M
   readonly onTyped: (text: string) => M
+  /** What Enter in the own-answer field sends; with none, Enter breaks the line. */
+  readonly onSend?: M | undefined
   readonly onUseReply: (messageId: string) => M
 }
 
@@ -125,7 +131,13 @@ const styles = {
     backgroundColor: 'bg-muted',
   }),
   proposalText: css.class({ margin: 0, fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
+  /** Holds the field's `@` list host and the field: the list hangs off the field. */
+  composerHost: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', minWidth: 0 }),
   input: css.class({
+    position: 'relative',
+    display: 'block',
+    maxHeight: '40dvh',
+    overflowY: 'auto',
     boxSizing: 'border-box',
     width: '100%',
     minHeight: '44px',
@@ -138,13 +150,11 @@ const styles = {
     color: 'fg',
     font: 'inherit',
     fontSize: 'sm',
-    _placeholder: { color: 'fg-subtle', fontSize: 'sm' },
     // At rest the field sits in the card's hairline; with the caret its edge darkens.
     _focus: { borderColor: 'border-strong' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-1px' },
-    // The draft grows with its words; a corner grip is one more control on a row that already has two.
-    resize: 'none',
-    phone: { fontSize: 'field', _placeholder: { fontSize: 'field' } },
+    // The draft grows with its words up to 40 % of the window, then scrolls.
+    phone: { fontSize: 'field' },
   }),
   // Answer and Skip share one right-aligned line, 32 px on a pointer and 44 on touch.
   actions: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, minHeight: '32px', phone: { minHeight: '44px' } }),
@@ -369,6 +379,38 @@ export class QuestionAnswer {
             ),
         })
 
+  /**
+   * The own-answer field: the thread composer the page lends (`@` and `/` references drawn as chips), never a bare
+   * textarea, with its completion list hung off the field. Enter sends what `onSend` names, Shift+Enter breaks the line.
+   */
+  static readonly composer = <M>(h: Html.H<M>, options: BodyOptions<M>) => {
+    const menuId = `question-answer-${options.id}-mentions`
+    const placeholder = options.options.length === 0 ? 'Your answer' : 'Or type your own answer'
+    return h.div.class(styles.composerHost).children(
+      h.div
+        .attr('data-thread', options.threadId)
+        .attr('data-menu-id', menuId)
+        .onMount(PluginComposer.Completion({}).pipe(Mount.map(() => Component.noop))),
+      h.form
+        .attr('data-question-own-answer-form', options.id)
+        .on('submit', () => options.onSend, { preventDefault: true })
+        .children(
+          PluginComposer.Editor(h)
+            .attr('data-question-own-answer', options.id)
+            .attr('role', 'textbox')
+            .attr('aria-multiline', 'true')
+            .attr('aria-label', 'Your answer')
+            .attr('placeholder', placeholder)
+            .class(classes(styles.input, PluginComposer.field))
+            .value(options.draft.custom)
+            .on(composerDrafted, ({ value }) => options.onTyped(value))
+            .on('keydown', ({ key, shift, alt, composing }) => (composing || key !== 'Enter' || shift || alt ? undefined : options.onSend), {
+              preventDefault: true,
+            }),
+        ),
+    )
+  }
+
   /** The choices, proposal and own-answer field of one question, in order. */
   static readonly body = <M>(h: Html.H<M>, options: BodyOptions<M>) => [
     QuestionAnswer.choices(h, options),
@@ -383,17 +425,7 @@ export class QuestionAnswer {
           .on('click', () => options.onUseReply(options.proposal?.messageId ?? ''))
           .children('Use this reply'),
       ),
-    ...(options.allowCustom
-      ? [
-          h.textarea
-            .attr('aria-label', 'Your answer')
-            .attr('rows', '2')
-            .attr('placeholder', options.options.length === 0 ? 'Your answer' : 'Or type your own answer')
-            .class(styles.input)
-            .value(options.draft.custom)
-            .on('input', ({ value }) => options.onTyped(value)),
-        ]
-      : []),
+    ...(options.allowCustom ? [QuestionAnswer.composer(h, options)] : []),
   ]
 
   /** The choices, proposal and own-answer field of one question, without the Answer and Skip row. */
@@ -427,7 +459,7 @@ export class QuestionAnswer {
       .class(styles.area)
       .attr('data-question-answer', options.id)
       .children(
-        ...QuestionAnswer.body(h, options),
+        ...QuestionAnswer.body(h, { ...options, onSend: QuestionAnswer.ready(options.draft) && !options.busy ? options.answer : undefined }),
         QuestionAnswer.actions(h, {
           id: options.id,
           busy: options.busy,

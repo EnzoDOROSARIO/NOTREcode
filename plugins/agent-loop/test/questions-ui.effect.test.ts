@@ -5,6 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { ContextCard, ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -199,6 +200,7 @@ describe('the card and the panel agree on what is new', () => {
             .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: seen }] }))
         })
       const s = yield* pinned('open')
+      s.expectMount(PluginComposer.Completion({}))
       // The open tab draws the card's open rows; the answered one is checked on its own tab below.
       for (const each of fixture.card.filter(row => row.status === 'open'))
         s.expect(
@@ -379,6 +381,7 @@ describe('Questions panel', () => {
         .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: 5 }] }))
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-new', 'true')))
         .toExist()
     }),
@@ -463,6 +466,7 @@ describe('Questions panel', () => {
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toHaveAttribute('aria-expanded', 'true')
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-answer', 'q:bbbbbbbb'))
         .toHaveText(/yes/u)
     }),
@@ -476,6 +480,7 @@ describe('Questions panel', () => {
         .toHaveAttribute('data-question-group', 'open')
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         // An Answer with nothing chosen stays disabled and the old helper sentence is gone: the rows explain the choice.
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveAttribute('disabled', '')
@@ -504,6 +509,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         .childEmit(RadioGroup, 'choices:q:bbbbbbbb', RadioGroupEvents.Picked({ value: 'no' }))
         .click(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '' }))
@@ -547,6 +553,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         .click(Locator.attr('data-question-skip', 'q:bbbbbbbb'))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
@@ -556,6 +563,7 @@ describe('Questions panel', () => {
         .expect(Locator.text('the question was withdrawn'))
         .toExist()
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
+        .expectMount(PluginComposer.Completion({}))
     }),
   )
 
@@ -565,6 +573,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-use-reply', 'm-42'))
         .toHaveText('Use this reply')
         .click(Locator.attr('data-question-use-reply', 'm-42'))
@@ -583,6 +592,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveText('Answer')
         .expect(Locator.attr('data-question-skip', 'q:bbbbbbbb'))

@@ -1007,6 +1007,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                 answerable &&
                   QuestionAnswer.form(h, {
                     id: row.id,
+                    threadId: row.threadId ?? '',
                     options: row.options.map(option => ({
                       label: option.label,
                       description: option.description,

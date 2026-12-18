@@ -540,6 +540,7 @@ export const QuestionCardNoDeps = Def.make({
           ...(question.preview === null ? [] : [QuestionAnswer.preview(h, { html: question.preview, label: 'Preview', choice: false })]),
           QuestionAnswer.form(h, {
             id: question.id,
+            threadId: question.threadId ?? model.thread,
             options: optionsOf(question),
             multiSelect: question.multiSelect,
             allowCustom: question.allowCustom,
@@ -576,6 +577,7 @@ export const QuestionCardNoDeps = Def.make({
         ...(skipped ? [h.p.class(styles.skipped).attr('data-question-skipped', active.id).children('Skipped')] : []),
         QuestionAnswer.fields(h, {
           id: active.id,
+          threadId: active.threadId ?? model.thread,
           options: optionsOf(active),
           multiSelect: active.multiSelect,
           allowCustom: active.allowCustom,

@@ -3,6 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { Checkbox, CheckboxEvents, RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { composerEditorTag, PluginComposer } from '@notrecode/web-plugin/composer'
 import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
 import { questionTimelineCard } from '../src/ui-metadata.ts'
@@ -44,14 +45,20 @@ const question = (over: Partial<Question> = {}): Question => ({
 
 const answered = question({ status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })
 
+/** The shown question's own-answer field mounts the lent composer's completion: a scene acknowledges it running. */
+const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion>) => S }>(s: S, values: ReadonlyArray<Question>): S =>
+  values.slice(0, 1).some(value => value.status === 'open' && value.allowCustom && value.heldBy === undefined)
+    ? s.expectMount(PluginComposer.Completion({}))
+    : s
+
 const loaded = (value: Question) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })),
+    composing(s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })), [value]),
   )
 
 const loadedMany = (values: ReadonlyArray<Question>) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [...values] })),
+    composing(s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [...values] })), values),
   )
 
 describe('the question card', () => {
@@ -71,6 +78,7 @@ describe('the question card', () => {
         .toExist()
         .expectHas(ReadQuestion.make())
         .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()] }))
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question', 'open'))
         .toExist()
         .expect(Locator.attr('data-question-submit', 'q-1'))
@@ -98,6 +106,27 @@ describe('the question card', () => {
         .toHaveText('Answered: Yes')
         .expect(Locator.attr('data-question-answer'))
         .toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-18: the own answer was a bare textarea that could not reference a thread, a file or a skill.
+  it.effect('scene: the own answer is the lent thread composer, scoped to the thread, and Enter sends it', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded(question({ options: [] }))
+      s.expect(Locator.inside(Locator.attr('data-question-answer', 'q-1'), Locator.tag('textarea')))
+        .toBeAbsent()
+        // The lent `@` list binds only to a field inside a form beside its host.
+        .expect(Locator.inside(Locator.attr('data-question-own-answer-form', 'q-1'), Locator.tag(composerEditorTag)))
+        .toHaveAttribute('aria-label', 'Your answer')
+        .expect(Locator.attr('data-menu-id', 'question-answer-q-1-mentions'))
+        .toHaveAttribute('data-thread', 't-1')
+        .keydown(Locator.attr('aria-label', 'Your answer'), 'Enter')
+        .expectIgnored()
+      assert.deepStrictEqual(s.pending, [], 'Enter on an empty answer sends nothing')
+      s.fireElement(PluginComposer.Editor, Locator.attr('aria-label', 'Your answer'), 'draft-input', { value: 'see @plans/09.md' })
+        .keydown(Locator.attr('aria-label', 'Your answer'), 'Enter')
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: [], custom: 'see @plans/09.md' } }))
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [answered] }))
     }),
   )
 
@@ -148,7 +177,7 @@ describe('the question card', () => {
         .expect(Locator.attr('data-question-submit', 'q-2'))
         .toHaveAttribute('disabled', '')
       second
-        .type(Locator.attr('aria-label', 'Your answer'), 'next week')
+        .fireElement(PluginComposer.Editor, Locator.attr('aria-label', 'Your answer'), 'draft-input', { value: 'next week' })
         .click(Locator.attr('data-question-submit', 'q-2'))
         .expectHas(AnswerQuestion.make({ id: 'q-2', draft: { selected: [], custom: 'next week' } }))
       assert.deepStrictEqual(first.pending, [], 'the first card sent nothing')
@@ -250,7 +279,8 @@ describe('the question card', () => {
         .click(Locator.attr('data-question-skip', 'q-1'))
         .expect(Locator.attr('data-question-progress'))
         .toHaveText('2 / 2')
-        .type(Locator.attr('aria-label', 'Your answer'), 'next week')
+        .expectMount(PluginComposer.Completion({}))
+        .fireElement(PluginComposer.Editor, Locator.attr('aria-label', 'Your answer'), 'draft-input', { value: 'next week' })
         .click(Locator.attr('data-question-submit', 'q-2'))
         .expectHas(
           AnswerQuestions.make({
@@ -371,7 +401,10 @@ describe('a question rendered rich, recommended and gathered', () => {
       })
       const own = question({ id: 'q-own', question: 'Keep the old API?', options: [{ label: 'Yes' }, { label: 'No' }] })
       const s = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
-        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], pending: [older, own], thread: 't-1' })),
+        scene
+          .expectHas(ReadQuestion.make())
+          .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], pending: [older, own], thread: 't-1' }))
+          .expectMount(PluginComposer.Completion({})),
       )
       s.expect(Locator.attr('data-question-progress'))
         .toHaveText('1 / 2')
