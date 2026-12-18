@@ -25,7 +25,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
-import { awaitEvent, runKind, runsCancel, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
+import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -762,6 +762,29 @@ describe('the subagents of each running turn', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
+        const reads = yield* Ref.make({ messages: 0, runs: 0 })
+        const counter = definePlugin({
+          id: 'fixture.fact-reads',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(messagesList).around({
+              name: 'count-messages-list',
+              wrap: next => input =>
+                Effect.andThen(
+                  Ref.update(reads, count => ({ ...count, messages: count.messages + 1 })),
+                  next(input),
+                ),
+            }),
+            contribute(runsGet).around({
+              name: 'count-runs-get',
+              wrap: next => input =>
+                Effect.andThen(
+                  Ref.update(reads, count => ({ ...count, runs: count.runs + 1 })),
+                  next(input),
+                ),
+            }),
+          ]),
+        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -900,7 +923,15 @@ describe('the subagents of each running turn', () => {
                 { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: 'cli-2', threadId: mirror.id } },
               ],
             })
+            yield* Ref.set(reads, { messages: 0, runs: 0 })
             const [working] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
+            // Owner 2026-12-18: the page's facts poll read the parent's messages and runs once per recent turn (≈90
+            // messages.list of 500 rows every 15 s) and grew serve past 1.5 GB. Two recent turns here: one read serves both.
+            assert.deepStrictEqual(
+              yield* Ref.get(reads),
+              { messages: 1, runs: 0 },
+              'a mirrored row reads its parent transcript once, whatever its recent turns',
+            )
             assert.deepInclude(working, { parent: thread.id, state: 'working', endedAt: null })
             assert.isNumber(working?.startedAt, 'a running subagent says since when')
             yield* kernel.invoke(messagesSend, {
@@ -914,7 +945,7 @@ describe('the subagents of each running turn', () => {
             assert.deepInclude(ended, { state: 'idle', startedAt: working?.startedAt ?? -1 })
             assert.isNumber(ended?.endedAt, 'a settled subagent says when it ended')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
-          [holdFixture(released)],
+          [holdFixture(released), counter],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one held lead turn and one held subagent turn.

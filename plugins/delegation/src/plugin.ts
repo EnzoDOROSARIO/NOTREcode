@@ -1037,11 +1037,31 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             .slice(0, recentTurns)
         })
       /** The CLI subagents a thread's recent turns started, running and settled, each with the thread it is mirrored into. */
+      // The page's facts poll reads this for every mirrored row: one transcript read back to the oldest recent turn serves
+      // every turn, and each turn's state comes from the list, never a runs.get or a delegation row's own reads.
       const mirroredSubagents = (threadId: string) =>
         Effect.gen(function* () {
-          const perTurn = yield* Effect.forEach(yield* recentTurnsOf(threadId), turn => turnChildren({ threadId, runId: turn.runId }), { concurrency: 2 })
+          const turns = yield* recentTurnsOf(threadId)
+          const oldest = turns.at(-1)
+          if (oldest === undefined) return []
+          const messages = yield* turnMessages(threadId, oldest.createdAt)
+          const views = messages.some(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'agent.subagent'))
+            ? yield* toolViews
+            : new Map<string, ToolView>()
+          const now = yield* Clock.currentTimeMillis
 
-          return perTurn.flat().filter(child => child.source === 'cli' && child.threadId !== null)
+          return turns
+            .flatMap(turn =>
+              cliTurnChildren({
+                messages,
+                runId: turn.runId,
+                turnSettled: RunStates.isTerminal(turn.state),
+                turnStopped: turn.state === 'cancelled' || turn.state === 'failed',
+                views,
+                now,
+              }),
+            )
+            .filter(child => child.threadId !== null)
         })
       const running = (input: typeof delegationRunning.input.Type) =>
         Effect.gen(function* () {
