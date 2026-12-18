@@ -115,57 +115,12 @@ failing_ids() { lander failing-ids "$1"; }
 # what the gate failed on (the failing test files, or the project's own command for a static step).
 # A refusal with several red steps (REDS) reruns each of them, every one to its end: `install && { a; b; }`.
 repro_command() { # repro_command <gate> → `<sha> <command>`, or nothing for a gate with no runnable step
-  local gate=$1 sha step cmd cmds="" n=0
+  local sha
   sha=$(git -C "$R" rev-parse HEAD 2>/dev/null) || return 0
-  for step in $(red_steps "$gate"); do
-    cmd=$(step_command "$step")
-    [ -n "$cmd" ] || continue
-    cmds="${cmds:+$cmds; }$cmd"; n=$((n + 1))
-  done
-  [ -n "$cmds" ] || return 0
-  [ "$n" -gt 1 ] && cmds="{ $cmds; }"
-  echo "$sha pnpm install --frozen-lockfile && $cmds"
-}
-red_steps() { # red_steps <gate> → the red steps a refusal reports: REDS when it names this gate, else the gate alone
-  case ",${REDS:-}," in *",$1,"*) echo "${REDS//,/ }" ;; *) echo "$1" ;; esac
-}
-step_command() { # step_command <step> → the command that reruns that step alone
-  local gate=$1 cmd files project workers
-  case $gate in
-    tests | system)
-      files=$(failing_ids "$G/$gate.log" | sed 's/ > .*//' | sort -u | head -10 | tr '\n' ' ')
-      files=${files% }
-      [ -z "${files// /}" ] && files=${TESTS% }
-      project=unit; workers=$MAX_WORKERS
-      [ "$gate" = system ] && { project=system; workers=2; }
-      cmd="pnpm exec vitest run --project $project --maxWorkers=$workers $files"
-      ;;
-    typecheck) cmd="node --run typecheck" ;;
-    lint) cmd="node --run lint" ;;
-    fmt) cmd="node --run fmt:check" ;;
-    regen) cmd="node --run regen -- --check" ;;
-    map) cmd="node verification/src/scratch/main.ts map --check" ;;
-    features) cmd="node --run features:check" ;;
-    *) return 0 ;;
-  esac
-  echo "$cmd"
+  lander repro "$1" "$G" "${REDS:-}" "$MAX_WORKERS" "$sha" $TESTS
 }
 # Several red steps share the 40 lines, each under a `== <step>` header, so the kept tail shows every one of them.
-log_tail() { # log_tail <gate> → the last 40 lines of its log (of each red step's), ANSI stripped, 200 columns each
-  local steps step each
-  steps=$(red_steps "$1")
-  if [ "$(echo $steps | wc -w)" -le 1 ]; then
-    [ -f "$G/$1.log" ] || return 0
-    sed 's/\x1b\[[0-9;]*m//g' "$G/$1.log" | tail -40 | cut -c1-200
-    return 0
-  fi
-  each=$(( 40 / $(echo $steps | wc -w) - 1 ))
-  for step in $steps; do
-    [ -f "$G/$step.log" ] || continue
-    echo "== $step"
-    sed 's/\x1b\[[0-9;]*m//g' "$G/$step.log" | grep -v '^\s*$' | tail -"$each" | cut -c1-200
-  done
-}
+log_tail() { lander log-tail "$1" "$G" "${REDS:-}"; } # log_tail <gate> → the last 40 lines of its log (of each red step's)
 # What no test read and what the line did to tests (2026-12-08, tooling/land-queue/README.md): advice in the
 # verdict, never a refusal. `verdict-notes.ts` reads the gate's own file list and main-check's traced reads, so the clause
 # names the changed files no selected unit file opened and the test files the line edited, deleted, added or newly skipped.
