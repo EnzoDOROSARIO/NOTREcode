@@ -190,25 +190,29 @@ describe('the timeline layer', () => {
   )
 
   // Owner 2026-12-11: Annotate pressed again while its request was in flight added the annotation again.
-  it.effect('Annotate sends once while its add is in flight, and a retry after a failure reuses its key', () =>
+  // Owner 2026-12-18: on a busy host the comment box stayed up for seconds after Annotate, until the add answered.
+  it.effect('the comment box closes at the press; a refused add reopens it with why, and its retry reuses the key', () =>
     Effect.gen(function* () {
       const s = yield* layer()
       s.mounted(Surface, { _tag: 'Selected', passage })
       s.click(Locator.attr('data-annotations', 'annotate'))
       s.mounted(FocusField)
       s.type(Locator.attr('data-annotations', 'comment-field'), 'why three?')
-      const save = Locator.attr('data-annotations', 'save')
-      s.click(save)
+      s.click(Locator.attr('data-annotations', 'save'))
       s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
-      s.expect(save).toHaveAttribute('aria-busy', 'true')
-      s.expect(save).toHaveAttribute('disabled', '')
       s.keepPending(WriteDraft)
-      s.keydown(Locator.attr('data-annotations', 'comment-field'), 'Enter')
-      assert.lengthOf(s.pending, 1, 'Enter while the add is in flight sends nothing more')
+      s.expect(Locator.attr('data-annotations', 'comment')).toBeAbsent()
+      s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
+      s.mounted(Surface, { _tag: 'Selected', passage: { ...passage, text: 'another passage' } })
+      s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
       s.resolve(WriteDraft, LayerMessage.Failed({ message: 'offline. Try again.', key: 'key-0001' }))
-      s.click(save)
+      s.mounted(FocusField)
+      s.expect(HtmlLocator.role('alert')).toHaveText('offline. Try again.')
+      s.expect(Locator.attr('data-annotations', 'comment-field')).toHaveValue('why three?')
+      s.click(Locator.attr('data-annotations', 'save'))
       s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: 'key-0001' } }))
       s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
+      s.expect(Locator.attr('data-annotations', 'comment')).toBeAbsent()
     }),
   )
 

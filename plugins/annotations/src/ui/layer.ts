@@ -111,7 +111,7 @@ const LayerModel = Schema.Struct({
   selection: Schema.NullOr(Passage),
   composing: Schema.Boolean,
   comment: Schema.String,
-  /** An add is in flight: Annotate and Enter wait for its answer instead of sending it again. */
+  /** An add is in flight: the comment box closed at the press and reopens with why if the add is refused. */
   saving: Schema.Boolean,
   /** The idempotency key of the annotation being written, kept across a retry after a failure; `''` before the first send. */
   key: Schema.String,
@@ -308,10 +308,10 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
     Reported: ($, { report }) => {
       return Match.valueTags(report, {
         Selected: report => {
-          // The comment box holds its passage while the person types: a new selection does not move it.
-          return $.model.composing ? $.evolve({}) : $.evolve({ selection: report.passage, active: null, error: '' })
+          // The comment box holds its passage while the person types and while its add is in flight: a new selection does not move it.
+          return $.model.composing || $.model.saving ? $.evolve({}) : $.evolve({ selection: report.passage, active: null, error: '' })
         },
-        Unselected: () => ($.model.composing ? $.evolve({}) : $.evolve({ selection: null })),
+        Unselected: () => ($.model.composing || $.model.saving ? $.evolve({}) : $.evolve({ selection: null })),
         Placed: report => $.evolve({ pins: report.pins, active: followPin($.model.active, report) }),
         PressedMark: report => $.evolve({ active: { id: report.id, anchor: report.line, pinned: true, editing: null }, selection: null }),
         Dismissed: () => $.evolve({ active: null }),
@@ -323,7 +323,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       const passage = $.model.selection
       if ($.model.saving) return $.evolve({})
       if (passage === null) return $.evolve({ composing: false })
-      return $.evolve({ saving: true, error: '' }).run(
+      return $.evolve({ composing: false, saving: true, error: '' }).run(
         WriteDraft.make({
           threadId: $.model.threadId,
           write: { _tag: 'Add', text: passage.text, comment: $.model.comment.trim(), messageId: passage.messageId, key: $.model.key },
@@ -360,12 +360,18 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
     Removed: ($, { id }) => $.evolve({ active: null }).run(WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Remove', id } })),
     Answered: ($, { added }) =>
       added ? $.evolve({ composing: false, comment: '', selection: null, error: '', saving: false, key: '' }) : $.evolve({ error: '' }),
-    Failed: ($, { message, key }) => $.evolve({ error: message, saving: false, key: key === '' ? $.model.key : key }),
+    Failed: ($, { message, key }) =>
+      $.evolve({
+        error: message,
+        saving: false,
+        key: key === '' ? $.model.key : key,
+        composing: $.model.composing || (key !== '' && $.model.saving && $.model.selection !== null),
+      }),
   },
   view: (h, model) => {
     const annotate = () => {
       const passage = model.selection
-      if (passage === null || model.composing || model.threadId === '') return null
+      if (passage === null || model.composing || model.saving || model.threadId === '') return null
       const place = annotatePlace(passage)
       return h.button
         .key('annotate')
@@ -410,17 +416,17 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
               { preventDefault: true },
             ),
           model.error !== '' && h.p.attr('role', 'alert').class(styles.error).children(model.error),
-          h.div.class(styles.actions).children(
-            h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', LayerMessage.Cancelled()).children('Cancel'),
-            h.button
-              .attr('type', 'button')
-              .class(buttonClasses.primarySm)
-              .attr('data-annotations', 'save')
-              .attr('disabled', model.saving ? '' : undefined)
-              .attr('aria-busy', model.saving ? 'true' : undefined)
-              .on('click', LayerMessage.Saved())
-              .children('Annotate'),
-          ),
+          h.div
+            .class(styles.actions)
+            .children(
+              h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', LayerMessage.Cancelled()).children('Cancel'),
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.primarySm)
+                .attr('data-annotations', 'save')
+                .on('click', LayerMessage.Saved())
+                .children('Annotate'),
+            ),
         )
     }
 
@@ -509,7 +515,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
           annotations: model.annotations,
           active: model.active?.id ?? '',
           reveal: model.reveal,
-          pending: model.composing && model.selection !== null ? { text: model.selection.text, messageId: model.selection.messageId } : null,
+          pending: (model.composing || model.saving) && model.selection !== null ? { text: model.selection.text, messageId: model.selection.messageId } : null,
         }).pipe(Mount.map(report => LayerMessage.Reported({ report }))),
       )
       .children(...pins, annotate(), card(), popover())
