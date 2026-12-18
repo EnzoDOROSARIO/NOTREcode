@@ -262,6 +262,8 @@ export const ThreadViewModel = Schema.Struct({
   error: Schema.String,
   /** The wire tag behind a failed call's `error`, while its words show: a Settings section that fixes it draws a button. */
   errorTag: Schema.String,
+  /** The notice a refused Copy image, Download or Show in Finder left in `error`: the next image change or try clears it. */
+  imageFailure: Schema.String,
   /** The participant this page is signed in as, and the agent choice for this thread: set by the picker. */
   me: Schema.String,
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
@@ -566,6 +568,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ClosedImageMenu: {},
   /** An image menu's entry, or `page.thread.image.copy|download|reveal`: the image `uri` copied, saved or shown in Finder. */
   ActedOnImage: { uri: Schema.String, action: ImageAction },
+  /** An image action was refused (an image that could not be read, no clipboard): its notice stays until the next one. */
+  ImageActionFailed: { message: Schema.String },
   /** The page went out of view at `at` (epoch ms): it reports nothing and its place stops following until it returns. */
   Left: { at: Schema.Number },
   /** The page came back into view at `at`: what arrived while it was hidden is read now. */
@@ -1036,7 +1040,7 @@ const CopyImage = Command.make('CopyImage', { args: { src: Schema.String } }, ({
   imageActions.pipe(
     Effect.flatMap(actions => actions.ImageActions.copy(src)),
     Effect.as(ThreadViewMessage.ClosedImageMenu()),
-    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+    Effect.catch(error => Effect.succeed(ThreadViewMessage.ImageActionFailed({ message: describeError(error) }))),
   ),
 )
 
@@ -1044,7 +1048,7 @@ const DownloadImage = Command.make('DownloadImage', { args: { src: Schema.String
   imageActions.pipe(
     Effect.flatMap(actions => actions.ImageActions.download({ src, name })),
     Effect.as(ThreadViewMessage.ClosedImageMenu()),
-    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+    Effect.catch(error => Effect.succeed(ThreadViewMessage.ImageActionFailed({ message: describeError(error) }))),
   ),
 )
 
@@ -1058,7 +1062,7 @@ class RevealImage extends Command.Service<RevealImage>()('RevealImage', { args: 
         imageActions.pipe(
           Effect.flatMap(actions => actions.ImageActions.reveal(client, uri)),
           Effect.as(ThreadViewMessage.ClosedImageMenu()),
-          Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.ImageActionFailed({ message: describeError(error) }))),
         )
     }),
   )
@@ -2454,15 +2458,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : { model: { ...model, preparing: model.preparing + 1 }, commands: [RestoreCopied.make({ files, threadId: model.threadId })] }
     },
     AddedFiles: (message): ThreadViewStep => {
+      const cleared = withoutImageFailure(model)
       const read = {
-        ...model,
+        ...cleared,
         ...ImageDraft.add({
           draft: model.draft,
           pending: model.pending,
           items: message.items,
           ...(message.selection === undefined ? {} : { selection: message.selection }),
         }),
-        error: addedFilesNotice(message) ?? model.error,
+        error: addedFilesNotice(message) ?? cleared.error,
         preparing: Math.max(0, model.preparing - 1),
       }
       // A press that waited for this read goes now, with everything it read (`held`).
@@ -2475,7 +2480,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     RemovedFile: (message): ThreadViewStep =>
       only({
-        ...model,
+        ...withoutImageFailure(model),
         draft: ImageDraft.remove({ draft: model.draft, imageRef: model.pending[message.index]?.imageRef }),
         draftCaret: null,
         pending: model.pending.filter((_, at) => at !== message.index),
@@ -2601,8 +2606,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ClosedImage: (): ThreadViewStep => only({ ...model, gallery: '' }),
     OpenedImageMenu: (message): ThreadViewStep => only({ ...model, imageMenu: { uri: message.uri, x: message.x, y: message.y } }),
     ClosedImageMenu: (): ThreadViewStep => only({ ...model, imageMenu: null }),
+    ImageActionFailed: (message): ThreadViewStep => only({ ...model, error: message.message, errorTag: '', imageFailure: message.message }),
     ActedOnImage: (message): ThreadViewStep => {
-      const closed = { ...model, imageMenu: null }
+      const closed = { ...withoutImageFailure(model), imageMenu: null }
       if (message.action === 'reveal')
         return revealable(message.uri)
           ? { model: closed, commands: [RevealImage.make({ uri: message.uri })] }
@@ -2790,9 +2796,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
   })
 }
 
+/** An image action's refusal is over once the images change or the person tries again: its notice goes with it. */
+const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
+  model.imageFailure === '' ? model : { ...model, imageFailure: '', error: model.error === model.imageFailure ? '' : model.error }
+
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
   const updated = update(model, message)
+  const edited = updated.model
+  if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending))
+    Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending })
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
   const next = message._tag !== 'ComposerTyped' && updated.model.composerTyped ? { ...updated, model: { ...updated.model, composerTyped: false } } : updated
   return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed'
@@ -3191,6 +3204,7 @@ const emptyModel: ThreadViewModel = {
   busy: false,
   error: '',
   errorTag: '',
+  imageFailure: '',
   me: '',
   agent: { id: '', model: '' },
   agentPicked: false,
