@@ -189,16 +189,9 @@ ran_files() { lander ran-files "$@"; }
 # goes (2026-12-07: rows were only ever carried forward, the list reached 107 while main was green, and verdicts said
 # "already red on main" for tests that pass). Called on a gate that lands and on a rerun of main itself, never on a
 # refused gate: a line that fixes a red but is refused would otherwise drop a row main still fails.
-kr_drop_passed() {
-  [ -f "$KR" ] || return 0
-  ran_files "$@" >"$KR.ran"; [ -s "$KR.ran" ] || { rm -f "$KR.ran"; return 0; }
-  for l in "$@"; do [ -f "$l" ] && failing_ids "$l"; done | sort -u >"$KR.fails"
-  awk -v ranf="$KR.ran" -v failf="$KR.fails" 'BEGIN { while ((getline l < ranf) > 0) R[l] = 1; while ((getline l < failf) > 0) F[l] = 1 }
-    /^red / { id = substr($0, 5); f = id; sub(/ > .*/, "", f); if ((f in R) && !(id in F)) next } !seen[$0]++' "$KR" >"$KR.tmp" && mv "$KR.tmp" "$KR"
-  rm -f "$KR.ran" "$KR.fails"
-}
+kr_drop_passed() { lander kr-drop-passed "$KR" "$@"; }
 # kr_reds: the red lines of the current known-reds whose file still exists (carried into a new main's file, see land()).
-kr_reds() { sed -n 's/^red //p' "$KR" 2>/dev/null | while IFS= read -r id; do if [ -f "${id%% > *}" ]; then echo "$id"; fi; done; }
+kr_reds() { lander kr-reds "$KR"; }
 
 # Flakes: a test that failed in a gate and passed when rerun alone. It does not refuse the landing, but it is written down
 # (`<date> <time> line=<branches> <file> > <test>`) so it is fixed or quarantined the same day, never passed silently.
