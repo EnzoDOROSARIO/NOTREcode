@@ -150,6 +150,35 @@ describe('workstream.asks.capture', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('keeps every ask when two serving processes capture into the same file at once', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped()
+      const dataDir = path.join(home, 'data')
+      const said = Array.from({ length: 12 }, (_, index) => ({ seq: 50000 + index, text: `Ask number ${index} about the captured file race.` }))
+      yield* Effect.gen(function* () {
+        // Two plugin instances stand for two `notre mcp serve` processes: they share the data directory, not a lock in memory.
+        const first = yield* makeKernel([workstreamPlugin()])
+        const second = yield* makeKernel([workstreamPlugin()])
+        const runs = yield* Effect.all(
+          said.map((message, index) =>
+            (index % 2 === 0 ? first : second).invoke(workstreamAsksCapture, { root: scratch.root, messages: [message], apply: true }),
+          ),
+          { concurrency: 'unbounded' },
+        )
+        const ids = runs.flatMap(run => run.written.map(entry => entry.id))
+        assert.strictEqual(ids.length, said.length, 'each message writes its ask')
+        const captured = yield* fs.readFileString(runs[0]?.written[0]?.path ?? '')
+        for (const id of ids) assert.strictEqual(captured.split(`^${id} `).length - 1, 1, `^${id} is in the captured file once`)
+      }).pipe(
+        Effect.provide(SqlitePlatform.node({ filename: scratch.database })),
+        Effect.provideService(RuntimeLocations, { home, dataDir, project: scratch.root }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it('has no setting that captures agent mail: only a person\'s words are asks (WH36)', () => {
     const decoded = Schema.decodeUnknownExit(WorkstreamOptions)({ relayThreads: ['t-orchestrator'] }, { onExcessProperty: 'error' })
     assert.isTrue(Exit.isFailure(decoded))

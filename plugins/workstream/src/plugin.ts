@@ -13,7 +13,7 @@ import { SyncReconcile } from '@notrecode/outside-sync/reconcile'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Array, Clock, Effect, FileSystem, Option, Path, Schedule, Schema, Semaphore } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { WorkstreamCheck } from './check.ts'
@@ -495,6 +495,50 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
           return new Map<string, ReadonlyMap<number, number>>(dated)
         })
+
+      const askWrites = yield* Semaphore.make(1)
+      const staleLockMs = 30_000
+
+      /**
+       * Runs an ask edit alone: every agent session serves its own kernel, so two processes capturing at once each read
+       * the file, append and write it back, and one loses the other's asks. A lock file in the data directory serializes
+       * them across processes; one left by a process that died is taken over once it is stale.
+       */
+      const askWriting = <A, E, R>(edit: Effect.Effect<A, E, R>) => {
+        if (locations === null) return askWrites.withPermits(1)(edit)
+        const lock = `${locations.dataDir}/workstream/asks/.write.lock`
+        const acquire = Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          yield* fs.makeDirectory(`${locations.dataDir}/workstream/asks`, { recursive: true })
+          const claimed = yield* fs.writeFileString(lock, '', { flag: 'wx' }).pipe(Effect.as(true), Effect.orElseSucceed(() => false))
+          if (claimed) return
+          const now = yield* Clock.currentTimeMillis
+          const modified = yield* fs.stat(lock).pipe(
+            Effect.map(info => Option.getOrElse(Option.map(info.mtime, mtime => mtime.getTime()), () => now)),
+            Effect.orElseSucceed(() => now),
+          )
+          if (now - modified > staleLockMs) yield* fs.remove(lock, { force: true })
+          return yield* Effect.fail(new WorkstreamFailure({ message: `${lock} is held by another ask edit`, hint: 'Retry the call.' }))
+        }).pipe(
+          Effect.mapError(error => (error instanceof WorkstreamFailure ? error : asksFileFailure(error))),
+          Effect.retry({ schedule: Schedule.spaced('20 millis'), times: 500 }),
+        )
+        const release = Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          yield* fs.remove(lock, { force: true })
+        }).pipe(Effect.ignore)
+
+        return askWrites.withPermits(1)(Effect.acquireUseRelease(acquire, () => edit, () => release))
+      }
+
+      /** Replaces a work file in one rename, so a reader in another process never sees it half written. */
+      const writeAskFile = (target: string, text: string) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const next = `${target}.${globalThis.crypto.randomUUID()}.tmp`
+          yield* fs.writeFileString(next, text)
+          yield* fs.rename(next, target)
+        }).pipe(Effect.mapError(asksFileFailure))
 
       const readWindow = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
         Effect.gen(function* () {
@@ -1275,7 +1319,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const endsWithNewline = current.endsWith('\n')
               const firstLine = current.split('\n').length + (endsWithNewline ? 0 : 1)
               yield* fs.makeDirectory(path.dirname(fullPath), { recursive: true }).pipe(Effect.mapError(asksFileFailure))
-              yield* fs.writeFileString(fullPath, `${current}${endsWithNewline ? '' : '\n'}${lines.join('\n')}\n`).pipe(Effect.mapError(asksFileFailure))
+              yield* writeAskFile(fullPath, `${current}${endsWithNewline ? '' : '\n'}${lines.join('\n')}\n`)
 
               return {
                 applied: true,
@@ -1283,7 +1327,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 written: fresh.map((proposal, index) => ({ id: proposal.id, path: target, line: firstLine + index })),
                 skipped: result.skipped + (result.proposed.length - fresh.length),
               }
-            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks capture')),
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks capture')),
         }),
         contribute(workstreamAsksExport).impl({
           name: 'jj',
@@ -1322,14 +1366,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 line: firstLine + blocks.slice(0, index).reduce((sum, block) => sum + block.length, 0),
               }))
               if (input.apply !== true || moving.length === 0) return { applied: input.apply === true, path: target, moved, skipped }
-              yield* fs
-                .writeFileString(fullPath, `${current}${endsWithNewline ? '' : '\n'}${blocks.flat().join('\n')}\n`)
-                .pipe(Effect.mapError(asksFileFailure))
+              yield* writeAskFile(fullPath, `${current}${endsWithNewline ? '' : '\n'}${blocks.flat().join('\n')}\n`)
               const dropped = new Set(moving.flatMap(ask => Array.range(ask.line, ask.lineEnd)))
-              yield* fs.writeFileString(captured, capturedLines.filter((_, index) => !dropped.has(index + 1)).join('\n')).pipe(Effect.mapError(asksFileFailure))
+              yield* writeAskFile(captured, capturedLines.filter((_, index) => !dropped.has(index + 1)).join('\n'))
 
               return { applied: true, path: target, moved, skipped }
-            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks export')),
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks export')),
         }),
         contribute(workstreamAsksStale).impl({
           name: 'jj',
@@ -1391,10 +1433,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(next).split('\n'))
-              yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+              yield* writeAskFile(fullPath, lines.join('\n'))
 
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
-            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks close')),
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks close')),
         }),
         contribute(workstreamAsksDecide).impl({
           name: 'jj',
@@ -1462,10 +1504,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(settled).split('\n'))
-              yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+              yield* writeAskFile(fullPath, lines.join('\n'))
 
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: settled, path: found.path }) }
-            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks decide')),
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks decide')),
         }),
         contribute(workstreamAsksMerge).impl({
           name: 'jj',
@@ -1506,7 +1548,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
                 const lines = current.split('\n')
                 lines.splice(canonical.ask.line - 1, canonical.ask.lineEnd - canonical.ask.line + 1, ...WorkstreamMarkdown.renderAsk(settled).split('\n'))
-                yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+                yield* writeAskFile(fullPath, lines.join('\n'))
               }
               const fs = yield* FileSystem.FileSystem
               const path = yield* Path.Path
@@ -1514,14 +1556,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(merged).split('\n'))
-              yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+              yield* writeAskFile(fullPath, lines.join('\n'))
 
               return {
                 applied: true,
                 merged: yield* viewOfAsk({ root, files: found.files, ask: merged, path: found.path }),
                 canonical: yield* viewOfAsk({ root, files: canonical.files, ask: settled, path: canonical.path }),
               }
-            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks merge')),
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks merge')),
         }),
         contribute(workstreamHistory).impl({
           name: 'sqlite',
@@ -1628,7 +1670,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               }
               if (input.apply !== true) return { applied: false, ...result }
               lines.splice(first - 1, last - first + 1, ...rewritten.split('\n'))
-              yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+              yield* writeAskFile(fullPath, lines.join('\n'))
               yield* history.record({
                 root: project.root,
                 operation: workstreamRestore.id,
@@ -1636,7 +1678,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               })
 
               return { applied: true, ...result }
-            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream restore')),
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream restore')),
         }),
         /**
          * History (plugins/workstream/README.md): each mutation reads what it is about to change, runs,
