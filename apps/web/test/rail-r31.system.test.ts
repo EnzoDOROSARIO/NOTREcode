@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, pressKey, runPageCommand, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Rail round 31 (owner, 2026-12-05): the rail's icons as dense as DSH's and VS Code's activity bar, desktop and phone
@@ -49,6 +49,21 @@ const organize = (page: Page) =>
     yield* seeVisible(page, '[data-rail-organize="left"]', 30_000)
   })
 
+/**
+ * Organize rail with room for two columns (owner, 2026-12-18): the right rail's list sits beside the left one instead of
+ * under it, as VS Code's Customize Layout sets its primary and secondary side bar side by side; a phone keeps one column.
+ */
+const organizeTops = (page: Page) =>
+  Effect.gen(function* () {
+    yield* runPageCommand({ page, command: 'page.rail.organize' })
+    yield* seeVisible(page, '[data-rail-organize="right"]', 30_000)
+    return yield* Effect.promise(() =>
+      page.evaluate(() =>
+        ['left', 'right'].map(side => Math.round(document.querySelector(`[data-rail-organize="${side}"]`)?.getBoundingClientRect().top ?? -1)),
+      ),
+    )
+  })
+
 describe('rail round 31', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -63,6 +78,14 @@ describe('rail round 31', () => {
           // VS Code's activity bar keeps 48 px icon-only items; DSH's labelled rail is denser than our first 48 px with a label.
           assert.isAtMost(Math.max(...heights), 42, `rail items ${heights.join(', ')} px tall`)
           yield* paths.shoot(page, 'rail-r31/desktop-01-rail.png')
+
+          const wide = yield* open({ name: 'wide', width: 1440, height: 900 })
+          const [left, right] = yield* organizeTops(wide)
+          assert.strictEqual(right, left, 'Organize rail starts both rails on the same line when both fit')
+          yield* paths.shoot(wide, 'rail-organize-columns/desktop.png')
+          const phone = yield* open({ name: 'phone', width: 390, height: 844, touch: true })
+          const [phoneLeft, phoneRight] = yield* organizeTops(phone)
+          assert.isAbove(phoneRight ?? 0, phoneLeft ?? 0, 'a phone stacks them')
 
           // Traces' plugin turned off: its view leaves the rail; Organize rail greys it with the reason and a Remove.
           yield* notreCli(home, ['plugins', 'disable', 'tracing'])
