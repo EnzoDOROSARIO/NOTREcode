@@ -531,6 +531,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 171. ◐ An agent reloads the page onto a newer build with `page.connection.retry`, as the card's Reload does, and `web.reloadOnUpdate` (off by default) reloads every open page by itself once a newer build is served. missing: a reload deferred to a quiet moment (no open dialog, no draft being typed).
 
+172. ◐ An absolute file path an answer writes as plain text (`/tmp/report.md`, `/tmp/a.ts:12`) opens in the Files panel on a click, as one in backticks does. missing: a relative path in prose, which reads as often as words, and a folder path.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

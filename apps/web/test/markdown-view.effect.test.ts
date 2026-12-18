@@ -623,6 +623,21 @@ describe('a file path an answer links to', () => {
       s.expect(Locator.attr('data-opens')).toHaveCount(1)
     }),
   )
+
+  // Owner, 2026-12-18: "give me the abs path… don't we have a way to open it into the file panel?" A path an answer
+  // writes as prose (not in backticks) opens like the code span's, when it is absolute: a relative one in prose reads
+  // as often as words (`and/or`, `e.g./i.e.`).
+  it.effect('draws an absolute file path written as prose through the path ref, and leaves relative ones and folders as text', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PathProse, {
+        source: 'Written to /srv/me/archive/plans/report.ts, see /tmp/a.ts:12. Not plans/b.ts, /srv/me nor /etc/notes.md.',
+      })
+      s.expect(Locator.attr('data-opens', '/srv/me/archive/plans/report.ts')).toHaveText('/srv/me/archive/plans/report.ts')
+      s.expect(Locator.attr('data-opens', '/tmp/a.ts')).toHaveText('/tmp/a.ts:12')
+      s.expect(Locator.attr('data-opens', '/tmp/a.ts')).toHaveAttribute('data-line', '12')
+      s.expect(Locator.attr('data-opens')).toHaveCount(2)
+    }),
+  )
 })
 
 /**

@@ -20,6 +20,7 @@ import {
   headerCell,
   headingStyle,
   linkTarget,
+  prosePath,
   tableFrame,
   tableScroll,
   tableStyle,
@@ -139,7 +140,15 @@ const bareRefs = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg>): V
     const ref = index % 2 === 1 ? InlineRefs.of(part) : null
     if (ref !== null) return refNode(refs, ref, [part])
     if (index % 2 === 1) return [externalLink(h, part, [part]) ?? part]
-    return shortIds(part, refs)
+    return refs.codePaths === true && refs.path !== undefined ? prosePaths(part, refs) : shortIds(part, refs)
+  })
+
+/** Plain text with each absolute file path it names offered to `path`, as a code span naming it is; one it declines stays text. */
+const prosePaths = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
+  text.split(prosePath).flatMap<View.Children<Msg>[number]>((part, index) => {
+    if (part === '') return []
+    const file = index % 2 === 1 ? codePath(part) : null
+    return (file === null ? null : refs.path?.(file, [part])) ?? shortIds(part, refs)
   })
 
 /** Plain text with each bare id (`67cd6304`, `trg_ae18f58e`) offered as an `id` token: one nothing claims stays its text. */
