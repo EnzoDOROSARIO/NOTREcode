@@ -65,7 +65,7 @@ const styles = {
     paddingBlock: 0.25,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  threadName: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+  threadName: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }),
   threadTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),
   failed: css.class({ color: 'danger' }),
   root: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
@@ -509,14 +509,18 @@ const topThreadsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usage
                       .attr('type', 'button')
                       .attr('data-usage-thread', '')
                       .attr('data-list-row', '')
-                      .class(UsageParts.partStyles.link, styles.threadName),
+                      .class(UsageParts.partStyles.link),
                     {
                       as: 'button',
                       activate: intent => UsageMessage.OpenedThread({ threadId: thread.thread, title, intent }),
                     },
                   ).children(
-                    h.span.class(styles.threadTitle).children(title),
-                    thread.project !== null && h.span.class(styles.threadMeta).children(UsageParts.nameOf('project', thread.project)),
+                    h.span
+                      .class(styles.threadName)
+                      .children(
+                        h.span.class(styles.threadTitle).children(title),
+                        thread.project !== null && h.span.class(styles.threadMeta).children(UsageParts.nameOf('project', thread.project)),
+                      ),
                   ),
                   h.span
                     .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
