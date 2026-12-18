@@ -473,7 +473,14 @@ const styles = {
   nameColumn: css.class({ flex: '3 1 166px', minWidth: 0, paneTable: { gridArea: 'name' } }),
   usedColumn: css.class({ flex: '2 1 190px', minWidth: 0, paneTable: { gridArea: 'used' } }),
   valueColumn: css.class({ flex: '0 0 136px', minWidth: 0, paneTable: { gridArea: 'value', justifySelf: 'end' } }),
-  actionsColumn: css.class({ display: 'flex', gap: 0.25, justifyContent: 'flex-end', marginLeft: 'auto', flex: '0 0 auto', paneTable: { gridArea: 'actions' } }),
+  actionsColumn: css.class({
+    display: 'flex',
+    gap: 0.25,
+    justifyContent: 'flex-end',
+    marginLeft: 'auto',
+    flex: '0 0 auto',
+    paneTable: { gridArea: 'actions' },
+  }),
   mask: css.class({
     display: 'inline-flex',
     alignItems: 'center',
