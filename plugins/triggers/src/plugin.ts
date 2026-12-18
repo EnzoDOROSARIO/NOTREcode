@@ -288,7 +288,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           const latest = yield* Effect.forEach(turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 8 }), { concurrency: 'unbounded' })
           const last = latest
             .flatMap(runs => runs.filter(run => !run.runId.startsWith('wake-')).slice(0, 1))
-            .reduce<(typeof latest)[number][number] | undefined>((found, run) => (found !== undefined && found.updatedAt >= run.updatedAt ? found : run), undefined)
+            .reduce<(typeof latest)[number][number] | undefined>(
+              (found, run) => (found !== undefined && found.updatedAt >= run.updatedAt ? found : run),
+              undefined,
+            )
 
           return last !== undefined && last.kind.startsWith('agent.external.')
         }).pipe(Effect.orElseSucceed(() => false))

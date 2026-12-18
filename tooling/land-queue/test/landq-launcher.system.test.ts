@@ -31,7 +31,10 @@ describe('landq.sh launcher', () => {
         yield* fs.makeDirectory(path.join(main, 'tooling/land-queue'), { recursive: true })
         yield* fs.makeDirectory(path.join(main, 'plugins/integration-queue/src'), { recursive: true })
         yield* fs.copyFile(launcher, path.join(main, 'tooling/land-queue/landq.sh'))
-        yield* fs.writeFileString(path.join(main, 'plugins/integration-queue/src/landing-ledger-main.ts'), "console.log('LEDGER', process.argv.slice(2).join(' '))\n")
+        yield* fs.writeFileString(
+          path.join(main, 'plugins/integration-queue/src/landing-ledger-main.ts'),
+          "console.log('LEDGER', process.argv.slice(2).join(' '))\n",
+        )
         yield* git(main, ['init', '-q', '-b', 'main'])
         yield* git(main, ['add', '.'])
         yield* git(main, ['commit', '-qm', 'base'])

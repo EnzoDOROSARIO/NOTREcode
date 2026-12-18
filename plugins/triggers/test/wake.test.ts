@@ -356,7 +356,9 @@ describe('wake', () => {
     }
     assert.deepStrictEqual(spec({ on: 'landing', target: ' ' }), { invalid: 'wake on landing needs a target: a fleet bookmark' })
     assert.deepStrictEqual(spec({ on: 'landing', target: 'l-test', agent: 'other' }), { invalid: 'a queued verdict runs on the thread’s own agent and route' })
-    assert.deepStrictEqual(spec({ on: 'landing', target: 'l-test', model: 'scripted/default' }), { invalid: 'a queued verdict runs on the thread’s own agent and route' })
+    assert.deepStrictEqual(spec({ on: 'landing', target: 'l-test', model: 'scripted/default' }), {
+      invalid: 'a queued verdict runs on the thread’s own agent and route',
+    })
     assert.deepStrictEqual(spec({ on: 'timer', target: '30m' }), { source: { type: 'timer', config: { after: '30m' } }, once: true })
     assert.deepStrictEqual(spec({ on: 'timer', every: '1h' }), { source: { type: 'timer', config: { every: '1h' } }, once: undefined })
     assert.deepStrictEqual(spec({ on: 'pr', target: 'astahmer/notrecode#12', event: 'merged' }), {
