@@ -591,17 +591,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
 # that is not there (2026-12-08: `plugins/price-tag/` left one, and the notes' backticked `plugins/price-tag/test/quote.test.ts`
 # became a live path with a missing file, refusing four lines across two landers). A directory under apps, packages or plugins
 # that git tracks no file in is not part of the build: drop it before the gate reads the tree.
-drop_stale_package_dirs() { # run in $W after the checkout; prints STALE_PKGDIR for every directory it drops
-  local dir removed=""
-  for dir in apps/*/ packages/*/ plugins/*/; do
-    [ -d "$dir" ] || continue
-    [ -z "$(git ls-files -- "$dir" 2>/dev/null | head -1)" ] || continue
-    rm -rf "$dir"
-    removed="$removed ${dir%/}"
-  done
-  [ -n "$removed" ] && echo "STALE_PKGDIR dropped:$removed"
-  return 0
-}
+drop_stale_package_dirs() { lander drop-stale-package-dirs; } # run in $W after the checkout
 
 # carry_change_ids <base> <original-tip>: `git rebase` writes new commits without jj's `change-id` header, so a landed
 # rewrite would come back to every workspace as a stranger and its original would linger (2026-12-17). Each commit the
