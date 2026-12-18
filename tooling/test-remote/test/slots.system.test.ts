@@ -58,7 +58,14 @@ describe('the runs one host takes at once', () => {
         const run = yield* spawner.spawn(
           ChildProcess.make('bash', [script, 'unit'], {
             cwd: workspace,
-            env: { XDG_CACHE_HOME: path.join(root, 'cache-home'), HOME: workspace, CI: '1', NOTRECODE_TEST_REMOTE_SLOTS: '1' },
+            env: {
+              XDG_CACHE_HOME: path.join(root, 'cache-home'),
+              HOME: workspace,
+              CI: '1',
+              NOTRECODE_TEST_REMOTE_SLOTS: '1',
+              // This test itself runs inside a remote worker's try-slot shard; the run it starts must wait instead.
+              NOTRECODE_TEST_REMOTE_TRY_SLOT: '0',
+            },
             extendEnv: true,
             stdin: 'ignore',
           }),
