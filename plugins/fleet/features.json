@@ -23,6 +23,11 @@
           "kind": "unit",
           "file": "plugins/fleet/test/screen-fleet.test.ts",
           "test": "lists the worker the coordinator leased, with its platform, its slots and its lease, and offers no way to enroll or run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/worker-host-read.test.ts",
+          "test": "a connected worker answers its machine and its processes; an older worker and an unknown one are refused"
         }
       ]
     },

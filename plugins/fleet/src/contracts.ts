@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Schema } from 'effect'
+import { HostMetrics, HostProcesses, HostProcessesInput } from '@notrecode/host-monitor/contracts'
+import { Schema, Struct } from 'effect'
 import { HostWeight } from './host-roster.ts'
 
 /**
@@ -259,6 +260,29 @@ export const fleetHosts = defineOperation({
     'Every machine this coordinator knows: the connected workers and every host that joined before or was named by fleet.hostSet, with its status (online, busy, paused, draining, offline), last seen time, cpus, slots, free disk and memory, the threads whose work it holds, its placement weight, pause and note.',
   input: Schema.Struct({}),
   output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
+})
+
+/** What a `ReadHost` asks a worker for: the machine's readings, or its processes cut the way `host.processes` cuts them. */
+export const HostAsk = Schema.Union([
+  Schema.TaggedStruct('Metrics', {}),
+  Schema.TaggedStruct('Processes', { input: Schema.Struct(Struct.pick(HostProcessesInput.fields, ['scope', 'sort', 'query', 'limit'])) }),
+])
+export type HostAsk = typeof HostAsk.Type
+
+export const HostAnswer = Schema.Union([
+  Schema.TaggedStruct('Metrics', { metrics: HostMetrics }),
+  Schema.TaggedStruct('Processes', { processes: HostProcesses }),
+])
+export type HostAnswer = typeof HostAnswer.Type
+
+export const fleetReadHost = defineOperation({
+  id: 'fleet.readHost',
+  kind: 'query',
+  description:
+    'Internal seam: one connected worker read for the Host panel, as its own host monitor samples it (the machine, or its processes cut like host.processes). Takes no slot. Read-only.',
+  input: Schema.Struct({ worker: Schema.String, ask: HostAsk }),
+  output: HostAnswer,
+  error: FleetFailure,
 })
 
 /** A machine that could join: a plugin found it (a tailnet device, a configured ssh host) and the fleet does not know it. */

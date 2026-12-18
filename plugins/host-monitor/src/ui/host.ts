@@ -38,8 +38,8 @@ import { HostFormat } from './format.ts'
  * seconds while open and not paused; the history is the server's, so a reopened panel keeps its charts.
  *
  * Grafana's instance picker and Netdata's node filter put the machine in the header: this one, the paired hosts
- * (read through `peers.call`) and the fleet workers, which answer no reading and say so, with what they last reported
- * and how to make them readable. The pick is in the URL, so a link opens the machine it names.
+ * (read through `peers.call`) and the fleet workers (read through the fleet coordinator). The pick is in the URL, so a
+ * link opens the machine it names.
  */
 
 const pollEvery = '2 seconds'
@@ -58,8 +58,11 @@ const keyOf = (target: HostTarget): string => {
   return workerKey(target.id)
 }
 
-/** What host.metrics takes for a key: nothing for this machine, the resource for a paired host; a worker is never read. */
-const hostOf = (key: string): string | null => (key === '' || key.startsWith('worker:') ? null : key)
+/** The URL key a read carries: null for this machine. */
+const hostOf = (key: string): string | null => (key === '' ? null : key)
+
+/** What host.metrics and host.processes take for a key: nothing for this machine, a paired host's resource, a worker's id. */
+const machineOf = (key: string | null) => (key === null ? {} : key.startsWith('worker:') ? { worker: key.slice('worker:'.length) } : { host: key })
 
 export const HostMessage = UiSchema.TaggedEnum({
   ReadUrl: { host: Schema.String },
@@ -92,14 +95,14 @@ type ViewInput = typeof ViewInput.Type
 const processesAsk = (input: ViewInput) => {
   const ask = { sort: input.sort, query: input.query, limit: rowLimit }
   const scoped = input.scope === null ? ask : { ...ask, scope: input.scope }
-  return input.host === null ? scoped : { ...scoped, host: input.host }
+  return { ...scoped, ...machineOf(input.host) }
 }
 
 /** One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment. */
 const read = (client: KernelClient['Service'], input: ViewInput) =>
   Effect.all(
     [
-      client.invoke(hostMetrics, input.host === null ? {} : { host: input.host }),
+      client.invoke(hostMetrics, machineOf(input.host)),
       client.invoke(hostProcesses, processesAsk(input)),
       input.host === null ? client.invoke(hostLimits, {}) : Effect.succeed({ limits: [] }),
     ],
@@ -878,22 +881,6 @@ const ask = (model: HostModel, change: Partial<ViewInput> = {}) =>
 
 const targetOf = (model: HostModel): HostTarget | undefined => model.targets?.find(target => keyOf(target) === model.target)
 
-/** Netdata's offline node: what the machine is, why nothing there answers, what it last said and the one step that fixes it. */
-const unreadableView = HostDef.fragment((h, target: Extract<HostTarget, { readonly _tag: 'Worker' }>) => {
-  const reported = [
-    target.freeDiskBytes === null ? '' : `${HostFormat.bytes(target.freeDiskBytes)} disk free`,
-    target.freeMemoryBytes === null ? '' : `${HostFormat.bytes(target.freeMemoryBytes)} memory free`,
-  ].filter(Boolean)
-  return h.div.attr('data-host-unreadable', target.id).children(
-    PanelParts.empty(h, {
-      icon: panelIcons.search,
-      title: `${target.name} is not readable from here`,
-      text: `${target.connected ? 'Connected fleet worker' : 'Fleet worker, offline'}${reported.length === 0 ? '' : ` · last reported ${reported.join(', ')}`}. It ${target.reason.replace(/^a fleet worker /u, '')}. ${target.hint}`,
-      marker: 'data-host-worker',
-    }),
-  )
-})
-
 /** The select reads '' as nothing picked, so this machine's URL key '' needs its own option value. */
 const localPick = 'local'
 
@@ -942,16 +929,15 @@ export const HostNoDeps = HostDef.make({
     // The opening read and every Back or Forward: a machine already shown (or already refused) is not read twice.
     ReadUrl: ($, { host }) => {
       if (host === $.model.target && ($.model.metrics !== null || $.model.error !== '')) return $
-      const next = $.evolve({ target: host, metrics: null, processes: [], limits: [], matched: 0, error: '', confirming: 0 })
-      return host.startsWith('worker:') ? next : next.run(ask({ ...$.model, target: host }))
+      return $.evolve({ target: host, metrics: null, processes: [], limits: [], matched: 0, error: '', confirming: 0 }).run(ask({ ...$.model, target: host }))
     },
     TargetsLoaded: ($, { targets }) => $.evolve({ targets }),
     PickedHost: ($, { value }) => {
       if (value === $.model.target) return $
-      const next = $.evolve({ target: value, metrics: null, processes: [], limits: [], matched: 0, error: '', notice: '', confirming: 0 }).run(
+      return $.evolve({ target: value, metrics: null, processes: [], limits: [], matched: 0, error: '', notice: '', confirming: 0 }).run(
         hostUrl.save({ host: value }, 'push'),
+        ask({ ...$.model, target: value }),
       )
-      return value.startsWith('worker:') ? next : next.run(ask({ ...$.model, target: value }))
     },
     Retried: $ => $.evolve({ error: '' }).run(ask($.model)),
     Loaded: ($, { metrics, processes, matched, scope, limits }) => $.evolve({ metrics, processes, limits, matched, scope, error: '' }),
@@ -982,8 +968,8 @@ export const HostNoDeps = HostDef.make({
   },
   subscriptions: ({ model }) => [
     Subscription.make('hostUrl', hostUrl.changes.pipe(Stream.map(values => HostMessage.ReadUrl(values)))),
-    // A worker answers no reading, and a paired host that did not answer waits for Retry instead of asking every tick.
-    model.paused || model.target.startsWith('worker:') || (model.target !== '' && model.error !== '')
+    // A paired host or a worker that did not answer waits for Retry instead of asking every tick.
+    model.paused || (model.target !== '' && model.error !== '')
       ? false
       : Subscription.make('poll', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () =>
           visibleTick(pollEvery).pipe(
@@ -1024,29 +1010,30 @@ export const HostNoDeps = HostDef.make({
             : PanelParts.error(h, {
                 message: `${name} is not reachable: ${model.error}`,
                 id: 'host-error',
-                recovery: 'Check that it is online and still shares its host readings (`notre peers list`), or pick This machine.',
+                recovery:
+                  target?._tag === 'Worker'
+                    ? 'Check that the worker is connected (`notre fleet workers`), or pick This machine.'
+                    : 'Check that it is online and still shares its host readings (`notre peers list`), or pick This machine.',
                 action: { label: 'Retry', onPress: HostMessage.Retried() },
               }),
         model.notice === '' ? [] : h.p.attr('id', 'host-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
-        target?._tag === 'Worker'
-          ? unreadableView(h, target)
-          : model.metrics === null
-            ? model.error === ''
-              ? PanelParts.loading(h, { label: `Reading ${name}`, rows: 4, marker: 'data-host-loading' })
-              : []
-            : [
-                surplusView(h, model),
-                tilesView(h, model.metrics),
-                model.metrics.unavailable.length === 0
-                  ? null
-                  : h.p
-                      .attr('data-host-unavailable', '')
-                      .class(panelClasses.note)
-                      .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
-                threadsView(h, model.metrics),
-                notrecodeView(h, model.metrics),
-                processesView(h, model),
-              ],
+        model.metrics === null
+          ? model.error === ''
+            ? PanelParts.loading(h, { label: `Reading ${name}`, rows: 4, marker: 'data-host-loading' })
+            : []
+          : [
+              surplusView(h, model),
+              tilesView(h, model.metrics),
+              model.metrics.unavailable.length === 0
+                ? null
+                : h.p
+                    .attr('data-host-unavailable', '')
+                    .class(panelClasses.note)
+                    .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
+              threadsView(h, model.metrics),
+              notrecodeView(h, model.metrics),
+              processesView(h, model),
+            ],
       )
   },
 })

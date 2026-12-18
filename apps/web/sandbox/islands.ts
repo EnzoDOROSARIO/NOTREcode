@@ -399,6 +399,21 @@ const drawn = {
         })
       }),
   },
+  // The Host panel (`plugins/host-monitor/ui/scenes.ts`).
+  'host-monitor': {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const panel = yield* loading(() => import('@notrecode/host-monitor/ui/host'))
+        yield* mountIsland({
+          component: panel.default.component,
+          events: panel.default.events,
+          props: {},
+          element: panelBox(element, scene === 'host-monitor-phone' ? '100dvh' : '900px'),
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
   'project-scripts': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

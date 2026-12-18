@@ -5252,6 +5252,9 @@ importers:
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
+      '@notrecode/host-monitor':
+        specifier: workspace:*
+        version: link:../host-monitor
       '@notrecode/keep-awake':
         specifier: workspace:*
         version: link:../keep-awake

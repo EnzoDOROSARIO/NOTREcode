@@ -82,8 +82,6 @@ const targets: ReadonlyArray<HostTarget> = [
     connected: true,
     freeDiskBytes: 200 * gib,
     freeMemoryBytes: 24 * gib,
-    reason: 'a fleet worker runs work but boots no notrecode, so nothing there answers CPU, load or process readings',
-    hint: 'Pair it to read it here: run `notre pair` on this machine and `notre join <link>` on build-box.',
   },
 ]
 
@@ -221,8 +219,12 @@ describe('Host panel', () => {
       assert.strictEqual(picker?.value, 'local')
       assert.deepStrictEqual(picker?.options[0], { value: 'local', label: 'coordinator-box · this machine' })
       s.childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'worker:build-box' }))
-        .expectExact(hostUrl.save({ host: 'worker:build-box' }, 'push'))
+        .expectExact(
+          hostUrl.save({ host: 'worker:build-box' }, 'push'),
+          LoadHost.make({ host: 'worker:build-box', scope: 'notrecode', sort: 'cpu', query: '' }),
+        )
         .resolve(hostUrl.writing, undefined)
+        .resolve(LoadHost, loaded)
         .childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'local' }))
         .expectExact(hostUrl.save({ host: '' }, 'push'), LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: '' }))
         .resolve(hostUrl.writing, undefined)
@@ -232,17 +234,24 @@ describe('Host panel', () => {
     }),
   )
 
-  it.effect('scene: a fleet worker picked from the header says it is not readable, what it reported and how to make it readable', () =>
+  it.effect('scene: a fleet worker picked from the header is read through the coordinator; one that does not answer says how to check it', () =>
     Effect.gen(function* () {
       const s = yield* withTargets
-      s.expect(Locator.attr('data-host-picker', ''))
-        .toExist()
-        .childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'worker:build-box' }))
-        .expectExact(hostUrl.save({ host: 'worker:build-box' }, 'push'))
+      s.childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'worker:build-box' }))
+        .expectExact(
+          hostUrl.save({ host: 'worker:build-box' }, 'push'),
+          LoadHost.make({ host: 'worker:build-box', scope: 'notrecode', sort: 'cpu', query: '' }),
+        )
         .resolve(hostUrl.writing, undefined)
-        .expect(Locator.attr('data-host-worker', ''))
-        .toHaveText(/build-box is not readable from here.*Connected fleet worker · last reported 200 GB disk free, 24 GB memory free.*notre pair/u)
+        .resolve(LoadHost, HostMessage.Failed({ message: 'build-box did not answer: silent for 30000 ms' }))
+        .expect(Locator.attr('id', 'host-error'))
+        .toHaveText(/build-box did not answer.*notre fleet workers.*Retry/u)
+        .click(HtmlLocator.role('button', { name: 'Retry' }))
+        .expectExact(LoadHost.make({ host: 'worker:build-box', scope: 'notrecode', sort: 'cpu', query: '' }))
+        .resolve(LoadHost, loaded)
         .expect(Locator.attr('data-host-tile', 'cpu'))
+        .toExist()
+        .expect(inProcess(900, Locator.attr('data-process-end', '900')))
         .toBeAbsent()
     }),
   )
@@ -267,13 +276,14 @@ describe('Host panel', () => {
     }),
   )
 
-  it.effect('scene: a link naming a worker opens on it without reading anything', () =>
+  it.effect('scene: a link naming a worker opens on it and reads it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostNoDeps, {})
       s.resolve(hostUrl.reading, { host: 'worker:build-box' })
         .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets }))
-        .expectNone()
-        .expect(Locator.attr('data-host-unreadable', 'build-box'))
+        .expectExact(LoadHost.make({ host: 'worker:build-box', scope: null, sort: 'cpu', query: '' }))
+        .resolve(LoadHost, loaded)
+        .expect(Locator.attr('data-host-tile', 'cpu'))
         .toExist()
     }),
   )

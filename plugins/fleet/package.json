@@ -29,6 +29,7 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/drop": "workspace:*",
     "@notrecode/host": "workspace:*",
+    "@notrecode/host-monitor": "workspace:*",
     "@notrecode/keep-awake": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",

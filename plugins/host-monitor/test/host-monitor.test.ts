@@ -9,7 +9,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesPlugin } from '@notrecode/processes'
 import { Effect, Exit, FileSystem, Ref, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { KillRefused, SurplusRefused } from '../src/contracts.ts'
+import { HostMonitorFailure, KillRefused, SurplusRefused } from '../src/contracts.ts'
 import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
 
 /** The pid of this test's process: the "server" the plugin attributes to, since it runs the kernel here. */
@@ -120,8 +120,47 @@ const tailnet = definePlugin({
   ]),
 })
 
+/** The fleet coordinator's read, as `fleet.readHost` answers it: build-box answers with this machine's readings, any other worker is gone. */
+const fleetReadHost = defineOperation({
+  id: 'fleet.readHost',
+  kind: 'query',
+  input: Schema.Struct({ worker: Schema.String, ask: Schema.Json }),
+  output: Schema.Json,
+  error: HostMonitorFailure,
+})
+const fleetReader = (asks: Ref.Ref<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'fleet-reader-stand-in',
+    version: '1.0.0',
+    operations: [fleetReadHost],
+    setup: Effect.succeed([
+      contribute(fleetReadHost).impl({
+        name: 'coordinator',
+        run: input =>
+          Effect.gen(function* () {
+            yield* Ref.update(asks, all => [...all, `${input.worker} ${JSON.stringify(input.ask)}`])
+            if (input.worker !== 'build-box')
+              return yield* Effect.fail(new HostMonitorFailure({ message: `${input.worker} did not answer: not connected`, hint: 'reconnect it' }))
+            const kernel = yield* Kernel
+            const ask = yield* Schema.decodeUnknownEffect(
+              Schema.Union([
+                Schema.TaggedStruct('Metrics', {}),
+                Schema.TaggedStruct('Processes', {
+                  input: Schema.Struct({ scope: Schema.Literals(['notrecode', 'all']), limit: Schema.optionalKey(Schema.Number) }),
+                }),
+              ]),
+            )(input.ask).pipe(Effect.orDie)
+
+            return ask._tag === 'Metrics'
+              ? { _tag: 'Metrics', metrics: yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.orDie) }
+              : { _tag: 'Processes', processes: yield* kernel.invokeEncoded('host.processes', ask.input).pipe(Effect.orDie) }
+          }),
+      }),
+    ]),
+  })
+
 describe('host-monitor', () => {
-  it.live('lists this machine, the paired hosts it may read and the fleet workers, each worker with why it cannot be read', () =>
+  it.live('lists this machine, the paired hosts it may read and the fleet workers with what each last reported', () =>
     Effect.gen(function* () {
       const lone = yield* boot()
       const alone = yield* lone.invoke(hostTargets, {})
@@ -142,8 +181,14 @@ describe('host-monitor', () => {
       const paired = targets.find(target => target._tag === 'Paired')
       assert.strictEqual(paired?._tag === 'Paired' ? paired.host : '', studio)
       const worker = targets.find(target => target._tag === 'Worker' && target.id === 'build-box')
-      assert.deepInclude(worker, { connected: true, freeMemoryBytes: 24 * 1024 ** 3 })
-      assert.include(worker?._tag === 'Worker' ? worker.hint : '', 'notre pair')
+      assert.deepStrictEqual(worker, {
+        _tag: 'Worker',
+        id: 'build-box',
+        name: 'build-box',
+        connected: true,
+        freeDiskBytes: 200 * 1024 ** 3,
+        freeMemoryBytes: 24 * 1024 ** 3,
+      })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -189,6 +234,22 @@ describe('host-monitor', () => {
       const exit = yield* child.exitCode.pipe(Effect.exit)
       // Ended by SIGTERM: the handle reports the signal as a failure or a non-zero code, never a clean 0.
       assert.isTrue(Exit.isFailure(exit) || Number(Exit.isSuccess(exit) ? exit.value : 0) !== 0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('reads a connected fleet worker through the coordinator, and names the worker and how to check it when it does not answer', () =>
+    Effect.gen(function* () {
+      const asks = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), fleetReader(asks)], {})
+      const metrics = yield* kernel.invoke(hostMetrics, { worker: 'build-box' })
+      assert.isAbove(metrics.host.cores, 0)
+      const listed = yield* kernel.invoke(hostProcesses, { worker: 'build-box', scope: 'all', limit: 2 })
+      assert.strictEqual(listed.processes.length, 2)
+      assert.deepStrictEqual(yield* Ref.get(asks), ['build-box {"_tag":"Metrics"}', 'build-box {"_tag":"Processes","input":{"scope":"all","limit":2}}'])
+
+      const gone = yield* kernel.invoke(hostMetrics, { worker: 'wsl-box' }).pipe(Effect.flip)
+      assert.strictEqual(gone.message, 'wsl-box did not answer: not connected')
+      assert.include(gone instanceof HostMonitorFailure ? gone.hint : '', 'notre fleet workers')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

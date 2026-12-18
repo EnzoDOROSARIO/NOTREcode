@@ -3,7 +3,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub,
 import { Digest, SecureRandom } from 'effect/crypto'
 import { Socket, SocketServer } from 'effect/socket'
 import type { SealedEnvelope } from '@notrecode/drop/contracts'
-import { WorkerNotBound } from './contracts.ts'
+import { type HostAsk, WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
   type CoordinatorMessage,
@@ -1164,6 +1164,25 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     return yield* unexpectedReply(session, reply)
   })
 
+  /**
+   * Reads a worker's machine for the Host panel: what its own host monitor samples, answered over its session. Takes no
+   * slot, so a busy worker still answers. A worker from before host readings is refused before anything is sent.
+   */
+  const readHost = Effect.fn('worker read-host')(function* (input: { readonly workerId: string; readonly ask: HostAsk }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, ask: input.ask._tag })
+    const session = yield* liveSession(input.workerId)
+    if (session.capabilities.readsHost !== true)
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `worker ${input.workerId} runs a notrecode without host readings`,
+        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+      })
+    const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask: input.ask }))
+    if (reply._tag === 'HostRead' && reply.answer._tag === input.ask._tag) return reply.answer
+    if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
+    return yield* unexpectedReply(session, reply)
+  })
+
   /** Drops a workspace's staged and active roots on a worker; fire-and-forget, because a lost worker holds nothing. */
   const releaseWorkspace = (workerId: string, workspaceId: string) =>
     Effect.suspend(() => {
@@ -1435,6 +1454,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     activateWorkspace,
     runWorkspaceOperation,
     releaseWorkspace,
+    readHost,
   }
 })
 

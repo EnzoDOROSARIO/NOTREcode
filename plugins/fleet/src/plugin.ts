@@ -32,6 +32,7 @@ import {
   fleetHosts,
   fleetHostSet,
   type FleetExecInput,
+  fleetReadHost,
   FleetFailure,
   fleetRun,
   type FleetRunInput,
@@ -455,6 +456,7 @@ export const fleetOperations = [
   fleetEnroll,
   fleetWorkers,
   fleetHosts,
+  fleetReadHost,
   fleetHostSet,
   fleetHostForget,
   fleetCandidates,
@@ -1032,6 +1034,19 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
         }),
         contribute(fleetHosts).impl({ name: 'coordinator', strength: 'default', run: () => Effect.map(hostList, hosts => ({ hosts })) }),
+        contribute(fleetReadHost).impl({
+          name: 'coordinator',
+          run: input =>
+            coordinator.readHost({ workerId: input.worker, ask: input.ask }).pipe(
+              Effect.mapError(
+                error =>
+                  new FleetFailure({
+                    message: `${input.worker} did not answer: ${error._tag === 'LeaseExpired' ? `silent for ${error.silentForMs} ms` : error.message}`,
+                    hint: error.hint,
+                  }),
+              ),
+            ),
+        }),
         // Secret sharing's machine picker, selected by id so the fleet never depends on it. A worker joins without its
         // installation key (plans/31), so the picker names it and asks for the key.
         contributeEach({
