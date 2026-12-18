@@ -19,10 +19,25 @@ describe('gate-steps', () => {
 
   it('a unit test change lints that file, keeps the trees it reaches and drops the CLI bundle smoke', () => {
     const plan = GateSteps.plan({ changed: ['plugins/integration-queue/test/fleet-lanes.test.ts'], deleted: [] })
-    assert.deepStrictEqual(plan.steps, ['typecheck', 'lint', 'fmt', 'regen', 'map', 'features'])
+    assert.deepStrictEqual(plan.steps, ['typecheck', 'lint', 'fmt', 'features'])
     assert.deepStrictEqual(plan.lintSteps, ['oxlint', 'unused', 'boundaries'])
     assert.deepStrictEqual(plan.oxlintFiles, ['plugins/integration-queue/test/fleet-lanes.test.ts'])
     assert.isFalse(plan.systemAlways)
+  })
+
+  it('an edited test file reaches neither regen nor map: no generator reads it and map only asks that it exists', () => {
+    // PR #36 c3b2a (ef69007a) edited one system test and paid regen 153 s and map 113 s for it (landq 1628).
+    const system = GateSteps.plan({ changed: ['plugins/workspace/test/new-thread-start.system.test.ts'], deleted: [] })
+    assert.deepStrictEqual(system.steps, ['typecheck', 'lint', 'fmt', 'features'])
+    const withSource = GateSteps.plan({ changed: ['plugins/workspace/test/a.test.ts', 'plugins/workspace/src/a.ts'], deleted: [] })
+    assert.deepStrictEqual(withSource.steps, GateSteps.staticSteps)
+  })
+
+  it('a deleted test file still reaches map, and a test a generator reads still reaches regen', () => {
+    const deleted = GateSteps.plan({ changed: ['plugins/workspace/test/a.test.ts'], deleted: ['plugins/workspace/test/a.test.ts'] })
+    assert.deepStrictEqual(deleted.steps, ['typecheck', 'lint', 'fmt', 'map', 'features'])
+    const generatorInput = GateSteps.plan({ changed: ['docs/src/test/catalog.test.ts'], deleted: [] })
+    assert.include(generatorInput.steps, 'regen')
   })
 
   it('a landing-script change skips the registry steps but keeps the system smoke', () => {
@@ -67,7 +82,7 @@ describe('gate-steps', () => {
           assert.strictEqual(Number(code), 0, stderr)
           assert.strictEqual(
             stdout.trim(),
-            'typecheck lint fmt regen map features|oxlint,unused,boundaries,plans|1|0|oxlint on 1 changed file(s); lint skipped cycles,toolchain-pin,commands; system always files skipped: nothing the CLI bundle holds changed',
+            'typecheck lint fmt features|oxlint,unused,boundaries,plans|1|0|skipped regen,map: no path they read changed; oxlint on 1 changed file(s); lint skipped cycles,toolchain-pin,commands; system always files skipped: nothing the CLI bundle holds changed',
           )
           assert.strictEqual(yield* fs.readFileString(`${dir}/ox`), 'plugins/x/test/a.test.ts\n')
         }),

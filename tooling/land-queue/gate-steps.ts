@@ -7,7 +7,9 @@ import { selectLintable } from '../lint-changed/main.ts'
  * by) no changed path touches is skipped. Inside a lint that runs, oxlint reads the changed files and each whole-tree
  * step runs only when a path it reads moved. The typecheck already narrows itself to the changed packages and their
  * dependents (`tooling/typecheck/affected.ts`) and regen to the generators whose inputs moved. The system step's always
- * files (the CLI bundle smoke) skip a batch that changes only unit tests and paths no gate reads. A toolchain path (a
+ * files (the CLI bundle smoke) skip a batch that changes only unit tests and paths no gate reads. An edited test file
+ * reaches neither regen (unless a generator's inputs glob names it) nor the feature map (which asks only whether a test
+ * file exists); features still reads it, a proof names its test. A toolchain path (a
  * manifest, the lockfile, a root tsconfig) runs everything. Main's CI runs every step in full after the push, so a
  * narrowing this misses is caught there.
  */
@@ -32,6 +34,19 @@ const rootMarkdown = (file: string) => !file.includes('/') && file.endsWith('.md
 
 /** A unit test file: never in the CLI bundle, so the bundle smoke has nothing new to prove for it. */
 const unitTest = (file: string) => /\/test\/.+\.test\.[cm]?[jt]sx?$/u.test(file) && !file.includes('.system.test.')
+
+const testFile = (file: string) => /\/test\/.+\.test\.[cm]?[jt]sx?$/u.test(file)
+
+/**
+ * Whether a step reads a changed path past its declared trees: a test file only where its content can change the answer.
+ * Every generator input glob that can name a test file sits under a `src/` tree (`tooling/regen/generated.ts`).
+ */
+const stepReads = (input: { readonly step: string; readonly file: string; readonly deleted: ReadonlySet<string> }) => {
+  if (!testFile(input.file)) return true
+  if (input.step === 'regen') return input.file.includes('/src/')
+  if (input.step === 'map') return input.deleted.has(input.file)
+  return true
+}
 
 /** The changed paths each whole-tree lint step reads. */
 const lintReaders = {
@@ -74,7 +89,8 @@ const plan = (input: { readonly changed: ReadonlyArray<string>; readonly deleted
   if (changed.length === 0 || changed.some(file => toolchain.has(file))) return everything
   const deleted = new Set(input.deleted.filter(file => file !== ''))
   const declared = Gates.gateList({ regen: true, budgetRange: { base: '', tip: '' } }).filter(gate => staticSteps.some(step => step === gate.name))
-  const reached = new Set(Gates.selectGates({ changedPaths: changed, declared }).invalidated.map(gate => gate.name))
+  const reachedBy = (paths: ReadonlyArray<string>) => Gates.selectGates({ changedPaths: paths, declared }).invalidated.map(gate => gate.name)
+  const reached = new Set(reachedBy(changed).filter(step => reachedBy(changed.filter(file => stepReads({ step, file, deleted }))).includes(step)))
   // The lint gate's declared paths leave out `plans/`, which its plans step reads: a lint runs when one of its steps does.
   const wholeOxlint = changed.some(file => file === '.oxlintrc.json' || under(file, 'tooling/antislop/'))
   const lintable = selectLintable(changed.filter(file => !deleted.has(file)))
