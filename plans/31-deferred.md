@@ -867,3 +867,21 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | Per-thread token budget alarm on `usage.thread`       | DEFERRED | The cache-hit bench (L10) catches the root cause first.                                                                                   |
 | Land-reaches-serve end-to-end check as a landing gate | DEFERRED | Too slow for a gate; it runs as a periodic check (L8).                                                                                    |
 | `obvious:check` lint for bare ids in FEEDBACK NEEDED  | DEFERRED | The text is an agent's reply, which no check reads today.                                                                                 |
+
+## Kernel
+
+| Item                                                                       | Status   | Why                                                                                                                                                                              | Source                        | Date       |
+| -------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------- |
+| Single-use approval grants bound to one correlation id                     | DEFERRED | A grant is a capability object reusable for the same operation and input while in context; issuers already scope it to one call, so reuse needs a holder that is itself trusted. | plans/18 (retired 2026-12-18) | 2026-11-24 |
+| Kernel hint text free of notrecode operation names                         | DEFERRED | `src/hints.ts` names `runs.approve`, `tools.list` as suggestions only; an injectable hint renderer waits for a second host that needs other wording.                             | plans/18 (retired 2026-12-18) | 2026-11-24 |
+| Verdict composition where `Defer` denies when nothing allows               | OPEN     | Today `Deny > Ask > Defer > Allow` and a lone `Defer` admits; changing it touches every guard that defers.                                                                       | plans/18 (retired 2026-12-18) | 2026-11-24 |
+| Plugin host refuses a third-party package that claims a built-in plugin id | DEFERRED | A duplicate id only withholds the approval issuer from both copies; refusing the load is the stronger floor.                                                                     | plans/18 (retired 2026-12-18) | 2026-11-24 |
+
+## Tool surface
+
+| Item                                                                        | Status   | Why                                                                                                                              | Source                        | Date       |
+| --------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------- |
+| Codex's MCP client name in `flatClients`                                    | OPEN     | Unverified name (`codex-mcp-client`?); add it once checked against a real Codex (plans/17 PR3).                                  | plans/26 (retired 2026-12-18) | 2026-11-25 |
+| WebMCP view relevance follows clicks, not only page actions and generations | DEFERRED | A panel opened by hand registers its tools at the next generation or page action; a shell `view` stream would make it immediate. | plans/26 (retired 2026-12-18) | 2026-11-25 |
+| Surface treatment for page actions                                          | DEFERRED | The 19 page actions (~2k tokens) are always registered; only a large plugin set of page actions would need it.                   | plans/26 (retired 2026-12-18) | 2026-11-25 |
+| Drive Chrome's built-in agent and the MCP-B extension in a test             | DEFERRED | The page channel test uses the same `getTools`/`executeTool` protocol; neither client is scriptable here yet.                    | plans/26 (retired 2026-12-18) | 2026-11-25 |
