@@ -6,12 +6,12 @@ import type { KeeperRecord } from './keeper/wire.ts'
 
 /**
  * The warm Claude Code sessions of this process (plans/work/claude-runtime.md D1): one `claude -p --input-format
- * stream-json` per thread, account and launch generation, kept under its own keeper between turns. Off unless
+ * stream-json` per thread and launch generation, kept under its own keeper between turns. Off unless
  * `agent-runtimes.claudeSessions` is on. The keeper reaps an idle one by itself (`idleMs`); this pool bounds how many idle
  * ones stay warm, and never refuses or delays a turn: over the cap, the least recently used idle session is stopped first.
  */
 
-/** FNV-1a, 64 bits, as hex: a stable, short name for a session's identity (thread, account, launch signature). */
+/** FNV-1a, 64 bits, as hex: a stable, short name for a session's identity (thread, launch signature). */
 const fnv = (text: string) => {
   let hash = 0xcbf29ce484222325n
   for (const char of new TextEncoder().encode(text)) {
@@ -23,9 +23,11 @@ const fnv = (text: string) => {
 
 /**
  * The keeper id of a warm session: what the CLI is fixed to at spawn (its arguments, a resumed session aside, so a turn
- * that resumes the same session reuses it), the thread and the account. Another signature is another generation.
+ * that resumes the same session reuses it) and the thread. Another signature is another generation. The account is not
+ * part of it: a turn leased on another account than the one the session runs on (a restart failed the run that drove it,
+ * the next message leased elsewhere) reuses the live session instead of starting a second CLI on the same thread.
  */
-const keeperIdOf = (input: { readonly threadId: string; readonly account: string | null; readonly args: ReadonlyArray<string> }) => {
+const keeperIdOf = (input: { readonly threadId: string; readonly args: ReadonlyArray<string> }) => {
   const signature: Array<string> = []
   for (let index = 0; index < input.args.length; index += 1) {
     if (input.args[index] === '--resume') {
@@ -34,7 +36,7 @@ const keeperIdOf = (input: { readonly threadId: string; readonly account: string
     }
     signature.push(input.args[index] ?? '')
   }
-  return `session-${fnv([input.threadId, input.account ?? '', ...signature].join('\u0000'))}`
+  return `session-${fnv([input.threadId, ...signature].join('\u0000'))}`
 }
 
 /** When each warm session of this process last ended a turn, and the ones answering a turn now. */

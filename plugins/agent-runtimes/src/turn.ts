@@ -1181,6 +1181,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * directory this attempt owns) or one that runs on an app-server (`runsOnAppServer`). A CLI that asks before a call
      * runs under it too: each answer is written to its stdin through the keeper.
      */
+    /**
+     * Whether the thread's live session, running on `account` while this turn leased another, takes the turn: only an
+     * unbound turn, and only while the account seam still leases that very account (not refused, spent or disabled).
+     * Adopted, the turn runs and is counted on it.
+     */
+    const adoptWarm = (account: string | null) =>
+      Effect.gen(function* () {
+        if (account === null || !accountsLoaded || boundTurn) return false
+        const leased = yield* kernel.invoke(agentExternalAccount, { ...accountRequest([]), requiredAccount: account }).pipe(withInvocation(as), Effect.option)
+        if (Option.isNone(leased) || leased.value.account !== account) return false
+        yield* Ref.set(currentAccount, account)
+
+        return true
+      })
     const keeperFor = (options: {
       readonly local: boolean
       readonly account: string | null
@@ -1217,6 +1231,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: (at: ExternalWarmTurn) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids] }),
+              adopt: adoptWarm,
             }
       return {
         home: deps.keeperHome,
@@ -1583,6 +1598,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           continue
         }
         const result = ran.result
+        // The account the turn really ran on: the leased one, or the one of the live session it joined.
+        const ranAccount = yield* Ref.get(currentAccount)
         const reported = yield* Ref.get(failure)
         const silent = (yield* Ref.get(produced)) === producedBefore
         const refusal =
@@ -1597,12 +1614,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           })
           continue
         }
-        if (leased.account === null || refusal === null) return { ...result, account: leased.account, failedAccounts: failed }
+        if (ranAccount === null || refusal === null) return { ...result, account: ranAccount, failedAccounts: failed }
         const answer = yield* kernel
           .invoke(agentExternalAccountFailed, {
             agent: input.agent,
             threadId: input.threadId,
-            account: leased.account,
+            account: ranAccount,
             reason: refusal,
             message: (reported ?? result.stderr).slice(0, 500),
           })
@@ -1610,10 +1627,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
         if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null)
-          return { ...result, account: leased.account, failedAccounts: [...failed, leased.account] }
-        failed.push(leased.account)
-        refused = { ...result, account: leased.account, failedAccounts: failed }
-        yield* Effect.annotateCurrentSpan({ 'account.fallback.from': leased.account, 'account.fallback.reason': refusal })
+          return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount] }
+        failed.push(ranAccount)
+        refused = { ...result, account: ranAccount, failedAccounts: failed }
+        yield* Effect.annotateCurrentSpan({ 'account.fallback.from': ranAccount, 'account.fallback.reason': refusal })
       }
     })
 

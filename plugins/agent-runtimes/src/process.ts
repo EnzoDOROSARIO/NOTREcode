@@ -74,7 +74,7 @@ export interface KeeperOptions {
 }
 
 /**
- * A turn on a warm session: the thread it belongs to (with the account and the CLI's arguments, its identity), each
+ * A turn on a warm session: the thread it belongs to (with the CLI's arguments, its identity), each
  * pending message as its own line named by its id, and the session's limits.
  */
 interface WarmSession {
@@ -99,6 +99,11 @@ interface WarmSession {
   readonly onStart?: ((at: WarmStart) => Effect.Effect<void>) | undefined
   /** A drive resuming this run after its server died: read the turn from where `onStart` recorded, write nothing. */
   readonly resume?: WarmStart | undefined
+  /**
+   * The live session runs on `account`, not the one this turn leased: true when that account may still take the turn
+   * (it then runs there, and its usage is counted there), false when the session must make way for a fresh one.
+   */
+  readonly adopt?: ((account: string | null) => Effect.Effect<boolean>) | undefined
 }
 
 interface WarmStart {
@@ -669,9 +674,7 @@ export const runExternalProcess = <E>(
           const keeperId =
             session === undefined
               ? keeper.runId
-              : (session.resume?.keeperId ??
-                wake?.keeperId ??
-                ClaudeSessions.keeperIdOf({ threadId: session.threadId, account: keeper.account, args: [...request.extraArgs, ...args] }))
+              : (session.resume?.keeperId ?? wake?.keeperId ?? ClaudeSessions.keeperIdOf({ threadId: session.threadId, args: [...request.extraArgs, ...args] }))
           if (wake !== undefined && ClaudeSessions.liveBusy(keeperId, wake.armedBy)) {
             // A live turn of the thread already reads this session: the wake folds into it instead of attaching beside it.
             yield* Ref.set(sawResult, true)
@@ -681,7 +684,21 @@ export const runExternalProcess = <E>(
           const fold = wake === undefined ? undefined : ClaudeSessions.wakeFold(keeperId)
           if (fold !== undefined) yield* Effect.addFinalizer(() => Effect.sync(fold.end))
           if (session !== undefined && wake === undefined) ClaudeSessions.foldWakes(keeperId)
-          const warm = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
+          const found = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
+          // The live session runs on another account than this turn leased: it takes the turn while that account still
+          // may; a refused, spent or disabled one is stopped, so the fresh session on the leased account is the only one.
+          const replaced =
+            Option.isSome(found) &&
+            wake === undefined &&
+            session?.resume === undefined &&
+            session?.adopt !== undefined &&
+            found.value.account !== keeper.account &&
+            !(yield* session.adopt(found.value.account))
+          if (replaced) {
+            yield* KeeperClient.stop(found.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+            yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
+          }
+          const warm = replaced ? Option.none<KeeperRecord>() : found
           // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
           if (wake !== undefined && Option.isNone(warm))
             return { exitCode: null, signal: `${deliveryUncertain}: the warm session ended before its background work reported` }

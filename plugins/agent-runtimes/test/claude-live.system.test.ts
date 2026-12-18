@@ -1,12 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentRun, agentSteer } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet, runsList, runsRecord, runsRecover, runsResume, runsStart } from '@notrecode/runs'
+import { runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsStart } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
@@ -1700,6 +1701,103 @@ describe('a wake run across a server stop', () => {
       assert.strictEqual(settled.detail?.state, 'completed', settled.detail?.reason ?? '')
       assert.strictEqual(settled.text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
       assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: dirs.home, runId: record.runId })), 'the settled wake cleaned its keeper spool')
+    }),
+  )
+})
+
+/**
+ * The account seam of a restart: it leases `leases` to an open request and, asked for one exact account, leases it while
+ * `admits` names it and refuses it otherwise (spent, refused or disabled).
+ */
+const leasingOnly = (options: { readonly home: string; readonly leases: string; readonly admits: ReadonlyArray<string> }) =>
+  definePlugin({
+    id: 'test-claude-code-account',
+    version: '1.0.0',
+    operations: [agentExternalAccount],
+    setup: Effect.succeed([
+      contribute(agentExternalAccount).impl({
+        name: 'claude-code-account',
+        strength: 'normal',
+        run: request => {
+          const account = request.requiredAccount ?? options.leases
+          if (request.requiredAccount !== undefined && !options.admits.includes(account))
+            return Effect.fail(new ExternalAccountUnavailable({ agent: request.agent, message: `${account} is spent`, hint: 'Sign another account in.' }))
+          return Effect.succeed({ account, environment: { CLAUDE_CONFIG_DIR: `${options.home}/${account}` } })
+        },
+      }),
+    ]),
+  })
+
+/**
+ * A warm session on `claude-first` whose run a restart ended, then a second message whose turn leases `claude-second`
+ * while the seam still leases `claude-first` only if `admits` names it.
+ */
+const afterRestart = (admits: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* reapedAtEnd(dirs.home)
+    const fs = yield* FileSystem.FileSystem
+    const files = yield* filesOf(dirs)
+    const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate })
+    const leasing = (account: string, admitted: ReadonlyArray<string>) => ({
+      ...dirs,
+      mode: 'claude' as const,
+      keepers: true,
+      claudeBinary: claude,
+      runtimeOptions: { claudeSessions: true },
+      plugins: [leasingOnly({ home: dirs.home, leases: account, admits: admitted })],
+    })
+    const crashed = yield* session(leasing('claude-first', ['claude-first']), serverDiesMidTurn('drift', 'first message'))
+    // The turn is named before its keeper has started the CLI: the first claude is running before the restart is played.
+    yield* spawnsOf(files.spawns).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: spawns => spawns.length === 1 }),
+      Effect.timeout('15 seconds'),
+    )
+    const after = yield* session(
+      leasing('claude-second', admits),
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        // A restart onto new plugins fails the stranded run (pin drift) without its drive: the session keeper and its
+        // CLI, still answering it, are left running. Force-cancelling it here ends the run the same way.
+        yield* kernel.invoke(runsCancel, { runId: crashed.runId, force: true })
+        yield* kernel.invoke(messagesSend, { thread: crashed.threadId, parts: [{ _tag: 'Text', text: 'second message' }] })
+        const runId = globalThis.crypto.randomUUID()
+        const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', runId, wait: true }))
+        yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+          Effect.timeout('15 seconds'),
+        )
+        yield* fs.writeFileString(files.gate, '')
+        yield* Fiber.join(next)
+        const usage = yield* kernel.invoke(usageReport, { groupBy: 'account' })
+
+        return { run: yield* kernel.invoke(runsGet, { runId }), accounts: usage.groups.map(group => group.key) }
+      }),
+    )
+    const names = (yield* sessionsOf(dirs.home)).filter(name => !name.endsWith('.wake.json'))
+    const keepers = yield* Effect.forEach(names, name => KeeperClient.find({ home: dirs.home, runId: name.replace(/\.json$/, '') }))
+
+    return { ...after, keepers: keepers.flatMap(record => (Option.isSome(record) ? [record.value.account] : [])), names, spawns: yield* spawnsOf(files.spawns) }
+  })
+
+describe('a warm Claude Code session whose run a restart ended', () => {
+  live('the next turn, leased on another account, joins the live session and is counted on its account: one keeper, one claude', () =>
+    Effect.gen(function* () {
+      const after = yield* afterRestart(['claude-first'])
+      assert.strictEqual(after.run.state, 'completed', after.run.reason ?? '')
+      assert.deepStrictEqual(after.keepers, ['claude-first'], `one keeper on the thread's session: ${after.names.join(', ')}`)
+      assert.lengthOf(after.spawns, 1, 'one claude answered both runs')
+      assert.notInclude(after.accounts, 'claude-second', 'the joined turn is counted on the account its session runs on')
+    }),
+  )
+
+  live('a live session whose account is now refused makes way for a fresh one on the leased account: still one keeper', () =>
+    Effect.gen(function* () {
+      const after = yield* afterRestart([])
+      assert.strictEqual(after.run.state, 'completed', after.run.reason ?? '')
+      assert.deepStrictEqual(after.keepers, ['claude-second'], `one keeper, on the leased account: ${after.names.join(', ')}`)
+      assert.lengthOf(after.spawns, 2, 'the refused session was stopped and one fresh claude answered')
+      assert.include(after.accounts, 'claude-second')
     }),
   )
 })
