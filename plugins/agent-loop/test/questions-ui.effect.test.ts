@@ -482,6 +482,44 @@ describe('Questions panel', () => {
         .resolve(AnswerQuestion, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
         .expectHas(LoadBoard.make({ thread: '' }))
         .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an answered row leaves Open at the press, before questions.answer replies', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
+        .resolve(questionsUrl.writing, undefined)
+        .childEmit(RadioGroup, 'choices:q:bbbbbbbb', RadioGroupEvents.Picked({ value: 'no' }))
+        .click(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
+        .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '' }))
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toBeAbsent()
+        // A read from before the answer landed keeps the row answered: the press is not undone by a stale board.
+        .resolve(AnswerQuestion, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
+        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an answer the server refuses puts the row back with why', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
+        .resolve(questionsUrl.writing, undefined)
+        .click(Locator.attr('data-question-skip', 'q:bbbbbbbb'))
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toBeAbsent()
+        .resolve(AnswerQuestion, QuestionsMessage.AnswerFailed({ id: 'q:bbbbbbbb', message: 'the question was withdrawn' }))
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toHaveAttribute('data-question-group', 'open')
+        .expect(Locator.text('the question was withdrawn'))
+        .toExist()
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
     }),
   )
@@ -499,7 +537,8 @@ describe('Questions panel', () => {
         .resolve(UseReplyCommand, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
         .expectHas(LoadBoard.make({ thread: '' }))
         .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
-        .expectMount(NavigateListRows({ row: '[data-question-row]' }))
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toBeAbsent()
     }),
   )
 
