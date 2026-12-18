@@ -176,9 +176,11 @@
       // `node plugins/integration-queue/src/landing-ledger-main.ts --dir <state> <command>` is landq.sh's intake and status
       // under LANDQ_TS=1; base-status-main.ts answers what main is red on (refusal-drop C1); `src/base-reds-main.ts`
       // is land-git.sh's record_answer; flake-decision-main.ts is F1's decision, run by the gate shell after a test
-      // shard failed; the fixtures keep the plugins/* entry this specific config replaces.
+      // shard failed; lander-main.ts is land-git.sh's vitest log reader (P16); the fixtures keep the plugins/* entry this
+      // specific config replaces.
       "entry": [
         "src/landing-ledger-main.ts",
+        "src/lander-main.ts",
         "src/landing-regate-main.ts",
         "src/landing-preflight-main.ts",
         "src/base-status-main.ts",

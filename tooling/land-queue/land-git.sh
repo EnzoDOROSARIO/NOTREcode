@@ -104,7 +104,11 @@ ensure_worktree() { # ensure_worktree <dir> <ref> [<what>] → 0 when the direct
 }
 # Only `<file>.test.ts[ > <test>]` counts as an id (2026-12-06, previous version: land-git.sh.bak-oom): a verdict's
 # "first new" named a stray log line (`[22:11:06.350] ERROR (#1): …`) when vitest died without a FAIL line.
-failing_ids() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u; }
+# The vitest log parsers are plugins/integration-queue/src/lander-test-log.ts (one-landing-path P16): the gated tree's copy,
+# else this checkout's (a stub test's W is a bare folder).
+LANDER_CLI=plugins/integration-queue/src/lander-main.ts
+lander() { if [ -f "$W/$LANDER_CLI" ]; then node "$W/$LANDER_CLI" "$@"; else node "$HERE/../../$LANDER_CLI" "$@"; fi; }
+failing_ids() { lander failing-ids "$1"; }
 # A refusal a helper can act on without an ssh roundtrip (2026-12-08, tooling/land-queue/README.md):
 # repro_command names the staged commit and the exact red step; log_tail keeps the last 40 lines of that step's log. The
 # command installs first because a checkout of the sha is a fresh one (`pnpm install --frozen-lockfile`), then reruns only
@@ -178,9 +182,9 @@ verdict_notes() { # → NOTESNOTE (`; untested …; test lock: …`), or empty
   [ -n "$line" ] && NOTESNOTE="; $line"
 }
 # complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
-complete() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -qE '^ +Test Files '; }
+complete() { lander complete "$1"; }
 # ran_files <log>...: the test files a vitest log ran (a ✓, ❯ or × file line, any project, its badge with or without pipes).
-ran_files() { sed 's/\x1b\[[0-9;]*m//g' "$@" 2>/dev/null | sed -nE 's/^ +(✓|❯|×) +(\|?[a-z]+\|? +)?([^ ]+\.test\.[cm]?[jt]sx?)( .*)?$/\3/p' | sort -u; }
+ran_files() { lander ran-files "$@"; }
 # kr_drop_passed <log>...: a known red whose file ran in these logs without that test failing is green now: its row
 # goes (2026-12-07: rows were only ever carried forward, the list reached 107 while main was green, and verdicts said
 # "already red on main" for tests that pass). Called on a gate that lands and on a rerun of main itself, never on a
