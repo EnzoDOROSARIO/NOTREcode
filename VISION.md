@@ -519,6 +519,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 166. ◐ An http or https address in a thread opens in a new browser tab on a click, written bare or as a Markdown link: in an answer, a person's message, a thought, a tool's output, a comment, a process log and the terminal panel; an address of an image still opens its preview; in the app installed from Chrome or Edge, on the machine notrecode runs on, links open in the default browser instead of the one it was installed from. missing: a middle click and a portal's own Open in the installed app, which still use that browser, addresses in other panels' plain text (a check's output, a drop, a space page's source), and the terminal UI, which leaves them to the terminal it runs in.
 
 167. ◐ Each day in the Notifications popover reads its own unread rows from its heading. missing: the same on the Notifications panel.
+168. ✓ An operation field that takes an AI account (the Policies tester's Account, any `account` input in a form) is a searchable list of every account with its provider's mark, name and id; with the accounts plugin off it stays a text field. missing: none.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

@@ -32,6 +32,7 @@
     "./dialog": "./src/dialog.ts",
     "./ask-person": "./src/ask-person.ts",
     "./select-field": "./src/select-field.ts",
+    "./combo-field": "./src/combo-field.ts",
     "./page-panels": "./src/page-panels.ts",
     "./focused-thread": "./src/focused-thread.ts",
     "./page-focus": "./src/page-focus.ts",
