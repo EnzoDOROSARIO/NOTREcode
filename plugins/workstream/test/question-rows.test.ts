@@ -103,7 +103,15 @@ describe('workstream ask rows', () => {
     Effect.sync(() => {
       const now = Date.UTC(2026, 11, 18, 12)
       const asks = askRowsOf([
-        row({ id: 'ak000003', text: 'Show a time on every row', stage: 'landed', stageText: 'Landed', mark: 'done', state: 'landed', writtenAt: now - 3 * 86_400_000 }),
+        row({
+          id: 'ak000003',
+          text: 'Show a time on every row',
+          stage: 'landed',
+          stageText: 'Landed',
+          mark: 'done',
+          state: 'landed',
+          writtenAt: now - 3 * 86_400_000,
+        }),
       ])
       assert.strictEqual(asks[0]?.updatedAt, now - 3 * 86_400_000)
       assert.notStrictEqual(questionBoardOf(asks, { now, viewer: 'person' }).rows[0]?.age, '', 'every row shows when it last moved')
