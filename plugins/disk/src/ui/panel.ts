@@ -12,7 +12,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Layer, Schema } from 'effect'
-import { type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
+import { type DiskReceipt, type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -32,11 +32,13 @@ const bytes = (value: number): string => {
   return `${String(value)} B`
 }
 
-/** Sort and the expanded row are this panel's own: two Storage panels sort and open rows independently. */
+const Breakdown = Schema.Literals(['hidden', 'shown'])
+
+/** Sort and the breakdown toggle are this panel's own: two Storage panels sort and open breakdowns independently. */
 export const diskUrl = PanelUrl.make({
   plugin: 'disk',
-  fields: { sort: Schema.String, expanded: Schema.String },
-  defaults: { sort: 'reclaimable', expanded: '' },
+  fields: { sort: Schema.String, breakdown: Breakdown },
+  defaults: { sort: 'reclaimable', breakdown: 'hidden' },
 })
 
 const sortOrders = ['reclaimable', 'size', 'name'] as const
@@ -74,13 +76,14 @@ export const DiskMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   ClickedScan: {},
   Scanned: { state: Schema.String },
-  ClickedPreview: { kind: Schema.Literal('store-prune'), id: Schema.String },
+  ClickedPreview: { ids: Schema.Array(Schema.String) },
+  ClickedReclaimAll: {},
   ClickedReview: { path: Schema.String },
   ToggledCaveat: {},
-  Previewed: { receipt: diskPreview.output },
-  ReadUrl: { sort: Schema.String, expanded: Schema.String },
+  Previewed: { receipt: diskPreview.output, ask: Schema.Boolean },
+  ReadUrl: { sort: Schema.String, breakdown: Breakdown },
   ClickedSort: { sort: Schema.String },
-  ClickedExpand: { thread: Schema.String },
+  ToggledBreakdown: {},
   ClickedReclaim: {},
   Cancelled: {},
   Confirmed: {},
@@ -136,9 +139,12 @@ export class Scan extends Command.Service<Scan>()('disk-island/Scan', {
   )
 }
 
-/** The receipt for one item: bytes that die, bytes that stay shared, rebuild cost, what is skipped. */
+/**
+ * The receipt for the named stores: bytes that die, bytes that stay shared, rebuild cost, what is skipped.
+ * `ask` goes straight to the confirmation, for "Reclaim all safe", where the receipt is what the person confirms.
+ */
 export class Preview extends Command.Service<Preview>()('disk-island/Preview', {
-  args: { kind: Schema.Literal('store-prune'), id: Schema.String },
+  args: { ids: Schema.Array(Schema.String), ask: Schema.Boolean },
   success: DiskMessage,
   mode: 'switch',
 }) {
@@ -146,10 +152,10 @@ export class Preview extends Command.Service<Preview>()('disk-island/Preview', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ kind, id }: { readonly kind: 'store-prune'; readonly id: string }) =>
-        client.invoke(diskPreview, { kind, ids: [id] }).pipe(
+      return ({ ids, ask }: { readonly ids: ReadonlyArray<string>; readonly ask: boolean }) =>
+        client.invoke(diskPreview, { kind: 'store-prune', ids: [...ids] }).pipe(
           Effect.match({
-            onSuccess: receipt => DiskMessage.Previewed({ receipt }),
+            onSuccess: receipt => DiskMessage.Previewed({ receipt, ask }),
             onFailure: error => DiskMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -351,7 +357,7 @@ const DiskModel = Schema.Struct({
   focusPath: Schema.String,
   caveatOpen: Schema.Boolean,
   sort: Schema.String,
-  expanded: Schema.String,
+  breakdown: Breakdown,
   usage: Schema.NullOr(diskUsage.output),
   receipt: Schema.NullOr(diskPreview.output),
   notice: Schema.String,
@@ -404,7 +410,7 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
               h.div.class(styles.shared).attr('style', `width:${String(100 - uniqueShare)}%`),
             ),
         ),
-      model.expanded === thread.thread
+      model.breakdown === 'shown'
         ? h.div
             .class(styles.roles)
             .children(
@@ -420,10 +426,6 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
             ` · ${thread.blocked ?? `last write ${minutesAgo(thread.lastWriteAt)}`}`,
           ),
         h.span.class(styles.actions).children(
-          Button(h, { props: { type: 'button' }, onPress: DiskMessage.ClickedExpand({ thread: thread.thread }) })
-            .attr('data-disk-action', 'expand')
-            .class(buttonClasses.secondarySm)
-            .children(model.expanded === thread.thread ? 'Hide breakdown' : 'Breakdown'),
           h.button
             .attr('type', 'button')
             .attr('data-disk-action', 'review')
@@ -500,13 +502,21 @@ const receiptView = DiskDef.fragment((h, model: DiskModel) => {
     )
 })
 
+const askReclaim = (receipt: DiskReceipt) =>
+  AskReclaim.make({
+    title: `Reclaim ${bytes(receipt.expectedFreeBytes)}?`,
+    body: `${String(receipt.items.length)} item(s) are removed permanently, each through the operation that owns it. Every byte shown as shared stays with what still holds it.`,
+    confirmLabel: 'Reclaim',
+    intent: 'reclaim',
+  })
+
 export const DiskNoDeps = DiskDef.make({
   init: $ =>
     $.set({
       focusPath: '',
       caveatOpen: false,
       sort: 'reclaimable',
-      expanded: '',
+      breakdown: 'hidden',
       usage: null,
       receipt: null,
       notice: '',
@@ -516,36 +526,37 @@ export const DiskNoDeps = DiskDef.make({
       showErrors: false,
     }).run(
       LoadUsage.make(),
-      diskUrl.load(values => DiskMessage.ReadUrl({ sort: values.sort, expanded: values.expanded })),
+      diskUrl.load(values => DiskMessage.ReadUrl({ sort: values.sort, breakdown: values.breakdown })),
     ),
   update: {
-    ReadUrl: ($, { sort, expanded }) => $.evolve({ sort, expanded }),
+    ReadUrl: ($, { sort, breakdown }) => $.evolve({ sort, breakdown }),
     ClickedSort: ($, { sort }) => $.evolve({ sort }).run(diskUrl.save({ sort })),
-    ClickedExpand: ($, { thread }) => {
-      const expanded = $.model.expanded === thread ? '' : thread
-      return $.evolve({ expanded }).run(diskUrl.save({ expanded }))
+    ToggledBreakdown: $ => {
+      const breakdown = $.model.breakdown === 'shown' ? 'hidden' : 'shown'
+      return $.evolve({ breakdown }).run(diskUrl.save({ breakdown }))
     },
     Loaded: ($, { usage, focus }) => $.evolve({ usage, focusPath: focus, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     ClickedScan: $ => $.evolve({ busy: true, notice: '', error: '' }).run(Scan.make()),
     Scanned: ($, { state }) =>
       $.evolve({ notice: state === 'queued' ? 'A walk started; these numbers stay until it lands.' : `The walk is ${state}.` }).run(LoadUsage.make()),
-    ClickedPreview: ($, { kind, id }) => $.evolve({ busy: true, receipt: null, error: '' }).run(Preview.make({ kind, id })),
-    Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
+    ClickedPreview: ($, { ids }) => $.evolve({ busy: true, receipt: null, error: '' }).run(Preview.make({ ids, ask: false })),
+    ClickedReclaimAll: $ =>
+      $.evolve({ busy: true, receipt: null, error: '', notice: '' }).run(
+        Preview.make({ ids: ($.model.usage?.stores ?? []).map(store => store.id), ask: true }),
+      ),
+    Previewed: ($, { receipt, ask }) => {
+      if (!ask) return $.evolve({ receipt, busy: false, error: '' })
+      if (receipt.items.length === 0) return $.evolve({ receipt, busy: false, error: '', notice: 'Nothing is safe to reclaim right now.' })
+      return $.evolve({ receipt, busy: true, error: '' }).run(askReclaim(receipt))
+    },
     ClickedReview: ($, { path }) => $.emit(IslandEvents.OpenPanel({ kind: 'leftovers', params: { path } })),
     ToggledCaveat: $ => $.evolve({ caveatOpen: !$.model.caveatOpen }),
     Cancelled: $ => $.evolve({ receipt: null, busy: false }),
     ClickedReclaim: $ => {
       const receipt = $.model.receipt
       if (receipt === null) return $.evolve({})
-      return $.evolve({ busy: true, error: '' }).run(
-        AskReclaim.make({
-          title: `Reclaim ${bytes(receipt.expectedFreeBytes)}?`,
-          body: `${String(receipt.items.length)} item(s) are removed permanently, each through the operation that owns it. Every byte shown as shared stays with what still holds it.`,
-          confirmLabel: 'Reclaim',
-          intent: 'reclaim',
-        }),
-      )
+      return $.evolve({ busy: true, error: '' }).run(askReclaim(receipt))
     },
     ClickedForget: $ => {
       const gone = $.model.usage?.gone ?? []
@@ -629,6 +640,10 @@ export const DiskNoDeps = DiskDef.make({
               .attr('data-disk-action', 'scan')
               .class(buttonClasses.secondarySm)
               .children('Rescan'),
+            Button(h, { props: { type: 'button', disabled: model.busy || usage.stores.length === 0 }, onPress: DiskMessage.ClickedReclaimAll() })
+              .attr('data-disk-action', 'reclaim-all')
+              .class(buttonClasses.secondarySm)
+              .children('Reclaim all safe…'),
           ],
         }),
         h.div
@@ -767,6 +782,11 @@ export const DiskNoDeps = DiskDef.make({
             onPick: sort => DiskMessage.ClickedSort({ sort }),
             marker: 'data-disk-sort',
           }),
+          Button(h, { props: { type: 'button' }, onPress: DiskMessage.ToggledBreakdown() })
+            .attr('data-disk-action', 'breakdown')
+            .attr('aria-pressed', String(model.breakdown === 'shown'))
+            .class(buttonClasses.secondarySm)
+            .children('Breakdown'),
         ),
         usage.threads.length === 0
           ? h.p
@@ -819,7 +839,7 @@ export const DiskNoDeps = DiskDef.make({
                       h.div.class(styles.facts).children(
                         Button(h, {
                           props: { type: 'button', disabled: model.busy },
-                          onPress: DiskMessage.ClickedPreview({ kind: 'store-prune', id: store.id }),
+                          onPress: DiskMessage.ClickedPreview({ ids: [store.id] }),
                         })
                           .attr('data-disk-action', 'preview-store')
                           .class(buttonClasses.secondarySm)

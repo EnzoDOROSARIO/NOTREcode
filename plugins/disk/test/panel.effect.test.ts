@@ -3,11 +3,11 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { diskUsage, type DiskUsage } from '../src/contracts.ts'
-import { AskReclaim, DiskMessage, DiskNoDeps, diskUrl, ForgetGone, LoadUsage } from '../src/ui/panel.ts'
+import { diskPreview, diskUsage, type DiskUsage } from '../src/contracts.ts'
+import { AskReclaim, DiskMessage, DiskNoDeps, diskUrl, ForgetGone, LoadUsage, Preview, Reclaim } from '../src/ui/panel.ts'
 
 /**
- * The Storage panel on Effect UI: two instances keep their own sort and their own expanded row (writing plugins rule 7),
+ * The Storage panel on Effect UI: two instances keep their own sort and their own breakdown toggle (writing plugins rule 7),
  * and both post their state to their own URL field.
  */
 
@@ -81,14 +81,21 @@ describe('Storage on Effect UI', () => {
       const scene = yield* fresh()
       scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3).expect(Locator.attr('data-disk-reclaimable')).toHaveCount(3)
       scene.expect(Locator.attr('data-disk-sort', 'reclaimable')).toHaveAttribute('aria-pressed', 'true')
-      scene.expect(Locator.attr('data-disk-action', 'expand')).toHaveCount(3)
-      scene.click(Locator.inside(Locator.attr('data-disk-thread', 't1'), HtmlLocator.role('button', { name: 'Breakdown' }))).resolve(diskUrl.writing, undefined)
+      scene.expect(Locator.attr('data-disk-action', 'expand')).toHaveCount(0)
+      scene
+        .expect(Locator.attr('data-disk-action', 'breakdown'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-disk-action', 'breakdown'))
+        .toHaveAttribute('aria-pressed', 'false')
+      scene.click(HtmlLocator.role('button', { name: 'Breakdown' })).resolve(diskUrl.writing, undefined)
+      scene.expect(Locator.attr('data-disk-action', 'breakdown')).toHaveAttribute('aria-pressed', 'true')
       scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3)
-      scene.expect(Locator.inside(Locator.attr('data-disk-thread', 't1'), Locator.text('dependencies'))).toHaveCount(1)
+      for (const id of ['t1', 't2', 't3'])
+        scene.expect(Locator.inside(Locator.attr('data-disk-thread', id), Locator.text('dependencies', { exact: false }))).toHaveCount(1)
     }),
   )
 
-  it.effect('two panels keep their own sort and expanded row: changing one leaves the other alone', () =>
+  it.effect('two panels keep their own sort and breakdown toggle: changing one leaves the other alone', () =>
     Effect.gen(function* () {
       const first = yield* fresh()
       const second = yield* fresh()
@@ -98,10 +105,65 @@ describe('Storage on Effect UI', () => {
       second.expect(Locator.attr('data-disk-sort', 'size')).toHaveAttribute('aria-pressed', 'false')
       second.expect(Locator.attr('data-disk-sort', 'reclaimable')).toHaveAttribute('aria-pressed', 'true')
 
-      first.click(Locator.inside(Locator.attr('data-disk-thread', 't1'), HtmlLocator.role('button', { name: 'Breakdown' }))).resolve(diskUrl.writing, undefined)
-      first.expect(Locator.inside(Locator.attr('data-disk-thread', 't1'), Locator.text('dependencies'))).toHaveCount(1)
-      second.expect(Locator.text('dependencies')).toHaveCount(0)
-      second.expect(Locator.attr('data-disk-action', 'expand')).toHaveCount(3)
+      first.click(Locator.attr('data-disk-action', 'breakdown')).resolve(diskUrl.writing, undefined)
+      first.expect(Locator.inside(Locator.attr('data-disk-thread', 't1'), Locator.text('dependencies', { exact: false }))).toHaveCount(1)
+      second.expect(Locator.text('dependencies', { exact: false })).toHaveCount(0)
+      second.expect(Locator.attr('data-disk-action', 'breakdown')).toHaveAttribute('aria-pressed', 'false')
+    }),
+  )
+
+  it.effect('reclaim all safe previews every shared store, confirms with the total, then reclaims only what the preview listed', () =>
+    Effect.gen(function* () {
+      const scene = yield* fresh()
+      const receipt = Schema.decodeUnknownSync(diskPreview.output)({
+        kind: 'store-prune',
+        items: [
+          {
+            id: 'cache:pnpm-store',
+            label: 'pnpm store',
+            kind: 'store-prune',
+            path: '/store',
+            sizeBytes: 22 * gib,
+            uniqueBytes: 3 * gib,
+            setBytes: 3 * gib,
+            rebuild: 'pnpm install',
+            permanent: true,
+          },
+        ],
+        skipped: [],
+        uniqueBytes: 3 * gib,
+        setBytes: 3 * gib,
+        staysSharedBytes: 0,
+        expectedFreeBytes: 3 * gib,
+        permanent: true,
+        scannedAt: 1_700_000_000_000,
+        stale: false,
+      })
+      scene.click(HtmlLocator.role('button', { name: 'Reclaim all safe…' }))
+      scene.resolve(Preview.make({ ids: ['cache:pnpm-store'], ask: true }), DiskMessage.Previewed({ receipt, ask: true }))
+      scene.resolve(
+        AskReclaim.make({
+          title: 'Reclaim 3.0 GB?',
+          body: '1 item(s) are removed permanently, each through the operation that owns it. Every byte shown as shared stays with what still holds it.',
+          confirmLabel: 'Reclaim',
+          intent: 'reclaim',
+        }),
+        DiskMessage.Confirmed(),
+      )
+      scene.resolve(
+        Reclaim.make({ kind: 'store-prune', ids: ['cache:pnpm-store'], expectedFreeBytes: 3 * gib }),
+        DiskMessage.Reclaimed({
+          result: {
+            kind: 'store-prune',
+            removed: [{ id: 'cache:pnpm-store', label: 'pnpm store', bytes: 3 * gib }],
+            failed: [],
+            promisedBytes: 3 * gib,
+            freedBytes: 3 * gib,
+          },
+        }),
+      )
+      scene.resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
+      scene.expect(Locator.text('Freed 3.0 GB of 3.0 GB promised.')).toHaveCount(1)
     }),
   )
 
