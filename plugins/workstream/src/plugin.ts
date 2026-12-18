@@ -483,7 +483,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const times = yield* WorkstreamRepo.lineTimes({ root: input.root, revision: head, path: source.path })
               const dated = new Map(
                 lines.flatMap((line, index) => {
-                  const at = times.get(line)
+                  const at = times.get(WorkstreamRepo.lineKeyOf(line))
                   return at === undefined ? [] : [[index + 1, at] as const]
                 }),
               )
