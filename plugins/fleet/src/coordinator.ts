@@ -377,7 +377,10 @@ const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
 const rebindEvery = Schedule.spaced('1 second')
 
 const addressInUse = (error: SocketServer.SocketServerError) =>
-  error.reason._tag === 'SocketServerOpenError' && error.reason.cause instanceof Error && 'code' in error.reason.cause && error.reason.cause.code === 'EADDRINUSE'
+  error.reason._tag === 'SocketServerOpenError' &&
+  error.reason.cause instanceof Error &&
+  'code' in error.reason.cause &&
+  error.reason.cause.code === 'EADDRINUSE'
 
 /**
  * Accepts outbound worker connections, enrolls them with short-lived tokens and leases work to them.
@@ -731,7 +734,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const firstBind = yield* Effect.exit(listen(listenInput))
   // A pinned port another process still holds is a `notre serve` handover: the successor boots before its predecessor
   // exits. Failing here excluded the plugin for the successor's whole life once the predecessor left (2026-12-18).
-  if (Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse))) return yield* Effect.failCause(firstBind.cause)
+  if (Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse)))
+    return yield* Effect.failCause(firstBind.cause)
   const boundPort = Exit.isSuccess(firstBind) ? portOf(firstBind.value.address) : listenInput.port
   yield* Effect.forkScoped(
     (Exit.isSuccess(firstBind)

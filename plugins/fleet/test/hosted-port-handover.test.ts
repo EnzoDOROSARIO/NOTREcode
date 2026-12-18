@@ -37,7 +37,13 @@ describe('a hosted coordinator whose pinned port another server still holds', ()
           yield* Effect.forkScoped(
             // Dials until the successor's rebind took the port, as `notre worker join` does after a lost coordinator.
             Effect.scoped(
-              runWorker({ url: enrollment.url, token: enrollment.token, workerId: 'handover-1', homeDirectory: home, onJoined: Deferred.succeed(joined, undefined) }),
+              runWorker({
+                url: enrollment.url,
+                token: enrollment.token,
+                workerId: 'handover-1',
+                homeDirectory: home,
+                onJoined: Deferred.succeed(joined, undefined),
+              }),
             ).pipe(Effect.retry({ schedule: Schedule.spaced('100 millis') })),
           )
           yield* Deferred.await(joined)
