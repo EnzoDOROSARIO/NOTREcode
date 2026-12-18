@@ -54,4 +54,4 @@ machine and run kind (GitHub's access column, Vercel's target chips), an inline 
 on a chip that previews the running processes it stops before confirming. A machine is its installation key, no second
 credential (Infisical's machine identity). What none of them do: a grant is per run kind and only a person approves it
 (an agent may propose), revoking ends live leases and stops the process holding one, and an offline owner machine is
-waited for, never answered from a cache. Output is masked as `[masked:ALIAS]`, also across chunk boundaries (`op run`).
+waited for, never answered from a cache. Output is masked as `[redacted:ALIAS]`, also across chunk boundaries (`op run`).
