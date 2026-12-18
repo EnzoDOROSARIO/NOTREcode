@@ -47,10 +47,12 @@ export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (
         if (due >= armed + input.durationMs) return
         yield* Effect.sleep(Duration.millis(Math.max(0, due - (yield* Clock.currentTimeMillis))))
         sent = yield* Clock.currentTimeMillis
-        const usage = yield* gates.withPermits(1)(input.ping).pipe(
-          Effect.catchCause(cause => Effect.as(Effect.logWarning('cli cache warm ping failed', { threadId: input.threadId, cause }), undefined)),
-          Effect.withSpan('cli cache warm ping', { attributes: { threadId: input.threadId } }),
-        )
+        const usage = yield* gates
+          .withPermits(1)(input.ping)
+          .pipe(
+            Effect.catchCause(cause => Effect.as(Effect.logWarning('cli cache warm ping failed', { threadId: input.threadId, cause }), undefined)),
+            Effect.withSpan('cli cache warm ping', { attributes: { threadId: input.threadId } }),
+          )
         if (usage === undefined || usage.cacheWriteTokens > usage.cachedTokens) return
       }
     })

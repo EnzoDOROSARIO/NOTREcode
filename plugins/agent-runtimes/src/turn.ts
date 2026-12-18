@@ -1624,7 +1624,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                         .pipe(withInvocation(as)),
                 ),
                 Effect.map(usage => (usage === undefined ? undefined : { cachedTokens: usage.cachedTokens, cacheWriteTokens: usage.cacheWriteTokens ?? 0 })),
-                Effect.catchCause(cause => Effect.as(Effect.logWarning('a cache-warm ping failed', { threadId: input.threadId, cause: Cause.pretty(cause) }), undefined)),
+                Effect.catchCause(cause =>
+                  Effect.as(Effect.logWarning('a cache-warm ping failed', { threadId: input.threadId, cause: Cause.pretty(cause) }), undefined),
+                ),
               )
               yield* warm.warmer.arm({ threadId: input.threadId, ping, lifetimeMs: warm.lifetimeMs, durationMs: warm.durationMs })
             }
