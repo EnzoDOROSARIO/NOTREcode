@@ -25,9 +25,7 @@ describe('thread trigger source', () => {
             contribute(messagesWatch).impl({
               name: 'recording',
               run: input =>
-                Stream.fromEffect(
-                  Effect.as(Deferred.succeed(opened, input), { _tag: 'Snapshot' as const, thread: input.thread, messages: [], cursor: 41 }),
-                ),
+                Stream.fromEffect(Effect.as(Deferred.succeed(opened, input), { _tag: 'Snapshot' as const, thread: input.thread, messages: [], cursor: 41 })),
             }),
           ]),
         })
