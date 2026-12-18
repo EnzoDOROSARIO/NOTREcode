@@ -45,6 +45,9 @@ const shellHookStep = (stdin: string): ShellHookStep => {
 const denyOutput = (reason: string) =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })
 
+/** A refusal and its way out as two sentences, whether or not the message already ends its own. */
+const sentences = (message: string, hint: string) => `${message.replace(/[.\s]+$/u, '')}. ${hint}`
+
 /** The kernel call one step needs, through whatever invokes `shell.guard` (the CLI's caller, a test's kernel). */
 export interface ShellGuardCall<E> {
   readonly guard: (input: typeof shellGuard.input.Type) => Effect.Effect<typeof shellGuard.output.Type, E>
@@ -63,10 +66,10 @@ export const runShellHook = <E>(stdin: string, call: ShellGuardCall<E>): Effect.
   if (step._tag === 'Release') return call.guard({ _tag: 'Release', key: step.key }).pipe(Effect.ignore, Effect.as(undefined))
 
   return call.guard({ _tag: 'Claim', command: step.command, key: step.key }).pipe(
-    Effect.map(result => (result._tag === 'Allowed' ? undefined : denyOutput(`${result.message}. ${result.hint}`))),
+    Effect.map(result => (result._tag === 'Allowed' ? undefined : denyOutput(sentences(result.message, result.hint)))),
     Effect.catch(error => {
       const explained = call.explain(error)
-      return Effect.succeed(denyOutput(`${explained.message}. ${explained.hint}`))
+      return Effect.succeed(denyOutput(sentences(explained.message, explained.hint)))
     }),
     Effect.catchDefect(defect => Effect.succeed(denyOutput(`the NOTREcode shell guard failed (${String(defect)}), so it refused the command. ${disableHint}`))),
   )

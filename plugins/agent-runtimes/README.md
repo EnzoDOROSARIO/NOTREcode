@@ -456,6 +456,8 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     Claude Code gets a per-launch `--settings` and Codex `-c hooks.PreToolUse` / `hooks.PostToolUse`, both running
     `notre agent-runtimes shell-hook`, which asks `shell.guard`: a command that moves local `main` or runs past its
     spawn limit is denied before it runs, and the Post event gives the slot back (a 15-minute lease frees a lost one).
+    While a `notre serve` runs for the home, the hook sends `shell.guard` to it (`POST /invoke`, about 0.4 s a call)
+    so every call claims from that serve's one lease map; without one it boots a kernel of its own (about 1–2 s).
     The account's own settings are never edited for Claude Code. Codex runs a session-flag hook only once its config
     trusts the hook's hash, so before a turn a short `codex app-server` lists the hooks and records that trust through
     Codex's own `config/batchWrite` (`src/codex-hook-trust.ts`); a turn whose trust cannot be recorded fails with the
