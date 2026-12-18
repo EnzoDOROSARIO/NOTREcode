@@ -69,10 +69,13 @@ describe('system plan', () => {
     const files = ['own-new.system.test.ts', 'other-new.system.test.ts', 'apps/web/test/served-contract-drift.system.test.ts']
     const result = SystemPlan.plan({ ...settings, own: ['own-new.system.test.ts'], files, wallSeconds: 10 })
     assert.deepStrictEqual(result.run, [...always, 'own-new.system.test.ts'])
-    assert.sameDeepMembers([...result.deferred], [
-      { file: 'apps/web/test/served-contract-drift.system.test.ts', seconds: 99, why: 'over-wall' },
-      { file: 'other-new.system.test.ts', seconds: 60, why: 'over-wall' },
-    ])
+    assert.sameDeepMembers(
+      [...result.deferred],
+      [
+        { file: 'apps/web/test/served-contract-drift.system.test.ts', seconds: 99, why: 'over-wall' },
+        { file: 'other-new.system.test.ts', seconds: 60, why: 'over-wall' },
+      ],
+    )
     assert.strictEqual(SystemPlan.note({ run: [], deferred: [], wallSeconds: 0 }), '')
   })
 
