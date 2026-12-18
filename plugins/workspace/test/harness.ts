@@ -110,7 +110,12 @@ export const runsWorkspaceKernel = (kinds: Plugin) =>
   Effect.gen(function* () {
     const jj = yield* executable('jj')
     const git = yield* executable('git')
-    return yield* makeKernelWithBus([runsPlugin(), workspacePlugin({ command: jj, git: { command: git }, environment: gitEnvironment }), toolsCorePlugin(), kinds])
+    return yield* makeKernelWithBus([
+      runsPlugin(),
+      workspacePlugin({ command: jj, git: { command: git }, environment: gitEnvironment }),
+      toolsCorePlugin(),
+      kinds,
+    ])
   })
 
 /** Threads, workspaces and the real agent loop in one kernel, with auto-workspace on: the first `agent.run` provisions. */

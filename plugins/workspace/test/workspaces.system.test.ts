@@ -17,7 +17,18 @@ import {
   workspacesStackLand,
   workspacesStatus,
 } from '../src/contracts.ts'
-import { asThread, autoWorkspaceKernel, conflictMain, executable, initRepo, installationRoot, publishOrigin, runsWorkspaceKernel, services, workspaceKernel } from './harness.ts'
+import {
+  asThread,
+  autoWorkspaceKernel,
+  conflictMain,
+  executable,
+  initRepo,
+  installationRoot,
+  publishOrigin,
+  runsWorkspaceKernel,
+  services,
+  workspaceKernel,
+} from './harness.ts'
 import { threadsArchiveHolds } from '@notrecode/threads/contracts'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitApproval, runKind } from '@notrecode/runs/authoring'
