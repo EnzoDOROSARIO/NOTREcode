@@ -343,6 +343,8 @@ describe('the Triggers panel is the triggers plugin’s own panel, and Settings 
         'threadAutomationsCard',
         'threadAutomationsEntries',
         'triggersPanel',
+        'triggerIdChip',
+        'triggerCodeChip',
       ],
       'the triggers list is no Settings section any more',
     )

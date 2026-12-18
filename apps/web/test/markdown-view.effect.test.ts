@@ -247,6 +247,27 @@ describe('markdown on Effect UI', () => {
     }),
   )
 
+  // Owner, 2026-12-18: `trg_ae18f58e` in a message was raw text; a prefixed id a plugin can resolve reads as its chip.
+  it.effect('offers a bare prefixed id (`trg_ae18f58e`) as an id token, and leaves one running into a word or inside a path as text', () =>
+    Effect.gen(function* () {
+      const Message = Html.component({ name: 'Message', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
+        init: $ => $.set($.props.source),
+        update: {},
+        view: (h, source) =>
+          h.p.children(
+            ...refNodes(h, source, {
+              token: token => (token.scheme === 'id' ? [h.span.attr('data-token', token.value).children(token.value)] : null),
+              image: (_, label) => label,
+            }),
+          ),
+      })
+      const s = yield* HtmlScene.make(Message, { source: 'Trigger trg_ae18f58e fires (trg_0b6c6f9e), not trg_11111111z or a/trg_22222222.' })
+      s.expect(Locator.attr('data-token', 'trg_ae18f58e')).toHaveText('trg_ae18f58e')
+      s.expect(Locator.attr('data-token', 'trg_0b6c6f9e')).toExist()
+      s.expect(Locator.attr('data-token')).toHaveCount(2)
+    }),
+  )
+
   it.effect('opens the addresses in a command’s output or its JSON, and keeps the text as written', () =>
     Effect.gen(function* () {
       const Output = Html.component({ name: 'Output', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({

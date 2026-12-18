@@ -1562,8 +1562,9 @@ export const Timeline = TimelineDef.make({
           ]
         },
         token: ({ scheme, value }) => {
-          // A bare short id (`67cd6304`) is a thread's chip once its read found one, and its text otherwise.
-          if (scheme === 'id') {
+          // A bare short id (`67cd6304`) is a thread's chip once its read found one, and its text otherwise; a prefixed id
+          // (`trg_ae18f58e`) goes on to the plugins (`markdown.inline:id`).
+          if (scheme === 'id' && InlineRefs.isShortId(value)) {
             const thread = { kind: 'thread', target: value }
             return model.mentionLabels[MentionChips.key(thread)]?.found === true ? [chipView({ ...thread, start: 0, end: 0 })] : null
           }

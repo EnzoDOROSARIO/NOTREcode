@@ -2,12 +2,12 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Fire, ListedTrigger, Trigger, triggersDisable, triggersEnable, triggersHistory, triggersList, wakeThreadOf } from '../contracts.ts'
-import { Clock, Effect, Layer, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/panel'
@@ -42,8 +42,9 @@ type TriggerView = (typeof triggerViews)[number]
 const viewOf = (value: string): TriggerView => triggerViews.find(view => view === value) ?? 'live'
 
 export const TriggersMessage = UiSchema.TaggedEnum({
-  /** `now`: when the list was read, what every `in 17m` and `2h ago` of a row counts from. */
-  Loaded: { triggers: Schema.Array(ListedTrigger), now: Schema.Number },
+  /** `now`: when the list was read, what every `in 17m` and `2h ago` of a row counts from. `focus`: the trigger the panel was
+   * opened on (a trigger chip's `triggerId` param), whose history it opens once. */
+  Loaded: { triggers: Schema.Array(ListedTrigger), now: Schema.Number, focus: Schema.optionalKey(Schema.String) },
   /** The titles `threads.get` answered, by thread id; a thread it could not read is left out and shows its short id. */
   ReadThreadTitles: { titles: Schema.Record(Schema.String, Schema.String) },
   LoadedHistory: { id: Schema.String, fires: Schema.Array(Fire) },
@@ -72,11 +73,12 @@ export class LoadTriggers extends Command.Service<LoadTriggers>()('triggers-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const focus = Option.match(yield* Effect.serviceOption(IslandParams), { onNone: () => '', onSome: params => params['triggerId'] ?? '' })
 
       return () =>
         Effect.all({ triggers: client.invoke(triggersList, {}), now: Clock.currentTimeMillis }).pipe(
           Effect.match({
-            onSuccess: read => TriggersMessage.Loaded(read),
+            onSuccess: read => TriggersMessage.Loaded(focus === '' ? read : { ...read, focus }),
             onFailure: error => TriggersMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -239,6 +241,8 @@ const TriggersModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** The trigger the panel was opened on, once its history was opened: a later reload of the list leaves it closed if closed. */
+  focused: Schema.String,
 })
 
 type TriggersModel = typeof TriggersModel.Type
@@ -451,15 +455,19 @@ export const TriggersNoDeps = TriggersDef.make({
       notice: '',
       error: '',
       busy: true,
+      focused: '',
     }).run(
       LoadTriggers.make({}),
       triggersUrl.load(values => TriggersMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { triggers, now }) => {
+    Loaded: ($, { triggers, now, focus }) => {
       const loaded = { ...$.model, triggers, now, busy: false, error: '' }
       const missing = [...new Set(triggers.map(threadOf))].filter(id => id !== '' && $.model.threadTitles[id] === undefined)
-      return $.evolve({ ...loaded, view: viewFor(loaded) }).run(...(missing.length === 0 ? [] : [LoadThreadTitles.make({ ids: missing })]))
+      const titles = missing.length === 0 ? [] : [LoadThreadTitles.make({ ids: missing })]
+      if (focus === undefined || focus === $.model.focused) return $.evolve({ ...loaded, view: viewFor(loaded) }).run(...titles)
+      const focused = { ...open(loaded, focus), focused: focus }
+      return $.evolve({ ...focused, view: viewFor(focused) }).run(...titles, triggersUrl.save({ trigger: focus }), LoadHistory.make({ id: focus }))
     },
     ReadThreadTitles: ($, { titles }) => $.evolve({ threadTitles: { ...$.model.threadTitles, ...titles } }),
     LoadedHistory: ($, { id, fires }) => $.evolve({ fires, firesFor: id, busy: false, error: '' }),
@@ -606,7 +614,9 @@ export const TriggersEvents = IslandEvents
 
 /** Triggers on Effect UI: its Commands read and switch through the page's connection. */
 export const Triggers = TriggersNoDeps.pipe(
-  Component.provide([LoadTriggers.layer, LoadThreadTitles.layer, LoadHistory.layer, SetEnabled.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([LoadTriggers.layer, LoadThreadTitles.layer, LoadHistory.layer, SetEnabled.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))], {
+    local: true,
+  }),
 )
 
 export default { component: Triggers, events: TriggersEvents } satisfies IslandModule

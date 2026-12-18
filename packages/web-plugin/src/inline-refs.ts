@@ -246,6 +246,12 @@ const placedMediaOf = (text: string): ReadonlyArray<{ readonly named: string; re
 const shortId = /((?<![\w/.:@#-])(?=[0-9a-f]{0,7}[a-f])(?=[0-9a-f]{0,7}[0-9])[0-9a-f]{8}(?![\w-]))/u
 const wholeShortId = /^(?=[0-9a-f]{0,7}[a-f])(?=[0-9a-f]{0,7}[0-9])[0-9a-f]{8}$/u
 
+/**
+ * A bare prefixed id as a plugin mints one (`trg_ae18f58e`): a short lower-case prefix, `_`, then eight or more hex
+ * characters, standing alone. Offered as an `id` token; a plugin whose `markdown.inline:id` item matches it draws it.
+ */
+const prefixedId = /((?<![\w/.:@#-])[a-z]{2,8}_[0-9a-f]{8,32}(?![\w-]))/u
+
 /** Every bare short id a text's prose names, in order, once each; code spans, links and refs are left out. */
 const shortIdsOf = (text: string): ReadonlyArray<string> => {
   const found = new Set<string>()
@@ -285,6 +291,8 @@ export class InlineRefs {
   static readonly tokensOf = tokensOf
   /** Splits plain text around its bare short ids, kept by `split` at the odd indexes. */
   static readonly shortId = shortId
+  /** Splits plain text around its bare prefixed ids (`trg_ae18f58e`), kept by `split` at the odd indexes. */
+  static readonly prefixedId = prefixedId
   /** Whether a whole code span is a short id. */
   static readonly isShortId = (text: string) => wholeShortId.test(text)
   static readonly shortIdsOf = shortIdsOf

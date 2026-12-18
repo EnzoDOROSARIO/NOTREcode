@@ -122,9 +122,27 @@ export const triggersPanel = {
   title: 'Triggers',
   icon: 'clock',
   multiple: false,
+  params: ['triggerId'],
   rail: true,
   opensIn: 'main',
   description: 'Schedules and events that start work, with each trigger’s history.',
   keywords: 'triggers schedules cron events wake history',
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' },
 } satisfies UiContribution
+
+/** The id `triggers.create` gives a trigger (`trg_` and eight hex digits). */
+const triggerIdPattern = '^trg_[0-9a-f]{8}$'
+
+/** A trigger id a message names bare (`trg_ae18f58e`): the chip names the trigger and opens it in the Triggers panel. */
+export const triggerIdChip = {
+  _tag: 'SlotItem',
+  plugin: 'triggers',
+  slot: 'markdown.inline:id',
+  id: 'triggers.trigger-id',
+  title: 'Trigger',
+  when: [{ param: 'value', matches: triggerIdPattern }],
+  source: { _tag: 'Island', module: '@notrecode/triggers/ui/trigger-chip' },
+} satisfies UiContribution
+
+/** The same id written as inline code (`` `trg_ae18f58e` ``). */
+export const triggerCodeChip = { ...triggerIdChip, slot: 'markdown.inline:code', id: 'triggers.trigger-code' } satisfies UiContribution

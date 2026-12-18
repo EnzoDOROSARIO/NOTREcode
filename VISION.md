@@ -521,6 +521,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 167. ◐ Each day in the Notifications popover reads its own unread rows from its heading. missing: the same on the Notifications panel.
 168. ✓ An operation field that takes an AI account (the Policies tester's Account, any `account` input in a form) is a searchable list of every account with its provider's mark, name and id; with the accounts plugin off it stays a text field. missing: none.
 
+168. ✓ A trigger id a message names, bare or as inline code, is a chip with the trigger's name and whether it is on, and a click opens the Triggers panel on its history. missing: none.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

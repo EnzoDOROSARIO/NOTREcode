@@ -142,12 +142,16 @@ const bareRefs = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg>): V
     return shortIds(part, refs)
   })
 
-/** Plain text with each bare short id (`67cd6304`) offered as an `id` token: one nothing claims stays its text. */
+/** Plain text with each bare id (`67cd6304`, `trg_ae18f58e`) offered as an `id` token: one nothing claims stays its text. */
 const shortIds = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
-  text.split(InlineRefs.shortId).flatMap<View.Children<Msg>[number]>((part, index) => {
-    if (part === '') return []
-    return index % 2 === 1 ? (refs.token({ _tag: 'Token', scheme: 'id', value: part }) ?? [part]) : [part]
-  })
+  text.split(InlineRefs.prefixedId).flatMap<View.Children<Msg>[number]>((piece, at) =>
+    at % 2 === 1
+      ? (refs.token({ _tag: 'Token', scheme: 'id', value: piece }) ?? [piece])
+      : piece.split(InlineRefs.shortId).flatMap<View.Children<Msg>[number]>((part, index) => {
+          if (part === '') return []
+          return index % 2 === 1 ? (refs.token({ _tag: 'Token', scheme: 'id', value: part }) ?? [part]) : [part]
+        }),
+  )
 
 /**
  * Plain text with its mentions, bare refs (`refs`) and http(s) addresses drawn: `@thread:t1`, `jj:kxqp`, `shots/a.png`,
