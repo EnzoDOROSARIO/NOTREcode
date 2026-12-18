@@ -179,8 +179,8 @@ verdict_notes() { # → NOTESNOTE (`; untested …; test lock: …`), or empty
 }
 # complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
 complete() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -qE '^ +Test Files '; }
-# ran_files <log>...: the test files a vitest log ran (a ✓, ❯ or × file line, any project).
-ran_files() { sed 's/\x1b\[[0-9;]*m//g' "$@" 2>/dev/null | sed -nE 's/^ +(✓|❯|×) +(\|[a-z]+\| +)?([^ ]+\.test\.[cm]?[jt]sx?)( .*)?$/\3/p' | sort -u; }
+# ran_files <log>...: the test files a vitest log ran (a ✓, ❯ or × file line, any project, its badge with or without pipes).
+ran_files() { sed 's/\x1b\[[0-9;]*m//g' "$@" 2>/dev/null | sed -nE 's/^ +(✓|❯|×) +(\|?[a-z]+\|? +)?([^ ]+\.test\.[cm]?[jt]sx?)( .*)?$/\3/p' | sort -u; }
 # kr_drop_passed <log>...: a known red whose file ran in these logs without that test failing is green now: its row
 # goes (2026-12-07: rows were only ever carried forward, the list reached 107 while main was green, and verdicts said
 # "already red on main" for tests that pass). Called on a gate that lands and on a rerun of main itself, never on a
