@@ -762,6 +762,38 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'after a restart, a message sent to a thread idle since before it is answered by the recovery pass; a thread waiting on its owner stays idle',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const threads = yield* session(
+          { ...dirs, mode: 'claude' },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const idle = yield* threadWith('first task')
+            const waiting = yield* threadWith('a question for the owner')
+            yield* kernel.invoke(agentRun, { threadId: idle, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(agentRun, { threadId: waiting, agent: 'claude-code', wait: true })
+
+            return { idle, waiting }
+          }),
+        )
+        yield* session(
+          { ...dirs, mode: 'claude' },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(messagesSend, { thread: threads.idle, parts: [{ _tag: 'Text', text: 'sent during the restart' }] })
+            yield* kernel.invoke(runsRecover, {})
+            yield* settledTurns(threads.idle, 2)
+            assert.include(textOf(yield* messagesOf(threads.idle)), 'prompt:sent during the restart')
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: threads.waiting, kind: claudeTurnKind, limit: 10 }), 1)
+          }),
+        )
+      }),
+    spawns(3),
+  )
+
+  live(
     'a recovery pass racing a fresh message on a thread with a refused turn sends each message to a CLI once',
     () => {
       const draining = { on: false }

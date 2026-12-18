@@ -12,7 +12,7 @@ import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGe
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Clock, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -705,20 +705,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Effect.as(Effect.logWarning('input a turn never read was not resumed after a handover', { threadId: latest.threadId, cause }), false),
           ),
         )
-      const bootedAt = yield* Clock.currentTimeMillis
       /**
        * A handed-off server refuses every `runs.start` while its own turns still settle (serve-handoff's drain gate), so the
        * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the
-       * input waited until someone posted the next message. Each recovery pass reads the threads whose latest turn of this
-       * kind settled since this process booted and starts a turn where input is left that turn never read. `agent.run`
-       * claims per thread, so a racing message or a second pass joins that turn or finds nothing left to run.
+       * input waited until someone posted the next message. A thread idle since before the restart lost a message sent
+       * during it the same way. Each recovery pass reads the threads whose latest turn of this kind settled, whenever it
+       * settled, and starts a turn where input is left that turn never read; a turn still waiting on its owner is not
+       * settled and is left alone. `agent.run` claims per thread, so a racing message or a second pass joins that turn or
+       * finds nothing left to run.
        */
       const resumeUnread = Effect.gen(function* () {
         const kernel = yield* Kernel
         const latest = yield* kernel.invoke(runsList, { kind, latestPerThread: true, limit: 200 })
-        const settled = latest.flatMap(run =>
-          run.threadId !== null && run.updatedAt >= bootedAt && RunStates.isTerminal(run.state) ? [{ runId: run.runId, threadId: run.threadId }] : [],
-        )
+        const settled = latest.flatMap(run => (run.threadId !== null && RunStates.isTerminal(run.state) ? [{ runId: run.runId, threadId: run.threadId }] : []))
         if (settled.length === 0) return
         const started = yield* Effect.forEach(settled, resumeThread, { concurrency: 4 })
         yield* Effect.logInfo('resumed the input turns left unread across a handover', {
