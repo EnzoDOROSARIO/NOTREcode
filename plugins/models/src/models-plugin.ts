@@ -330,8 +330,13 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   route.account === null ? { ...unpinned, model: route.model } : { ...unpinned, model: route.model, account: route.account }
                 const model = route.model
                 const nest = Stream.provideService(CurrentRung, rung)
+                // `next` ends at the impl the kernel picked for the request's provider: a first attempt on another
+                // provider (every account of the asked model spent) is dispatched again, or the wrong provider gets it.
+                const sameProvider = providerOf(model) === providerOf(request.model)
                 const parts: Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =
-                  rung === 0 ? next(input).pipe(nest) : kernel.stream(modelsInvoke, input).pipe(Stream.provideService(InsideFallback, true), nest)
+                  rung === 0 && sameProvider
+                    ? next(input).pipe(nest)
+                    : kernel.stream(modelsInvoke, input).pipe(Stream.provideService(InsideFallback, true), nest)
                 return parts.pipe(
                   Stream.tapError(error =>
                     Effect.sync(() => {
