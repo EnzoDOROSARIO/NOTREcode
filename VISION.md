@@ -133,6 +133,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 36. ◐ A Claude Code turn's subagent calls read as dshfiles' rows: a launch reads as its task with its model and a live time, "Done · 1h 19m" or "Turn failed", and a press opens its subagent's thread; a message reads "Send message", the subagent it went to (never its raw id) and whether it arrived; a group of them says "coordinated subagents". missing: the "Wait ended" row (no wait tool in a Claude Code stream yet), a press on the title itself opening the thread, older calls than the thread's newest 1 000 messages reading their state.
 
+37. ✓ Another agent's mail in a thread sits on the left under a rule down its sender and body, so it never looks like my own message, which keeps the filled bubble on the right. missing: nothing.
+
 ## 4. Tools and code intelligence
 
 1. ◐ File tools (read, write, edit, patch, find, search) and a shell. Writes, edits and the shell stay in the thread's workspace; a read also reaches the folders `tools.readRoots` names (the home folder by default, never its hidden top folders or a .env file), so an image or a file of another project shows in the thread by its absolute path. missing: a write outside the workspace.

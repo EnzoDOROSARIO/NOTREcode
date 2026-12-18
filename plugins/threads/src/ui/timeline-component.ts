@@ -452,6 +452,21 @@ const styles = {
     backgroundColor: 'bg-muted',
     paneTight: { paddingInline: 1.25 },
   }),
+  // Another agent's mail steers the thread but is not the person's: the left side and a rule down its sender and body, the
+  // way Slack and Telegram set off a forwarded message, keep the filled right-hand bubble for what the person wrote. The
+  // rule is an edge, not a blockquote's hairline, so a quote inside an agent's answer never reads as a mail.
+  turnMail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }),
+  mailRule: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    minWidth: 0,
+    paddingLeft: 1.5,
+    borderLeftWidth: '2px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'field-edge',
+  }),
+  mailBody: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   bubbleText: css.class({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   /** A long message folded to its first lines (DSH's r10-img8): the last of them fade out above "Show all N lines". */
   foldedBubble: css.class({
@@ -2321,53 +2336,62 @@ export const Timeline = TimelineDef.make({
           // A picture the text names (`@Image2`) is drawn there; the rest stay in the row under the words.
           const named = new Set([...text.matchAll(imageRefPattern)].map(match => match[0]))
           const belowText = item.files.filter(file => file.imageRef === undefined || !named.has(file.imageRef) || !Attachments.isImage(file.mediaType))
+          // One bubble holds what the person sent (DSH's r12-img1): the passages they annotated, their words with
+          // the chips they picked, then the files. A message of only files keeps its row and no bubble.
+          const body =
+            text === '' && item.quotes.length === 0
+              ? item.files.length === 0
+                ? []
+                : [filesView(item.files)]
+              : [
+                  h.div
+                    .attr('id', foldable ? textId : undefined)
+                    .class(mail === null ? styles.bubble : styles.mailBody)
+                    .attr('data-part', mail === null ? 'message-bubble' : 'mail-body')
+                    .children(
+                      ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),
+                      ...(text === ''
+                        ? []
+                        : [
+                            h.div
+                              .class(classes(styles.bubbleText, mail !== null && prose, foldable && !unfolded && styles.foldedBubble))
+                              .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
+                              .children(
+                                // An agent's mail is an agent's answer: Markdown, as its own thread draws it.
+                                ...(mail === null
+                                  ? userTextNodes(text, item.files, refsOf(item.key, triggerOf))
+                                  : markdownNodes(h, text, { ...refsOf(item.key, triggerOf), breaks: true })),
+                              ),
+                          ]),
+                      ...(belowText.length === 0 ? [] : [filesView(belowText)]),
+                    ),
+                ]
           return [
             h.div
               .key(item.key)
               .attr('id', id(`msg-${item.messageId}`))
-              .class(classes(styles.turnUser, 'group'))
+              .class(classes(mail === null ? styles.turnUser : styles.turnMail, 'group'))
               .attr('data-turn', 'user')
               .attr('data-message-id', item.messageId)
               .attr('data-mail', mail?.id)
               .children(
                 ...(mail !== null
-                  ? [mailHead(mail, mailRepeats.counts.get(item.key) ?? 1, refsOf(item.key, triggerOf))]
-                  : item.author === undefined
-                    ? []
-                    : [
-                        h.p
-                          .class(styles.author)
-                          .attr('data-tip', item.authorName?.handle ?? undefined)
-                          .children(item.author),
-                      ]),
-                // One bubble holds what the person sent (DSH's r12-img1): the passages they annotated, their words with
-                // the chips they picked, then the files. A message of only files keeps its row and no bubble.
-                ...(text === '' && item.quotes.length === 0
-                  ? item.files.length === 0
-                    ? []
-                    : [filesView(item.files)]
-                  : [
+                  ? [
                       h.div
-                        .attr('id', foldable ? textId : undefined)
-                        .class(styles.bubble)
-                        .attr('data-part', 'message-bubble')
-                        .children(
-                          ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),
-                          ...(text === ''
-                            ? []
-                            : [
-                                h.div
-                                  .class(classes(styles.bubbleText, mail !== null && prose, foldable && !unfolded && styles.foldedBubble))
-                                  .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
-                                  .children(
-                                    // An agent's mail is an agent's answer: Markdown, as its own thread draws it.
-                                    ...(mail === null
-                                      ? userTextNodes(text, item.files, refsOf(item.key, triggerOf))
-                                      : markdownNodes(h, text, { ...refsOf(item.key, triggerOf), breaks: true })),
-                                  ),
-                              ]),
-                          ...(belowText.length === 0 ? [] : [filesView(belowText)]),
-                        ),
+                        .class(styles.mailRule)
+                        .attr('data-part', 'mail-card')
+                        .children(mailHead(mail, mailRepeats.counts.get(item.key) ?? 1, refsOf(item.key, triggerOf)), ...body),
+                    ]
+                  : [
+                      ...(item.author === undefined
+                        ? []
+                        : [
+                            h.p
+                              .class(styles.author)
+                              .attr('data-tip', item.authorName?.handle ?? undefined)
+                              .children(item.author),
+                          ]),
+                      ...body,
                     ]),
                 ...(foldable
                   ? [
@@ -2385,7 +2409,7 @@ export const Timeline = TimelineDef.make({
                 // On its way: no message exists yet to copy or act on, and the line says so instead of a bare "Working".
                 ...(item.pending === true
                   ? [h.p.class(styles.steerStatus).attr('data-part', 'message-sending').attr('role', 'status').children('Sending…')]
-                  : [actionsView(item, 'user')]),
+                  : [actionsView(item, mail === null ? 'user' : 'agent')]),
               ),
           ]
         },

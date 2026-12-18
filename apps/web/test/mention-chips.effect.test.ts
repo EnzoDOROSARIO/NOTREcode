@@ -394,6 +394,10 @@ describe("another agent's mail reads as a mail card (owner plan item 35)", () =>
       s.expect(Locator.inside(Locator.attr('data-part', 'message-text'), Locator.tag('strong'))).toHaveText('FEEDBACK NEEDED')
       s.expect(Locator.inside(Locator.attr('data-part', 'message-text'), Locator.inside(Locator.tag('li'), Locator.tag('ol')))).toHaveText('Nested')
       s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^(?!.*Answer it with)(?!.*Message mail-2)/su)
+      // Owner 2026-12-18: a mail steers the thread but is not the person's words, so it never takes the person's bubble.
+      s.expect(Locator.inside(Locator.attr('data-part', 'mail-card'), Locator.attr('data-part', 'mail-head'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-part', 'mail-card'), Locator.attr('data-part', 'mail-body'))).toExist()
+      s.expect(Locator.attr('data-part', 'message-bubble')).toBeAbsent()
     }),
   )
 
