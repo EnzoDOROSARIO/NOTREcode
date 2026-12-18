@@ -443,8 +443,8 @@ const styles = {
     fontSize: 'sm',
     fontWeight: 'medium',
   }),
-  // A phone or a narrow pane keeps only Name in the header: the other columns wrap under it in each row.
-  headerExtra: css.class({ phone: { display: 'none' }, paneNarrow: { display: 'none' } }),
+  // A pane too tight for the columns keeps only Name in the header: each row folds to two lines under it.
+  headerExtra: css.class({ phone: { display: 'none' }, paneTable: { display: 'none' } }),
   sort: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -467,11 +467,13 @@ const styles = {
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    // Vercel's and 1Password's narrow lists: name and actions on the first line, where it is used and the value under it.
+    paneTable: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateAreas: '"name actions" "used value"', rowGap: 0.25 },
   }),
-  nameColumn: css.class({ flex: '3 1 166px', minWidth: 0, paneNarrow: { flexBasis: '100%' } }),
-  usedColumn: css.class({ flex: '2 1 190px', minWidth: 0 }),
-  valueColumn: css.class({ flex: '0 0 136px', minWidth: 0 }),
-  actionsColumn: css.class({ display: 'flex', gap: 0.25, justifyContent: 'flex-end', marginLeft: 'auto', flex: '0 0 auto' }),
+  nameColumn: css.class({ flex: '3 1 166px', minWidth: 0, paneTable: { gridArea: 'name' } }),
+  usedColumn: css.class({ flex: '2 1 190px', minWidth: 0, paneTable: { gridArea: 'used' } }),
+  valueColumn: css.class({ flex: '0 0 136px', minWidth: 0, paneTable: { gridArea: 'value', justifySelf: 'end' } }),
+  actionsColumn: css.class({ display: 'flex', gap: 0.25, justifyContent: 'flex-end', marginLeft: 'auto', flex: '0 0 auto', paneTable: { gridArea: 'actions' } }),
   mask: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -499,7 +501,7 @@ const styles = {
     wordBreak: 'break-all',
     userSelect: 'all',
   }),
-  question: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, flex: '1 1 100%' }),
+  question: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, flex: '1 1 100%', gridColumn: '1 / -1' }),
   questionText: css.class({ margin: 0, flex: '1 1 240px', fontSize: 'sm' }),
   empty: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, margin: 0, padding: 1.5, color: 'fg-muted', fontSize: 'sm' }),
   adding: css.class({ paddingBlock: 1, paddingInline: 1.5 }),
