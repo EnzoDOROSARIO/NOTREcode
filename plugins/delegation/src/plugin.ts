@@ -49,7 +49,6 @@ import {
   subagentsCard,
   subagentsCardBody,
   backgroundJobsCard,
-  subagentsPanel,
   turnSubagentsItem,
   turnSubagentsLiveItem,
 } from './ui-metadata.ts'
@@ -198,7 +197,7 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
   const items = [resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem, subagentsCardBody, ...callSubagentItems]
-  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentsCard, backgroundJobsCard, ...items]
+  if (input.slot === undefined) return [...input.entries, subagentsCard, backgroundJobsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 

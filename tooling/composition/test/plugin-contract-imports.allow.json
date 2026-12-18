@@ -103,7 +103,6 @@
     "plugins/decide/src/plugin.ts \u2192 @notrecode/models",
     "plugins/delegation/src/child-settled.ts \u2192 @notrecode/runs",
     "plugins/delegation/src/plugin.ts \u2192 @notrecode/runs",
-    "plugins/delegation/src/ui/children.ts \u2192 @notrecode/runs",
     "plugins/discovery/src/plugin.ts \u2192 @notrecode/federation",
     "plugins/discovery/src/verify.ts \u2192 @notrecode/federation",
     "plugins/drafts/src/plugin.ts \u2192 @notrecode/events-bus",

@@ -251,7 +251,6 @@
     "apps/web/test/spaces-panel.system.test.ts": 1,
     "apps/web/test/stack-banners.system.test.ts": 1,
     "apps/web/test/stack-row-baseline.system.test.ts": 1,
-    "apps/web/test/subagents-panel.system.test.ts": 1,
     "apps/web/test/subscriptions-panel.system.test.ts": 1,
     "apps/web/test/tab-strip.system.test.ts": 1,
     "apps/web/test/tab-tips.system.test.ts": 1,

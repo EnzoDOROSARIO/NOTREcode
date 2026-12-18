@@ -212,13 +212,6 @@
     },
     {
       "kind": "panel",
-      "plugin": "delegation",
-      "id": "subagents",
-      "title": "Subagents",
-      "threadView": true
-    },
-    {
-      "kind": "panel",
       "plugin": "terminal",
       "id": "terminal",
       "title": "Terminal",
