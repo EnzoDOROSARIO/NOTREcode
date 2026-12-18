@@ -16,7 +16,12 @@ import { version } from './version.ts'
 export const ownedByTheInstallation: ReadonlySet<string> = new Set(['integrations.enqueue', 'integrations.cancel'])
 
 /** A `Remote` target either way: the token-less one reads the installation's server or a paired one, the other already names one. */
-export type RemoteCallTarget = { readonly _tag: 'Remote'; readonly url: string | undefined; readonly server?: string | undefined; readonly token?: string | undefined }
+export type RemoteCallTarget = {
+  readonly _tag: 'Remote'
+  readonly url: string | undefined
+  readonly server?: string | undefined
+  readonly token?: string | undefined
+}
 
 /** The server an explicit target names, built without a runtime: a thin client has none to resolve the installation's. */
 const explicitServer = (target: { readonly url: string; readonly token: string }): ServerTarget => ({
@@ -54,4 +59,3 @@ export const onServer = <A, E = never>(
     remote => Effect.flatMap(remote.thinServerTarget({ url: target.url, server: target.server }), thin => (Option.isSome(thin) ? use(thin.value) : booted)),
   )
 }
-

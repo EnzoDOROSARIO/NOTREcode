@@ -39,15 +39,15 @@ export const withCaller = <A, E = never>(
   use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>,
 ): Effect.Effect<A, CliFailure | E, CliRequirements> =>
   // Imported on demand: a command that routes to a server through `onServer` imports this module and must load no runtime.
-  Effect.flatMap(Effect.promise(() => import('./runtime.ts')), runtime =>
-    target._tag === 'Remote'
-      ? runtime.withCoreRuntime(
-          ({ runtime: booted }) =>
-            Effect.flatMap(serverTarget({ url: target.url, server: target.server, config: booted.config }), server =>
-              use(ServerCalls.caller(server)),
-            ),
-          // The paired token is a `secret:` reference: this profile resolves it, so it needs the store behind it.
-          { pluginLoad: 'off', secrets: true },
-        )
-      : runtime.withCliRuntime(({ kernel }) => use(callerOf(kernel)), profile),
+  Effect.flatMap(
+    Effect.promise(() => import('./runtime.ts')),
+    runtime =>
+      target._tag === 'Remote'
+        ? runtime.withCoreRuntime(
+            ({ runtime: booted }) =>
+              Effect.flatMap(serverTarget({ url: target.url, server: target.server, config: booted.config }), server => use(ServerCalls.caller(server))),
+            // The paired token is a `secret:` reference: this profile resolves it, so it needs the store behind it.
+            { pluginLoad: 'off', secrets: true },
+          )
+        : runtime.withCliRuntime(({ kernel }) => use(callerOf(kernel)), profile),
   )
