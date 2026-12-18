@@ -115,8 +115,8 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 ## Reclaim disk from thread workspaces
 
 1. `notre workspaces landing` marks each thread workspace `clean`, `stale`, `ready`, `blocked` or `needs-you`.
-2. `notre workspaces remove <thread>` forgets one workspace, deletes its folder and drops its record, and refuses while it
-   holds unlanded work. Recipe and safety notes: [Clean up thread workspaces](workspace-cleanup.md).
+2. `notre workspaces remove <thread>` forgets one workspace, deletes its folder and drops its record, and refuses while a
+   run or another jj workspace still uses it, or while it holds unlanded work. Recipe and safety notes: [Clean up thread workspaces](workspace-cleanup.md).
 
 ## Where to go next
 

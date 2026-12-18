@@ -2,6 +2,7 @@ import { assert } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation } from '@notrecode/kernel/invocation'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
@@ -102,6 +103,14 @@ export const autoWorkspaceKernel = (projectRoot?: string) =>
       ),
       toolsCorePlugin(),
     ])
+  })
+
+/** The workspace plugin beside the runs engine and `kinds`, a plugin of run kinds a test drives on a thread. */
+export const runsWorkspaceKernel = (kinds: Plugin) =>
+  Effect.gen(function* () {
+    const jj = yield* executable('jj')
+    const git = yield* executable('git')
+    return yield* makeKernelWithBus([runsPlugin(), workspacePlugin({ command: jj, git: { command: git }, environment: gitEnvironment }), toolsCorePlugin(), kinds])
   })
 
 /** Threads, workspaces and the real agent loop in one kernel, with auto-workspace on: the first `agent.run` provisions. */

@@ -9,9 +9,11 @@ workspace and stops on work that has not landed.
 For the thread's recorded workspace, in this order:
 
 1. **Refuses** unless `--force` is set when:
-   1. the workspace holds revisions above its base that the base does not already hold (`WorkspaceHasChanges`, listing
+   1. it is still in use (`WorkspaceInUse`, listing each holder): the thread has a queued, running or
+      approval-waiting run, or another jj workspace's `@` is one of its revisions above the base or builds on them.
+   2. the workspace holds revisions above its base that the base does not already hold (`WorkspaceHasChanges`, listing
       each `repo: changeId description`). Revisions the land queue rewrote onto the base count as landed.
-   2. the checkout folder is gone (`WorkspaceMissingDirectory`).
+   3. the checkout folder is gone (`WorkspaceMissingDirectory`).
 2. **Forgets the checkout** in each member repository: `jj workspace forget <name>` for a jj repository (and
    `git worktree prune` when the folder was already gone), or `git worktree remove` plus deleting the workspace's branch
    for a plain git repository. Submodules go with their superproject.
@@ -19,14 +21,10 @@ For the thread's recorded workspace, in this order:
 4. **Drops the record** and its recipe slot, so the next workspace of the project can reuse the slot and its ports.
 
 It prints the thread, workspace name and path it removed. It asks before acting; `--yes` confirms without asking (needed
-under a pipe or `--json`). `--force` also discards unlanded work and forgets a record whose folder is gone.
+under a pipe or `--json`). `--force` also discards unlanded work, removes a workspace still in use, and forgets a record whose folder is gone.
 
-It does **not**:
-
-1. check whether a live session or another jj workspace still uses that checkout as its `@`. Check that yourself first
-   (step 3 below).
-2. delete bookmarks or abandon revisions. `jj workspace forget` leaves the repository's history alone, so a `keep/`
-   bookmark still points at its revisions after the folder is gone.
+It does **not** delete bookmarks or abandon revisions. `jj workspace forget` leaves the repository's history alone, so a
+`keep/` bookmark still points at its revisions after the folder is gone.
 
 ## Recipe
 
@@ -49,8 +47,9 @@ It does **not**:
 
    Zero revisions to land means `remove` will not refuse. Anything listed is work that `--force` would drop.
 
-3. Make sure nobody holds it. In the project checkout, `jj workspace list` shows each workspace's `@`; do not remove one
-   a running thread or another session is working in.
+3. A `WorkspaceInUse` refusal names who holds it. Let the run settle, or move the other workspace off with
+   `jj new main` there (`jj workspace list` shows each workspace's `@`). Reach for `--force` only once you know the
+   holder is dead, such as a session a restart left behind.
 
 4. Keep what you want to find again. Put a `keep/` bookmark on it before removing; the bookmark outlives the folder:
 

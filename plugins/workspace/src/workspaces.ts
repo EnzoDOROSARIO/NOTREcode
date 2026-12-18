@@ -5,6 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
+import { runsList } from '@notrecode/runs/contracts'
 import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Config, Effect, Exit, type FileSystem, Match, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
@@ -16,6 +17,7 @@ import {
   type Revision,
   WorkspaceExists,
   WorkspaceHasChanges,
+  WorkspaceInUse,
   WorkspaceIoFailure,
   WorkspaceMissingDirectory,
   WorkspaceNotFound,
@@ -390,6 +392,39 @@ export const workspaceContributions = ({
         }),
       { concurrency: 1 },
     )
+
+  /**
+   * Who still works in a workspace: the thread's runs that are queued, running or waiting on an approval (a runs plugin
+   * that is not loaded answers none), and other jj workspaces whose `@` is one of its revisions above the base or builds
+   * on them. Removing it under either deletes the folder a session is editing in.
+   */
+  const holdersOf = (workspace: Workspace) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const runs = yield* kernel
+        .invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], threadId: workspace.thread, limit: 20 })
+        .pipe(Effect.orElseSucceed(() => []))
+      const others = yield* Effect.forEach(
+        workspaceRepos(workspace).filter(repo => repo.role !== 'submodule' && !isGit(repo)),
+        repo =>
+          jj
+            .text(['log', '--no-graph', '-r', `working_copies() & descendants(roots((${repo.base})..@)) ~ @`, '-T', 'working_copies ++ "\\n"'], {
+              cwd: repo.path,
+              ignoreWorkingCopy: true,
+            })
+            .pipe(
+              Effect.map(text =>
+                text
+                  .split(/\s+/u)
+                  .filter(name => name.length > 0)
+                  .map(name => `${repo.name}: jj workspace ${name}`),
+              ),
+            ),
+        { concurrency: 1 },
+      )
+
+      return [...runs.map(run => `run ${run.runId} (${run.state})`), ...others.flat()]
+    })
 
   const ioFailure = (target: string) => (error: { readonly message: string }) =>
     new WorkspaceIoFailure({
@@ -1704,6 +1739,14 @@ export const workspaceContributions = ({
           const exists = present && (yield* checkoutExists(workspace))
           if (!exists && input.force !== true) return yield* Effect.fail(missingDirectory(workspace))
           if (exists && input.force !== true) {
+            const holders = yield* holdersOf(workspace)
+            if (holders.length > 0)
+              return yield* new WorkspaceInUse({
+                thread: workspace.thread,
+                path: workspace.path,
+                holders,
+                hint: 'Wait for the run to settle (or cancel it) and move the other workspace off these revisions, or pass `force: true` to remove it anyway.',
+              })
             const pending = yield* pendingRevisions(workspace)
             const changed = pending.flatMap(entry => entry.revisions.map(revision => `${entry.repo.name}: ${revision.changeId} ${revision.description}`.trim()))
             if (changed.length > 0)
