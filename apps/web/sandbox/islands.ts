@@ -414,6 +414,21 @@ const drawn = {
         })
       }),
   },
+  // The Fleet panel (`plugins/fleet/ui/scenes.ts`).
+  fleet: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const panel = yield* loading(() => import('@notrecode/fleet/ui/hosts-panel'))
+        yield* mountIsland({
+          component: panel.default.component,
+          events: panel.default.events,
+          props: {},
+          element: panelBox(element, scene === 'fleet-hosts-phone' ? '100dvh' : '900px'),
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
   'project-scripts': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
