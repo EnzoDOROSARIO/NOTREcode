@@ -1183,17 +1183,21 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   if ! regate_runs map; then regate_reuse map; elif ! step_on map; then step_skip map; else gs map node verification/src/scratch/main.ts map --check; fi
   if ! regate_runs features; then regate_reuse features; elif ! step_on features; then step_skip features; else gs features node --run features:check; fi
   if regate_runs tests; then gm tests unit_tests; else regate_reuse tests; fi
-  # The system step runs what fits its wall (plan item 51, tooling/land-queue/system-plan.ts): the always files and every
-  # untimed file, then the timed ones packed longest first over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL; a file
-  # over LAND_SYSTEM_MAX_FILE or past the wall goes to main-system after the push and is named in the gate note. Today's
-  # whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s on two workers, timed out.)
+  # The system step runs what fits its wall (plan item 51, tooling/land-queue/system-plan.ts): the always files and the
+  # line's own changed files, then the rest packed longest first over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL,
+  # each priced at its slowest kept run times LAND_SYSTEM_CONTENTION (2026-12-18, PR #36: 300 s planned ran 432 s beside
+  # the other steps); a file over LAND_SYSTEM_MAX_FILE or past the wall goes to main-system after the push and is named
+  # in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
+  # on two workers, timed out.)
   SYSTEM_REACHED=$(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+  # The line's own system files: the ones the stack changed, not the ones it only reaches through an import.
+  SYSTEM_OWN=$(git diff --name-only --no-renames --diff-filter=AM "$BASE" HEAD -- '*.system.test.ts' 2>/dev/null | tr '\n' ' ')
   SYSTEM_BOOK=${LAND_SYSTEM_BOOK:-$HOME/fleet/system-durations.tsv}
   if ! regate_runs system; then regate_reuse system
   elif [ "$GATE_SYSTEM_ALWAYS" = 0 ] && [ -z "$SYSTEM_REACHED" ]; then step_skip system
   else
     SYSTEM_RUN=$(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts plan --book "$SYSTEM_BOOK" --note "$G/system.plan-note" \
-      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
+      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
       -- $SYSTEM_REACHED 2>"$G/system.plan-err") && [ -n "$SYSTEM_RUN" ] || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; : >"$G/system.plan-note"; }
     gm system pnpm exec vitest run --project system "--maxWorkers=${LAND_SYSTEM_LANES:-4}" --reporter=default --reporter=json "--outputFile.json=$G/system.vitest.json" $SYSTEM_RUN
   fi
