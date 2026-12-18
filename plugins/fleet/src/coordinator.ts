@@ -373,6 +373,12 @@ const enrollmentRefusal = (options: {
 const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
   address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
 
+/** How often a coordinator whose pinned port is still held tries it again. */
+const rebindEvery = Schedule.spaced('1 second')
+
+const addressInUse = (error: SocketServer.SocketServerError) =>
+  error.reason._tag === 'SocketServerOpenError' && error.reason.cause instanceof Error && 'code' in error.reason.cause && error.reason.cause.code === 'EADDRINUSE'
+
 /**
  * Accepts outbound worker connections, enrolls them with short-lived tokens and leases work to them.
  * A lease is renewed by any message from the worker, and a socket close ends its session at once — but the close is not the
@@ -717,12 +723,25 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     ).pipe(Effect.ignore)
 
   const listen = options.listen ?? nodeListen
-  const server = yield* listen({
+  const listenInput = {
     port: options.port ?? 0,
     host: options.host ?? '127.0.0.1',
     maxPayloadBytes: options.maxPayloadBytes ?? 256 * 1024 * 1024,
-  })
-  yield* Effect.forkScoped(server.run(serveConnection))
+  }
+  const firstBind = yield* Effect.exit(listen(listenInput))
+  // A pinned port another process still holds is a `notre serve` handover: the successor boots before its predecessor
+  // exits. Failing here excluded the plugin for the successor's whole life once the predecessor left (2026-12-18).
+  if (Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse))) return yield* Effect.failCause(firstBind.cause)
+  const boundPort = Exit.isSuccess(firstBind) ? portOf(firstBind.value.address) : listenInput.port
+  yield* Effect.forkScoped(
+    (Exit.isSuccess(firstBind)
+      ? Effect.succeed(firstBind.value)
+      : listen(listenInput).pipe(
+          Effect.retry({ schedule: rebindEvery, while: addressInUse }),
+          Effect.withSpan('coordinator rebind', { attributes: { port: listenInput.port } }),
+        )
+    ).pipe(Effect.flatMap(server => server.run(serveConnection))),
+  )
 
   const liveSession = (workerId: string) =>
     Effect.suspend(() => {
@@ -1148,7 +1167,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return session?.status === 'live' ? session.connection.send({ _tag: 'WorkspaceRelease', workspaceId }) : Effect.void
     })
 
-  const address = server.address
   /**
    * The key a run's secrets are sealed to: only a live session that joined with a token bound to its id and advertised
    * one. Anything else is refused, never answered with an empty environment.
@@ -1178,7 +1196,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const liveCount = () => liveSessions().length
 
   return {
-    url: `ws://${options.host ?? '127.0.0.1'}:${portOf(address)}`,
+    url: `ws://${listenInput.host}:${boundPort}`,
     /** The free-disk floor this coordinator applies to every placement; a caller names it in its refusal. */
     minFreeDiskBytes,
     events,
