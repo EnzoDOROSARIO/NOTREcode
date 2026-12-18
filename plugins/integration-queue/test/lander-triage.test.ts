@@ -65,9 +65,27 @@ describe('LanderTriage', () => {
   })
 
   it('skips the rerun for the first red static step a repair cannot clear, and not for a step the host killed', () => {
-    assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: '0', killed: false }, { step: 'lint', rc: '1', killed: false }]), 'lint')
-    assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: '2', killed: false }, { step: 'lint', rc: '1', killed: false }]), 'typecheck')
-    assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: '2', killed: true }, { step: 'lint', rc: '0', killed: false }]), undefined)
+    assert.strictEqual(
+      LanderTriage.skipStep([
+        { step: 'typecheck', rc: '0', killed: false },
+        { step: 'lint', rc: '1', killed: false },
+      ]),
+      'lint',
+    )
+    assert.strictEqual(
+      LanderTriage.skipStep([
+        { step: 'typecheck', rc: '2', killed: false },
+        { step: 'lint', rc: '1', killed: false },
+      ]),
+      'typecheck',
+    )
+    assert.strictEqual(
+      LanderTriage.skipStep([
+        { step: 'typecheck', rc: '2', killed: true },
+        { step: 'lint', rc: '0', killed: false },
+      ]),
+      undefined,
+    )
     assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: undefined, killed: false }]), 'typecheck')
   })
 
