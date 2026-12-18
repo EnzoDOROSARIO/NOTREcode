@@ -91,7 +91,8 @@ const invocationOf = Effect.fn('invocation of')(function* (options: McpServeOpti
         scope: forwarded.success.value.scope,
         correlationId,
       },
-      granted: undefined,
+      // The claim narrows who the call runs as, never what the key may use: its restriction list stays.
+      granted: callerGrantOf(authenticated),
       owner: false,
     } satisfies Caller
 

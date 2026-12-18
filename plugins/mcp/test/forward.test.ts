@@ -20,10 +20,12 @@ const ownerToken = 'test-token-owner'
 const owner = { id: 'owner', kind: 'human' as const }
 const guestToken = 'test-token-guest'
 const projectOwnerToken = 'test-token-project-owner'
+const restrictedOwnerToken = 'test-token-restricted-owner'
 const tokens = layerStaticTokens(
   new Map([
     [ownerToken, { participant: owner, scope: {}, owner: true }],
     [projectOwnerToken, { participant: owner, scope: { project: '/p' }, owner: true }],
+    [restrictedOwnerToken, { participant: owner, scope: {}, owner: true, granted: new Set(['notes.list']) }],
     [guestToken, { participant: { id: 'guest', kind: 'human' as const }, scope: {} }],
   ]),
 )
@@ -336,6 +338,17 @@ describe('the forwarded caller claim on the serve endpoint', () => {
           seen.map(invocation => ({ participant: invocation.participant.id, scope: invocation.scope })),
           [{ participant: 'owner', scope: { project: '/p' } }],
         )
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live("a restricted owner's token that claims a caller keeps its restriction list: a tool outside it never runs", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { seen, handler } = yield* setup
+        assert.strictEqual(yield* touch({ handler, token: restrictedOwnerToken, claim: claimed({ thread: 't1' }) }), 200)
+        assert.strictEqual(yield* touch({ handler, token: restrictedOwnerToken }), 200)
+        assert.deepStrictEqual(seen, [], 'probe.touch is outside the key’s grant, claimed or not')
       }),
     ).pipe(Effect.provide(services())),
   )
