@@ -324,6 +324,18 @@ extra_done() {
   echo $(( $(cat "$G/tests.ran" 2>/dev/null || echo 0) + ${n:-0} )) >"$G/tests.ran"
   return "$rc"
 }
+# floor_then_rest <runner>: the floor, then the rest of the selection whatever the floor answered; red when either part
+# is, the rest's code first (a shard's 75 names the host). 2026-12-19 (#2044, test/floor-red-rest-stub.sh): a floor red
+# only on a tree guard main already had red returned before the rest ran, triage excused the guard as "already red on
+# main", and l-dock-sidebar-menu landed a red in a file the rest held.
+floor_then_rest() {
+  local floor rc
+  floor_first "$1"; floor=$?
+  [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
+  "$1" tests $(cat "$G/extra.files"); extra_done $?; rc=$?
+  [ "$rc" != 0 ] && return "$rc"
+  return "$floor"
+}
 plain_run() { # plain_run <name> <file>...: one unsharded vitest run, bounded by $RUNTO
   local n=$1; shift
   timeout "$RUNTO" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" "$@" >"$G/$n.log" 2>&1
@@ -366,8 +378,8 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
       floor_split $misses
-      floor_first unit_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
-      [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
+      local floor; floor_first unit_run; floor=$?
+      [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
       # Sharded over the fleet within the one gate budget: there is no longer budget to switch to (owner, 2026-12-17);
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
@@ -375,16 +387,16 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
       SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
       [ "$rc" = 75 ] && echo "selected unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
-      extra_done $rc; return
+      extra_done $rc; rc=$?
+      [ "$rc" != 0 ] && return "$rc"
+      return "$floor"
     fi
     # Per-file cache: a file whose imports did not change since a signed pass is a hit and does not run; the cache names
     # failing files, not tests, so unit_run runs those again plainly. The file list the cache would have planned: a gate
     # that ran without one still lets the verdict say what no test read.
     echo $files | tr ' ' '\n' >"$G/selected.files"
     floor_split $files
-    floor_first unit_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
-    [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
-    unit_run tests $(cat "$G/extra.files"); extra_done $?; return
+    floor_then_rest unit_run; return
   fi
   local reason; reason=$(lander select-reason "$G")
   # The selector refused, so it could not name the readers. The gate still never runs the whole unit project (owner target,
@@ -434,9 +446,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   [ "$FULL_BUDGET" = off ] && RUNTO=${LAND_RUN_TIMEOUT:-1800} || RUNTO=$(( FULL_BUDGET + 300 ))
   floor_split $misses
   [ "$floor_only" = 1 ] && { cp "$G/floor.files" "$G/selected.files"; : >"$G/extra.files"; }
-  floor_first plain_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
-  [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
-  plain_run tests $(cat "$G/extra.files"); extra_done $?
+  floor_then_rest plain_run
 }
 
 # 2026-12-08 (tooling/land-queue/README.md): triage used to answer "is this test red on main?" by
@@ -522,8 +532,9 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   known_reds "$G/$n.failing"
-  local answered; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null || echo 0)
-  [ "$answered" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record ($(grep -c '^red ' "$G/main-record.txt" 2>/dev/null || echo 0) red on main)"
+  # `grep -c` prints 0 and exits 1 on no match: `|| echo 0` made that "0\n0", which named 0 files in #2044's note.
+  local answered reds; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null); reds=$(grep -c '^red ' "$G/main-record.txt" 2>/dev/null)
+  [ "${answered:-0}" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record (${reds:-0} red on main)"
   lander triage-new "$G" "$n"
   : >"$G/$n.flaky"
   known_flaky "$n"
