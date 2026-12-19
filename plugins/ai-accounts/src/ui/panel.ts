@@ -60,6 +60,8 @@ const initial: PanelModel = {
   nameDraft: '',
   recoveryOpen: false,
   menu: null,
+  dragging: '',
+  dropAt: null,
   rules: [],
   busy: false,
   checking: '',
@@ -219,8 +221,16 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     PressedLiftHold: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'LiftHold', account } })),
     PressedCheck: ($, { account }) => $.evolve({ checking: account, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Check', account } })),
     PressedAdopt: ($, { kind }) => $.evolve({ busy: true, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Adopt', kind } })),
-    DroppedAccount: ($, { account, before }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Place', account, before } })),
+    DroppedAccount: ($, { account, before }) => $.evolve({ busy: true, dropAt: null }).run(WriteAccount.make({ write: { _tag: 'Place', account, before } })),
     PressedMove: ($, { account, direction }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Move', account, direction } })),
+    DraggedAccount: ($, { account }) => $.evolve({ dragging: account, dropAt: null }),
+    DraggedOver: ($, { account, edge }) => {
+      const current = $.model.dropAt
+      if (account === $.model.dragging || (current?.account === account && current.edge === edge)) return $.evolve({})
+      return $.evolve({ dropAt: { account, edge } })
+    },
+    DragLeft: ($, { account }) => ($.model.dropAt?.account === account ? $.evolve({ dropAt: null }) : $.evolve({})),
+    DragEnded: $ => $.evolve({ dragging: '', dropAt: null }),
     PressedAddAccount: $ => $.evolve({ adding: true }),
     ClosedAddAccount: ($, { added }) => {
       const closed = $.evolve({ adding: false })
@@ -262,6 +272,12 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
             onMenu: (account, at) => PanelMessage.OpenedMenu({ target: `account:${account}`, x: at.x, y: at.y }),
             onPlace: (account, before) => PanelMessage.DroppedAccount({ account, before }),
             onStep: (account, direction) => PanelMessage.PressedMove({ account, direction }),
+            dragging: model.dragging,
+            dropAt: model.dropAt,
+            onDrag: account => PanelMessage.DraggedAccount({ account }),
+            onDragOver: (account, edge) => PanelMessage.DraggedOver({ account, edge }),
+            onDragLeave: account => PanelMessage.DragLeft({ account }),
+            onDragEnd: PanelMessage.DragEnded(),
           })
     const detailBody = () => {
       if (selectedAccount !== undefined) {

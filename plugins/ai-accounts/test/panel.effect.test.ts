@@ -160,6 +160,41 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  // Owner 2026-12-19: rows reordered by drag and drop, but nothing said they could and nothing showed where one would land.
+  it.effect('scene: a row shows its grip, dims while dragged and marks the edge it would drop on', () =>
+    Effect.gen(function* () {
+      const rowOf = (id: string) => Locator.attr('data-account-row', id)
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, loaded())
+        .expect(Locator.inside(rowOf('work'), Locator.attr('data-account-grip', 'work')))
+        .toExist()
+        .fire(rowOf('work'), 'dragstart')
+        .expect(rowOf('work'))
+        .toHaveAttribute('data-dragging', '')
+        .fire(rowOf('home'), 'dragover', { x: 10, y: 40, width: 400, height: 48 })
+        .expect(rowOf('home'))
+        .toHaveAttribute('data-drop-edge', 'after')
+        .fire(rowOf('home'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(rowOf('home'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        // The dragged row never marks itself: it lands where it already is.
+        .fire(rowOf('work'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(rowOf('home'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        .expect(rowOf('work'))
+        .toHaveAttribute('data-drop-edge', false)
+        .drop(rowOf('home'), { data: { 'application/x-notrecode-account-codex': 'work' }, y: 40, height: 48 })
+        .expectExact(WriteAccount.make({ write: { _tag: 'Place', account: 'work', before: null } }))
+        .expect(rowOf('home'))
+        .toHaveAttribute('data-drop-edge', false)
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
+        .resolve(LoadAccounts, loaded())
+        .fire(rowOf('work'), 'dragend', { dropped: true })
+        .expect(rowOf('work'))
+        .toHaveAttribute('data-dragging', false)
+    }),
+  )
+
   it.effect('scene: a row turns its account off in place, through the same account write', () =>
     Effect.gen(function* () {
       const s = yield* fresh()

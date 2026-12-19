@@ -1,5 +1,6 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { AccountNames } from '../account-names.ts'
 import { QuotaSummary } from '../quota-summary.ts'
@@ -83,9 +84,22 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _active: { cursor: 'grabbing' },
     '&[data-disabled] [data-dim]': { opacity: 0.5 },
+    '&[data-dragging]': { opacity: 0.4 },
+    position: 'relative',
+    '&[data-drop-edge]::after': {
+      content: '""',
+      position: 'absolute',
+      insetInline: 0,
+      height: '2px',
+      backgroundColor: 'accent',
+      pointerEvents: 'none',
+    },
+    '&[data-drop-edge="before"]::after': { top: '-1px' },
+    '&[data-drop-edge="after"]::after': { bottom: '-1px' },
     // A phone stacks the windows under the name: two lines, never a sideways scroll.
     paneCompact: { rowGap: 0.75 },
   }),
+  nameCell: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   // The name opens the account: the row's one link-like target, so the switch and the menu stay their own controls.
   open: css.class({
     display: 'flex',
@@ -189,6 +203,13 @@ interface ListInput<M> {
   readonly onPlace: (account: string, before: string | null) => M
   /** One place earlier or later in its kind: Alt+↑/↓. */
   readonly onStep: (account: string, direction: 'earlier' | 'later') => M
+  /** The account a row drag carries, or empty. */
+  readonly dragging: string
+  readonly dropAt: { readonly account: string; readonly edge: 'before' | 'after' } | null
+  readonly onDrag: (account: string) => M
+  readonly onDragOver: (account: string, edge: 'before' | 'after') => M
+  readonly onDragLeave: (account: string) => M
+  readonly onDragEnd: M
 }
 
 /** What a dragged row carries, per kind: a row drops only among the accounts of its own kind. */
@@ -274,8 +295,14 @@ const row = <M>(
     .attr('data-account-row', account.id)
     .attr('data-disabled', account.enabled ? undefined : '')
     .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
+    .attr('data-dragging', input.dragging === account.id ? '' : undefined)
+    .attr('data-drop-edge', input.dropAt?.account === account.id ? input.dropAt.edge : undefined)
     .draggable({ [dragType]: account.id }, { effectAllowed: 'move' })
+    .on('dragstart', () => input.onDrag(account.id))
+    .on('dragend', () => input.onDragEnd)
     .dropTarget({ accepts: [dragType], dropEffect: 'move' })
+    .on('dragover', ({ y, height }) => input.onDragOver(account.id, y < height / 2 ? 'before' : 'after'))
+    .on('dragleave', () => input.onDragLeave(account.id))
     .on('drop', ({ data, y, height }) => {
       // The landing queue's halves: the upper half drops in front of this row, the lower half behind it.
       const dragged = data[dragType] ?? ''
@@ -300,7 +327,7 @@ const row = <M>(
       '--account-span': `2 / span ${width}`,
     })
     .children(
-      name,
+      h.div.class(styles.nameCell).children(h.span.class(gripGlyph, grabHandle).attr('data-account-grip', account.id).attr('aria-hidden', 'true'), name),
       h.div
         .class(styles.windows)
         .attr('data-part', 'account-windows')
