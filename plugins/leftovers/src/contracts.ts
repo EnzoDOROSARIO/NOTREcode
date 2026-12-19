@@ -9,8 +9,8 @@ import { Effect, Option, Schema, Struct } from 'effect'
  */
 
 /** `<kind>:<key>`, the kind being a short lowercase word a plugin contributes under (`run`, `artifact`, `jj-workspace`). */
-export const LeftoverId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*:.+$/))
-export type LeftoverId = typeof LeftoverId.Type
+const LeftoverId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*:.+$/))
+type LeftoverId = typeof LeftoverId.Type
 
 /**
  * Who started a thing an owner records, so a leftover can name its owner and say when that owner is gone: the thread
@@ -191,7 +191,7 @@ export const leftoversReap = defineOperation({
  * scratch home, and — for a move — the port, route, spool handle and reservation it took, plus the wake reference that
  * kept the machine awake while it worked.
  */
-export const ownedKinds = [
+const ownedKinds = [
   'process',
   'server',
   'daemon',

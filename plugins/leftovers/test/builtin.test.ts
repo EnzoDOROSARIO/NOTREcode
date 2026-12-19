@@ -1,13 +1,30 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { leftoversList } from '@notrecode/leftovers/contracts'
-import { Effect, Layer } from 'effect'
-import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
-import { environment, platform, scratch } from './harness.ts'
+import { local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
+import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
+import { leftoversList } from '../src/contracts.ts'
+
+/** A fresh installation home and project directory; `NOTRECODE_HOME` is the only environment the runtime sees. */
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-leftovers-builtin-' })
+  const project = path.join(root, 'project')
+  yield* fs.makeDirectory(project, { recursive: true })
+
+  return { home: path.join(root, 'home'), project }
+})
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
-  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
+  options.use.pipe(
+    Effect.provide(
+      local(options.profile).pipe(
+        Layer.provide(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))),
+      ),
+    ),
+  )
 
 /**
  * The leftovers built-in in a booted runtime: the Settings section the plugin contributes as an Effect UI island (drawn in
@@ -51,7 +68,7 @@ describe('the leftovers built-in', () => {
             )
           }),
         })
-      }).pipe(Effect.provide(platform)),
+      }).pipe(Effect.provide(NodeServices.layer)),
     // It boots the runtime (its plugins, storage and migrations) rather than calling the plugin alone.
     15_000,
   )

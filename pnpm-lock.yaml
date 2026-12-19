@@ -1645,9 +1645,6 @@ importers:
       '@notrecode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
-      '@notrecode/dsh-compat':
-        specifier: workspace:*
-        version: link:../../plugins/dsh-compat
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../plugins/events-bus
@@ -1675,39 +1672,24 @@ importers:
       '@notrecode/language-host':
         specifier: workspace:*
         version: link:../language-host
-      '@notrecode/leftovers':
-        specifier: workspace:*
-        version: link:../../plugins/leftovers
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
-      '@notrecode/members':
-        specifier: workspace:*
-        version: link:../../plugins/members
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../plugins/models
-      '@notrecode/notification-os':
-        specifier: workspace:*
-        version: link:../../plugins/notification-os
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:../../plugins/pairing
-      '@notrecode/plans':
-        specifier: workspace:*
-        version: link:../../plugins/plans
       '@notrecode/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host
       '@notrecode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
-      '@notrecode/references':
-        specifier: workspace:*
-        version: link:../../plugins/references
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
@@ -1775,6 +1757,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../kernel/test
+      '@notrecode/members':
+        specifier: workspace:*
+        version: link:../../plugins/members
       '@notrecode/notification-routing':
         specifier: workspace:*
         version: link:../../plugins/notification-routing
@@ -6365,6 +6350,9 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:..
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
