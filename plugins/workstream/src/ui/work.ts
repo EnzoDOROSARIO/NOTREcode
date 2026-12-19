@@ -1928,18 +1928,17 @@ const ownerCellOf = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, marked =
 }
 
 /**
- * The row's kind and its own state as one chip (`Question`, `Question · decided`, `Item · ticked, no trailer`): the one state
+ * The row's kind and its own state as one chip (`Ask`, `Ask · decided`, `Item · ticked, no trailer`): the one state
  * language of the list and the board. A plain item says nothing, so its title starts where the chip would.
  */
-/** An ask reads as a row of the Questions panel ("You asked"), so the panel names it a question too. */
 const kindOptions = [
-  { value: 'all', label: 'Items and questions' },
+  { value: 'all', label: 'All' },
   { value: 'item', label: 'Items' },
-  { value: 'ask', label: 'Questions' },
+  { value: 'ask', label: 'Asks' },
 ]
 
 const kindWords = (row: BoardRow, sourced = false) => {
-  const kind = row.kind === 'ask' ? 'Question' : 'Item'
+  const kind = row.kind === 'ask' ? 'Ask' : 'Item'
   const state = statusWord(row)
   // A bare `Ask` beside a source column that already says `Asks` says one fact twice (council round 18).
   if (state === '') return row.kind === 'ask' && !sourced ? kind : ''
@@ -3186,9 +3185,9 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         h.div.class(styles.peekHead).children(
           h.span
             .attr('data-work-detail-kind', row.kind)
-            .attr('data-tip', row.kind === 'ask' ? 'Question' : 'Item')
+            .attr('data-tip', row.kind === 'ask' ? 'Ask' : 'Item')
             .class(`${row.kind === 'ask' ? iconMasks.at : iconMasks.listChecks} ${styles.kindGlyph}`),
-          h.span.class(srOnly).children(row.kind === 'ask' ? 'Question:' : 'Item:'),
+          h.span.class(srOnly).children(row.kind === 'ask' ? 'Ask:' : 'Item:'),
           h.h2.attr('data-work-detail-title', '').class(styles.peekTitle).children(titleParts(row.title).title),
         ),
         // The key properties under the title on one strip (council round 19): Stage · Owner · Age, each value after its icon.
