@@ -283,7 +283,8 @@ const liveSession = (options: {
       const disconnected = yield* Effect.sync(() => options.connection?.active === false)
       if (disconnected) return yield* denied()
 
-      return { participant: authenticated.participant, scope: authenticated.scope, owner: authenticated.owner === true, grant }
+      const checked = { participant: authenticated.participant, scope: authenticated.scope, owner: authenticated.owner === true, grant }
+      return authenticated.login === undefined ? checked : { ...checked, login: authenticated.login }
     }),
 })
 

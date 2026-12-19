@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CallerSession, type CallerSessionShape, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -21,6 +21,22 @@ const codeOf = (link: string): string => link.slice(link.indexOf('#login=') + '#
 const pair = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
+    return yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', userAgent: 'phone-browser' })
+  })
+
+/** The browser session a call arrives on, as the transport proves it: `login` is that session's `web.sessions` id. */
+const arrivingOn = (login: string): CallerSessionShape => ({
+  source: {},
+  connection: undefined,
+  check: () => Effect.succeed({ participant: owner.participant, scope: {}, owner: true, grant: undefined, login }),
+})
+
+/** A device link minted from the browser session `from` for another origin, opened there. */
+const carry = (kernel: KernelShape, from: string) =>
+  Effect.gen(function* () {
+    const minted = yield* kernel
+      .invoke(webLogin, { origin: 'http://100.101.102.103:7340', device: true })
+      .pipe(withInvocation(owner), Effect.provideService(CallerSession, arrivingOn(from)))
     return yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', userAgent: 'phone-browser' })
   })
 
@@ -86,6 +102,30 @@ describe('paired device', () => {
       const browser = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7' })
       yield* TestClock.adjust('9 hours')
       assert.isTrue(Option.isNone(yield* credentials(browser.token)))
+    }),
+  )
+
+  scenario('a sign-in a paired phone carried to another origin ends with the phone, whichever of the two is revoked', (kernel, credentials) =>
+    Effect.gen(function* () {
+      const phone = yield* pair(kernel)
+      const carried = yield* carry(kernel, phone.sessionId)
+      yield* kernel.invoke(webRevoke, { id: phone.sessionId, confirm: true }).pipe(withInvocation(owner))
+      assert.isTrue(Option.isNone(yield* credentials(carried.token)), 'revoking the phone ends what it carried')
+
+      const again = yield* pair(kernel)
+      const carriedAgain = yield* carry(kernel, again.sessionId)
+      yield* kernel.invoke(webRevoke, { id: carriedAgain.sessionId, confirm: true }).pipe(withInvocation(owner))
+      assert.isTrue(Option.isNone(yield* credentials(again.token)), 'revoking the carried sign-in ends the phone too')
+    }),
+  )
+
+  scenario('a desktop browser that pairs a phone is not signed out with it', (kernel, credentials) =>
+    Effect.gen(function* () {
+      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin }).pipe(withInvocation(owner))
+      const desktop = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.2' })
+      const phone = yield* carry(kernel, desktop.sessionId)
+      yield* kernel.invoke(webRevoke, { id: phone.sessionId, confirm: true }).pipe(withInvocation(owner))
+      assert.isTrue(Option.isSome(yield* credentials(desktop.token)), 'a lost phone never takes the desktop with it')
     }),
   )
 
