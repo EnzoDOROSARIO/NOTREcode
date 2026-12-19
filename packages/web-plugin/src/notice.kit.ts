@@ -8,7 +8,7 @@ export const noticeKit: KitEntry = {
   source: "import { Notice } from '@notrecode/web-plugin/notice'",
   covers: ['@notrecode/web-plugin/notice'],
   description:
-    'A warning or error that says what to do, with the button that does it (owner rule: never the instruction alone). Notice.hintActions reads a hint’s `notre config set`, `notre plugins enable`, `notre serve --restart` and `set plugins.builtin.…` steps; Notice.run takes one through its operation.',
+    'A warning or error that says what to do, with the button that does it (owner rule: never the instruction alone). Notice.hint draws a hint with the steps it names (`notre config set`, `notre plugins enable`, `notre serve --restart`, `set plugins.builtin.…`) as buttons the page runs itself (`page.hint.run`); PanelParts.error does the same for every failed read.',
   keywords: ['warning', 'error', 'alert', 'callout', 'fix', 'action', 'hint', 'remedy'],
   props: [
     { name: 'tone', type: "'warning' | 'danger'", description: 'Danger is announced as an alert, a warning as a status.' },
@@ -37,16 +37,13 @@ export const noticeKit: KitEntry = {
       id: 'from-hint',
       label: 'Danger, its buttons read from a server hint',
       states: ['error'],
-      code: "Notice.view(h, { tone: 'danger', marker: 'hint', text: hint, actions: Notice.hintActions(hint).map(step => ({ label: Notice.label(step), onPress: Ran({ step }) })) })",
-      render: (h, act) => {
-        const hint = 'Search needs a key: `notre plugins enable web-search`, then `notre config set web-search.provider "brave"`.'
-        return Notice.view(h, {
+      code: "Notice.hint(h, { tone: 'danger', marker: 'hint', text: hint })",
+      render: h =>
+        Notice.hint(h, {
           tone: 'danger',
           marker: 'kit-hint',
-          text: hint,
-          actions: Notice.hintActions(hint).map((step, index) => ({ label: Notice.label(step), onPress: act(Notice.label(step)), primary: index === 0 })),
-        })
-      },
+          text: 'Search needs a key: `notre plugins enable web-search`, then `notre config set web-search.provider "brave"`.',
+        }),
     },
     {
       id: 'busy',
