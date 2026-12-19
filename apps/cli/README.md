@@ -1027,8 +1027,8 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
    visible from another invocation, history written); leaving with a parked run, then `notre runs approve` finishes it;
    `/agent`, `/model`, `!cmd`, `@path`, `/threads`, `/status`, `/ops describe`, an unknown slash command.
 5. `plugins/cli-repl/test/line-editor.test.ts`: the editor reducer (editing, history, Ctrl-C/Ctrl-D, Tab completion, redraw sequence).
-6. `test/headless.system.test.ts` (real processes from sources): `printf … | notre -p --output-format stream-json`; Ctrl-C
-   after the approval resumed the run exits 130 and the run is `cancelled`; `notre repl` with piped stdin
+6. `plugins/cli-headless/test/headless.system.test.ts` (real processes from sources): `printf … | notre -p --output-format
+   stream-json`; Ctrl-C after the approval resumed the run exits 130 and the run is `cancelled`. `test/process.system.test.ts`: `notre repl` with piped stdin
    (`/new`, message, `/approve`, `/exit`) and `runs list --json` from another process; `bash -n`/`zsh -n` accept the
    completion scripts; `--bogus --json` exits 2 with the envelope on stderr.
 7. `test/w1.test.ts` (scripted model): the full profile's built-in order and the default agent's new tools,

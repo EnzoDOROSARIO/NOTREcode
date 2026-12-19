@@ -901,10 +901,12 @@
     "cli-chat/chat-turn": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.send.txt"
+          "apps/cli/artifacts/generated/messages.send.txt",
+          "apps/cli/artifacts/generated/runs.approve.txt"
         ],
         "from": [
-          "op:messages.send"
+          "op:messages.send",
+          "op:runs.approve"
         ]
       }
     },

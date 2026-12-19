@@ -4247,6 +4247,9 @@ importers:
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../packages/cli-testing
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
