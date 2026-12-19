@@ -1215,7 +1215,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
         : driver.quota !== null || stored.account.kind === 'vibe'
     const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
     // Nothing is read while the account is spent: the next read waits for the spend to lift (null: no known end).
-    const heldUntil = exhausted ? (effective?.exhaustedUntil ?? (state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null)) : undefined
+    const heldUntil = exhausted
+      ? (effective?.exhaustedUntil ?? (state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null))
+      : undefined
     const dueAt =
       heldUntil !== undefined
         ? heldUntil
