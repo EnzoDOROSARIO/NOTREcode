@@ -121,7 +121,7 @@ describe('analytics.operations', () => {
     }).pipe(Effect.provide(services())),
   )
 
-  it.effect('narrows to one plugin, keeps the busiest first up to the limit, and windows by since', () =>
+  it.effect('narrows to one plugin, keeps the busiest first up to the limit, and windows by since and until', () =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       yield* seeded([
@@ -148,6 +148,12 @@ describe('analytics.operations', () => {
           ['usage.record', 4],
           ['gone.operation', 1],
         ],
+      )
+      // `until` ends the window: only the chat calls started before the cutoff.
+      const bounded = yield* kernel.invoke(analyticsOperations, { since: now - 60_000, until: now - 45_000 })
+      assert.deepStrictEqual(
+        bounded.operations.map(row => [row.operationId, row.calls]),
+        [['chat.invoke', 10]],
       )
     }).pipe(Effect.provide(services())),
   )

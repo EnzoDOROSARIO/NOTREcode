@@ -35,6 +35,8 @@ const OperationStats = Schema.Struct({
 const AnalyticsQuery = Schema.Struct({
   /** Epoch milliseconds, inclusive: only calls that started since. */
   since: Schema.optionalKey(Count),
+  /** Epoch milliseconds, exclusive: only calls that started before. */
+  until: Schema.optionalKey(Count),
   /** Only the operations the plugin serves in the current generation. */
   plugin: Schema.optionalKey(Schema.String),
   /** How many of the totalled operations to answer. Default 20. */
@@ -74,7 +76,7 @@ const pluginFor = (kernel: KernelShape, invocation: Invocation, operationId: str
     Effect.orElseSucceed((): string | null => null),
   )
 
-const TotalsRequest = Schema.Struct({ sinceUs: Schema.NullOr(Schema.Number), rows: Schema.Int })
+const TotalsRequest = Schema.Struct({ sinceUs: Schema.NullOr(Schema.Number), untilUs: Schema.NullOr(Schema.Number), rows: Schema.Int })
 
 const TotalsRow = Schema.Struct({
   operationId: Schema.String,
@@ -103,6 +105,7 @@ export const operationAnalytics =
             CAST(json_extract(attributes, '$."output.bytes"') AS INTEGER) AS bytes
           FROM trace_spans
           WHERE operation_id IS NOT NULL AND (${query.sinceUs} IS NULL OR start_us >= ${query.sinceUs})
+            AND (${query.untilUs} IS NULL OR start_us < ${query.untilUs})
         ),
         tallies AS (
           SELECT operation_id, COUNT(*) AS calls, SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS failures, SUM(bytes) AS bytes_out
@@ -130,7 +133,11 @@ export const operationAnalytics =
     return Effect.gen(function* () {
       const kernel = yield* Kernel
       const invocation = yield* CurrentInvocation
-      const rows = yield* totals({ sinceUs: input.since === undefined ? null : input.since * 1_000, rows: maxOperations }).pipe(
+      const rows = yield* totals({
+        sinceUs: input.since === undefined ? null : input.since * 1_000,
+        untilUs: input.until === undefined ? null : input.until * 1_000,
+        rows: maxOperations,
+      }).pipe(
         Effect.mapError(error => new TraceStoreError({ reason: `trace store query failed: ${error.message}` })),
       )
       const named = yield* Effect.forEach(rows, row =>
