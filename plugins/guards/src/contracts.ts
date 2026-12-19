@@ -33,6 +33,19 @@ const Satisfies = Schema.Literals(['all', 'none', 'any']).annotate({
   description: 'With `scope`: every item meets the clauses (`all`, default), no item does (`none`), or one does (`any`).',
 })
 
+const EnumValues = Schema.Array(Schema.Json).check(Schema.isMaxLength(100))
+
+/**
+ * Every value of an enum field a clause reads, sorted (plan 32 §6.10 R1): the values must be exactly the enum's, each in
+ * one list. A value the clauses accept but `violating` names is a contradiction, so the verdict is `unknown`.
+ */
+const EnumCoverage = Schema.Struct({
+  path: Path.annotate({ description: 'The field, as a clause reads it (`item.status`) or in full (`queue.entries[].status`).' }),
+  fine: EnumValues.annotate({ description: 'The values that leave the guard holding.' }),
+  violating: EnumValues.annotate({ description: 'The values that break it.' }),
+})
+export type EnumCoverage = typeof EnumCoverage.Type
+
 /** What a guard is: written by hand today (plan 32 C2); compiled from a sentence later (C3). */
 export const GuardSpec = Schema.Struct({
   objective: Schema.NonEmptyString.check(Schema.isMaxLength(2000)).annotate({ description: 'What holding this guard means, in words.' }),
@@ -41,6 +54,9 @@ export const GuardSpec = Schema.Struct({
   label: Schema.optionalKey(Path).annotate({ description: 'The path in a scope element that names it in the residual (`title`).' }),
   satisfies: Schema.optionalKey(Satisfies),
   clauses: Schema.NonEmptyArray(Clauses.Clause),
+  enumCoverage: Schema.optionalKey(Schema.Array(EnumCoverage).check(Schema.isMaxLength(20))).annotate({
+    description: 'For every clause over an enum field of a read: each value of the enum, sorted as fine or violating. Required when such a clause exists.',
+  }),
 })
 export type GuardSpec = typeof GuardSpec.Type
 
@@ -91,7 +107,7 @@ export const guardsCreate = defineOperation({
   id: 'guards.create',
   kind: 'mutation',
   description:
-    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation or a pattern does not compile. Returns the guard at revision 1.',
+    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation, a pattern does not compile, or a clause reads an enum field `enumCoverage` does not sort exactly. Returns the guard at revision 1.',
   input: GuardSpec,
   output: Guard,
   error: Schema.Union([GuardRefused, GuardStorageFailure]),
@@ -136,7 +152,7 @@ export const guardsEval = defineOperation({
   id: 'guards.eval',
   kind: 'query',
   description:
-    'Evaluate a guard now, with no model: run its reads and hold its clauses. `met`, `unmet` with the residual, or `unknown` when a read failed, returned a further page or lacked a field.',
+    'Evaluate a guard now, with no model: run its reads and hold its clauses. `met`, `unmet` with the residual, or `unknown` when a read failed, returned a further page or lacked a field, an enum changed since the guard was written, or the clauses accept a value `enumCoverage` calls violating.',
   input: Schema.Struct({ id: guardId }),
   output: GuardVerdict,
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),

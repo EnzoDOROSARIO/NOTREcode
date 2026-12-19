@@ -6,7 +6,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, Option } from 'effect'
+import { Clock, Effect, Option, type Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type Guard,
@@ -20,9 +20,12 @@ import {
   guardsList,
   guardsRevise,
 } from './contracts.ts'
+import { Coverage, type OutputSchemas } from './coverage.ts'
 import { decide, type ReadResult } from './evaluate.ts'
 import { guardExposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
+
+type Json = typeof Schema.Json.Type
 
 const refused = (message: string, hint: string) => new GuardRefused({ message, hint })
 
@@ -36,7 +39,24 @@ const readProblem = Effect.fn('guard read check')(function* (kernel: KernelShape
   return operation.value.kind === 'query' ? null : `${read.as}: ${read.op} is a ${operation.value.kind}, and a guard reads only query operations`
 })
 
-/** The spec, refused before it is stored when a read or a pattern could never evaluate. */
+/** Every read's output contract as JSON Schema, as the operations declare it now. */
+const outputSchemas = Effect.fn('guard output schemas')(function* (kernel: KernelShape, reads: ReadonlyArray<GuardRead>) {
+  const found = yield* Effect.forEach(reads, read =>
+    Effect.map(Effect.option(kernel.operation(read.op)), operation => ({
+      read,
+      document: Option.isSome(operation) ? Coverage.outputDocument(operation.value.output) : undefined,
+    })),
+  )
+  const schemas: OutputSchemas = new Map(
+    found.flatMap((entry): ReadonlyArray<[string, { readonly op: string; readonly document: Json }]> =>
+      entry.document === undefined ? [] : [[entry.read.as, { op: entry.read.op, document: entry.document }]],
+    ),
+  )
+
+  return schemas
+})
+
+/** The spec, refused before it is stored when a read, a pattern or an enum coverage could never evaluate. */
 const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   const kernel = yield* Kernel
   const names = spec.reads.map(read => read.as)
@@ -46,6 +66,9 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   if (problems.length > 0) return yield* refused(problems.join('; '), 'Read a loaded query operation: `notre operations` lists them with their kind.')
   const [broken] = Clauses.brokenPatterns(spec.clauses)
   if (broken !== undefined) return yield* refused(`${broken.path}: /${broken.matches}/ is not a valid regular expression`, 'Fix the pattern.')
+  const coverage = Coverage.problems({ spec, schemas: yield* outputSchemas(kernel, spec.reads) })
+  if (coverage.length > 0)
+    return yield* refused(coverage.join('; '), 'Sort every value of each enum field a clause reads in `enumCoverage`, once, as `fine` or `violating`.')
 
   return spec
 })
@@ -128,9 +151,10 @@ export const guardsPlugin = () =>
             const guard = yield* found({ id: input.id })
             const kernel = yield* Kernel
             const reads = yield* Effect.forEach(guard.reads, read => runRead(kernel, read), { concurrency: 4 })
+            const drift = Coverage.problems({ spec: guard, schemas: yield* outputSchemas(kernel, guard.reads) })
             const now = yield* Clock.currentTimeMillis
 
-            return decide({ guard, reads, now })
+            return decide({ guard, reads, drift, now })
           }),
         }),
       ]

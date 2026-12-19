@@ -4,7 +4,7 @@ import { Effect, Exit, Ref, type Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type GuardSpec, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
 import { guardsPlugin } from '../src/index.ts'
-import { database, fixture } from './harness.ts'
+import { database, fixture, queueFixture } from './harness.ts'
 
 type Json = typeof Schema.Json.Type
 
@@ -148,6 +148,74 @@ describe('guards', () => {
       assert.deepStrictEqual(
         (yield* kernel.invoke(guardsList, {})).guards.map(guard => [guard.id, guard.revision]),
         [[first.id, 2]],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+/**
+ * Plan 32 §6.10 R1: a clause over a closed enum must sort every value of the enum as fine or violating, so a value the
+ * author forgot (C0: `host-failed`) is refused at create, and one the operation gains later makes the verdict `unknown`.
+ */
+describe('guards enumCoverage', () => {
+  const statuses = ['queued', 'landed', 'failed'] as const
+  const queueIdle: GuardSpec = {
+    objective: 'nothing in the landing queue is failing',
+    reads: [{ as: 'queue', op: 'fixture.queue' }],
+    scope: 'queue.entries',
+    label: 'id',
+    satisfies: 'none',
+    clauses: [{ path: 'item.status', equals: 'failed' }],
+  }
+  const sorted = { path: 'item.status', fine: ['queued', 'landed'], violating: ['failed'] }
+  const bootQueue = (input: { readonly statuses: readonly [string, ...Array<string>]; readonly entries: ReadonlyArray<Json> }) =>
+    Effect.gen(function* () {
+      const entries = yield* Ref.make(input.entries)
+
+      return yield* makeKernel([queueFixture({ statuses: input.statuses, entries }), guardsPlugin()])
+    })
+  const refusal = (exit: Exit.Exit<unknown, unknown>) => (Exit.isFailure(exit) ? JSON.stringify(exit.cause) : 'created')
+
+  it.effect('refuses an enum clause with no coverage, an unsorted value, a value in both lists, or a value the enum lacks', () =>
+    Effect.gen(function* () {
+      const kernel = yield* bootQueue({ statuses: [...statuses], entries: [] })
+      const create = (spec: GuardSpec) => kernel.invoke(guardsCreate, spec).pipe(Effect.exit)
+      assert.match(refusal(yield* create(queueIdle)), /queue\.entries\[\]\.status is an enum of fixture\.queue/)
+      assert.match(refusal(yield* create({ ...queueIdle, enumCoverage: [{ ...sorted, fine: ['queued'] }] })), /does not sort landed/)
+      assert.match(
+        refusal(yield* create({ ...queueIdle, enumCoverage: [{ ...sorted, fine: ['queued', 'landed', 'failed'] }] })),
+        /failed is both fine and violating/,
+      )
+      assert.match(refusal(yield* create({ ...queueIdle, enumCoverage: [{ ...sorted, fine: ['queued', 'landed', 'merged'] }] })), /merged is not a value/)
+      assert.match(
+        refusal(yield* create({ ...queueIdle, clauses: [{ path: 'item.status', in: ['failed', 'host_failed'] }], enumCoverage: [sorted] })),
+        /host_failed is not a value/,
+      )
+      assert.strictEqual((yield* kernel.invoke(guardsCreate, { ...queueIdle, enumCoverage: [sorted] })).revision, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a value the operation gains after create makes the verdict unknown, never met', () =>
+    Effect.gen(function* () {
+      const before = yield* bootQueue({ statuses: [...statuses], entries: [{ id: 'a', status: 'landed' }] })
+      const guard = yield* before.invoke(guardsCreate, { ...queueIdle, enumCoverage: [sorted] })
+      assert.strictEqual((yield* before.invoke(guardsEval, { id: guard.id })).status, 'met')
+      const after = yield* bootQueue({ statuses: [...statuses, 'host-failed'], entries: [{ id: 'a', status: 'host-failed' }] })
+      const drifted = yield* after.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(drifted.status, 'unknown')
+      assert.match(drifted.unresolved.join('\n'), /does not sort host-failed/)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('clauses that accept a value the coverage calls violating are a contradiction: unknown, never met', () =>
+    Effect.gen(function* () {
+      const kernel = yield* bootQueue({ statuses: [...statuses, 'host-failed'], entries: [{ id: 'a', status: 'host-failed' }] })
+      const guard = yield* kernel.invoke(guardsCreate, { ...queueIdle, enumCoverage: [{ ...sorted, violating: ['failed', 'host-failed'] }] })
+      const verdict = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(verdict.status, 'unknown')
+      assert.match(
+        verdict.unresolved.join('\n'),
+        /a: the clauses accept it, but queue\.entries\[\]\.status is "host-failed", which enumCoverage sorts as violating/,
       )
     }).pipe(Effect.provide(database)),
   )

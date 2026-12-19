@@ -43,3 +43,34 @@ export const fixture = (page: Ref.Ref<Page>, calls: Ref.Ref<number>) =>
       contribute(fixtureMerge).impl({ name: 'ref', strength: 'default', run: () => Effect.succeed<Json>(null) }),
     ]),
   })
+
+/**
+ * A landing queue whose entry status is a closed enum, `statuses`: a later plugin version can add a value (`host-failed`)
+ * the guard's author never sorted, the C0 false `met` (plan 32 §6.9).
+ */
+export const queueFixture = (input: { readonly statuses: readonly [string, ...Array<string>]; readonly entries: Ref.Ref<ReadonlyArray<Json>> }) => {
+  const Entry = Schema.Struct({ id: Schema.String, status: Schema.Literals(input.statuses) })
+  const queue = defineOperation({
+    id: 'fixture.queue',
+    kind: 'query',
+    description: 'The landing queue.',
+    input: Schema.Struct({}),
+    output: Schema.Struct({ entries: Schema.Array(Entry) }),
+  })
+
+  return definePlugin({
+    id: 'fixture-queue',
+    version: '0.1.0',
+    operations: [queue],
+    setup: Effect.succeed([
+      contribute(queue).impl({
+        name: 'ref',
+        strength: 'default',
+        run: () =>
+          Effect.flatMap(Ref.get(input.entries), entries => Schema.decodeUnknownEffect(Schema.Struct({ entries: Schema.Array(Entry) }))({ entries })).pipe(
+            Effect.orDie,
+          ),
+      }),
+    ]),
+  })
+}

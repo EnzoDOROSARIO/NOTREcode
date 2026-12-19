@@ -2,6 +2,7 @@ import { type ClauseOutcome, Clauses } from '@notrecode/kernel/clause'
 import { ContentHash } from '@notrecode/kernel/hash'
 import type { Schema } from 'effect'
 import { type Guard, type GuardStatus, maxResidual } from './contracts.ts'
+import { Coverage } from './coverage.ts'
 
 type Json = typeof Schema.Json.Type
 
@@ -32,6 +33,12 @@ const statusOf = (outcome: ClauseOutcome): GuardStatus => {
 const reasonsOf = (outcomes: ReadonlyArray<{ readonly label: string; readonly outcome: ClauseOutcome }>, status: ClauseOutcome['status']) =>
   outcomes.filter(entry => entry.outcome.status === status).map(entry => `${entry.label}: ${entry.outcome.reason ?? 'holds'}`)
 
+/** Under `none` an element is fine when the clauses fail on it; otherwise when they hold. */
+const accepts = (guard: Guard, outcome: ClauseOutcome) => ((guard.satisfies ?? 'all') === 'none' ? outcome.status === 'fails' : outcome.status === 'holds')
+
+const contradiction = (label: string, hit: { readonly path: string; readonly value: Json }) =>
+  `${label}: the clauses accept it, but ${hit.path} is ${JSON.stringify(hit.value)}, which enumCoverage sorts as violating`
+
 /** The scope's verdict from every element's outcome, before the reads' completeness is weighed. */
 const overItems = (guard: Guard, outcomes: ReadonlyArray<{ readonly label: string; readonly outcome: ClauseOutcome }>): Decided => {
   const failing = reasonsOf(outcomes, 'fails')
@@ -56,7 +63,13 @@ const overItems = (guard: Guard, outcomes: ReadonlyArray<{ readonly label: strin
  * The verdict over what the reads returned, at `now` (what `olderThan` measures from). An unfinished read can still
  * show a violation, so it turns only `met` into `unknown` — except under `any`, where one witness is enough.
  */
-export const decide = (input: { readonly guard: Guard; readonly reads: ReadonlyArray<ReadResult>; readonly now: number }) => {
+export const decide = (input: {
+  readonly guard: Guard
+  readonly reads: ReadonlyArray<ReadResult>
+  /** Where the operations' contracts no longer match the guard's enum coverage: the verdict cannot be `met`. */
+  readonly drift: ReadonlyArray<string>
+  readonly now: number
+}) => {
   const { guard, reads, now } = input
   const context: Record<string, Json> = Object.fromEntries(reads.flatMap(read => (read._tag === 'Read' ? [[read.as, read.output]] : [])))
   const incomplete = reads.flatMap(read => {
@@ -64,32 +77,47 @@ export const decide = (input: { readonly guard: Guard; readonly reads: ReadonlyA
     return read.more ? [`${read.as}: ${read.op} returned a further page`] : []
   })
   const check = (value: Json) => Clauses.check({ clauses: guard.clauses, value, now, missing: 'unknown' })
-  const decided = ((): Decided => {
+  const decided = ((): Decided & { readonly contradictions: ReadonlyArray<string> } => {
     if (guard.scope === undefined) {
       const outcome = check(context)
       const reason = outcome.reason === null ? [] : [outcome.reason]
 
-      return { status: statusOf(outcome), residual: outcome.status === 'fails' ? reason : [], unresolved: outcome.status === 'unknown' ? reason : [] }
+      return {
+        status: statusOf(outcome),
+        residual: outcome.status === 'fails' ? reason : [],
+        unresolved: outcome.status === 'unknown' ? reason : [],
+        contradictions: [],
+      }
     }
+    const scope = Coverage.scopeSegments(guard.scope)
     const items = Clauses.readPath(context, guard.scope)
-    if (!Array.isArray(items)) return { status: 'unknown', residual: [], unresolved: [`${guard.scope} is ${items === undefined ? 'missing' : 'not a list'}`] }
+    if (!Array.isArray(items))
+      return { status: 'unknown', residual: [], unresolved: [`${guard.scope} is ${items === undefined ? 'missing' : 'not a list'}`], contradictions: [] }
     const outcomes = items.map((item: Json, index) => {
       const named = guard.label === undefined ? undefined : Clauses.readPath(item, guard.label)
 
-      return { label: named === undefined ? `#${index} ${preview(item)}` : preview(named), outcome: check({ ...context, item }) }
+      return { item, label: named === undefined ? `#${index} ${preview(item)}` : preview(named), outcome: check({ ...context, item }) }
     })
+    const contradictions = outcomes
+      .filter(entry => accepts(guard, entry.outcome))
+      .flatMap(entry => Coverage.violatingValues({ spec: guard, root: entry.item, relativeTo: scope }).map(hit => contradiction(entry.label, hit)))
 
-    return overItems(guard, outcomes)
+    return { ...overItems(guard, outcomes), contradictions }
   })()
-  const witnessed = (guard.satisfies ?? 'all') === 'any' && decided.status === 'met'
-  const status = decided.status === 'met' && incomplete.length > 0 && !witnessed ? 'unknown' : decided.status
+  const contradictions = [
+    ...decided.contradictions,
+    ...(decided.status === 'met' ? Coverage.violatingValues({ spec: guard, root: context }).map(hit => contradiction('the guard', hit)) : []),
+  ]
+  const witnessed = (guard.satisfies ?? 'all') === 'any' && decided.status === 'met' && contradictions.length === 0
+  const blocked = [...input.drift, ...contradictions]
+  const status = decided.status === 'met' && (blocked.length > 0 || (incomplete.length > 0 && !witnessed)) ? 'unknown' : decided.status
 
   return {
     guardId: guard.id,
     revision: guard.revision,
     status,
     residual: bounded(decided.residual),
-    unresolved: bounded([...incomplete, ...decided.unresolved]),
+    unresolved: bounded([...input.drift, ...contradictions, ...incomplete, ...decided.unresolved]),
     evidenceHash: ContentHash.long(JSON.stringify(reads.map(read => (read._tag === 'Read' ? read.output : null)))),
     evaluatedAt: now,
   }
