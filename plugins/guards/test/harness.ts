@@ -9,7 +9,7 @@ export const database = temporaryDatabase('guards.db')
 
 type Json = typeof Schema.Json.Type
 
-const Page = Schema.Struct({ items: Schema.Array(Schema.Json), next: Schema.NullOr(Schema.String) })
+const Page = Schema.Struct({ items: Schema.Array(Schema.Json), next: Schema.NullOr(Schema.String), total: Schema.optionalKey(Schema.Int) })
 type Page = typeof Page.Type
 
 /** The world a guard reads: a page of pull requests, a read that fails, and a mutation a guard must never call. */

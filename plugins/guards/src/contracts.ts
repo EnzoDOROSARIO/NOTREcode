@@ -19,13 +19,32 @@ const ReadName = Schema.String.check(Schema.isPattern(/^[a-z][\w]*$/u), Schema.i
   description: 'The name the clauses read this result under (`prs` → `prs.items.0.title`). `item` is the scope element.',
 })
 
+/**
+ * How a read knows it returned everything (plan 32 §6.10 R2). Required on a read a scope, `each` or `count` lists: a
+ * list that stops silently (a cap, a limit) would otherwise look whole. Paths read from the operation's output.
+ */
+const Completeness = Schema.Union([
+  Schema.TaggedStruct('Always', {}),
+  Schema.TaggedStruct('Cursor', { path: Path.annotate({ description: 'Where a further page is named (`next`); any value there means more.' }) }),
+  Schema.TaggedStruct('Flag', {
+    path: Path.annotate({ description: 'A field that says whether the result is whole (`truncated`).' }),
+    equals: Schema.Json.annotate({ description: 'Its value when the result is whole (`false`).' }),
+  }),
+  Schema.TaggedStruct('Total', {
+    items: Path.annotate({ description: 'The returned list.' }),
+    total: Path.annotate({ description: 'The count of every item, returned or not.' }),
+  }),
+  Schema.TaggedStruct('Limit', {
+    items: Path.annotate({ description: 'The returned list.' }),
+    limit: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The most the operation returns: that many items may be a cut list.' }),
+  }),
+]).annotate({ description: 'How the read proves it is whole: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.' })
+
 export const GuardRead = Schema.Struct({
   as: ReadName,
   op: Schema.NonEmptyString.annotate({ description: 'A query operation id (`github.prs`); a mutation or another guard is refused.' }),
   input: Schema.optionalKey(Schema.Json).annotate({ description: 'The operation input. Default `{}`.' }),
-  cursor: Schema.optionalKey(Path).annotate({
-    description: 'Where the result names a further page (`next`); a value there means the read is incomplete, so the guard cannot be met.',
-  }),
+  complete: Schema.optionalKey(Completeness),
 })
 export type GuardRead = typeof GuardRead.Type
 

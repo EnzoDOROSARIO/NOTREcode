@@ -6,9 +6,9 @@ import { Coverage } from './coverage.ts'
 
 type Json = typeof Schema.Json.Type
 
-/** One read as the evaluation saw it: its result, or why there is none. `more` names an unread further page. */
+/** One read as the evaluation saw it: its result, or why there is none. `partial` says why its declaration calls it not whole. */
 export type ReadResult =
-  | { readonly as: string; readonly _tag: 'Read'; readonly output: Json; readonly more: boolean; readonly op: string }
+  | { readonly as: string; readonly _tag: 'Read'; readonly output: Json; readonly partial: string | null; readonly op: string }
   | { readonly as: string; readonly _tag: 'Failed'; readonly reason: string; readonly op: string }
 
 interface Decided {
@@ -74,7 +74,7 @@ export const decide = (input: {
   const context: Record<string, Json> = Object.fromEntries(reads.flatMap(read => (read._tag === 'Read' ? [[read.as, read.output]] : [])))
   const incomplete = reads.flatMap(read => {
     if (read._tag === 'Failed') return [`${read.as}: ${read.op} failed: ${read.reason}`]
-    return read.more ? [`${read.as}: ${read.op} returned a further page`] : []
+    return read.partial === null ? [] : [`${read.as}: ${read.op} ${read.partial}`]
   })
   const check = (value: Json) => Clauses.check({ clauses: guard.clauses, value, now, missing: 'unknown' })
   const decided = ((): Decided & { readonly contradictions: ReadonlyArray<string> } => {

@@ -62,6 +62,12 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   const names = spec.reads.map(read => read.as)
   const repeated = names.find((name, index) => names.indexOf(name) !== index)
   if (repeated !== undefined) return yield* refused(`two reads are named ${repeated}`, 'Give every read its own `as`.')
+  const listed = listedReads(spec)
+  const undeclared = spec.reads
+    .filter(read => read.complete === undefined && listed.has(read.as))
+    .map(read => `${read.as}: a guard lists ${listed.get(read.as)}, so the read must declare \`complete\``)
+  if (undeclared.length > 0)
+    return yield* refused(undeclared.join('; '), 'Say how the read knows it returned everything: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.')
   const problems = (yield* Effect.forEach(spec.reads, read => readProblem(kernel, read))).filter(problem => problem !== null)
   if (problems.length > 0) return yield* refused(problems.join('; '), 'Read a loaded query operation: `notre operations` lists them with their kind.')
   const [broken] = Clauses.brokenPatterns(spec.clauses)
@@ -72,6 +78,43 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
 
   return spec
 })
+
+/** The read names a scope, `each` or `count` lists from: those reads must declare how they know they are whole. */
+const listedReads = (spec: GuardSpec) => {
+  const lists = [
+    ...(spec.scope === undefined ? [] : [spec.scope]),
+    ...spec.clauses.flatMap(clause => {
+      if ('each' in clause) return [clause.each]
+      return 'count' in clause ? [clause.count] : []
+    }),
+  ]
+
+  return new Map(lists.map(list => (list.startsWith('item.') && spec.scope !== undefined ? spec.scope : list)).map(list => [list.split('.')[0] ?? list, list]))
+}
+
+const counted = (value: Json | undefined) => (Array.isArray(value) ? value.length : undefined)
+
+/** Why a read's own declaration says it is not whole, or null when it is. A field it names that is missing proves nothing. */
+const partialOf = (complete: GuardRead['complete'], output: Json): string | null => {
+  if (complete === undefined || complete._tag === 'Always') return null
+  if (complete._tag === 'Cursor') {
+    const next = Clauses.readPath(output, complete.path)
+    return next === undefined || next === null ? null : 'returned a further page'
+  }
+  if (complete._tag === 'Flag') {
+    const flag = Clauses.readPath(output, complete.path)
+    return JSON.stringify(flag) === JSON.stringify(complete.equals)
+      ? null
+      : `has ${complete.path} = ${JSON.stringify(flag) ?? 'missing'}, not ${JSON.stringify(complete.equals)}`
+  }
+  const items = counted(Clauses.readPath(output, complete.items))
+  if (items === undefined) return `has no list at ${complete.items}`
+  if (complete._tag === 'Limit') return items < complete.limit ? null : `returned ${items} items, the limit, so the list may be cut`
+  const total = Clauses.readPath(output, complete.total)
+  if (typeof total !== 'number') return `has no count at ${complete.total}`
+
+  return items >= total ? null : `returned ${items} of ${total} items`
+}
 
 /** One read. The operation is checked again, since a plugin may have unloaded or changed since the guard was stored. */
 const runRead = Effect.fn('guard read')(function* (kernel: KernelShape, read: GuardRead) {
@@ -84,9 +127,8 @@ const runRead = Effect.fn('guard read')(function* (kernel: KernelShape, read: Gu
 
     return { _tag: 'Failed', as: read.as, op: read.op, reason } satisfies ReadResult
   }
-  const next = read.cursor === undefined ? undefined : Clauses.readPath(result.success, read.cursor)
 
-  return { _tag: 'Read', as: read.as, op: read.op, output: result.success, more: next !== undefined && next !== null } satisfies ReadResult
+  return { _tag: 'Read', as: read.as, op: read.op, output: result.success, partial: partialOf(read.complete, result.success) } satisfies ReadResult
 })
 
 /** Guards over SQLite (plan 32 §6.4 C2): stored by hand, revised as immutable revisions, evaluated without a model. */

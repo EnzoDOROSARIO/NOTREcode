@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Exit, Ref, type Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type GuardSpec, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
+import { type GuardRead, type GuardSpec, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
 import { guardsPlugin } from '../src/index.ts'
 import { database, fixture, queueFixture } from './harness.ts'
 
@@ -16,7 +16,7 @@ const prs = (items: ReadonlyArray<Json>, next: string | null = null) => ({ items
 
 const noDrafts: GuardSpec = {
   objective: 'no open pull request is a draft',
-  reads: [{ as: 'prs', op: 'fixture.prs', cursor: 'next' }],
+  reads: [{ as: 'prs', op: 'fixture.prs', complete: { _tag: 'Cursor', path: 'next' } }],
   scope: 'prs.items',
   label: 'title',
   satisfies: 'all',
@@ -122,7 +122,7 @@ describe('guards', () => {
       const { kernel } = yield* boot([{ title: 'a', openedAt: '2026-12-19T09:00:00Z' }])
       const guard = yield* kernel.invoke(guardsCreate, {
         objective: 'nothing has waited two hours',
-        reads: [{ as: 'prs', op: 'fixture.prs' }],
+        reads: [{ as: 'prs', op: 'fixture.prs', complete: { _tag: 'Cursor', path: 'next' } }],
         scope: 'prs.items',
         satisfies: 'none',
         clauses: [{ path: 'item.openedAt', olderThan: '2 hours' }],
@@ -161,7 +161,7 @@ describe('guards enumCoverage', () => {
   const statuses = ['queued', 'landed', 'failed'] as const
   const queueIdle: GuardSpec = {
     objective: 'nothing in the landing queue is failing',
-    reads: [{ as: 'queue', op: 'fixture.queue' }],
+    reads: [{ as: 'queue', op: 'fixture.queue', complete: { _tag: 'Always' } }],
     scope: 'queue.entries',
     label: 'id',
     satisfies: 'none',
@@ -217,6 +217,63 @@ describe('guards enumCoverage', () => {
         verdict.unresolved.join('\n'),
         /a: the clauses accept it, but queue\.entries\[\]\.status is "host-failed", which enumCoverage sorts as violating/,
       )
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+/**
+ * Plan 32 §6.10 R2: a read a scope, `each` or `count` lists must say how it knows it is whole. A read with no
+ * declaration is refused; one its own declaration calls partial is `unknown`, never `met`.
+ */
+describe('guards completeness', () => {
+  const counted = (items: ReadonlyArray<Json>, total: number) => ({ items, next: null, total })
+  const allOpen = (complete: GuardRead['complete'], each = false): GuardSpec => ({
+    objective: 'every pull request is open',
+    reads: [{ as: 'prs', op: 'fixture.prs', ...(complete === undefined ? {} : { complete }) }],
+    ...(each ? {} : { scope: 'prs.items' }),
+    clauses: each ? [{ each: 'prs.items', where: [{ path: 'state', equals: 'open' }] }] : [{ path: 'item.state', equals: 'open' }],
+  })
+
+  it.effect('refuses a listed read with no completeness declaration, under a scope, an each or a count', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* boot([])
+      for (const each of [false, true]) {
+        const exit = yield* kernel.invoke(guardsCreate, allOpen(undefined, each)).pipe(Effect.exit)
+        assert.match(Exit.isFailure(exit) ? JSON.stringify(exit.cause) : 'created', /prs: a guard lists prs\.items, so the read must declare `complete`/)
+      }
+      const counting = yield* kernel
+        .invoke(guardsCreate, { objective: 'two', reads: [{ as: 'prs', op: 'fixture.prs' }], clauses: [{ count: 'prs.items', equals: 2 }] })
+        .pipe(Effect.exit)
+      assert.isTrue(Exit.isFailure(counting))
+      const single = yield* kernel.invoke(guardsCreate, {
+        objective: 'x',
+        reads: [{ as: 'prs', op: 'fixture.prs' }],
+        clauses: [{ path: 'prs.next', exists: false }],
+      })
+      assert.strictEqual(single.revision, 1, 'a read nothing lists needs no declaration')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a total, a limit or a flag the read does not meet is unknown; met when it does', () =>
+    Effect.gen(function* () {
+      const { kernel, page } = yield* boot([{ state: 'open' }])
+      const verdict = (complete: GuardRead['complete']) =>
+        Effect.flatMap(kernel.invoke(guardsCreate, allOpen(complete)), guard => kernel.invoke(guardsEval, { id: guard.id }))
+      yield* Ref.set(page, counted([{ state: 'open' }], 3))
+      const short = yield* verdict({ _tag: 'Total', items: 'items', total: 'total' })
+      assert.strictEqual(short.status, 'unknown')
+      assert.match(short.unresolved.join('\n'), /prs: fixture\.prs returned 1 of 3 items/)
+      yield* Ref.set(page, counted([{ state: 'open' }, { state: 'open' }], 2))
+      assert.strictEqual((yield* verdict({ _tag: 'Total', items: 'items', total: 'total' })).status, 'met')
+      const capped = yield* verdict({ _tag: 'Limit', items: 'items', limit: 2 })
+      assert.strictEqual(capped.status, 'unknown', 'as many items as the limit may be a cut list')
+      assert.match(capped.unresolved.join('\n'), /returned 2 items, the limit/)
+      assert.strictEqual((yield* verdict({ _tag: 'Limit', items: 'items', limit: 3 })).status, 'met')
+      assert.strictEqual((yield* verdict({ _tag: 'Flag', path: 'next', equals: null })).status, 'met')
+      yield* Ref.set(page, { items: [{ state: 'open' }], next: 'p2' })
+      assert.strictEqual((yield* verdict({ _tag: 'Flag', path: 'next', equals: null })).status, 'unknown')
+      const missing = yield* verdict({ _tag: 'Total', items: 'items', total: 'total' })
+      assert.strictEqual(missing.status, 'unknown', 'a declaration naming a missing field cannot prove the read whole')
     }).pipe(Effect.provide(database)),
   )
 })
