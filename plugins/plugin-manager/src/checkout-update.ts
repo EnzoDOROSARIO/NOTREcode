@@ -462,8 +462,15 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     return dropped
   })
 
-  const written = yield* PubSub.unbounded<void>()
-  const announced = <A, E>(effect: Effect.Effect<A, E>) => Effect.tap(effect, () => PubSub.publish(written, undefined))
+  /**
+   * A fetch or an update here may have moved refs: a nudge to compare them again, never an event of its own, since a fetch
+   * that brought nothing, or a build that finished after the checkout already moved, changes nothing `status` reads.
+   */
+  const refsTouched = yield* PubSub.unbounded<void>()
+  const touchingRefs = <A, E>(effect: Effect.Effect<A, E>) => Effect.tap(effect, () => PubSub.publish(refsTouched, undefined))
+  /** Local changes set aside or dropped here: the working copy moved, which no ref shows. */
+  const workingCopyChanged = yield* PubSub.unbounded<void>()
+  const changingWorkingCopy = <A, E>(effect: Effect.Effect<A, E>) => Effect.tap(effect, () => PubSub.publish(workingCopyChanged, undefined))
 
   /** The two commits the counts in `status` come from; `''` while either cannot be read. */
   const countedFrom = (checkout: string) => git(checkout, ['rev-parse', 'HEAD', `refs/remotes/${tracking}`]).pipe(Effect.orElseSucceed(() => ''))
@@ -475,7 +482,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    * on every operation of every workspace, other bookmarks and keep refs move), so a move counts only when HEAD or the
    * tracked branch now names another commit. A checkout git cannot read has no refs to follow.
    */
-  const refsMoved = (checkout: string): Stream.Stream<void> =>
+  const refsWritten = (checkout: string): Stream.Stream<unknown> =>
     Stream.unwrap(
       Effect.map(git(checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir']), output => {
         const common = output.trim()
@@ -486,28 +493,34 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         )
       }),
     ).pipe(
+      Stream.catchCause(cause =>
+        Stream.fromEffectDrain(
+          Effect.logWarning('plugin-manager: the checkout refs are not watched; installation.watch follows only fetches and updates run here', cause),
+        ),
+      ),
+    )
+
+  const refsMoved = (checkout: string): Stream.Stream<void> =>
+    Stream.merge(refsWritten(checkout), Stream.fromPubSub(refsTouched)).pipe(
       Stream.debounce('200 millis'),
       Stream.mapEffect(() => countedFrom(checkout)),
       stream => Stream.concat(Stream.fromEffect(countedFrom(checkout)), stream),
       Stream.changes,
       Stream.drop(1),
       Stream.as(undefined),
-      Stream.catchCause(cause =>
-        Stream.fromEffectDrain(Effect.logWarning('plugin-manager: the checkout refs are not watched; installation.watch follows only updates run here', cause)),
-      ),
     )
 
-  const changes = Stream.merge(Stream.fromPubSub(written), options.checkout === null ? Stream.empty : refsMoved(options.checkout)).pipe(
+  const changes = Stream.merge(Stream.fromPubSub(workingCopyChanged), options.checkout === null ? Stream.empty : refsMoved(options.checkout)).pipe(
     Stream.debounce('200 millis'),
     Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, at => ({ at }))),
   )
 
   return {
     status,
-    fetch: () => announced(fetch()),
-    apply: () => announced(apply()),
-    keep: () => announced(keep()),
-    drop: (input: { readonly confirm?: boolean | undefined }) => announced(drop(input)),
+    fetch: () => touchingRefs(fetch()),
+    apply: () => touchingRefs(apply()),
+    keep: () => changingWorkingCopy(keep()),
+    drop: (input: { readonly confirm?: boolean | undefined }) => changingWorkingCopy(drop(input)),
     changes,
     version: () => version,
   }
