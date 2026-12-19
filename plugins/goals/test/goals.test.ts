@@ -9,10 +9,30 @@ import type { ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersGet, triggersHistory } from '@notrecode/triggers'
-import { Effect, FileSystem, Queue, type Scope } from 'effect'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { runKind, runsStart } from '@notrecode/runs'
+import { Effect, FileSystem, Queue, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
 import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
+
+const externalTurnKind = 'agent.external.goals-test'
+
+/** A CLI runtime's turn kind, as agent-runtimes registers one per runtime: `agent.run` starts it, not the native loop. */
+const externalRuntime = definePlugin({
+  id: 'goals-test-external-runtime',
+  version: '0.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: externalTurnKind,
+      description: 'A scripted external runtime turn.',
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+      startOperation: 'agent.run',
+      run: () => Effect.succeed({}),
+    }),
+  ),
+})
 
 const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-' }))
 
@@ -332,6 +352,33 @@ describe('goals', () => {
                 ['fired', 'fired'],
                 'the person’s turn and the resume kick; completing disabled the trigger, so round 1’s end fires nothing',
               )
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  // 2026-12-19: two active goals on Claude Code threads sat at round 0 for hours; their turns were never `agent.turn`.
+  it.live(
+    'a turn of an external runtime ending starts the next round',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: completesAt(1),
+            plugins: [externalRuntime],
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'external' })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Write the changelog.', start: false })
+
+              yield* kernel.invoke(runsStart, { kind: externalTurnKind, threadId: thread.id, input: {} })
+              const done = yield* goalWhere(kernel, thread.id, each => each.phase === 'complete').pipe(Effect.timeout('10 seconds'))
+              assert.strictEqual(done.rounds, 1)
             }),
           })
         }),

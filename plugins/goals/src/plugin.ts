@@ -9,7 +9,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
-import { type RunState, runsGet, runsList } from '@notrecode/runs'
+import { type RunState, runsGet } from '@notrecode/runs'
 import { migrate } from '@notrecode/storage'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsGet } from '@notrecode/threads/contracts'
 import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersFire } from '@notrecode/triggers/contracts'
@@ -47,7 +47,7 @@ import { probeDoneWhen, waitPlanOf } from './done-when.ts'
 import { opinionLine, secondOpinions } from './second-opinion.ts'
 import { goalExposures } from './exposures.ts'
 import { GoalRules } from './rules.ts'
-import { goalTurnsSource } from './source.ts'
+import { goalTurnsSource, latestTurn } from './source.ts'
 import { makeStore, migrations, type StoredGoal } from './store.ts'
 import { goalCard, goalCommands, goalRowItem, goalStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -275,11 +275,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           return Option.flatMap(DecisionAdvice.reasoned(answer.value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason) : Option.none()))
         }).pipe(Effect.withSpan('goal stall advice', { attributes: { goalId: stored.goal.id } }))
 
-      const activeTurn = (threadId: string) =>
-        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsList, { kind: 'agent.turn', threadId, states: [...activeStates], limit: 1 })).pipe(
-          Effect.map(runs => Option.fromUndefinedOr(runs[0])),
-          Effect.orElseSucceed(() => Option.none()),
-        )
+      const activeTurn = (threadId: string) => latestTurn({ threadId, states: activeStates }).pipe(Effect.orElseSucceed(() => Option.none()))
 
       const finish = (stored: StoredGoal, input: { readonly evidence: string; readonly by: string }) =>
         commit(
