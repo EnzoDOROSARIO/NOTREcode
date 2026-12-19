@@ -523,6 +523,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     messages: Schema.Array(ThreadMessageSchema),
     next: Schema.NullOr(Schema.Number),
   },
+  /** The answers the pages of `threadId` held were dropped: the next read of any of them asks the server. */
+  InvalidatedMessages: { threadId: Schema.String },
   /**
    * `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls.
    * `anyway`: the inline guard's Steer anyway, so a steer right after another person's send goes through.
@@ -768,10 +770,17 @@ class ResolveNames extends Command.Service<ResolveNames>()('ResolveNames', { arg
   )
 }
 
+/** A page of a thread's messages is asked for once, and read from the client until that thread's events drop it. */
+const messagesOnce = { keep: true } as const
+
 /**
  * The page before the oldest loaded message. A bounded open carries `earlier` (the snapshot's oldest seq); this reads one
  * page below it, so a thread longer than the first page is walked back one frame at a time instead of arriving whole.
  * `opened` is the open that asked (`ThreadViewModel.opened`): the answer is only this view's while that open is current.
+ *
+ * Every page a view reads is asked for once (`keep`): a page is immutable, so a frame drawn again, a seek or a second
+ * view of the same thread is answered from the client, never the server. A thread's message events drop its pages
+ * (`InvalidateMessages`), which is what makes the next read a fresh one.
  */
 class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
   args: { threadId: Schema.String, cursor: Schema.Number, opened: Schema.Number },
@@ -782,7 +791,7 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
       const client = yield* KernelClient
 
       return ({ threadId, cursor, opened }) =>
-        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage }).pipe(
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage }, messagesOnce).pipe(
           Effect.map(page => ThreadViewMessage.ReceivedEarlier({ threadId, opened, cursor, messages: [...page.messages], next: page.next })),
           Effect.catch(failed),
         )
@@ -803,7 +812,7 @@ class LoadReplay extends Command.Service<LoadReplay>()('LoadReplay', { args: { t
         Effect.gen(function* () {
           const replay = yield* client.invoke(threadsReplay, { thread: threadId })
           const seq = (replay.markers.find(marker => marker.id === at) ?? replay.markers.at(-1))?.seq ?? replay.through
-          const page = yield* client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize })
+          const page = yield* client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize }, messagesOnce)
 
           return ThreadViewMessage.Replay({ event: ThreadReplayEvent.Loaded({ replay, messages: page.messages.toReversed() }) })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Failed({ reason: describeError(error) }) }))))
@@ -821,9 +830,30 @@ class LoadReplayPage extends Command.Service<LoadReplayPage>()('LoadReplayPage',
       const client = yield* KernelClient
 
       return ({ threadId, seq }) =>
-        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize }).pipe(
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize }, messagesOnce).pipe(
           Effect.map(page => ThreadViewMessage.Replay({ event: ThreadReplayEvent.Paged({ messages: page.messages.toReversed() }) })),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Failed({ reason: describeError(error) }) }))),
+        )
+    }),
+  )
+}
+
+/**
+ * A thread's message events (`messages.watch`) landed: its `messages.list` pages are from before them. Dropped by the
+ * thread alone, so another thread's pages keep being read from the client.
+ */
+class InvalidateMessages extends Command.Service<InvalidateMessages>()('InvalidateMessages', {
+  args: { threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId }) =>
+        (client.invalidate?.([messagesList.id, messagesWatch.id]) ?? Effect.void).pipe(
+          Effect.orElseSucceed(() => undefined),
+          Effect.as(ThreadViewMessage.InvalidatedMessages({ threadId })),
         )
     }),
   )
@@ -1523,6 +1553,7 @@ const layer = Layer.mergeAll(
   LoadContext.layer,
   ResolveNames.layer,
   LoadEarlier.layer,
+  InvalidateMessages.layer,
   LoadReplay.layer,
   LoadReplayPage.layer,
   LoadThumb.layer,
@@ -1547,6 +1578,7 @@ type ThreadViewServices =
   | LoadContext
   | LoadReplay
   | LoadReplayPage
+  | InvalidateMessages
   | ResolveNames
   | LoadEarlier
   | LoadThumb
@@ -2630,9 +2662,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         message.event._tag === 'Snapshot'
           ? reachLine(receivedMessages(model, message.event))
           : receivedMessages(othersFrom(model, message.event), message.event)
-      return next.model.find.open
+      const settled = next.model.find.open
         ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
         : next
+      // The thread changed: the pages this tab (or another view of it) holds are from before this event, so the next read
+      // of any of them asks the server. Nothing else drops them, which is why a render or a seek never reads them again.
+      return { ...settled, commands: [...settled.commands, InvalidateMessages.make({ threadId: model.threadId })] }
     },
     ReceivedNames: (message): ThreadViewStep =>
       only({
@@ -2655,6 +2690,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
       return findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands }))
     },
+    // The pages were already dropped by the call that asked; the watch's own commands carry on from here.
+    InvalidatedMessages: (): ThreadViewStep => only(model),
     ReceivedAgentEvent: (message): ThreadViewStep => {
       const next = onAgentEvent(model, message.event)
       // A turn another person started (or this page's own, ahead of its answer): the page follows it, so Enter queues for

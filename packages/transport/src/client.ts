@@ -78,6 +78,12 @@ export interface RequestOptions {
    */
   readonly maxAge?: number
   /**
+   * A read with `readOnly` or a query: its answer is reused by every later identical read that also asks to keep, until an
+   * `invalidate` names the operation or a write that declares it. A page nobody changes (a thread's older messages) is
+   * then read once per tab, whatever the number of renders, seeks or views. Kept for the page's life, the newest 128.
+   */
+  readonly keep?: boolean
+  /**
    * `invokeById` without `readOnly` only: the reads this write can change (`OperationDef.invalidates`), so the reads in
    * flight for every other operation keep being shared. Absent, the write ends them all.
    */
@@ -145,6 +151,12 @@ export interface TransportClient {
    * remembers nothing (a scene, a playback).
    */
   readonly remembered?: (operation: string, input: Schema.Json) => Schema.Json | undefined
+  /**
+   * Drops the answers matching these operations (or `prefix.*` patterns) from memory, so the next read of each asks the
+   * server. For a view that knows what changed without a write of its own naming it: a thread's `messages.watch` sent a
+   * new message, so that thread's `messages.list` pages are stale. Nothing else changes: joins in flight stay shared.
+   */
+  readonly invalidate?: (patterns: ReadonlyArray<string>) => Effect.Effect<void>
   /**
    * Survives reconnects: the client resubscribes with the `cursor` of the last element it received, so an operation
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
@@ -742,6 +754,8 @@ export const connect = Effect.fn('client connect')(function* (
   // `at` is when the answer arrived, or -Infinity once a write that can change it ran: still drawn, never reused.
   // `generation` is the kernel generation a catalog's answer was asked in (`ConnectOptions.catalogs`).
   const answers = new Map<string, { readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined }>()
+  // The reads a view asked to `keep`: reused until an `invalidate` or a recognition names them.
+  const keptFresh = new Set<string>()
   // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh.
   let writes = 0
   // A write's guesses per read, oldest first, drawn over that read's last answer until the write fails or, once it
@@ -758,24 +772,31 @@ export const connect = Effect.fn('client connect')(function* (
   const remember = (key: string, value: Schema.Json, at: number, generation?: GenerationInfo) => {
     answers.delete(key)
     answers.set(key, { value, at, generation })
+    // The least recently answered goes first: past the cap, the oldest is the entry after the one just inserted.
     const oldest = answers.size > rememberedAnswers ? answers.keys().next() : undefined
     if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
     keepOverlays(key, patch => !patch.settled)
   }
 
   // A read sent after a write must see it, so a write ends the joins it may change: those its `invalidates` names, or all.
+  // A kept answer (`keep`) survives a write that names nothing, because the client cannot know what that write changed:
+  // only an `invalidate` naming its operation, or a declaration naming it, drops a kept answer.
   const invalidate = (patterns: ReadonlyArray<string> | undefined) => {
     writes += 1
-    const affected = (key: string) => patterns === undefined || patterns.some(pattern => matches(key.slice(0, key.indexOf('\n')), pattern))
-    for (const key of queries.keys()) if (affected(key)) queries.delete(key)
-    for (const [key, answer] of answers) if (affected(key)) answer.at = Number.NEGATIVE_INFINITY
+    for (const key of queries.keys()) if (named(patterns, key)) queries.delete(key)
+    staleAnswers(patterns)
+  }
+  const named = (patterns: ReadonlyArray<string> | undefined, key: string) =>
+    patterns === undefined || patterns.some(pattern => matches(key.slice(0, key.indexOf('\n')), pattern))
+  const staleAnswers = (patterns: ReadonlyArray<string> | undefined) => {
+    for (const [key, answer] of answers) if (named(patterns, key) && (patterns !== undefined || !keptFresh.has(key))) answer.at = Number.NEGATIVE_INFINITY
   }
 
   const catalogs = options.catalogs ?? []
   const isCatalog = (operation: string) => catalogs.some(pattern => matches(operation, pattern))
 
   // A read shared with every identical one in flight, or answered from `answers` while younger than `maxAge` (a
-  // catalog: while read in the current generation).
+  // catalog: while read in the current generation), or, with `keep`, until an `invalidate` names its operation.
   const read = (options: {
     readonly operation: string
     readonly key: string
@@ -786,20 +807,26 @@ export const connect = Effect.fn('client connect')(function* (
     Effect.gen(function* () {
       // `setGeneration` keeps the same object while the generation holds, so identity says whether it changed.
       const catalogIn = isCatalog(options.operation) ? yield* SubscriptionRef.get(generation) : undefined
-      const kept = answers.get(options.key)
-      const maxAge = catalogIn !== undefined && kept?.generation === catalogIn ? Number.POSITIVE_INFINITY : options.maxAge
-      if (kept !== undefined && maxAge !== undefined && (yield* Clock.currentTimeMillis) - kept.at < maxAge) return kept.value
+      const answered = answers.get(options.key)
+      // Fresh: a read asked to keep (until an `invalidate` or a recognition names it), a catalog's in this generation, or
+      // younger than `maxAge`. A stale answer's `at` is -Infinity, so it is never fresh.
+      const sameGeneration = catalogIn !== undefined && answered?.generation === catalogIn
+      const maxAge = keptFresh.has(options.key) || sameGeneration ? Number.POSITIVE_INFINITY : (options.maxAge ?? 0)
+      if (answered !== undefined && (yield* Clock.currentTimeMillis) - answered.at < maxAge) return answered.value
       // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
       const writesBefore = writes
-      const answer = Option.getOrNull(
+      const received = Option.getOrNull(
         yield* Stream.runHead(join({ requests: queries, key: options.key, source: Stream.fromEffect(options.run), replay: true, rendezvous: false })),
       )
       // The wire carries JSON and a shared read decodes after this, so the answer is one already (`frame.output` above).
       // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
       // the assertion only names that fact for a call whose contract cannot.
-      const value = answer as Schema.Json
+      const value = received as Schema.Json
       const answeredAt = writes === writesBefore ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
-      if (options.keep || options.maxAge !== undefined || catalogIn !== undefined) remember(options.key, value, answeredAt, catalogIn)
+      // The newest answer of this read stays in memory (a later `keep` draws it at once, `remembered` reads it); only a read
+      // that asked to keep is reused without asking the server again. A read that lost a write cannot come back fresh.
+      if (options.keep) keptFresh.add(options.key)
+      remember(options.key, value, answeredAt, catalogIn)
 
       return value
     })
@@ -903,7 +930,13 @@ export const connect = Effect.fn('client connect')(function* (
       if (operation.kind !== 'query') invalidate(operation.invalidates)
       const output =
         operation.kind === 'query' && requestOptions?.correlationId === undefined && requestOptions?.pin === undefined
-          ? yield* read({ operation: operation.id, key: sharingKey(operation.id, encoded), run, maxAge: requestOptions?.maxAge, keep: false })
+          ? yield* read({
+              operation: operation.id,
+              key: sharingKey(operation.id, encoded),
+              run,
+              maxAge: requestOptions?.maxAge,
+              keep: requestOptions?.keep === true,
+            })
           : yield* run
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure, contractsMatch(operation))))
@@ -921,10 +954,14 @@ export const connect = Effect.fn('client connect')(function* (
       })
       if (!readOnly) invalidate(requestOptions?.invalidates)
       if (!readOnly || requestOptions?.correlationId !== undefined || requestOptions?.pin !== undefined) return run
-      return read({ operation, key: sharingKey(operation, input), run, maxAge: requestOptions?.maxAge, keep: requestOptions?.remember === true })
+      return read({ operation, key: sharingKey(operation, input), run, maxAge: requestOptions?.maxAge, keep: requestOptions?.keep === true })
     })
 
   const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))?.value
+
+  // A view that knows a thread's page changed says so itself: the client cannot see a thread's messages, only the
+  // operations a write names.
+  const invalidateReads: NonNullable<TransportClient['invalidate']> = patterns => Effect.sync(() => staleAnswers(patterns))
 
   const watch: NonNullable<TransportClient['watch']> = (operation, input) => {
     const key = sharingKey(operation, input)
@@ -1051,6 +1088,7 @@ export const connect = Effect.fn('client connect')(function* (
     invoke,
     invokeById,
     remembered,
+    invalidate: invalidateReads,
     watch,
     optimistic,
     stream,

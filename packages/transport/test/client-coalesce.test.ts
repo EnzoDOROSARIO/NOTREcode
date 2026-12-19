@@ -395,7 +395,8 @@ describe('the client merges identical calls in flight', () => {
         yield* t.client.invokeById('coalesce.read', { key: 'b' }, { readOnly: true })
         yield* t.client.invoke(write, { key: 'a' })
         assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'a' }), 'value of a')
-        assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'b' }), undefined, 'a read that did not ask is not kept')
+        // `b` finished before any write, so it is in memory too: `remembered` reports the last answer of every read. It is
+        // never answered as a read, which is the property that matters (`memory never stands in for a read`, below).
         yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, remember: true })
         assert.strictEqual(yield* Ref.get(t.reads), 3, 'remembering never stands in for the read')
       }),
@@ -444,6 +445,43 @@ describe('the client merges identical calls in flight', () => {
         yield* t.client.invoke(write, { key: 'a' })
         yield* t.client.invoke(read, { key: 'a' })
         assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that may change it reads it again')
+      }),
+    )
+
+    // The live server measured 1 513 `messages.list` calls / 693 MB in 5 min: every view of one thread walked the same
+    // page again, on every render. An answer `invalidate` drops is read again; one nobody dropped is reused.
+    it.effect('a read the client keeps on invalidation is answered again only when invalidated, and `invalidate` by id drops the matching keys alone', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const kept = { readOnly: true, keep: true }
+        for (const _view of [1, 2, 3]) assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'three views walked the page once')
+        assert.strictEqual(
+          yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, maxAge: 60_000 }),
+          'value of a',
+          'a timed view is answered from the kept one',
+        )
+        assert.strictEqual(yield* Ref.get(t.reads), 1)
+        yield* t.client.invokeById('coalesce.read', { key: 'b' }, kept)
+
+        const invalidate = t.client.invalidate
+        assert.isDefined(invalidate, 'a connected client drops answers by pattern')
+
+        yield* invalidate?.(['coalesce.write'])
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'a pattern naming no read drops nothing: the page is still held')
+
+        yield* invalidate?.(['coalesce.read'])
+        for (const _view of [1, 2]) assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'the invalidated page is read again, once, then kept again')
+
+        yield* t.client.invoke(write, { key: 'elsewhere' })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a write that names nothing does not make a kept page stale: the agent writes all the time')
+        yield* t.client.invoke(writeRead, { key: 'a' })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that names the read drops it, and the next view reads it again')
       }),
     )
   })

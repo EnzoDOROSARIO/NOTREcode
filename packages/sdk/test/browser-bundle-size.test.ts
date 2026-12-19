@@ -71,7 +71,10 @@ import { rolldown } from 'rolldown'
 // 81 930 → 82 100 (2026-12-19): main 81 672 B gz on this Mac; catalog reads once per kernel generation 81 732 (+60);
 // stream linger 81 897 (+165, trimmed from +253), ~82 030 on the lander. Linger deletes `kept-streams.ts` from the page and
 // the Cancel and reopen a remounted tab sent for each of its streams; it runs in the shared feeds, so no lazy split applies.
-const budgetGzipBytes = 82_100
+// 82 100 → 82 200 (2026-12-19): main 82 089 B gz on this Mac; a thread's message pages read once and kept until that
+// thread's events drop them (`keep` + `invalidate`) 82 138 (+49, trimmed from +193 by dropping the unused peek/keep
+// methods). It ends the 1 513 `messages.list` calls / 693 MB in 5 min the live server measured; every view's read runs it.
+const budgetGzipBytes = 82_200
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
