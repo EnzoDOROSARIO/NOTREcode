@@ -701,5 +701,3 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
       ]
     }),
   })
-
-export const serverClientsPlugin = makeServerClientsPlugin()
