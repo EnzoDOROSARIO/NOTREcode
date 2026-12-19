@@ -987,3 +987,13 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | -------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `notre server status --all`, why-alive leases, triggers with no unit | DEFERRED | `notre serve status` and `notre serve stop [--drain]` landed (serve memo S0); the cross-backend listing and the reasons a process stays alive need the shared daemon's status contract, which stays daemon-only for now. |
 | `notre serve stop --now` and an owner-only stop operation            | DEFERRED | The plain stop already stops at once (SIGTERM, as Ctrl-C); naming the CLI turns left to their keepers and a server-side authenticated stop wait for the backend merge decision (plans/09 #16).                           |
+
+## Web asset caching (2026-12-19, ask cjshw8eg)
+
+Deferred by the decision row "Web asset caching" in [09-decisions.md](09-decisions.md).
+
+| Item                                                          | Status   | Why                                                                                                                                                                            | Source                                        | Date       |
+| ------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | ---------- |
+| `notre serve --hot` removing old chunks from its build folder | DEFERRED | The hot build sets `emptyOutDir: false` so a page on the previous build still loads its views; pruning needs the last N manifests kept and a sweep of chunks none of them name | megacook `.tmp/megacook/2026-12-19/pwa-cache` | 2026-12-19 |
+| Content-hashing `theme-boot.js` and the view tables           | DEFERRED | With the ETag they cost a 304 each, not their bytes; hashing the tables changes the hot swap's fixed names (`viewTables`)                                                      | megacook round 2 (Opus)                       | 2026-12-19 |
+| Compression dictionaries, HTTP/2                              | DEFERRED | The server is HTTP/1.1 on localhost or behind the user's proxy; the boot group already cut the rows                                                                            | megacook rounds 1–2                           | 2026-12-19 |
