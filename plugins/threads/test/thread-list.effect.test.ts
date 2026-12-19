@@ -9,6 +9,7 @@ import { Component, Subscription } from '@effect/ui'
 import { Effect, Option } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
@@ -1141,6 +1142,7 @@ describe('the row hover card', () => {
   // usage is read lazily once the card opens, and Escape closes it.
   it.effect('scene: resting on a row opens its card with facts and lazily read usage, and Escape closes it', () =>
     Effect.gen(function* () {
+      yield* hoverIntent.loadPreviewCard
       const s = yield* loadedScene([thread('a', 3)], { facts: 'pending' })
       s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
       s.subscription(
@@ -1205,6 +1207,7 @@ describe('the row hover card', () => {
 
   it.effect('scene: the row the keyboard focuses opens its card too', () =>
     Effect.gen(function* () {
+      yield* hoverIntent.loadPreviewCard
       const s = yield* loadedScene([thread('a', 3)])
       s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
       s.focus(Locator.attr('id', 'select-a'))

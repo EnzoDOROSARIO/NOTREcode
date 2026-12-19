@@ -5,7 +5,7 @@ import { ListKeys } from '@notrecode/web-plugin/list-keys'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, MenuTrigger, PreviewCard } from '@effect/ui-kit'
+import { Button, MenuTrigger } from '@effect/ui-kit'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import {
   Thread,
@@ -4973,6 +4973,8 @@ const makeThreadList = (compact: boolean) =>
           remote: lives !== '',
           now: model.now,
         })
+        const PreviewCard = hoverIntent.previewCard()
+        if (PreviewCard === undefined) return null
         const open = !model.compact && model.menu === '' && model.renaming === null && !model.selecting
         return PreviewCard(h, {
           key: 'row-card',

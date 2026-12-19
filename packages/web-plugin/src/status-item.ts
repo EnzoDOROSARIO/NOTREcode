@@ -1,6 +1,5 @@
 import { Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { PreviewCard } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { fieldOf, type StatusItem, StatusItems } from '@notrecode/runtime-contracts/status-items'
 import { Effect, Schema, Stream } from 'effect'
@@ -120,6 +119,8 @@ export const statusItemComponent = (item: StatusItem) =>
           .on('focus', ({ focusVisible }) => (focusVisible ? StatusItemMessage.Pointed() : undefined))
           .on('blur', () => StatusItemMessage.Left())
           .children(model.text)
+        const PreviewCard = hoverIntent.previewCard()
+        if (PreviewCard === undefined) return h.span.children(chip)
         return h.span.children(
           chip,
           PreviewCard(h, {
