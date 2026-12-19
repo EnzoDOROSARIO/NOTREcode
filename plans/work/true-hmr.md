@@ -137,6 +137,7 @@ failing-first (unit when the cause is in-process, system when it needs a real se
 | B5 | (round 3, hmr-break6) A built-in saved while a core edit's successor booted (after it imported that built-in, before its watchers were live) was lost: the successor replayed core saves only and served the stale code until the next save (~1 s window on the M4) | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a built-in saved while the successor still boots is served by that successor" (the successor is held at the watcher module's import by a gate) | `fix(serve): a built-in saved while a --hot successor boots is served` — once its watchers are live the successor reloads every built-in whose server code was saved since `NOTRECODE_HOT_SINCE` (a core save still hands over once more instead) |
 | B6 | (round 3, hmr-break6) A memory-bound handover whose successor died left the bound spent for good: `servingAgain` cleared the core mark but not the memory one, so 60 more saves (44 reloads) on the same pid never handed over again | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a --hot server whose memory-bound successor died hands over again once it grows past the bound" (the successor is SIGKILLed as it boots) | `fix(runtime): a --hot server whose memory-bound successor died keeps its bound` — `servingAgain` clears both marks |
 | B7 | (round 4, z5-serve, 2026-12-11) After an editor-style atomic save (write a temp file, rename it over the source), the next saves of that file are never served: the first rename reloads, a second rename-save, a plain write and a delete-and-recreate of that path fire nothing until a takeover. Cause, reproduced without notrecode on cachyos (Node 24.11.1): Linux recursive `fs.watch` keeps watching the replaced inode and never re-watches the path (`lib/internal/fs/recursive_watch.js`; the same report in [rcf-lite#336](https://github.com/Stravica/rcf-lite/issues/336), worked around in [hyperframes#4346](https://github.com/heygen-com/hyperframes/pull/4346)) | `apps/web/test/served-hot-reload-plugins.system.test.ts` "a built-in on the default hot server saved by an atomic rename-save twice serves both edits", `packages/plugin-host/test/watch-tree.test.ts` "keeps reporting a file after repeated atomic rename-saves and watches a directory created later" | `quystmyx` (`packages/plugin-host/src/watch-tree.ts`: watch each directory non-recursively, pick up new directories, forget removed ones; shared by the built-in watchers and the plugin host's closure watcher) |
+| B8 | (round 5, 2026-12-20) A built-in whose lazily imported file throws as it evaluates (a syntax error or a throw in `ui-metadata.ts`) ended the package watch of every built-in, unreported; the broken load stayed installed and later saves never served | `apps/web/test/served-hot-reload-plugins.system.test.ts` "a built-in edit whose setup throws, or whose imported file throws as it evaluates…" | `fix(runtime): a built-in whose imported file throws as it loads no longer ends the hot watch` — `swap` treats a defect from `apply` as this save's failure and restores; the save loop reports an unforeseen failure and keeps watching |
 
 ## Breaker round 2
 
@@ -194,6 +195,35 @@ directory non-recursively (inotify on the directory sees every rename into it); 
 the launcher in `served-hot-reload-harness.ts`, then round 5.
 
 S7 waits: B7 is new, so `--hot` stays opt-in until it is fixed and a round finds nothing new.
+
+## Breaker round 5 (2026-12-20, l-hmr-speed `5f7a9660af99`, cachyos)
+
+Three breakers on worktrees `~/dev/breaker-r5-{a,c,d,e}` (the host ran out of memory during the round; a crash there is
+OOM-suspect until it repeats on an idle host).
+
+| # | Scenario | Result |
+| --- | --- | --- |
+| A, C–F, H–J | round 4 replay | pass; C holds (B7 fixed) |
+| B | a syntax error or a throw in a built-in's lazily imported file (launcher, diagrams; write or rename) | **break B8**: every built-in watch closes (inotify 349 → 35), no `hot:` line, no health entry, the fix never serves |
+| G | a kernel save under `/health` polled every 50 ms / 200 ms | ⚠ B9 candidate: 7 of 1,024 polls refused (curl exit 7) over 7 takeovers; another run saw 0 of 450; repro `~/dev/breaker-r5-a/.tmp/r5/sG3.sh` (with `lib.sh`, server from `sG2.sh`) on an idle host |
+| K | an open page across a view edit, a takeover and the view put back | **break F1**: the put-back landed in the successor's first web build and was never served |
+| F1 alone | save `thread-list.ts` 30 s into a fresh `--hot` server's first watch build | the build finished with the old chunk and nothing rebuilt in 60 s (`~/dev/breaker-r5-c/.tmp/r5/s1b.mjs 30000`); suspect: Rolldown watches only after its first bundle |
+| W-P1 | a hashed `assets/` file requested while the next build writes it (16 rounds, 3 MB chunk) | pass: every served copy had the final bytes; 0 of 2096 names ever changed bytes |
+| W-A | the web watch child dies (OOM killer twice, or `kill -9`) | **break**: `/health` 200, no `hot:` line, no health entry, every later web save builds nothing; `apps/cli/src/hot-web.ts` ends its stdout stream without checking the exit |
+| W-B | web watch child memory over 30 saves | **risk**: 747 MB after the first build, plateau 1.9–2.5 GB, so it is the OOM killer's first pick and feeds W-A |
+| W-S2b | `@import` of a missing CSS file | **break (silent)**: "web build ready", the import dropped, no warning: `hot-web.ts` drains the child's stderr |
+| W-S3 | a style constant through a barrel (`export {x} from`) | **break (silent)**: never extracted, even cold (yumcss 0.2.2 `exportedLiterals` skips re-exports); direct imports and the memo are fine |
+| W-S1, S2, S4, S5, S7 | CSS bursts, CSS syntax error, view/CSS rename-saves and deletes, a save during a build, ETags after a swap | pass, loads 0 |
+| W-T | save to screen under load 10–31 | CSS 3.6–10 s, view 6.5–14 s (build alone 3.8–5.6 s, first watch build 54–104 s); the M4 table below is the idle-host figure |
+
+B8 cause: the launcher's entry imports `./plugin.ts` inside `load`, so `ui-metadata.ts` evaluates only in `swap` →
+`resolveBuiltins` (`Effect.promise`), and its throw is a defect. `swap` caught only failures, so the defect ended the
+package-watch fiber and every watch with it, unreported, and the restore never ran.
+
+Follow-ups (not breaks yet): a same-bytes save still reloads; one unexplained mtime bump reloaded; heap ~1.8 MB per reload
+over ~38 reloads with a second hot server on the same saves (plan says 0.2 MB); deleting `ui-metadata.ts` gives no `hot:`
+line or health entry and its restore reloaded twice with the same stamp; `run/web/assets` only grows (733 → 2791 files, 163 MB) and the gzip
+cache grows with it; build-swap drops every modulepreload hint, even on a CSS-only swap.
 
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
 
