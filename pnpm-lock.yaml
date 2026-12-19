@@ -6708,6 +6708,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/guards':
+        specifier: workspace:*
+        version: link:../guards
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -6747,6 +6750,9 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
+      '@notrecode/guards':
+        specifier: workspace:*
+        version: link:../../guards
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
