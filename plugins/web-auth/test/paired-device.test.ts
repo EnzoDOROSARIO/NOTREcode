@@ -8,7 +8,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { webAuthPlugin, WebSessions, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
+import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
 
 const owner = human('owner')
 const start = 1_000_000
@@ -27,6 +27,7 @@ const pair = (kernel: KernelShape) =>
 const scenario = (
   title: string,
   body: (kernel: KernelShape, credentials: Effect.Success<ReturnType<typeof WebSessions.fromSql>>) => Effect.Effect<void, unknown>,
+  options: WebAuthPluginOptions = {},
 ) =>
   it.effect(title, () =>
     Effect.gen(function* () {
@@ -35,7 +36,7 @@ const scenario = (
       const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'web-auth.db')
       yield* TestClock.setTime(start)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([webAuthPlugin({})])
+        const kernel = yield* makeKernel([webAuthPlugin(options)])
         const credentials = yield* WebSessions.fromSql({ sql: yield* SqlClient.SqlClient })
         yield* body(kernel, credentials)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
@@ -86,5 +87,21 @@ describe('paired device', () => {
       yield* TestClock.adjust('9 hours')
       assert.isTrue(Option.isNone(yield* credentials(browser.token)))
     }),
+  )
+
+  scenario(
+    'a phone paired over plain-HTTP Wi-Fi gets an ordinary browser session and a warning, never a 90-day credential in the clear',
+    (kernel, credentials) =>
+      Effect.gen(function* () {
+        const minted = yield* kernel.invoke(webLogin, { origin: 'http://192.168.1.44:7340', device: true }).pipe(withInvocation(owner))
+        assert.isTrue(
+          minted.warnings.some(warning => warning.includes('not paired')),
+          'the pair screen says why this phone will still sign out',
+        )
+        const phone = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '192.168.1.60' })
+        yield* TestClock.adjust('9 hours')
+        assert.isTrue(Option.isNone(yield* credentials(phone.token)), 'a token sent in the clear keeps the idle window')
+      }),
+    { allowInsecureOrigins: ['192.168.1.44:7340'] },
   )
 })
