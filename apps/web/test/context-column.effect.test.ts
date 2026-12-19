@@ -294,6 +294,20 @@ describe('the context column', () => {
     }),
   )
 
+  // Owner 2026-12-19: an empty Workstream card showed, went away on the next read, then came back on a slow one.
+  it.effect('a card that ran out of time before it ever answered draws nothing, on every slow read', () =>
+    Effect.gen(function* () {
+      const slow = card('workstream.work', { title: 'Workstream', summary: null, unread: true })
+      const scene = yield* loaded([where, slow])
+      assert.deepStrictEqual(cardIds(scene), ['host-open.where'])
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, slow] }))
+      assert.deepStrictEqual(cardIds(scene), ['host-open.where'])
+    }),
+  )
+
   it.effect('a re-mounted column gets back the view a card last answered, not a later read that ran out of time', () =>
     Effect.gen(function* () {
       const scene = yield* loaded([subagents])

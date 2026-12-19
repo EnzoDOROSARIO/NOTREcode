@@ -324,15 +324,28 @@ const orderOf = (order: ReadonlyArray<string>, cards: Cards): ReadonlyArray<stri
   return [...kept, ...cards.map(card => card.id).filter(id => !kept.includes(id))]
 }
 
+/** A body a plugin draws for the card (its island or a `context.card:<id>` slot item), which reads on its own. */
+const bodyReadsItself = (card: Cards[number], threadId: string) =>
+  card.island !== null || slotSource().ordered(`context.card:${card.id}`, { threadId, card: card.id }).length > 0
+
+/**
+ * A card that ran out of time before it ever answered is only its title: it may well have nothing to say (a thread linked
+ * to no work), so it waits for an answer instead of drawing an empty card that the next read takes away again.
+ */
+const hasSomethingToShow = (card: Cards[number], threadId: string) => card.unread !== true || bodyReadsItself(card, threadId)
+
 /**
  * The cards in their order. While the run card answers a question in place, a card that declares `answeredInPlace` says
  * only that counter: the question is said once, on the run card, so it leaves Needs you and draws no rows.
  */
-const ordered = (model: ContextColumnModel, options: { readonly answering: boolean; readonly arrangement: CardArrangement }): Cards =>
+const ordered = (
+  model: ContextColumnModel,
+  options: { readonly threadId: string; readonly answering: boolean; readonly arrangement: CardArrangement },
+): Cards =>
   ContextArrangement.drawn({
     cards: model.order.flatMap(id =>
       model.cards
-        .filter(card => card.id === id)
+        .filter(card => card.id === id && hasSomethingToShow(card, options.threadId))
         .map(card => (options.answering && card.answeredInPlace !== undefined ? { ...card, needs: null, summary: card.answeredInPlace, rows: [] } : card)),
     ),
     arrangement: options.arrangement,
@@ -1265,8 +1278,8 @@ const cardView = (
   // An open card's facts or island say what its summary would; a card that lists rows, or draws nothing else, says it in the header.
   const bodySaysIt = card.facts.length > 0 || card.island !== null
   // A body a plugin draws for the card reads on its own: a header that ran out of time has nothing to add to it.
-  const bodyReadsItself = card.unread === true && slotSource().ordered(`context.card:${card.id}`, { threadId: options.threadId, card: card.id }).length > 0
-  const summary = bodyReadsItself ? '' : (card.needs ?? (options.folded || card.rows.length > 0 || !bodySaysIt ? (card.summary ?? '') : ''))
+  const readsItself = card.unread === true && bodyReadsItself(card, options.threadId)
+  const summary = readsItself ? '' : (card.needs ?? (options.folded || card.rows.length > 0 || !bodySaysIt ? (card.summary ?? '') : ''))
   const headWords = [
     icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
     h.span.class(styles.headLine).children(
