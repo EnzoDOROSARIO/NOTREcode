@@ -423,7 +423,7 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
-    it.effect('a catalog is read once per kernel generation by every view, and again after a reload or a write', () =>
+    it.effect('a catalog is read once per kernel generation by every view, and again after a reload or a write that names it', () =>
       Effect.gen(function* () {
         const t = yield* startWith({ catalogs: ['coalesce.*'] })
         yield* Deferred.succeed(t.release, undefined)
@@ -442,9 +442,15 @@ describe('the client merges identical calls in flight', () => {
         yield* t.client.invoke(read, { key: 'a' })
         assert.strictEqual(yield* Ref.get(t.reads), 3, 'a new generation reads the catalog again, once')
 
+        // A cold page load measured `ui.contributions` read 3 times more after `docklayout.set` and `webmcp.page`.
         yield* t.client.invoke(write, { key: 'a' })
+        yield* t.client.invokeById('coalesce.write', { key: 'a' })
         yield* t.client.invoke(read, { key: 'a' })
-        assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that may change it reads it again')
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a write that names nothing leaves the catalog to its generation')
+
+        yield* t.client.invoke(writeRead, { key: 'a' })
+        yield* t.client.invoke(read, { key: 'a' })
+        assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that names it reads it again')
       }),
     )
 

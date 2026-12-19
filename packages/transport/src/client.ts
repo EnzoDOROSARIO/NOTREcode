@@ -756,8 +756,10 @@ export const connect = Effect.fn('client connect')(function* (
   const answers = new Map<string, { readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined }>()
   // The reads a view asked to `keep`: reused until an `invalidate` or a recognition names them.
   const keptFresh = new Set<string>()
-  // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh.
+  // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh; a catalog counts
+  // only the writes that name what they change, since one that names nothing cannot change a kernel generation's catalog.
   let writes = 0
+  let namingWrites = 0
   // A write's guesses per read, oldest first, drawn over that read's last answer until the write fails or, once it
   // succeeded (`settled`), until the read answers again.
   const overlays = new Map<string, Array<Overlay>>()
@@ -778,22 +780,25 @@ export const connect = Effect.fn('client connect')(function* (
     keepOverlays(key, patch => !patch.settled)
   }
 
+  const catalogs = options.catalogs ?? []
+  const isCatalog = (operation: string) => catalogs.some(pattern => matches(operation, pattern))
+
   // A read sent after a write must see it, so a write ends the joins it may change: those its `invalidates` names, or all.
-  // A kept answer (`keep`) survives a write that names nothing, because the client cannot know what that write changed:
-  // only an `invalidate` naming its operation, or a declaration naming it, drops a kept answer.
+  // A kept answer (`keep`) and a catalog's survive a write that names nothing, because the client cannot know what that
+  // write changed: only an `invalidate` naming its operation, or a declaration naming it, drops them.
   const invalidate = (patterns: ReadonlyArray<string> | undefined) => {
     writes += 1
+    if (patterns !== undefined) namingWrites += 1
     for (const key of queries.keys()) if (named(patterns, key)) queries.delete(key)
     staleAnswers(patterns)
   }
-  const named = (patterns: ReadonlyArray<string> | undefined, key: string) =>
-    patterns === undefined || patterns.some(pattern => matches(key.slice(0, key.indexOf('\n')), pattern))
+  const named = (patterns: ReadonlyArray<string> | undefined, key: string) => {
+    const operation = key.slice(0, key.indexOf('\n'))
+    return patterns === undefined ? !isCatalog(operation) : patterns.some(pattern => matches(operation, pattern))
+  }
   const staleAnswers = (patterns: ReadonlyArray<string> | undefined) => {
     for (const [key, answer] of answers) if (named(patterns, key) && (patterns !== undefined || !keptFresh.has(key))) answer.at = Number.NEGATIVE_INFINITY
   }
-
-  const catalogs = options.catalogs ?? []
-  const isCatalog = (operation: string) => catalogs.some(pattern => matches(operation, pattern))
 
   // A read shared with every identical one in flight, or answered from `answers` while younger than `maxAge` (a
   // catalog: while read in the current generation), or, with `keep`, until an `invalidate` names its operation.
@@ -814,7 +819,8 @@ export const connect = Effect.fn('client connect')(function* (
       const maxAge = keptFresh.has(options.key) || sameGeneration ? Number.POSITIVE_INFINITY : (options.maxAge ?? 0)
       if (answered !== undefined && (yield* Clock.currentTimeMillis) - answered.at < maxAge) return answered.value
       // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
-      const writesBefore = writes
+      const written = () => (catalogIn === undefined ? writes : namingWrites)
+      const writesBefore = written()
       const received = Option.getOrNull(
         yield* Stream.runHead(join({ requests: queries, key: options.key, source: Stream.fromEffect(options.run), replay: true, rendezvous: false })),
       )
@@ -822,7 +828,7 @@ export const connect = Effect.fn('client connect')(function* (
       // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
       // the assertion only names that fact for a call whose contract cannot.
       const value = received as Schema.Json
-      const answeredAt = writes === writesBefore ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
+      const answeredAt = written() === writesBefore ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
       // The newest answer of this read stays in memory (a later `keep` draws it at once, `remembered` reads it); only a read
       // that asked to keep is reused without asking the server again. A read that lost a write cannot come back fresh.
       if (options.keep) keptFresh.add(options.key)
