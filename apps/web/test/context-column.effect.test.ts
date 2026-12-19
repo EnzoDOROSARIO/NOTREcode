@@ -402,6 +402,16 @@ describe('the context column', () => {
     }),
   )
 
+  // Scratch 2026-12-19: with every card hidden, Arrange drew "Nothing to show" and nothing could be shown again.
+  it.effect('arranges a column whose every card is hidden, so one can be shown again', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where], { arrangement: { order: [], hidden: ['host-open.where'] } })
+      scene.expect(Locator.attr('data-part', 'context-empty')).toExist()
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      scene.expect(Locator.attr('data-context-arrange', 'host-open.where')).toHaveAttribute('data-hidden', '')
+    }),
+  )
+
   it.effect("folds a card to its one line and the column to its toggle through the page's commands", () =>
     Effect.gen(function* () {
       const scene = yield* loaded([where, subagents])
