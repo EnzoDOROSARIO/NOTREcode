@@ -558,7 +558,7 @@ export const shellGuard = defineOperation({
   id: 'shell.guard',
   kind: 'mutation',
   description:
-    "Checks a command another agent's own shell tool is about to run (a launched Claude Code or Codex session) against the guards `shell.run` applies, without running it. `Claim` takes the command's spawn slot under `key` (the tool call id) or answers Refused with the reason and a recovery hint; `Release` gives the slot back once the command ended. A claim nobody releases expires after the longest shell timeout. Runs from the launched session's hook, not on a person's request.",
+    "Checks a command another agent's own shell tool is about to run (a launched Claude Code or Codex session) against the guards `shell.run` applies, without running it. `Claim` takes the command's spawn slot under `key` (the tool call id) or answers Refused with the reason and a recovery hint; `Release` gives the slot back once the command ended. A claim nobody releases expires after the longest shell timeout. Called only by the launched session's shell hook; runs only when the user asked that session to run the command.",
   input: ShellGuardInput,
   output: ShellGuardResult,
 })
