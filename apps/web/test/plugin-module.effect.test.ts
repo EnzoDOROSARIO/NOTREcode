@@ -13,7 +13,7 @@ import { Effect, FileSystem, Layer, Path } from 'effect'
 import { IslandParams } from '@notrecode/web-plugin'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { appeared } from './fixtures/appeared.ts'
 import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 

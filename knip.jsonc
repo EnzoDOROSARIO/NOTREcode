@@ -11,8 +11,8 @@
     ".": {
       // `node verification/bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
       // `vitest.config.ts` names the global teardown by path, so it is an entry, not dead code.
-      // `node tooling/ui-scenes/main.ts` prints the scene index, and a plugin's `ui/scenes.ts` is imported by path by
-      // that discovery: a declaration is data for the tooling, never a module the UI registers.
+      // A plugin's `ui/scenes.ts` is imported by path by scene discovery (`packages/ui-scenes`): a declaration is data
+      // for the tooling, never a module the UI registers.
       // `node tooling/plugin-islands/main.ts` regenerates the island import table the web app ships.
       "entry": [
         "verification/bench/*/*.ts",
@@ -76,7 +76,6 @@
         // `node tooling/land-queue/static-steps.ts` runs the six static steps on main-check's tree; main-check launches it
         // by path from its worktree, and it imports the shared land-shard runner and config.
         "tooling/land-queue/static-steps.ts",
-        "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",
         // `node tooling/plugin-surfaces/main.ts` regenerates the CLI command surface tables the CLI ships.
@@ -136,6 +135,10 @@
     "packages/*": {
       // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").
       "entry": ["bench/*.ts"],
+    },
+    "packages/ui-scenes": {
+      // `node packages/ui-scenes/src/main.ts` prints the scene index.
+      "entry": ["src/main.ts"],
     },
     "packages/*/test": {
       // `test/fixtures/*.mjs` are programs a test spawns by path (the fake protocol CLI a third-party provider copies),

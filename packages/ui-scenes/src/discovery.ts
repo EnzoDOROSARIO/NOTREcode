@@ -64,7 +64,7 @@ export class SceneIndex {
     )}\n`
   }
 
-  /** One line per plugin, then the total: what `node tooling/ui-scenes/main.ts` prints. */
+  /** One line per plugin, then the total: what `node packages/ui-scenes/src/main.ts` prints. */
   static describe(index: ReadonlyArray<SceneIndexEntry>): string {
     return [
       ...index.map(entry => `${entry.scenes.plugin} (${entry.file}): ${entry.scenes.scenes.map(scene => scene.id).join(', ')}`),

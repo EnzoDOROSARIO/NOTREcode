@@ -18,6 +18,9 @@
     "effect": "catalog:",
     "pele": "1.8.0"
   },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
   "notrecode": {
     "id": "diagrams"
   }

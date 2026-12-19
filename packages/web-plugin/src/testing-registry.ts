@@ -185,7 +185,7 @@ interface WebBoot {
   readonly servedSession: (options?: {
     readonly guests?: ReadonlyArray<string>
     readonly plugins?: Readonly<Record<string, { readonly enabled?: boolean; readonly config: object }>>
-    readonly turns?: ReadonlyArray<SerializedTurn>
+    readonly script?: string
     readonly browserArgs?: ReadonlyArray<string>
   }) => WebEffect<WebServedSession>
   readonly startServe: (options: {

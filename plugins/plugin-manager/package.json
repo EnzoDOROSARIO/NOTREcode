@@ -53,7 +53,9 @@
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
   "notrecode": {
     "id": "plugin-manager",
     "cli": [

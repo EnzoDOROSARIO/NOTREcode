@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ScriptFile } from '@notrecode/models/settings'
 import { Schema } from 'effect'
-import { scriptedTurns } from '../src/scripted.ts'
+import { scriptedTurns } from './scripted.ts'
 
 describe('scriptedTurns', () => {
   it('writes the turns as the JSON array the scripted model reads back unchanged', () => {

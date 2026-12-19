@@ -11,13 +11,13 @@ import {
   platform,
   press,
   pressKey,
-  scriptedTurns,
   seeAttached,
   seeText,
   seeVisible,
   settingsTab,
   type Viewport,
 } from '@notrecode/web-testing'
+import { scriptedTurns } from './scripted.ts'
 
 const phoneView: Viewport = { name: 'phone', width: 390, height: 844 }
 const viewports: ReadonlyArray<Viewport> = [desktopView, phoneView]

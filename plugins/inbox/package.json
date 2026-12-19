@@ -36,7 +36,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/kernel-test": "workspace:*"
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "inbox",

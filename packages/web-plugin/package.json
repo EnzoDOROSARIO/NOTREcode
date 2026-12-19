@@ -170,6 +170,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/ui-scenes": "workspace:*",
     "@playwright/test": "catalog:",
     "happy-dom": "catalog:",
     "vite": "catalog:"

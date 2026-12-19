@@ -53,6 +53,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/backup": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

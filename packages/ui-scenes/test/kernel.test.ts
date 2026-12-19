@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { localParticipant } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Exit, Fiber, Option, Schema, Stream } from 'effect'
-import type { SceneFixtureEntry } from '../contracts.ts'
-import { SceneKernel } from '../kernel.ts'
+import type { SceneFixtureEntry } from '../src/contracts.ts'
+import { SceneKernel, type SceneKernelInput } from '../src/kernel.ts'
 
 /**
  * The fake kernel answers every call a scene declares, decodes each answer through the operation's real output Schema,
@@ -39,7 +39,7 @@ const listInput: typeof list.input.Type = { includeRecovered: true }
 
 const dismissInput: typeof dismiss.input.Type = { key: 'a|b' }
 
-const fixture = <Output extends object>(operation: string, output: Output): SceneFixtureEntry => ({ operation, reply: { ok: true, output } })
+const fixture = (operation: string, output: Schema.Json): SceneFixtureEntry => ({ operation, reply: { ok: true, output } })
 
 const kernelOf = (fixtures: ReadonlyArray<SceneFixtureEntry>, call?: SceneKernelInput['call']) =>
   Effect.runSync(SceneKernel.make(call === undefined ? { scene: 'health-populated', fixtures } : { scene: 'health-populated', fixtures, call }))

@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
-import type { PluginScenes } from '../contracts.ts'
-import { SceneIndex, SceneIndexError } from '../discovery.ts'
+import type { PluginScenes } from '../src/contracts.ts'
+import { SceneIndex, SceneIndexError } from '../src/discovery.ts'
 
 /**
  * Discovery reads the repository's declarations as data: a plugin's `ui/scenes.ts` is imported by path, an id declared
@@ -10,7 +10,7 @@ import { SceneIndex, SceneIndexError } from '../discovery.ts'
  * component — which is what lets a feature check and the capture runner read it without a browser.
  */
 
-/** The repository root: `tooling/ui-scenes/test/…` is three directories below it. */
+/** The repository root: `packages/ui-scenes/test/…` is three directories below it. */
 const root = new URL('../../..', import.meta.url).pathname
 
 const scenes = (plugin: string, ids: ReadonlyArray<string>): PluginScenes => ({
@@ -57,7 +57,7 @@ describe('scene discovery', () => {
         const index = yield* SceneIndex.discover(root)
         // A declaration sits beside the UI that owns it: the file under `plugins/<folder>/ui/scenes.ts` for that folder.
         for (const found of index) assert.match(found.file, /^plugins\/[a-z\d-]+\/ui\/scenes\.ts$/u)
-        assert.deepStrictEqual(SceneIndex.ids(index), SceneIndex.ids(index).sort())
+        assert.deepStrictEqual(SceneIndex.ids(index), [...SceneIndex.ids(index)].sort())
         // The index is what a capture runner and a feature check read: JSON, or a plain lines report, nothing else.
         const parsed = readIndex(SceneIndex.toJson(index))
         assert.deepStrictEqual(

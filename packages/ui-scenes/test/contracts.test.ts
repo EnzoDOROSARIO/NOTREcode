@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Effect, Exit } from 'effect'
-import { type SceneDeclarationInput, SceneDeclarationError, defineScenes } from '../contracts.ts'
+import { type SceneDeclarationInput, SceneDeclarationError, defineScenes } from '../src/contracts.ts'
 
 /**
  * The contract fails loudly on a declaration that would make its proof meaningless: a scene no deep link can name, two
@@ -22,8 +22,7 @@ const declaration = (scenes: ReadonlyArray<SceneDeclarationInput['scenes'][numbe
 const refusalOf = (input: SceneDeclarationInput): string => {
   const exit = Effect.runSyncExit(Effect.sync(() => defineScenes(input)))
   assert.isTrue(Exit.isFailure(exit), 'the declaration was accepted')
-  const failure = Exit.isFailure(exit) ? Exit.findErrorOption(exit) : undefined
-  const thrown = failure === undefined ? undefined : Exit.isSuccess(failure) ? failure.value : undefined
+  const thrown = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
   return thrown instanceof SceneDeclarationError ? thrown.message : causeText(exit)
 }
 
