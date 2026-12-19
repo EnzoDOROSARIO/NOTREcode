@@ -492,7 +492,12 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         return { restarted: true }
       }).pipe(Effect.withSpan('web listen on lan'))
 
-      const mintLink = (input: { readonly ttlSeconds?: number | undefined; readonly sessionDays?: number | undefined; readonly origin?: string | undefined }) =>
+      const mintLink = (input: {
+        readonly ttlSeconds?: number | undefined
+        readonly sessionDays?: number | undefined
+        readonly origin?: string | undefined
+        readonly device?: boolean | undefined
+      }) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
           const at = yield* now
@@ -510,6 +515,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             participantPrefix: null,
             ceiling: null,
             maxUses: 1,
+            deviceDays: input.device === true ? settings.deviceDays : null,
           })
 
           const link = `${resolved.origin}/#login=${code}`
@@ -543,7 +549,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           misses.delete(address)
           const token = `${tokenPrefix}${yield* randomToken(32)}`
           const sessionId = yield* randomToken(16)
-          const expiresAt = at + consumed.value.sessionDays * dayMillis
+          const expiresAt = at + (consumed.value.deviceDays ?? consumed.value.sessionDays) * dayMillis
           yield* store.insertSession({
             id: sessionId,
             tokenHash: yield* hash(token),
@@ -553,6 +559,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             userAgent: input.userAgent ?? null,
             address: input.address ?? null,
             ceiling: consumed.value.ceiling,
+            deviceDays: consumed.value.deviceDays,
           })
 
           // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
@@ -631,6 +638,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             participantPrefix: input.prefix,
             ceiling: input.ceiling,
             maxUses: input.maxUses,
+            deviceDays: null,
           })
 
           const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
@@ -787,6 +795,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                   userAgent: found.row.user_agent,
                   address: found.row.address,
                   ceiling: null,
+                  deviceDays: null,
                 })
 
                 return { participant: claim.participant, sessionId, expiresAt }
