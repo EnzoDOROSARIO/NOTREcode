@@ -12,7 +12,19 @@ import { usageDashboard, usageRequests } from '@notrecode/observability/usage'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
-import { LoadDashboard, LoadQuota, LoadRequests, UsageEvents, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
+import {
+  LoadDashboard,
+  LoadQuota,
+  LoadRequests,
+  LoadTools,
+  UsageEvents,
+  ReadInstance,
+  SeedDays,
+  UsageMessage,
+  UsageNoDeps,
+  UsageUrl,
+  usageUrl,
+} from '../src/ui/usage.ts'
 import { defaultFilters } from '../src/ui/usage-model.ts'
 
 /**
@@ -230,6 +242,57 @@ describe('Usage overview over the real store', () => {
       assert.notInclude(globalThis.location.search, 'p.usage.range=', 'the default range is never written')
       // Each choice switched the one read in flight: settle the last.
       s.resolve(LoadRequests, UsageMessage.FailedLoad({ part: 'requests', key: 'settled', message: '' }))
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('Custom on the Tools tab keeps the window on screen, never a 1970 day or a negative since', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=tools')
+      yield* TestClock.setTime(now)
+      const s = yield* Story.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' })).resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+      // Tools reads no dashboard: nothing has told the page the time yet when Custom is picked.
+      s.send(UsageMessage.ChoseRange({ range: 'custom' }))
+      s.resolve(usageUrl.writing, undefined)
+      assert.notStrictEqual(s.model.filters.from, '1970-01-01')
+      const window = UsageUrl.windowOf(s.model.filters, now)
+      assert.isAtLeast(window.from, 0)
+      assert.deepStrictEqual(window, { from: now - 7 * day, to: now })
+      s.resolve(LoadTools, UsageMessage.FailedLoad({ part: 'tools', key: 'settled', message: '' }))
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('a custom span back from now opens from its link, writes its choice back, and Dates reads the clock', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=tools&p.usage.range=custom&p.usage.last=10m')
+      const scene = yield* HtmlScene.make(UsageNoDeps, {})
+      scene
+        .resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .expect(Locator.attr('data-usage-custom', 'last'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('id', 'usage-span-amount'))
+        .toHaveValue('10')
+        .resolve(LoadTools, UsageMessage.FailedLoad({ part: 'tools', key: 'settled', message: '' }))
+      const s = yield* Story.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' })).resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+      assert.deepStrictEqual(UsageUrl.windowOf(s.model.filters, now), { from: now - 600_000, to: now })
+      assert.deepStrictEqual(UsageUrl.windowOf({ ...s.model.filters, last: '6mo' }, now).to, now)
+      s.send(UsageMessage.ChoseSpan({ amount: 2, unit: 'h' }))
+      const view = { tab: s.model.tab, filters: s.model.filters, requests: s.model.requestFilters, sorts: UsageUrl.sortsOf(s.model) }
+      s.expectHas(UsageUrl.save({ ...view, mode: 'push' }))
+      Effect.runSync(usageUrl.write(UsageUrl.valuesOf(view), 'push'))
+      s.resolve(usageUrl.writing, undefined)
+      assert.include(globalThis.location.search, 'p.usage.last=2h')
+      // Dates starts from the window on screen, on the clock: the last answer's time is never read.
+      s.send(UsageMessage.ChoseCustomKind({ kind: 'dates' }))
+      s.expectHas(SeedDays.make({ filters: s.model.filters }))
+      s.resolve(SeedDays, UsageMessage.ChoseDays({ from: '2025-12-17', to: '2025-12-17' }))
+      s.resolve(usageUrl.writing, undefined)
+      assert.deepStrictEqual([s.model.filters.last, s.model.filters.from, s.model.filters.to], ['', '2025-12-17', '2025-12-17'])
+      s.resolve(LoadTools, UsageMessage.FailedLoad({ part: 'tools', key: 'settled', message: '' }))
       globalThis.history.replaceState(null, '', '/')
     }),
   )

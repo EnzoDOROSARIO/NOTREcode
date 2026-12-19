@@ -18,12 +18,19 @@ import { TableSort } from './usage-sort.ts'
 export const UsageTab = Schema.Literals(['overview', 'quota', 'requests', 'tools'])
 export type UsageTab = typeof UsageTab.Type
 
-/** The range presets, dshfiles' four, and `custom` with its own two days. */
+/** The range presets, dshfiles' four, and `custom`: a span back from now (`last`) or its own two days. */
 const UsageRange = Schema.Literals(['today', '7d', '30d', '1y', 'custom'])
 type UsageRange = typeof UsageRange.Type
 
 /** A day as the date input writes it: `2026-12-05`. */
 const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))
+
+/** A custom span's units: minutes, hours, days, weeks, months, years. */
+const SpanUnit = Schema.Literals(['m', 'h', 'd', 'w', 'mo', 'y'])
+type SpanUnit = typeof SpanUnit.Type
+
+/** A span back from now as the URL writes it: `10m`, `2h`, `6mo`. */
+const Span = Schema.String.check(Schema.isPattern(/^[1-9]\d{0,3}(?:m|h|d|w|mo|y)$/))
 
 /** What the usage-over-time chart and the calendar measure. */
 export const UsageMetric = Schema.Literals(['cost', 'tokens', 'requests'])
@@ -36,6 +43,8 @@ export type UsageShareBy = typeof UsageShareBy.Type
 /** The filters every tab reads: the window, the grain, the group and the purpose. `''` is "not chosen". */
 export const UsageFilters = Schema.Struct({
   range: UsageRange,
+  /** A custom span back from now (`Span`); `''` reads the two days instead. */
+  last: Schema.String,
   from: Schema.String,
   to: Schema.String,
   /** `''` picks the grain the range draws best: hours for today, days otherwise. */
@@ -57,7 +66,7 @@ export type UsageSortTable = typeof UsageSortTable.Type
 export const UsageSorts = Schema.Struct({ requests: TableSort, tools: TableSort, quota: TableSort })
 export type UsageSorts = typeof UsageSorts.Type
 
-export const defaultFilters: UsageFilters = { range: '7d', from: '', to: '', grain: '', group: 'model', purpose: '' }
+export const defaultFilters: UsageFilters = { range: '7d', last: '', from: '', to: '', grain: '', group: 'model', purpose: '' }
 
 /** The order each table opens with: the newest call first, the busiest operation first, the accounts A to Z. */
 const defaultSorts: UsageSorts = {
@@ -78,6 +87,7 @@ export const usageUrl = PanelUrl.make({
   fields: {
     tab: UsageTab,
     range: UsageRange,
+    last: Schema.Union([Span, Schema.Literal('')]),
     from: Schema.Union([Day, Schema.Literal('')]),
     to: Schema.Union([Day, Schema.Literal('')]),
     grain: UsageFilters.fields.grain,
@@ -105,12 +115,12 @@ type UsageUrlValues = PanelUrlValues<typeof usageUrl.fields>
 /** The tab, filters, request filters and table orders one URL reading names. */
 const viewOf = (values: UsageUrlValues) => ({
   tab: values.tab,
-  filters: { range: values.range, from: values.from, to: values.to, grain: values.grain, group: values.group, purpose: values.purpose },
+  filters: { range: values.range, last: values.last, from: values.from, to: values.to, grain: values.grain, group: values.group, purpose: values.purpose },
   requests: { outcome: values.outcome, search: values.q.slice(0, 200) } satisfies RequestFilters,
   sorts: { requests: values.requestsSort, tools: values.toolsSort, quota: values.quotaSort } satisfies UsageSorts,
 })
 
-/** The URL values one view names; a custom window's two days only while the range is custom. */
+/** The URL values one view names; a custom span, or else its two days, only while the range is custom. */
 const valuesOf = (options: {
   readonly tab: UsageTab
   readonly filters: UsageFilters
@@ -119,8 +129,9 @@ const valuesOf = (options: {
 }): UsageUrlValues => ({
   tab: options.tab,
   range: options.filters.range,
-  from: options.filters.range === 'custom' ? options.filters.from : '',
-  to: options.filters.range === 'custom' ? options.filters.to : '',
+  last: options.filters.range === 'custom' ? options.filters.last : '',
+  from: options.filters.range === 'custom' && options.filters.last === '' ? options.filters.from : '',
+  to: options.filters.range === 'custom' && options.filters.last === '' ? options.filters.to : '',
   grain: options.filters.grain,
   group: options.filters.group,
   purpose: options.filters.purpose,
@@ -169,24 +180,58 @@ const dayValue = (at: number) => {
 
 const presetDays = { today: 1, '7d': 7, '30d': 30, '1y': 365 } as const
 
+/** The span Custom opens on for each preset, so picking Custom keeps the window on screen. */
+const presetSpans = { today: '24h', '7d': '7d', '30d': '30d', '1y': '1y', custom: '7d' } as const
+
+const spanPattern = /^([1-9]\d{0,3})(mo|m|h|d|w|y)$/
+
+/** A span's amount and unit, or `undefined` for `''` or anything the URL could not have written. */
+const spanOf = (last: string): { readonly amount: number; readonly unit: SpanUnit } | undefined => {
+  const match = spanPattern.exec(last)
+  if (match === null) return undefined
+  const unit = match[2]
+  return unit === 'm' || unit === 'h' || unit === 'd' || unit === 'w' || unit === 'mo' || unit === 'y' ? { amount: Number(match[1]), unit } : undefined
+}
+
+const unitMs = { m: 60_000, h: 3_600_000, d: day, w: 7 * day } as const
+
+/** Where a span back from `now` starts: months and years on the calendar, the rest by their length. */
+const spanStart = (span: { readonly amount: number; readonly unit: SpanUnit }, now: number) => {
+  if (span.unit !== 'mo' && span.unit !== 'y') return now - span.amount * unitMs[span.unit]
+  const date = new Date(now)
+  date.setMonth(date.getMonth() - span.amount * (span.unit === 'y' ? 12 : 1))
+  return date.getTime()
+}
+
 /**
- * The window a range covers on the reader's clock: whole days, today included, so each day bar is a full day and the
- * previous window (the same length before it) compares like with like. A custom window runs from its first day to the
- * end of its last; a custom range missing a day reads as the last 7 days.
+ * The window a range covers on the reader's clock. A preset is whole days, today included, so each day bar is a full
+ * day and the previous window (the same length before it) compares like with like. A custom span runs from that long
+ * ago to now; custom days run from the first to the end of the last; a custom range naming neither reads as the last
+ * 7 days. No window starts before the epoch: every read refuses a negative time.
  */
 const windowOf = (filters: UsageFilters, now: number) => {
   const tomorrow = midnightOf(now) + day
-  if (filters.range === 'custom') {
-    const from = parseDay(filters.from)
-    const to = parseDay(filters.to)
-    if (from !== undefined && to !== undefined) return from <= to ? { from, to: to + day } : { from: to, to: from + day }
-    return { from: tomorrow - 7 * day, to: tomorrow }
-  }
-  return { from: tomorrow - presetDays[filters.range] * day, to: tomorrow }
+  const clamped = (window: { readonly from: number; readonly to: number }) => ({ from: Math.max(0, window.from), to: Math.max(0, window.to) })
+  if (filters.range !== 'custom') return clamped({ from: tomorrow - presetDays[filters.range] * day, to: tomorrow })
+  const span = spanOf(filters.last)
+  if (span !== undefined) return clamped({ from: spanStart(span, now), to: now })
+  const from = parseDay(filters.from)
+  const to = parseDay(filters.to)
+  if (from !== undefined && to !== undefined) return clamped(from <= to ? { from, to: to + day } : { from: to, to: from + day })
+  return clamped({ from: tomorrow - 7 * day, to: tomorrow })
 }
 
-/** The grain drawn: the chosen one, else hours for one day and days for longer. */
-const grainOf = (filters: UsageFilters): UsageGrain => (filters.grain !== '' ? filters.grain : filters.range === 'today' ? 'hour' : 'day')
+/** A custom span of two days or less draws hours. */
+const isShortSpan = (last: string) => {
+  const span = spanOf(last)
+  return span !== undefined && (span.unit === 'm' || (span.unit === 'h' && span.amount <= 48) || (span.unit === 'd' && span.amount <= 2))
+}
+
+/** The grain drawn: the chosen one, else hours for one day or a short span, and days for longer. */
+const grainOf = (filters: UsageFilters): UsageGrain => {
+  if (filters.grain !== '') return filters.grain
+  return filters.range === 'today' || (filters.range === 'custom' && isShortSpan(filters.last)) ? 'hour' : 'day'
+}
 
 /** `analytics.operations`' answer, only what the Tools tab draws: the tracing plugin is reached by id, never imported. */
 export const OperationRow = Schema.Struct({
@@ -270,6 +315,11 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseSort: { table: UsageSortTable, column: Schema.String },
   ChoseRange: { range: UsageRange },
   ChoseDay: { edge: Schema.Literals(['from', 'to']), value: Schema.String },
+  /** Custom switched between a span back from now and two days. */
+  ChoseCustomKind: { kind: Schema.Literals(['last', 'dates']) },
+  /** Custom's two days at once: the window on screen when Dates was picked. */
+  ChoseDays: { from: Schema.String, to: Schema.String },
+  ChoseSpan: { amount: Schema.Number, unit: SpanUnit },
   ChoseGrain: { grain: UsageFilters.fields.grain },
   ChoseGroup: { group: UsageDimension },
   ChosePurpose: { purpose: UsageFilters.fields.purpose },
@@ -324,9 +374,9 @@ export const usageReloads = <A extends { readonly event: { readonly _tag: string
 /** One read's identity: an answer to an older filter set is dropped, never drawn over the newer one. */
 const keyOf = (...parts: ReadonlyArray<string | number>) => parts.join('|')
 
-const dashboardKey = (filters: UsageFilters) => keyOf(filters.range, filters.from, filters.to, filters.grain, filters.group, filters.purpose)
+const dashboardKey = (filters: UsageFilters) => keyOf(filters.range, filters.last, filters.from, filters.to, filters.grain, filters.group, filters.purpose)
 const requestsKey = (filters: UsageFilters, requests: RequestFilters, offset: number) => keyOf(dashboardKey(filters), requests.outcome, requests.search, offset)
-const toolsKey = (filters: UsageFilters) => keyOf(filters.range, filters.from, filters.to)
+const toolsKey = (filters: UsageFilters) => keyOf(filters.range, filters.last, filters.from, filters.to)
 
 /** Thread titles by id, so a row names the thread; empty when the read fails, and a row shows the id. */
 const titles = (client: KernelClient['Service']): Effect.Effect<Readonly<Record<string, string>>> =>
@@ -444,7 +494,8 @@ export class LoadTools extends Command.Service<LoadTools>()('usage/LoadTools', {
       return ({ key, filters }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          const answer = yield* client.invokeById('analytics.operations', { since: windowOf(filters, now).from, limit: 100 })
+          const window = windowOf(filters, now)
+          const answer = yield* client.invokeById('analytics.operations', { since: window.from, until: window.to, limit: 100 })
           const decoded = yield* decodeOperations(answer)
 
           return UsageMessage.LoadedTools({ key, operations: decoded.operations })
@@ -489,6 +540,14 @@ export class LoadQuota extends Command.Service<LoadQuota>()('usage/LoadQuota', {
     }),
   )
 }
+
+/** Custom's two days for the window `filters` cover now: the clock is read here, never the last answer's time. */
+export const SeedDays = Command.make('usage/SeedDays', { args: { filters: UsageFilters } }, ({ filters }) =>
+  Effect.map(Clock.currentTimeMillis, now => {
+    const window = windowOf(filters, now)
+    return UsageMessage.ChoseDays({ from: dayValue(window.from), to: dayValue(Math.max(window.from, window.to - 1)) })
+  }),
+)
 
 /**
  * The panel this page is drawn in, as an id suffix (`''` outside a panel). The kit's selects and popovers find their
@@ -551,7 +610,8 @@ export class UsageUrl {
   static readonly viewOf = viewOf
   static readonly valuesOf = valuesOf
   static readonly save = save
-  static readonly dayValue = dayValue
+  static readonly spanOf = spanOf
+  static readonly presetSpans = presetSpans
   static readonly windowOf = windowOf
   static readonly grainOf = grainOf
   static readonly dashboardKey = dashboardKey

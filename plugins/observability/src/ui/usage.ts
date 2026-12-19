@@ -19,6 +19,7 @@ import {
   openingSorts,
   ReadInstance,
   type RequestFilters,
+  SeedDays,
   type UsageFilters,
   UsageMessage,
   type UsageModel,
@@ -43,7 +44,7 @@ import { UsageTabs } from './usage-tabs.ts'
  * `usage.requests`, `analytics.operations`, `accounts.list`); the view only lays them out.
  */
 
-export { LoadDashboard, LoadQuota, LoadRequests, LoadTools, ReadInstance, UsageMessage, UsageUrl, usageUrl } from './usage-model.ts'
+export { LoadDashboard, LoadQuota, LoadRequests, LoadTools, ReadInstance, SeedDays, UsageMessage, UsageUrl, usageUrl } from './usage-model.ts'
 
 /** What the island tells the page: a thread row opens the thread, the empty state starts one (`RunCommand`). */
 export const UsageEvents = IslandEvents
@@ -258,22 +259,35 @@ export const UsageNoDeps = UsageDef.make({
       return $.evolve({ quotaSort: sort }).run(write)
     },
     ChoseRange: ($, { range }) => {
-      // Custom starts from the window on screen, so its two days are never blank.
-      const seeded = range === 'custom' && ($.model.filters.from === '' || $.model.filters.to === '')
-      const window = $.model.dashboard
-      const filters: UsageFilters = seeded
-        ? {
-            ...$.model.filters,
-            range,
-            from: UsageUrl.dayValue(window?.from ?? $.model.now),
-            to: UsageUrl.dayValue(Math.max(0, (window?.to ?? $.model.now) - 1)),
-          }
-        : { ...$.model.filters, range }
+      // Custom opens on the span the preset on screen covers: no clock is read, so no day can be the epoch's.
+      const current = $.model.filters
+      const seeded = range === 'custom' && current.range !== 'custom' && current.last === '' && (current.from === '' || current.to === '')
+      const filters: UsageFilters = seeded ? { ...current, range, last: UsageUrl.presetSpans[current.range] } : { ...current, range }
       const change = refilter({ model: $.model, filters, requests: $.model.requestFilters })
       return $.evolve(change.fields).run(...change.loads)
     },
+    ChoseCustomKind: ($, { kind }) => {
+      const current = $.model.filters
+      if (kind === 'dates') return current.last === '' ? $ : $.run(SeedDays.make({ filters: current }))
+      if (current.last !== '') return $
+      // Two days chosen keep their length as a span; none chosen read as the last 7 days, as the window does.
+      const window = UsageUrl.windowOf(current, 0)
+      const days = current.from === '' || current.to === '' ? 7 : Math.min(9999, Math.max(1, Math.round((window.to - window.from) / 86_400_000)))
+      const change = refilter({ model: $.model, filters: { ...current, last: `${days}d` }, requests: $.model.requestFilters })
+      return $.evolve(change.fields).run(...change.loads)
+    },
+    ChoseDays: ($, { from, to }) => {
+      const change = refilter({ model: $.model, filters: { ...$.model.filters, last: '', from, to }, requests: $.model.requestFilters })
+      return $.evolve(change.fields).run(...change.loads)
+    },
     ChoseDay: ($, { edge, value }) => {
-      const change = refilter({ model: $.model, filters: { ...$.model.filters, [edge]: value }, requests: $.model.requestFilters })
+      const change = refilter({ model: $.model, filters: { ...$.model.filters, last: '', [edge]: value }, requests: $.model.requestFilters })
+      return $.evolve(change.fields).run(...change.loads)
+    },
+    ChoseSpan: ($, { amount, unit }) => {
+      const whole = Math.trunc(amount)
+      if (!Number.isFinite(whole) || whole < 1 || whole > 9999) return $
+      const change = refilter({ model: $.model, filters: { ...$.model.filters, last: `${whole}${unit}` }, requests: $.model.requestFilters })
       return $.evolve(change.fields).run(...change.loads)
     },
     ChoseGrain: ($, { grain }) => {

@@ -16,7 +16,8 @@ import { type SortColumn, type TableSort, UsageSort } from './usage-sort.ts'
 
 const styles = {
   bar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  dates: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'sm' }),
+  dates: css.class({ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, minWidth: 0, color: 'fg-subtle', fontSize: 'sm' }),
+  amount: css.class({ width: '9ch' }),
   date: css.class({
     boxSizing: 'border-box',
     height: '32px',
@@ -141,6 +142,20 @@ const rangeOptions = [
   { value: 'custom', label: 'Custom' },
 ] as const
 
+const customKindOptions = [
+  { value: 'last', label: 'Last' },
+  { value: 'dates', label: 'Dates' },
+] as const
+
+const unitOptions = [
+  { value: 'm', label: 'Minutes' },
+  { value: 'h', label: 'Hours' },
+  { value: 'd', label: 'Days' },
+  { value: 'w', label: 'Weeks' },
+  { value: 'mo', label: 'Months' },
+  { value: 'y', label: 'Years' },
+] as const
+
 /** The select needs a value for "not chosen": `auto` and `all` stand for the empty filter. */
 const grainOptions = [
   { value: 'auto', label: 'Auto grain' },
@@ -162,7 +177,60 @@ const purposeOptions = [
 const pick = <V extends string>(options: ReadonlyArray<{ readonly value: V }>, value: string, fallback: V): V =>
   options.find(option => option.value === value)?.value ?? fallback
 
-/** The range, Custom's two days, then Grain and Group (Overview only) and Purpose: dshfiles' one-row filter bar. */
+/** Custom's window: a span back from now (an amount and a unit), or two days. */
+const customRange = (h: Html.H<UsageMsg>, model: UsageModel) => {
+  const span = UsageUrl.spanOf(model.filters.last)
+  return h.span.class(styles.dates).children(
+    UsageParts.segmented(h, {
+      label: 'Custom range',
+      value: span === undefined ? 'dates' : 'last',
+      options: customKindOptions,
+      marker: 'data-usage-custom',
+      onPick: kind => UsageMessage.ChoseCustomKind({ kind }),
+    }),
+    span === undefined
+      ? [
+          h.input
+            .key('from')
+            .attr('id', UsageUrl.scopedId(model.scope, 'usage-from'))
+            .attr('type', 'date')
+            .attr('aria-label', 'First day')
+            .class(styles.date)
+            .value(model.filters.from)
+            .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'from', value })),
+          '–',
+          h.input
+            .key('to')
+            .attr('id', UsageUrl.scopedId(model.scope, 'usage-to'))
+            .attr('type', 'date')
+            .attr('aria-label', 'Last day')
+            .class(styles.date)
+            .value(model.filters.to)
+            .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'to', value })),
+        ]
+      : [
+          h.input
+            .key('amount')
+            .attr('id', UsageUrl.scopedId(model.scope, 'usage-span-amount'))
+            .attr('type', 'number')
+            .attr('inputmode', 'numeric')
+            .attr('min', '1')
+            .attr('max', '9999')
+            .attr('step', '1')
+            .attr('aria-label', 'How many')
+            .class(styles.date, styles.amount)
+            .value(String(span.amount))
+            .on('change', ({ value }) => UsageMessage.ChoseSpan({ amount: Number(value), unit: span.unit })),
+          SelectField(h, {
+            key: 'span-unit',
+            props: { id: UsageUrl.scopedId(model.scope, 'usage-span-unit'), label: 'Unit', value: span.unit, options: unitOptions },
+            onEmit: ({ value }) => UsageMessage.ChoseSpan({ amount: span.amount, unit: pick(unitOptions, value, span.unit) }),
+          }),
+        ],
+  )
+}
+
+/** The range, Custom's span or two days, then Grain and Group (Overview only) and Purpose: dshfiles' one-row filter bar. */
 const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
   h.div
     .attr('id', 'usage-filters')
@@ -177,24 +245,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
         marker: 'data-usage-range',
         onPick: range => UsageMessage.ChoseRange({ range }),
       }),
-      model.filters.range === 'custom' &&
-        h.span.class(styles.dates).children(
-          h.input
-            .attr('id', UsageUrl.scopedId(model.scope, 'usage-from'))
-            .attr('type', 'date')
-            .attr('aria-label', 'First day')
-            .class(styles.date)
-            .value(model.filters.from)
-            .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'from', value })),
-          '–',
-          h.input
-            .attr('id', UsageUrl.scopedId(model.scope, 'usage-to'))
-            .attr('type', 'date')
-            .attr('aria-label', 'Last day')
-            .class(styles.date)
-            .value(model.filters.to)
-            .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'to', value })),
-        ),
+      model.filters.range === 'custom' && customRange(h, model),
       model.tab === 'overview' &&
         SelectField(h, {
           key: 'grain',
