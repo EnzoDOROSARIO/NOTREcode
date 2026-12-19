@@ -25,6 +25,7 @@ import {
   skillsImport,
   skillsImportable,
   skillsList,
+  skillsLoaded,
   skillsRemove,
   SkillsStorageFailure,
 } from './contracts.ts'
@@ -295,6 +296,7 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: skillsRemove.id, destructive: true },
     { _tag: 'Tool', operation: skillsImportable.id },
     { _tag: 'Tool', operation: skillsImport.id },
+    { _tag: 'Internal', operation: skillsLoaded.id, reason: 'the skills plugin records its own loads; analytics.skills is the exposed read' },
   ],
 })
 

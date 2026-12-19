@@ -441,6 +441,16 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Internal', operation: fleetHandover.id, reason: 'the draining `notre serve` hands its coordinator port and workers to its successor' },
   { _tag: 'Internal', operation: fleetAcquire.id, reason: 'on-demand seam fleet.run calls; compute.provision is the user-facing path' },
+  {
+    _tag: 'Internal',
+    operation: fleetWatch.id,
+    reason: 'subscription: the Fleet panel and status bar re-read fleet.hosts when it fires; fleet.hosts is the exposed read',
+  },
+  {
+    _tag: 'Internal',
+    operation: fleetReadHost.id,
+    reason: 'the Host panel reads one connected worker through it; host.metrics and host.processes are the exposed reads',
+  },
   { _tag: 'Internal', operation: fleetExec.id, reason: 'agent-runtimes streams a remote turn through it; arbitrary programs are not exposed to clients' },
 ]
 
