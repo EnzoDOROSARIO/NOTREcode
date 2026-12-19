@@ -8,17 +8,7 @@ import { KeyIdentities } from '@notrecode/federation/identity'
 import { Clock, Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
-import {
-  type AutoRestart,
-  type AutoRestartOn,
-  autoRestartOnFor,
-  defaultCoalesceMinutes,
-  followLand,
-  LandingReading,
-  watchLands,
-  LandPolicy,
-  restartWhenIdle,
-} from './auto-restart.ts'
+import { type AutoRestart, type AutoRestartOn, autoRestartOnFor, followLand, LandingReading, watchLands, LandPolicy, restartWhenIdle } from './auto-restart.ts'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import * as Signature from 'effect/crypto/Signature'
@@ -601,9 +591,7 @@ export const makePluginManagerPlugin = (options: {
           const landedAt = yield* Clock.currentTimeMillis
           const oldestLandAt = yield* Ref.modify(oldestPendingLand, oldest => [oldest ?? landedAt, oldest ?? landedAt])
           const restartAt = LandPolicy.restartWindow({
-            batchSeconds: options.updates.batchSeconds ?? 0,
-            minimumUptimeMinutes: options.updates.minimumUptimeMinutes ?? 0,
-            longestWaitMinutes: options.updates.coalesceMinutes ?? defaultCoalesceMinutes,
+            ...LandPolicy.pacing(options.updates),
             startedAt: globalThis.performance.timeOrigin,
             oldestLandAt,
             newestLandAt: landedAt,

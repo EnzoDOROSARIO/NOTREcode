@@ -105,7 +105,22 @@ const restartsAfter = (input: { readonly applied: UpdateApplied; readonly hot: b
   input.applied.problem === null && input.applied.from !== input.applied.to && landReach({ files: input.applied.files, hot: input.hot }) === 'restart'
 
 /** How long `coalesce` lets runs hold a built update back, counted from the oldest land waiting for the restart. */
-export const defaultCoalesceMinutes = 60
+const defaultCoalesceMinutes = 60
+
+/**
+ * The pacing an installation gets for each knob it leaves unset (megacook 2026-12-19, two seats: Chrome's relaunch, VS
+ * Code's pending restart): a 5 minute batch so a train of lands costs one restart, and 30 minutes of uptime so a
+ * person browsing sees at most about two restarts an hour.
+ */
+const pacing = (updates: {
+  readonly batchSeconds?: number | undefined
+  readonly minimumUptimeMinutes?: number | undefined
+  readonly coalesceMinutes?: number | undefined
+}) => ({
+  batchSeconds: updates.batchSeconds ?? 300,
+  minimumUptimeMinutes: updates.minimumUptimeMinutes ?? 30,
+  longestWaitMinutes: updates.coalesceMinutes ?? defaultCoalesceMinutes,
+})
 
 /**
  * When a restart for pending lands may run (megacook 2026-12-19, three seats: Erlang/OTP release handling, Kubernetes
@@ -159,4 +174,4 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
 })
 
 /** What a land asks of the server and when a restart for it may run. */
-export const LandPolicy = { reach: landReach, restartsAfter, restartWindow }
+export const LandPolicy = { reach: landReach, restartsAfter, restartWindow, pacing }

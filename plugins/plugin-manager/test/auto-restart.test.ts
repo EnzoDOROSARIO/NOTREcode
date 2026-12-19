@@ -153,6 +153,20 @@ describe('auto-restart after an update', () => {
     )
   })
 
+  it('paces an unconfigured installation at a 5 minute batch, 30 minutes of uptime and a 60 minute longest wait', () => {
+    assert.deepStrictEqual(LandPolicy.pacing({}), { batchSeconds: 300, minimumUptimeMinutes: 30, longestWaitMinutes: 60 })
+    assert.deepStrictEqual(
+      LandPolicy.pacing({ batchSeconds: 90, minimumUptimeMinutes: 10, coalesceMinutes: 20 }),
+      { batchSeconds: 90, minimumUptimeMinutes: 10, longestWaitMinutes: 20 },
+      'a configured profile wins',
+    )
+    assert.deepStrictEqual(
+      LandPolicy.pacing({ batchSeconds: 0, minimumUptimeMinutes: 0 }),
+      { batchSeconds: 0, minimumUptimeMinutes: 0, longestWaitMinutes: 60 },
+      'zero turns a wait off',
+    )
+  })
+
   it.effect('immediately restarts with runs still driving', () =>
     Effect.gen(function* () {
       const restarts = yield* Ref.make(0)
