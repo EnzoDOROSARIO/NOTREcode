@@ -35,9 +35,7 @@ describe('the launcher’s badge counts', () => {
   it.effect('are reads, so they leave the answers the page remembers fresh', () =>
     Effect.gen(function* () {
       const asked: Array<string> = []
-      pagePanels.provide(() =>
-        Promise.resolve([{ kind: 'notification-inbox', title: 'Notifications', badge: { operation: 'inbox.counts', field: 'unread' } }]),
-      )
+      pagePanels.provide(() => Promise.resolve([{ kind: 'notification-inbox', title: 'Notifications', badge: { operation: 'inbox.counts', field: 'unread' } }]))
       const play = yield* HtmlPlay.make(Launcher, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, recording(asked)))
       yield* play.expect(Locator.attr('data-launcher-count', 'notification-inbox')).toHaveText('3')
       assert.deepStrictEqual(asked.toSorted(), ['inbox.counts {} {"readOnly":true}', 'plugins.list {} undefined'])
