@@ -552,7 +552,9 @@ describe('the disk plugin', () => {
         ])
         const before = yield* firstUsage(kernel)
         const promised = before.threads.find(thread => thread.path === tree.one)?.uniqueBytes
-        const result = yield* kernel.invoke(leftoversRemove, { ids: ['workspace:t1'], confirm: true }).pipe(withInvocation(human('alice', { correlationId: 'test-disk-freed' })))
+        const result = yield* kernel
+          .invoke(leftoversRemove, { ids: ['workspace:t1'], confirm: true })
+          .pipe(withInvocation(human('alice', { correlationId: 'test-disk-freed' })))
         assert.strictEqual(result.freedBytes, 3 * gib, 'freed is the measured free-space change')
         const after = yield* kernel.invoke(diskUsage, {})
         assert.deepStrictEqual(
