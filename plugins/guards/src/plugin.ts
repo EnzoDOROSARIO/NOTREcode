@@ -6,15 +6,19 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Result, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { Command } from './command.ts'
 import {
+  type CommandRead,
   type Guard,
   GuardNotFound,
   GuardRefused,
   type GuardRead,
   type QueryRead,
   type GuardSpec,
+  guardsApprove,
   guardsCreate,
   guardsEval,
   guardsGet,
@@ -30,10 +34,17 @@ type Json = typeof Schema.Json.Type
 
 const refused = (message: string, hint: string) => new GuardRefused({ message, hint })
 
-/** Why a read cannot be one, or null: a guard reads loaded query operations only, and never another guard. */
-/** What a read invokes: a `Checks` read is `checks.done` for its thread, always whole. */
-const queryOf = (read: GuardRead): QueryRead =>
+/** What a read invokes: a `Checks` read is `checks.done` for its thread, always whole; a `Command` read invokes nothing. */
+const queryOf = (read: Exclude<GuardRead, CommandRead>): QueryRead =>
   'op' in read ? read : { as: read.as, op: 'checks.done', input: { threadId: read.threadId }, complete: { _tag: 'Always' } }
+
+const isCommand = (read: GuardRead): read is CommandRead => '_tag' in read && read._tag === 'Command'
+
+const queriesOf = (reads: ReadonlyArray<GuardRead>) => reads.flatMap(read => (isCommand(read) ? [] : [queryOf(read)]))
+
+const commandsOf = (reads: ReadonlyArray<GuardRead>) => reads.filter(isCommand)
+
+/** Why a read cannot be one, or null: a guard reads loaded query operations only, and never another guard. */
 
 const readProblem = Effect.fn('guard read check')(function* (kernel: KernelShape, read: QueryRead) {
   if (read.as === 'item') return `${read.as}: \`item\` names the scope element; read under another name`
@@ -46,7 +57,7 @@ const readProblem = Effect.fn('guard read check')(function* (kernel: KernelShape
 
 /** Every read's output contract as JSON Schema, as the operations declare it now. */
 const outputSchemas = Effect.fn('guard output schemas')(function* (kernel: KernelShape, reads: ReadonlyArray<GuardRead>) {
-  const found = yield* Effect.forEach(reads.map(queryOf), read =>
+  const found = yield* Effect.forEach(queriesOf(reads), read =>
     Effect.map(Effect.option(kernel.operation(read.op)), operation => ({
       read,
       document: Option.isSome(operation) ? Coverage.outputDocument(operation.value.output) : undefined,
@@ -69,11 +80,14 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   if (repeated !== undefined) return yield* refused(`two reads are named ${repeated}`, 'Give every read its own `as`.')
   const listed = listedReads(spec)
   const undeclared = spec.reads
-    .filter(read => 'op' in read && read.complete === undefined && listed.has(read.as))
+    .filter(read => ('op' in read || read._tag === 'Command') && read.complete === undefined && listed.has(read.as))
     .map(read => `${read.as}: a guard lists ${listed.get(read.as)}, so the read must declare \`complete\``)
   if (undeclared.length > 0)
     return yield* refused(undeclared.join('; '), 'Say how the read knows it returned everything: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.')
-  const problems = (yield* Effect.forEach(spec.reads, read => readProblem(kernel, queryOf(read)))).filter(problem => problem !== null)
+  const unsafe = commandsOf(spec.reads).flatMap(read => Command.problem(read) ?? [])
+  if (unsafe.length > 0)
+    return yield* refused(unsafe.join('; '), 'Run a read-only verb first (`git log`, `jj log`, `gh pr view`, `gh api` with GET), with no global options.')
+  const problems = (yield* Effect.forEach(queriesOf(spec.reads), read => readProblem(kernel, read))).filter(problem => problem !== null)
   if (problems.length > 0) return yield* refused(problems.join('; '), 'Read a loaded query operation: `notre operations` lists them with their kind.')
   const [broken] = Clauses.brokenPatterns(spec.clauses)
   if (broken !== undefined) return yield* refused(`${broken.path}: /${broken.matches}/ is not a valid regular expression`, 'Fix the pattern.')
@@ -131,7 +145,7 @@ const decodeReceipt = Schema.decodeUnknownOption(Receipt)
 
 /** A `Checks` read's receipt: a failure on the current revision is a violation; anything it cannot prove is partial. */
 const receiptOf = (input: { readonly read: GuardRead; readonly output: Json; readonly now: number }) => {
-  if ('op' in input.read) return { partial: partialOf(input.read.complete, input.output), violation: null }
+  if ('op' in input.read || input.read._tag === 'Command') return { partial: partialOf(input.read.complete, input.output), violation: null }
   const decoded = decodeReceipt(input.output)
   if (Option.isNone(decoded)) return { partial: 'receipt does not decode as a check verdict', violation: null }
   const receipt = decoded.value
@@ -144,8 +158,31 @@ const receiptOf = (input: { readonly read: GuardRead; readonly output: Json; rea
   return { partial: old ? `receipt is older than ${maxAge} minutes` : null, violation: null }
 }
 
+type Runner = { readonly spawner: Option.Option<ChildProcessSpawner.ChildProcessSpawner['Service']>; readonly approved: boolean }
+
+/** A `Command` read: checked again and run only when approved; anything short of decoded output is `Failed`. */
+const runCommand = Effect.fn('guard command read')(function* (read: CommandRead, runner: Runner) {
+  const failed = (reason: string) => ({ _tag: 'Failed', as: read.as, op: Command.shown(read), reason }) satisfies ReadResult
+  const problem = Command.problem(read)
+  if (problem !== null) return failed(problem)
+  if (!runner.approved) return failed(`not approved: a person runs \`notre guards approve <id> --revision <n>\` after reading the command`)
+  if (Option.isNone(runner.spawner)) return failed('no process runner is loaded')
+  const output = yield* Command.run(read).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, runner.spawner.value))
+  if (Result.isFailure(output)) return failed(output.failure)
+
+  return {
+    _tag: 'Read',
+    as: read.as,
+    op: Command.shown(read),
+    output: output.success,
+    partial: partialOf(read.complete, output.success),
+    violation: null,
+  } satisfies ReadResult
+})
+
 /** One read. The operation is checked again, since a plugin may have unloaded or changed since the guard was stored. */
-const runRead = Effect.fn('guard read')(function* (kernel: KernelShape, guardRead: GuardRead) {
+const runRead = Effect.fn('guard read')(function* (kernel: KernelShape, guardRead: GuardRead, runner: Runner) {
+  if (isCommand(guardRead)) return yield* runCommand(guardRead, runner)
   const read = queryOf(guardRead)
   const problem = yield* readProblem(kernel, read)
   if (problem !== null) return { _tag: 'Failed', as: read.as, op: read.op, reason: problem } satisfies ReadResult
@@ -167,9 +204,10 @@ export const guardsPlugin = () =>
   definePlugin({
     id: 'guards',
     version: '0.1.0',
-    operations: [guardsCreate, guardsRevise, guardsGet, guardsList, guardsEval],
+    operations: [guardsCreate, guardsRevise, guardsGet, guardsList, guardsEval, guardsApprove],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
       yield* migrate({ plugin: 'guards', migrations })
       const store = makeStore(sql)
       const found = (input: { readonly id: string; readonly revision?: number | undefined }) =>
@@ -223,11 +261,32 @@ export const guardsPlugin = () =>
           run: Effect.fn('guard eval')(function* (input) {
             const guard = yield* found({ id: input.id })
             const kernel = yield* Kernel
-            const reads = yield* Effect.forEach(guard.reads, read => runRead(kernel, read), { concurrency: 4 })
+            const commands = commandsOf(guard.reads)
+            const approved = commands.length > 0 && (yield* store.approved({ id: guard.id, hash: Command.fingerprint(commands) }))
+            const reads = yield* Effect.forEach(guard.reads, read => runRead(kernel, read, { spawner, approved }), { concurrency: 4 })
             const drift = Coverage.problems({ spec: guard, schemas: yield* outputSchemas(kernel, guard.reads) })
             const now = yield* Clock.currentTimeMillis
 
             return decide({ guard, reads, drift, now })
+          }),
+        }),
+        contribute(guardsApprove).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: Effect.fn('guard approve')(function* (input) {
+            const guard = yield* found(input)
+            const commands = commandsOf(guard.reads)
+            if (commands.length === 0)
+              return yield* refused(`guard ${guard.id} r${guard.revision} runs no command`, 'Only a revision with `Command` reads needs approval.')
+            const hash = Command.fingerprint(commands)
+            yield* store.approve({ id: guard.id, hash, revision: guard.revision, at: yield* Clock.currentTimeMillis })
+
+            return {
+              id: guard.id,
+              revision: guard.revision,
+              commands: commands.map(read => `${read.as}: ${Command.shown(read)} (in ${read.cwd})`),
+              hash,
+            }
           }),
         }),
       ]

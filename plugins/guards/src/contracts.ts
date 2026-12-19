@@ -59,9 +59,32 @@ const ChecksRead = Schema.TaggedStruct('Checks', {
   ),
 })
 
-export const GuardRead = Schema.Union([QueryRead, ChecksRead])
+/**
+ * A pinned read-only command (plan 32 §6.10 R4): `gh`, `jj` or `git` with an argv that starts with a read-only verb, run
+ * with no shell, a timeout and a 1 MiB output cap. It runs only once a person approved the exact argv
+ * (`guards.approve`); an unapproved or changed command, a failure, a timeout, a cut output or output that does not decode
+ * is `unknown`.
+ */
+const CommandRead = Schema.TaggedStruct('Command', {
+  as: ReadName,
+  program: Schema.Literals(['gh', 'jj', 'git']).annotate({ description: 'The program: `gh`, `jj` or `git`.' }),
+  args: Schema.Array(Schema.String.check(Schema.isMaxLength(500)))
+    .check(Schema.isMaxLength(40))
+    .annotate({ description: 'The argv after the program, starting with a read-only verb (`pr view 12 --json state`, `log -1`).' }),
+  cwd: Schema.String.check(Schema.isPattern(/^\//u), Schema.isMaxLength(1000)).annotate({ description: 'The absolute directory it runs in.' }),
+  output: Schema.Literals(['json', 'lines']).annotate({ description: 'Decode stdout as JSON, or as a list of lines.' }),
+  complete: Schema.optionalKey(Completeness),
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })).annotate({
+      description: 'Seconds before the run is killed and the read is unknown. Default 30.',
+    }),
+  ),
+})
+
+export const GuardRead = Schema.Union([QueryRead, ChecksRead, CommandRead])
 export type GuardRead = typeof GuardRead.Type
 export type QueryRead = typeof QueryRead.Type
+export type CommandRead = typeof CommandRead.Type
 
 const Satisfies = Schema.Literals(['all', 'none', 'any']).annotate({
   description: 'With `scope`: every item meets the clauses (`all`, default), no item does (`none`), or one does (`any`).',
@@ -186,8 +209,27 @@ export const guardsEval = defineOperation({
   id: 'guards.eval',
   kind: 'query',
   description:
-    'Evaluate a guard now, with no model: run its reads and hold its clauses. `met`, `unmet` with the residual, or `unknown` when a read failed, returned a further page or lacked a field, an enum changed since the guard was written, or the clauses accept a value `enumCoverage` calls violating.',
+    'Evaluate a guard now, with no model: run its reads and hold its clauses. `met`, `unmet` with the residual, or `unknown` when a read failed, a command read is not approved, returned a further page or lacked a field, an enum changed since the guard was written, or the clauses accept a value `enumCoverage` calls violating.',
   input: Schema.Struct({ id: guardId }),
   output: GuardVerdict,
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),
+})
+
+export const guardsApprove = defineOperation({
+  id: 'guards.approve',
+  kind: 'mutation',
+  ownerOnly: true,
+  description:
+    "Approve the commands a guard revision runs, so its `Command` reads count. The approval covers their exact argv, directory and output form: a revision that changes any of them needs approval again, one that changes only clauses keeps it. Refused when the revision runs no command. A person's call only.",
+  input: Schema.Struct({
+    id: guardId,
+    revision: Schema.Int.annotate({ description: 'The revision whose commands are approved.' }),
+  }),
+  output: Schema.Struct({
+    id: Schema.String,
+    revision: Schema.Int,
+    commands: Schema.Array(Schema.String).annotate({ description: 'Each approved command: read name, argv and directory.' }),
+    hash: Schema.String.annotate({ description: 'What the approval covers; a revision with the same commands has the same hash.' }),
+  }),
+  error: Schema.Union([GuardNotFound, GuardRefused, GuardStorageFailure]),
 })

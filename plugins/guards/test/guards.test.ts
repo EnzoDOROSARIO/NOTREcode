@@ -1,8 +1,10 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { runChild } from '@notrecode/kernel-test/child'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Effect, Exit, Ref, type Schema } from 'effect'
+import { Effect, Exit, FileSystem, Ref, type Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type GuardSpec, type QueryRead, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
+import { type GuardSpec, type QueryRead, guardsApprove, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
 import { guardsPlugin } from '../src/index.ts'
 import { database, fixture, queueFixture, type Receipt, receiptFixture } from './harness.ts'
 
@@ -321,5 +323,96 @@ describe('guards checks read', () => {
       assert.strictEqual(old.status, 'unknown')
       assert.match(old.unresolved.join('\n'), /older than 60 minutes/)
     }).pipe(Effect.provide(database)),
+  )
+})
+
+/**
+ * Plan 32 §6.10 R4: a `Command` read runs a pinned read-only `gh`, `jj` or `git` argv with no shell, a timeout and an
+ * output cap. It counts only once a person approved that exact argv: an unapproved or changed command, a failure, a
+ * cut output or output that does not decode is `unknown`, never `met`.
+ */
+describe('guards command read', () => {
+  const git = (cwd: string, args: ReadonlyArray<string>) =>
+    runChild({ command: 'git', args: ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], cwd })
+  const scratchRepo = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-guards-command-' })
+    yield* git(dir, ['init', '-q'])
+    yield* git(dir, ['commit', '-q', '--allow-empty', '-m', 'first'])
+
+    return dir
+  })
+  const lastSubject = (cwd: string, args: ReadonlyArray<string> = ['log', '-1', '--format={"subject":"%s"}']): GuardSpec => ({
+    objective: 'the last commit is the first one',
+    reads: [{ _tag: 'Command', as: 'head', program: 'git', args: [...args], cwd, output: 'json' }],
+    clauses: [{ path: 'head.subject', equals: 'first' }],
+  })
+
+  it.effect('refuses a command that could write, run another program or is not on the read-only list', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([guardsPlugin()])
+      const refused = (program: 'gh' | 'git' | 'jj', args: ReadonlyArray<string>) =>
+        kernel
+          .invoke(guardsCreate, {
+            objective: 'x',
+            reads: [{ _tag: 'Command', as: 'r', program, args: [...args], cwd: '/', output: 'lines' }],
+            clauses: [{ path: 'r', exists: true }],
+          })
+          .pipe(Effect.flip)
+      const cases: ReadonlyArray<readonly ['gh' | 'git' | 'jj', ReadonlyArray<string>]> = [
+        ['git', ['push']],
+        ['git', ['-c', 'core.pager=sh', 'log']],
+        ['git', ['diff', '--output=/tmp/x']],
+        ['git', ['log', '--ext-diff']],
+        ['gh', ['pr', 'merge', '1']],
+        ['gh', ['api', '-X', 'POST', 'repos/o/r/issues']],
+        ['gh', ['api', 'graphql', '-f', 'query=mutation{}']],
+        ['jj', ['git', 'push']],
+        ['jj', ['log', '--config', 'ui.pager="sh"']],
+      ]
+      const refusals = yield* Effect.forEach(cases, ([program, args]) => refused(program, args))
+      assert.deepStrictEqual(
+        refusals.map(error => error._tag),
+        cases.map(() => 'GuardRefused'),
+      )
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('unknown until approved; met once approved; a changed argv needs approval again', () =>
+    Effect.gen(function* () {
+      const cwd = yield* scratchRepo
+      const kernel = yield* makeKernel([guardsPlugin()])
+      const guard = yield* kernel.invoke(guardsCreate, lastSubject(cwd))
+      const unapproved = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(unapproved.status, 'unknown')
+      assert.match(unapproved.unresolved.join('\n'), /head: git log .* failed: not approved/)
+      const approval = yield* kernel.invoke(guardsApprove, { id: guard.id, revision: 1 })
+      assert.deepStrictEqual(approval.commands, [`head: git log -1 --format={"subject":"%s"} (in ${cwd})`])
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'met')
+      yield* kernel.invoke(guardsRevise, { id: guard.id, expectedRevision: 1, ...lastSubject(cwd, ['log', '-1', '--format={"subject":"%s","n":1}']) })
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'unknown', 'another argv is another approval')
+      yield* kernel.invoke(guardsApprove, { id: guard.id, revision: 2 })
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'met')
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a failing command or output that does not decode is unknown', () =>
+    Effect.gen(function* () {
+      const cwd = yield* scratchRepo
+      const kernel = yield* makeKernel([guardsPlugin()])
+      const verdictOf = (spec: GuardSpec) =>
+        Effect.gen(function* () {
+          const guard = yield* kernel.invoke(guardsCreate, spec)
+          yield* kernel.invoke(guardsApprove, { id: guard.id, revision: 1 })
+
+          return yield* kernel.invoke(guardsEval, { id: guard.id })
+        })
+      const failing = yield* verdictOf(lastSubject(cwd, ['log', 'no-such-revision']))
+      assert.strictEqual(failing.status, 'unknown')
+      assert.match(failing.unresolved.join('\n'), /head: git log no-such-revision failed: exit 128/)
+      const garbled = yield* verdictOf(lastSubject(cwd, ['log', '-1', '--format=%s']))
+      assert.strictEqual(garbled.status, 'unknown')
+      assert.match(garbled.unresolved.join('\n'), /is not JSON/)
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 })

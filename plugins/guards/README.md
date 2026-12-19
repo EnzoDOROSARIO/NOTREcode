@@ -6,13 +6,14 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 
 ## Operations
 
-| Operation       | Kind     | What it does                                                                                  |
-| --------------- | -------- | --------------------------------------------------------------------------------------------- |
-| `guards.create` | mutation | Stores a guard at revision 1; refused when a read is not a loaded query operation.            |
-| `guards.revise` | mutation | Appends the next revision when `expectedRevision` is the latest; old revisions stay readable. |
-| `guards.get`    | query    | One guard, latest or at `revision`.                                                           |
-| `guards.list`   | query    | Every guard at its latest revision.                                                           |
-| `guards.eval`   | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`.         |
+| Operation        | Kind     | What it does                                                                                  |
+| ---------------- | -------- | --------------------------------------------------------------------------------------------- |
+| `guards.create`  | mutation | Stores a guard at revision 1; refused when a read is not a loaded query operation.            |
+| `guards.revise`  | mutation | Appends the next revision when `expectedRevision` is the latest; old revisions stay readable. |
+| `guards.get`     | query    | One guard, latest or at `revision`.                                                           |
+| `guards.list`    | query    | Every guard at its latest revision.                                                           |
+| `guards.eval`    | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`.         |
+| `guards.approve` | mutation | Owner only: approves the commands a revision runs, keyed by their argv.                       |
 
 ## Verdict
 
@@ -22,3 +23,4 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 4. `olderThan` measures from `evaluatedAt`; `evidenceHash` hashes every read result.
 5. A clause testing the value of an enum field needs `enumCoverage` sorting every value as fine or violating. A value the operation gains later, or one the clauses accept but the coverage calls violating, is `unknown`.
 6. A `Checks` read reads the thread's newest check receipt: a failure is `unmet`; a stale receipt, one with no revision to compare or one older than `maxAgeMinutes` is `unknown`. It never runs the checks.
+7. A `Command` read runs a pinned read-only `gh`, `jj` or `git` argv (no shell, no global options, a timeout, a 1 MiB cap) only after a person ran `guards.approve` for that exact argv, directory and output form. Unapproved, changed, failed, cut or undecodable output is `unknown`.
