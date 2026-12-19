@@ -9,17 +9,17 @@ import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { Dns, NetAddress } from 'effect/net'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
-import { InvalidConfig, loadConfig, RuntimeProfile } from './config.ts'
+import { InvalidConfig, loadConfig, RuntimeProfile } from '@notrecode/runtime/config'
 import { type DoctorFinding, installationDoctor } from '@notrecode/runtime-contracts/doctor'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { nodeDns } from './lazy-dns.ts'
-import { loadPlugin } from './plugin-loader.ts'
-import { runtimeInfo } from './runtime-plugin.ts'
-import { trustStatus } from './trust.ts'
+import { Toolchain } from '@notrecode/toolchain/toolchain'
+import { runtimeInfo } from '@notrecode/runtime/runtime-operations'
+import { trustStatus } from '@notrecode/runtime/trust'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { aliasLevelOf, aliasWordPath, declaredAliasLetters, resolveAliasClaims } from '@notrecode/runtime-contracts/cli-aliases'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { LastQueryRoute, lastQueryRouteFile, readFileSettings, type QueryRouteReason } from '@notrecode/runtime-contracts/cli-settings'
+import { nodeDns } from './node.ts'
 
 const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024))
 
@@ -573,7 +573,6 @@ export const doctorPlugin = definePlugin({
     // The tools this build drives on the host, each against the floor the manifest declares: a machine can be broken in a
     // way no config file explains.
     const toolsCheck = Effect.fn('doctor tools')(function* () {
-      const { Toolchain } = yield* Effect.promise(() => loadPlugin('@notrecode/toolchain'))
       return yield* Toolchain.read({ spawner, project: config.project })
     })
 

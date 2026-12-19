@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Path, Schema } from 'effect'
-import { local } from '../src/index.ts'
+import { local } from '@notrecode/runtime'
 import { ToolchainRequirements } from '@notrecode/toolchain/contracts'
 import { Toolchain } from '@notrecode/toolchain/toolchain'
 import { environment, platform, scratch } from './harness.ts'

@@ -64,7 +64,7 @@ const boundsOf = (options: DraftsOptionsType): DraftBounds => ({
 export const draftsTopicName = 'drafts.changes'
 
 const DraftNotice = Schema.Struct({ draft: Schema.String, seq: Schema.Number, removed: Schema.Boolean })
-export const draftsTopic = EventTopic.make({ name: draftsTopicName, schema: DraftNotice })
+const draftsTopic = EventTopic.make({ name: draftsTopicName, schema: DraftNotice })
 
 /**
  * The live cursor feed. Nothing here is stored: a caret is an ephemeral bus message, so a viewer that missed one is

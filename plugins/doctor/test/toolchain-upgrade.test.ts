@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
-import { local } from '../src/index.ts'
+import { local } from '@notrecode/runtime'
 import { ToolchainPlan, ToolchainUpgrade } from '@notrecode/toolchain/contracts'
 import { environment, platform, scratch } from './harness.ts'
 

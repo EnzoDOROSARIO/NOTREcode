@@ -9,9 +9,9 @@ import { healthReport } from '@notrecode/observability'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { DoctorReport } from '@notrecode/runtime-contracts/doctor'
-import { distributionBuiltins } from '../src/builtins.ts'
-import { local, type ProfileOptions, Runtime } from '../src/index.ts'
-import { PluginOperationFailed, pluginsList } from '../src/plugin-switch-contracts.ts'
+import { distributionBuiltins } from '@notrecode/runtime/builtins'
+import { local, type ProfileOptions, Runtime } from '@notrecode/runtime'
+import { PluginOperationFailed, pluginsList } from '@notrecode/runtime/plugin-switch-contracts'
 import { environment, platform, scratch, toolchainOnPath } from './harness.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
@@ -178,7 +178,7 @@ const subscriptionOnlyPlugin = definePlugin({
   ]),
 })
 
-/** The built-in checks a plugin may only append to; `secrets` is what secret-stores appends, `inhibitor` keep-awake. */
+/** The built-in checks a plugin may only append to; `skills` is what skills appends, `secrets` secret-stores, `inhibitor` keep-awake. */
 const builtinChecks = [
   'home',
   'database',
@@ -195,6 +195,7 @@ const builtinChecks = [
   'tools',
   'network',
   'aliases',
+  'skills',
   'secrets',
   'inhibitor',
 ] as const

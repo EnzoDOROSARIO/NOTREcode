@@ -12,11 +12,6 @@ import { distributionProfile, invalidConfig, type NotrecodeConfig } from './conf
 import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import type { ServerConnections } from '@notrecode/server-clients'
 import type { Secrets } from './secrets.ts'
-import { backlogBuiltin } from './backlog-builtin.ts'
-import { cacheBuiltin } from './cache-builtin.ts'
-import { artifactsBuiltin } from './artifacts-builtin.ts'
-import { backupBuiltin } from './backup-builtin.ts'
-import { doctorBuiltin } from './doctor-builtin.ts'
 import { RelayPortals } from '@notrecode/relay/config'
 import { UsageSettings } from '@notrecode/observability/settings'
 import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
@@ -24,7 +19,6 @@ import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 import { webBuiltin } from './web-builtin.ts'
-import { draftsBuiltin } from './drafts-builtin.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 
@@ -186,18 +180,8 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // One span per operation call costs about 5x a direct call (observability bench); off until someone wants traces.
   tracingBuiltin(),
   healthBuiltin(),
-  // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
-  backlogBuiltin(),
-  // Off by default: a shared result cache serves the fleet from this installation, so a server opts in.
-  cacheBuiltin(),
-  // After threads: it stores messages.send attachments in a prepare step.
-  artifactsBuiltin(),
   // Off by default: when on it holds a resident Discord Gateway connection under the installation's bot token.
   chatBridgeBuiltin(),
-  backupBuiltin(),
-  doctorBuiltin(),
-  // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
-  draftsBuiltin(),
   builtin(uiHostBuiltin),
   webBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
