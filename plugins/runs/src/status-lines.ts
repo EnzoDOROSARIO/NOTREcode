@@ -47,7 +47,7 @@ const priority = (state: string) => {
   return order === -1 ? 5 : order
 }
 
-type RunRow = Pick<RunSummary, 'runId' | 'threadId' | 'state' | 'updatedAt'>
+type RunRow = Pick<RunSummary, 'runId' | 'threadId' | 'state' | 'updatedAt' | 'lastActivityAt'>
 
 /**
  * One row per thread: what it is doing now, and how to attach to it. A run that names no thread (an automation, a
@@ -70,7 +70,7 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
   return [...bySubject.values()].map(entry => {
     const [first] = [...entry.runs].sort((left, right) => priority(left.state) - priority(right.state))
     const more = entry.runs.length > 1 ? ` (+${entry.runs.length - 1} more)` : ''
-    return `${entry.label} ${stateLine(first?.state ?? '')}${more} · ${TextKit.age({ now, at: first?.updatedAt, style: 'detail' })} · ${entry.hint}`
+    return `${entry.label} ${stateLine(first?.state ?? '')}${more} · ${TextKit.age({ now, at: first?.state === 'running' ? (first.lastActivityAt ?? first.updatedAt) : first?.updatedAt, style: 'detail' })} · ${entry.hint}`
   })
 }
 

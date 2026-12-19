@@ -151,6 +151,8 @@ export const RunSummary = Schema.Struct({
   pendingWait: Schema.NullOr(PendingWait),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
+  /** When it last reported a step it had not reported before (its start until then); a re-drive leaves it. */
+  lastActivityAt: Schema.optionalKey(Schema.Number),
   /** The run that started this one with `runChild`; absent for a top-level run. */
   parentRunId: Schema.optionalKey(Schema.String),
   /** The saga compensation of a failed, cancelled or explicitly compensated run; absent when none was decided. */

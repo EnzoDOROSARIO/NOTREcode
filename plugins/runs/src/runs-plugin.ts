@@ -167,6 +167,7 @@ const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): R
     pendingWait: view.pendingWait,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    lastActivityAt: row.last_activity_at,
   }
   if (row.parent_run_id !== null) base.parentRunId = row.parent_run_id
   if (row.compensation !== null) base.compensation = { state: row.compensation, error: row.compensation_error }
@@ -190,6 +191,7 @@ const summary = (row: RunRow): RunSummary => {
       thread_id: row.thread_id,
       created_at: row.created_at,
       updated_at: row.updated_at,
+      last_activity_at: row.last_activity_at,
       parent_run_id: row.parent_run_id,
       compensation: row.compensation,
       compensation_error: row.compensation_error,

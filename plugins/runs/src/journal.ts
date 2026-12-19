@@ -203,6 +203,12 @@ export const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`,
     ),
   },
+  {
+    // When a run last did new work: a step it had not reported before. A re-drive's claim and its replayed steps
+    // leave it, unlike `updated_at`, which every claim bumps.
+    id: '016-run-last-activity',
+    run: statements('ALTER TABLE runs ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0', 'UPDATE runs SET last_activity_at = updated_at'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -218,6 +224,8 @@ const RunRow = Schema.Struct({
   output: Schema.NullOr(Schema.fromJsonString(Schema.Json)),
   created_at: Schema.Number,
   updated_at: Schema.Number,
+  /** When the run last reported a step it had not reported before; its start until then. */
+  last_activity_at: Schema.Number,
   /** The process driving the run and until when; both null when no process drives it. */
   owner: Schema.NullOr(Schema.String),
   lease_until: Schema.NullOr(Schema.Number),
@@ -255,6 +263,7 @@ const summaryFields = {
   snapshot: StoredView,
   created_at: RunRow.fields.created_at,
   updated_at: RunRow.fields.updated_at,
+  last_activity_at: RunRow.fields.last_activity_at,
   parent_run_id: RunRow.fields.parent_run_id,
   compensation: RunRow.fields.compensation,
   compensation_error: RunRow.fields.compensation_error,
@@ -470,7 +479,11 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
           const rows =
             yield* sql`INSERT INTO run_events (run_id, at, body) SELECT run_id, ${at}, ${text} FROM runs WHERE run_id = ${runId} AND epoch = ${epoch} AND state = 'running'
               AND NOT EXISTS (SELECT 1 FROM run_events e WHERE e.run_id = ${runId} AND e.body = ${text}) RETURNING seq`
-          if (rows.length > 0) yield* options.onEvent
+          if (rows.length === 0) return
+          yield* sql`UPDATE runs SET last_activity_at = ${at} WHERE run_id = ${runId} AND NOT EXISTS (SELECT 1 FROM run_events
+              WHERE run_id = ${runId} AND at < ${at} AND json_extract(body, '$._tag') = 'Progress' AND json_extract(body, '$.key') = ${event.key}
+                AND json_extract(body, '$.phase') = ${event.phase})`
+          yield* options.onEvent
         }),
       ),
     /** False when the run already exists: `runs.start` is idempotent on `runId`. */
@@ -483,8 +496,8 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
           const deadlineAt = run.timeoutMillis === undefined ? null : at + run.timeoutMillis
           const dependsOn = run.dependsOn === undefined || run.dependsOn === null ? null : JSON.stringify(run.dependsOn)
           const rows =
-            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn})
+            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, last_activity_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn})
               RETURNING run_id`
 
           return rows.length > 0

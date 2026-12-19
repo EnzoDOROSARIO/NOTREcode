@@ -36,6 +36,13 @@ describe('runs status lines', () => {
     assert.strictEqual(label([]), null)
   })
 
+  it('ages a running run from its last new step, not from a re-drive that touched it', () => {
+    assert.deepStrictEqual(
+      StatusLineText.runLines([{ runId: 'run-1', threadId: 'thread-aaaaaaaa', state: 'running', updatedAt: now, lastActivityAt: now - 3 * 3_600_000 }], now),
+      ['thread thread-a running · 3h ago · notre chat thread-a --follow'],
+    )
+  })
+
   it('says what nobody checked, then what a check answered for each place', () => {
     assert.deepStrictEqual(StatusLineText.elsewhereLines(empty, false), ['not checked (notre servers list, notre harness peers)'])
     const places: ElsewhereReport = {
