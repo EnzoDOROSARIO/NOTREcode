@@ -74,6 +74,7 @@ const { runId } = yield * kernel.invoke(agentRun, { threadId, agent: 'claude-cod
 kernel.stream(runsWatch, { runId }) // follow the durable run
 kernel.invoke(agentInterrupt, { runId }) // kills the CLI process group, run ends cancelled
 kernel.invoke(agentRun, { threadId, agent: 'claude-code', freshSession: true }) // the stored CLI session is gone: start a new one
+kernel.invoke(agentRun, { threadId, agent: 'claude-code', retry: true }) // the turn stopped (spend limit): resume the session, send the last input again
 ```
 
 Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (extra args before the protocol's own),
