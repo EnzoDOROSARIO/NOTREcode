@@ -6,7 +6,7 @@ import { Effect, Exit, FileSystem, Ref, type Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type GuardSpec, type QueryRead, guardsApprove, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
 import { guardsPlugin } from '../src/index.ts'
-import { database, fixture, queueFixture, type Receipt, receiptFixture } from './harness.ts'
+import { type Conformance, conformanceFixture, database, fixture, queueFixture, type Receipt, receiptFixture } from './harness.ts'
 
 type Json = typeof Schema.Json.Type
 
@@ -414,5 +414,128 @@ describe('guards command read', () => {
       assert.strictEqual(garbled.status, 'unknown')
       assert.match(garbled.unresolved.join('\n'), /is not JSON/)
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+})
+
+/**
+ * Plan 32 P6, the §6.8 read additions: `maxAge` on a read, a count for `satisfies`, and dependent reads (`forEach` over an
+ * earlier read's rows with `$row.<path>` inputs). A partial list never settles a verdict that more items could change.
+ */
+describe('guards read additions', () => {
+  const bootPlugins = (input: { readonly items: ReadonlyArray<Json>; readonly next?: string | null; readonly reports: ReadonlyArray<Conformance> }) =>
+    Effect.gen(function* () {
+      const page = yield* Ref.make(prs(input.items, input.next ?? null))
+      const reports = yield* Ref.make(input.reports)
+      const kernel = yield* makeKernel([fixture(page, yield* Ref.make(0)), conformanceFixture(reports), guardsPlugin()])
+
+      return { kernel, page, reports }
+    })
+  const nonDrafts = (satisfies: GuardSpec['satisfies']): GuardSpec => ({
+    objective: 'enough ready pull requests',
+    reads: [{ as: 'prs', op: 'fixture.prs', complete: { _tag: 'Cursor', path: 'next' } }],
+    scope: 'prs.items',
+    label: 'title',
+    ...(satisfies === undefined ? {} : { satisfies }),
+    clauses: [{ path: 'item.draft', equals: false }],
+  })
+  const statusOf = (kernel: Effect.Success<ReturnType<typeof bootPlugins>>['kernel'], spec: GuardSpec) =>
+    Effect.gen(function* () {
+      const guard = yield* kernel.invoke(guardsCreate, spec)
+
+      return (yield* kernel.invoke(guardsEval, { id: guard.id })).status
+    })
+
+  it.effect('maxAge: a read whose time is older, missing or not a time is unknown', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse('2026-12-20T10:00:00Z'))
+      const { kernel, reports } = yield* bootPlugins({ items: [], reports: [{ name: 'a', ok: true, checkedAt: Date.parse('2026-12-20T09:30:00Z') }] })
+      const guard = yield* kernel.invoke(guardsCreate, {
+        objective: 'plugin a conforms, checked within the hour',
+        reads: [{ as: 'a', op: 'fixture.conformance', input: { name: 'a' }, maxAge: { at: 'checkedAt', minutes: 60 } }],
+        clauses: [{ path: 'a.ok', equals: true }],
+      })
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'met')
+      yield* Ref.set(reports, [{ name: 'a', ok: true, checkedAt: Date.parse('2026-12-20T07:00:00Z') }])
+      const old = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(old.status, 'unknown')
+      assert.match(old.unresolved.join('\n'), /a: fixture\.conformance is 180 minutes old, more than 60/)
+      const untimed = yield* kernel.invoke(guardsCreate, {
+        objective: 'x',
+        reads: [{ as: 'a', op: 'fixture.conformance', input: { name: 'a' }, maxAge: { at: 'name', minutes: 60 } }],
+        clauses: [{ path: 'a.ok', equals: true }],
+      })
+      assert.match((yield* kernel.invoke(guardsEval, { id: untimed.id })).unresolved.join('\n'), /has no time at name/)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('satisfies a count: met within the bounds, unmet past them, unknown when a further page could change it', () =>
+    Effect.gen(function* () {
+      const twoReady = [
+        { title: 'a', draft: false },
+        { title: 'b', draft: false },
+        { title: 'c', draft: true },
+      ]
+      const { kernel, page } = yield* bootPlugins({ items: twoReady, reports: [] })
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts({ atLeast: 2 })), 'met')
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts({ atLeast: 3 })), 'unmet')
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts({ atMost: 1 })), 'unmet')
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts({ atLeast: 1, atMost: 2 })), 'met')
+      yield* Ref.set(page, prs(twoReady, 'page-2'))
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts({ atLeast: 2 })), 'met', 'two seen already meet a lower bound')
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts({ atLeast: 3 })), 'unknown', 'the next page may hold the third')
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts({ atMost: 1 })), 'unmet', 'two seen already break an upper bound')
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts({ atMost: 2 })), 'unknown', 'the next page may hold a third')
+      yield* Ref.set(page, prs([{ title: 'c', draft: true }], 'page-2'))
+      assert.strictEqual(yield* statusOf(kernel, nonDrafts('any')), 'unknown', 'no witness on this page is not none at all')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a dependent read asks once per row of an earlier read; a failed row is unknown', () =>
+    Effect.gen(function* () {
+      const { kernel, reports } = yield* bootPlugins({
+        items: [{ name: 'a' }, { name: 'b' }],
+        reports: [
+          { name: 'a', ok: true, checkedAt: 0 },
+          { name: 'b', ok: true, checkedAt: 0 },
+        ],
+      })
+      const everyPluginConforms: GuardSpec = {
+        objective: 'every plugin conforms',
+        reads: [
+          { as: 'plugins', op: 'fixture.prs', complete: { _tag: 'Cursor', path: 'next' } },
+          { as: 'conformance', op: 'fixture.conformance', forEach: 'plugins.items', input: { name: '$row.name' } },
+        ],
+        scope: 'conformance',
+        label: 'name',
+        clauses: [{ path: 'item.ok', equals: true }],
+      }
+      const guard = yield* kernel.invoke(guardsCreate, everyPluginConforms)
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'met')
+      yield* Ref.set(reports, [
+        { name: 'a', ok: true, checkedAt: 0 },
+        { name: 'b', ok: false, checkedAt: 0 },
+      ])
+      const unmet = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.deepStrictEqual([unmet.status, unmet.residual.length], ['unmet', 1])
+      assert.match(unmet.residual[0] ?? '', /^b: /)
+      yield* Ref.set(reports, [{ name: 'a', ok: true, checkedAt: 0 }])
+      const failed = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(failed.status, 'unknown')
+      assert.match(failed.unresolved.join('\n'), /conformance: fixture\.conformance failed: row 1: .*no plugin b/)
+      const refusal = (reads: GuardSpec['reads']) =>
+        kernel.invoke(guardsCreate, { ...everyPluginConforms, reads }).pipe(
+          Effect.flip,
+          Effect.map(error => error._tag),
+        )
+      const [first, dependent] = everyPluginConforms.reads
+      if (first === undefined || dependent === undefined || !('op' in dependent)) return assert.fail('two query reads')
+      assert.strictEqual(yield* refusal([dependent, first]), 'GuardRefused', 'a dependent read follows its rows')
+      assert.strictEqual(yield* refusal([first, { ...dependent, forEach: 'nothing.items' }]), 'GuardRefused', 'rows of no read')
+      assert.strictEqual(
+        yield* refusal([first, dependent, { ...dependent, as: 'again', forEach: 'conformance' }]),
+        'GuardRefused',
+        'rows of another dependent read',
+      )
+    }).pipe(Effect.provide(database)),
   )
 })

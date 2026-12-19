@@ -104,12 +104,16 @@ export type OutputSchemas = ReadonlyMap<string, { readonly op: string; readonly 
 
 const JsonDocument = Schema.Struct({ schema: Schema.Json, definitions: Schema.Record(Schema.String, Schema.Json) })
 
-/** The output contract an operation declares, as JSON Schema; none when it cannot be rendered as one. */
-const outputDocument = (output: Schema.Top): Json | undefined => {
+/**
+ * The output contract an operation declares, as JSON Schema; none when it cannot be rendered as one. A dependent read
+ * returns one output per row, so `perRow` makes it a list of them.
+ */
+const outputDocument = (input: { readonly output: Schema.Top; readonly perRow: boolean }): Json | undefined => {
   try {
-    const document = Schema.decodeUnknownOption(JsonDocument)(Schema.toJsonSchemaDocument(output))
+    const document = Schema.decodeUnknownOption(JsonDocument)(Schema.toJsonSchemaDocument(input.output))
+    if (document._tag === 'None') return undefined
 
-    return document._tag === 'Some' ? document.value : undefined
+    return input.perRow ? { ...document.value, schema: { type: 'array', items: document.value.schema } } : document.value
   } catch {
     return undefined
   }
@@ -203,6 +207,7 @@ const violatingValues = (input: {
 const scopeSegments = (scope: string) => [...scope.split('.'), every]
 
 export class Coverage {
+  static readonly isObject = isObject
   static readonly outputDocument = outputDocument
   static readonly problems = problems
   static readonly violatingValues = violatingValues

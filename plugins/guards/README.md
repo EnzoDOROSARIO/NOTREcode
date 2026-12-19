@@ -19,8 +19,10 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 
 1. `unknown` when a read failed, its `complete` declaration says it is not whole (a further page, a cut list, a count short of the total), or a clause read a missing field: never `met`.
 2. `unmet` when a violation was seen, even if another read was incomplete.
-3. With `scope`, the clauses read each element as `item`: `satisfies` is `all` (default), `none` or `any`.
+3. With `scope`, the clauses read each element as `item`: `satisfies` is `all` (default), `none`, `any` or `{ atLeast, atMost }`. A verdict a further page could change (`any` with no witness yet, a count short of `atLeast` or under an `atMost`) is `unknown`.
 4. `olderThan` measures from `evaluatedAt`; `evidenceHash` hashes every read result.
 5. A clause testing the value of an enum field needs `enumCoverage` sorting every value as fine or violating. A value the operation gains later, or one the clauses accept but the coverage calls violating, is `unknown`.
 6. A `Checks` read reads the thread's newest check receipt: a failure is `unmet`; a stale receipt, one with no revision to compare or one older than `maxAgeMinutes` is `unknown`. It never runs the checks.
 7. A `Command` read runs a pinned read-only `gh`, `jj` or `git` argv (no shell, no global options, a timeout, a 1 MiB cap) only after a person ran `guards.approve` for that exact argv, directory and output form. Unapproved, changed, failed, cut or undecodable output is `unknown`.
+8. `maxAge: { at, minutes }` reads the output's own time: older, missing or not a time is `unknown`.
+9. `forEach: "plugins.items"` calls a read's operation once per row of an earlier read (at most 50), with `"$row.<path>"` input strings; one failed row makes it `unknown`.

@@ -1,12 +1,13 @@
 import { Clauses } from '@notrecode/kernel/clause'
 import { contribute } from '@notrecode/kernel/contribution'
+import type { WireError } from '@notrecode/kernel/errors'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, Option, Result, Schema } from 'effect'
+import { Clock, Effect, Option, Record, Result, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { Command } from './command.ts'
@@ -60,7 +61,7 @@ const outputSchemas = Effect.fn('guard output schemas')(function* (kernel: Kerne
   const found = yield* Effect.forEach(queriesOf(reads), read =>
     Effect.map(Effect.option(kernel.operation(read.op)), operation => ({
       read,
-      document: Option.isSome(operation) ? Coverage.outputDocument(operation.value.output) : undefined,
+      document: Option.isSome(operation) ? Coverage.outputDocument({ output: operation.value.output, perRow: read.forEach !== undefined }) : undefined,
     })),
   )
   const schemas: OutputSchemas = new Map(
@@ -79,8 +80,11 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   const repeated = names.find((name, index) => names.indexOf(name) !== index)
   if (repeated !== undefined) return yield* refused(`two reads are named ${repeated}`, 'Give every read its own `as`.')
   const listed = listedReads(spec)
+  const dependent = spec.reads.flatMap((read, index) => dependencyProblem({ reads: spec.reads, read, index }) ?? [])
+  if (dependent.length > 0)
+    return yield* refused(dependent.join('; '), 'Iterate a list in a read listed before it that is not itself a dependent read: `forEach: "plugins.items"`.')
   const undeclared = spec.reads
-    .filter(read => ('op' in read || read._tag === 'Command') && read.complete === undefined && listed.has(read.as))
+    .filter(read => ('op' in read || read._tag === 'Command') && read.complete === undefined && listed.has(read.as) && !isDependent(read))
     .map(read => `${read.as}: a guard lists ${listed.get(read.as)}, so the read must declare \`complete\``)
   if (undeclared.length > 0)
     return yield* refused(undeclared.join('; '), 'Say how the read knows it returned everything: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.')
@@ -98,9 +102,26 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   return spec
 })
 
-/** The read names a scope, `each` or `count` lists from: those reads must declare how they know they are whole. */
+const isDependent = (read: GuardRead) => 'op' in read && read.forEach !== undefined
+
+const readNameOf = (path: string) => path.split('.')[0] ?? path
+
+/** Why a dependent read's rows cannot be read, or null: they come from an earlier read that is not itself dependent. */
+const dependencyProblem = (input: { readonly reads: ReadonlyArray<GuardRead>; readonly read: GuardRead; readonly index: number }) => {
+  if (!('op' in input.read) || input.read.forEach === undefined) return null
+  const source = readNameOf(input.read.forEach)
+  const at = input.reads.findIndex(read => read.as === source)
+  if (at === -1) return `${input.read.as}: forEach ${input.read.forEach} names no read`
+  if (at >= input.index) return `${input.read.as}: forEach ${input.read.forEach} reads ${source}, which comes after it`
+  const from = input.reads[at]
+
+  return from !== undefined && isDependent(from) ? `${input.read.as}: forEach ${input.read.forEach} reads ${source}, itself a dependent read` : null
+}
+
+/** The read names a scope, `each`, `count` or `forEach` lists from: those reads must declare how they know they are whole. */
 const listedReads = (spec: GuardSpec) => {
   const lists = [
+    ...spec.reads.flatMap(read => ('op' in read && read.forEach !== undefined ? [read.forEach] : [])),
     ...(spec.scope === undefined ? [] : [spec.scope]),
     ...spec.clauses.flatMap(clause => {
       if ('each' in clause) return [clause.each]
@@ -108,7 +129,7 @@ const listedReads = (spec: GuardSpec) => {
     }),
   ]
 
-  return new Map(lists.map(list => (list.startsWith('item.') && spec.scope !== undefined ? spec.scope : list)).map(list => [list.split('.')[0] ?? list, list]))
+  return new Map(lists.map(list => (list.startsWith('item.') && spec.scope !== undefined ? spec.scope : list)).map(list => [readNameOf(list), list]))
 }
 
 const counted = (value: Json | undefined) => (Array.isArray(value) ? value.length : undefined)
@@ -135,6 +156,26 @@ const partialOf = (complete: QueryRead['complete'], output: Json): string | null
   return items >= total ? null : `returned ${items} of ${total} items`
 }
 
+/** Why a read's own time is too old to count, or null; a time it does not have proves nothing. */
+const ageOf = (input: { readonly maxAge: QueryRead['maxAge']; readonly output: Json; readonly now: number }): string | null => {
+  if (input.maxAge === undefined) return null
+  const value = Clauses.readPath(input.output, input.maxAge.at)
+  const time = typeof value === 'string' ? Date.parse(value) : value
+  if (typeof time !== 'number' || !Number.isFinite(time)) return `has no time at ${input.maxAge.at}`
+  const minutes = Math.floor((input.now - time) / 60_000)
+
+  return minutes > input.maxAge.minutes ? `is ${minutes} minutes old, more than ${input.maxAge.minutes}` : null
+}
+
+/** Every reason a query or command output is not whole or not fresh, or null. */
+const shortOf = (input: { readonly read: QueryRead | CommandRead; readonly output: Json; readonly now: number }) => {
+  const reasons = [partialOf(input.read.complete, input.output), ageOf({ maxAge: input.read.maxAge, output: input.output, now: input.now })].filter(
+    reason => reason !== null,
+  )
+
+  return reasons.length > 0 ? reasons.join('; ') : null
+}
+
 const Receipt = Schema.Struct({
   done: Schema.Boolean,
   freshness: Schema.String,
@@ -145,7 +186,8 @@ const decodeReceipt = Schema.decodeUnknownOption(Receipt)
 
 /** A `Checks` read's receipt: a failure on the current revision is a violation; anything it cannot prove is partial. */
 const receiptOf = (input: { readonly read: GuardRead; readonly output: Json; readonly now: number }) => {
-  if ('op' in input.read || input.read._tag === 'Command') return { partial: partialOf(input.read.complete, input.output), violation: null }
+  if ('op' in input.read || input.read._tag === 'Command')
+    return { partial: shortOf({ read: input.read, output: input.output, now: input.now }), violation: null }
   const decoded = decodeReceipt(input.output)
   if (Option.isNone(decoded)) return { partial: 'receipt does not decode as a check verdict', violation: null }
   const receipt = decoded.value
@@ -175,25 +217,98 @@ const runCommand = Effect.fn('guard command read')(function* (read: CommandRead,
     as: read.as,
     op: Command.shown(read),
     output: output.success,
-    partial: partialOf(read.complete, output.success),
+    partial: shortOf({ read, output: output.success, now: yield* Clock.currentTimeMillis }),
     violation: null,
   } satisfies ReadResult
 })
 
-/** One read. The operation is checked again, since a plugin may have unloaded or changed since the guard was stored. */
-const runRead = Effect.fn('guard read')(function* (kernel: KernelShape, guardRead: GuardRead, runner: Runner) {
-  if (isCommand(guardRead)) return yield* runCommand(guardRead, runner)
-  const read = queryOf(guardRead)
-  const problem = yield* readProblem(kernel, read)
-  if (problem !== null) return { _tag: 'Failed', as: read.as, op: read.op, reason: problem } satisfies ReadResult
-  const result = yield* Effect.result(kernel.invokeEncoded(read.op, read.input ?? {}))
-  if (result._tag === 'Failure') {
-    const error = result.failure
-    const reason = error._tag === 'OperationFailed' ? `${error._tag}: ${JSON.stringify(error.error)}` : `${error._tag}: ${error.message}`
+const failureOf = (error: WireError) => (error._tag === 'OperationFailed' ? `${error._tag}: ${JSON.stringify(error.error)}` : `${error._tag}: ${error.message}`)
 
-    return { _tag: 'Failed', as: read.as, op: read.op, reason } satisfies ReadResult
+const invoke = (input: { readonly kernel: KernelShape; readonly op: string; readonly input: Json }) =>
+  Effect.result(input.kernel.invokeEncoded(input.op, input.input)).pipe(Effect.map(Result.mapError(failureOf)))
+
+/** Rows a dependent read calls its operation for, at most: one guard evaluation stays bounded. */
+const maxRows = 50
+
+/** The `"$row.<path>"` strings in an input, as the paths they read from the row. */
+const rowPaths = (value: Json): ReadonlyArray<string> => {
+  if (typeof value === 'string') return value.startsWith('$row.') ? [value.slice('$row.'.length)] : []
+  if (Array.isArray(value)) return value.flatMap(rowPaths)
+  if (Coverage.isObject(value)) return Object.values(value).flatMap(rowPaths)
+
+  return []
+}
+
+const bindRow = (value: Json, row: Json): Json => {
+  if (typeof value === 'string') {
+    if (value === '$row') return row
+    return value.startsWith('$row.') ? (Clauses.readPath(row, value.slice('$row.'.length)) ?? null) : value
   }
+  if (Array.isArray(value)) return value.map(each => bindRow(each, row))
+  if (Coverage.isObject(value)) return Record.map(value, each => bindRow(each, row))
 
+  return value
+}
+
+/** A dependent read: the operation once per row of an earlier read, its result the outputs in row order. */
+const runDependent = Effect.fn('guard dependent read')(function* (input: {
+  readonly kernel: KernelShape
+  readonly read: QueryRead
+  readonly forEach: string
+  readonly earlier: ReadonlyArray<ReadResult>
+}) {
+  const read = input.read
+  const failed = (reason: string) => ({ _tag: 'Failed', as: read.as, op: read.op, reason }) satisfies ReadResult
+  const problem = yield* readProblem(input.kernel, read)
+  if (problem !== null) return failed(problem)
+  const name = readNameOf(input.forEach)
+  const source = input.earlier.find(earlier => earlier.as === name)
+  if (source === undefined || source._tag === 'Failed') return failed(`its rows come from ${name}, which has no result`)
+  const rows = Clauses.readPath({ [name]: source.output }, input.forEach)
+  if (!Array.isArray(rows)) return failed(`${input.forEach} is not a list`)
+  if (rows.length > maxRows) return failed(`${input.forEach} has ${rows.length} rows, more than ${maxRows}`)
+  const template = read.input ?? {}
+  const answers = yield* Effect.forEach(
+    rows,
+    (row: Json, index) => {
+      const missing = rowPaths(template).find(path => Clauses.readPath(row, path) === undefined)
+      if (missing !== undefined) return Effect.succeed(Result.fail(`row ${index} has no ${missing}`))
+
+      return Effect.map(
+        invoke({ kernel: input.kernel, op: read.op, input: bindRow(template, row) }),
+        Result.mapError(reason => `row ${index}: ${reason}`),
+      )
+    },
+    { concurrency: 4 },
+  )
+  const failure = answers.find(Result.isFailure)
+  if (failure !== undefined) return failed(failure.failure)
+  const outputs = answers.flatMap(answer => (Result.isSuccess(answer) ? [answer.success] : []))
+  const now = yield* Clock.currentTimeMillis
+  const short = outputs.flatMap((output, index) => {
+    const reason = shortOf({ read, output, now })
+    return reason === null ? [] : [`row ${index} ${reason}`]
+  })
+
+  return { _tag: 'Read', as: read.as, op: read.op, output: outputs, partial: short.length > 0 ? short.join('; ') : null, violation: null } satisfies ReadResult
+})
+
+/** One read. The operation is checked again, since a plugin may have unloaded or changed since the guard was stored. */
+const runRead = Effect.fn('guard read')(function* (input: {
+  readonly kernel: KernelShape
+  readonly read: GuardRead
+  readonly runner: Runner
+  readonly earlier: ReadonlyArray<ReadResult>
+}) {
+  const guardRead = input.read
+  if (isCommand(guardRead)) return yield* runCommand(guardRead, input.runner)
+  if ('op' in guardRead && guardRead.forEach !== undefined)
+    return yield* runDependent({ kernel: input.kernel, read: guardRead, forEach: guardRead.forEach, earlier: input.earlier })
+  const read = queryOf(guardRead)
+  const problem = yield* readProblem(input.kernel, read)
+  if (problem !== null) return { _tag: 'Failed', as: read.as, op: read.op, reason: problem } satisfies ReadResult
+  const result = yield* invoke({ kernel: input.kernel, op: read.op, input: read.input ?? {} })
+  if (Result.isFailure(result)) return { _tag: 'Failed', as: read.as, op: read.op, reason: result.failure } satisfies ReadResult
   const judged = receiptOf({ read: guardRead, output: result.success, now: yield* Clock.currentTimeMillis })
 
   return { _tag: 'Read', as: read.as, op: read.op, output: result.success, ...judged } satisfies ReadResult
@@ -263,7 +378,14 @@ export const guardsPlugin = () =>
             const kernel = yield* Kernel
             const commands = commandsOf(guard.reads)
             const approved = commands.length > 0 && (yield* store.approved({ id: guard.id, hash: Command.fingerprint(commands) }))
-            const reads = yield* Effect.forEach(guard.reads, read => runRead(kernel, read, { spawner, approved }), { concurrency: 4 })
+            const runner = { spawner, approved }
+            const earlier = yield* Effect.forEach(
+              guard.reads.filter(read => !isDependent(read)),
+              read => runRead({ kernel, read, runner, earlier: [] }),
+              { concurrency: 4 },
+            )
+            const dependent = yield* Effect.forEach(guard.reads.filter(isDependent), read => runRead({ kernel, read, runner, earlier }), { concurrency: 4 })
+            const reads = [...earlier, ...dependent]
             const drift = Coverage.problems({ spec: guard, schemas: yield* outputSchemas(kernel, guard.reads) })
             const now = yield* Clock.currentTimeMillis
 

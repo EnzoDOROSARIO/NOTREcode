@@ -102,3 +102,35 @@ export const receiptFixture = (receipt: Ref.Ref<Receipt>) => {
     setup: Effect.succeed([contribute(done).impl({ name: 'ref', strength: 'default', run: () => Ref.get(receipt) })]),
   })
 }
+
+const Conformance = Schema.Struct({ name: Schema.String, ok: Schema.Boolean, checkedAt: Schema.Int })
+export type Conformance = typeof Conformance.Type
+
+/** One plugin's conformance by name, from a Ref: what a dependent read asks once per row. An unknown name fails. */
+export const conformanceFixture = (reports: Ref.Ref<ReadonlyArray<Conformance>>) => {
+  const conformance = defineOperation({
+    id: 'fixture.conformance',
+    kind: 'query',
+    description: 'One plugin conformance report.',
+    input: Schema.Struct({ name: Schema.String }),
+    output: Conformance,
+    error: Schema.String,
+  })
+
+  return definePlugin({
+    id: 'fixture-conformance',
+    version: '0.1.0',
+    operations: [conformance],
+    setup: Effect.succeed([
+      contribute(conformance).impl({
+        name: 'ref',
+        strength: 'default',
+        run: input =>
+          Effect.flatMap(Ref.get(reports), all => {
+            const found = all.find(report => report.name === input.name)
+            return found === undefined ? Effect.fail(`no plugin ${input.name}`) : Effect.succeed(found)
+          }),
+      }),
+    ]),
+  })
+}

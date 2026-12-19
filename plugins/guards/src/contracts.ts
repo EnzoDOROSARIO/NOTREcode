@@ -40,11 +40,24 @@ const Completeness = Schema.Union([
   }),
 ]).annotate({ description: 'How the read proves it is whole: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.' })
 
+/** How old a read's own time may be (plan 32 P6): older, missing or not a time is `unknown`. */
+const MaxAge = Schema.Struct({
+  at: Path.annotate({ description: 'Where the output says when it was true: epoch milliseconds or an ISO time (`checkedAt`).' }),
+  minutes: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 525_600 })).annotate({ description: 'The oldest that still counts.' }),
+}).annotate({ description: 'The read counts only while its own time is at most `minutes` old.' })
+
 const QueryRead = Schema.Struct({
   as: ReadName,
   op: Schema.NonEmptyString.annotate({ description: 'A query operation id (`github.prs`); a mutation or another guard is refused.' }),
   input: Schema.optionalKey(Schema.Json).annotate({ description: 'The operation input. Default `{}`.' }),
   complete: Schema.optionalKey(Completeness),
+  maxAge: Schema.optionalKey(MaxAge),
+  forEach: Schema.optionalKey(
+    Path.annotate({
+      description:
+        'A dependent read: the list in an earlier read (`plugins.items`) to call the operation once per row of, at most 50; `"$row.<path>"` strings in `input` take the row\'s value. The result is the list of outputs, in row order.',
+    }),
+  ),
 })
 /**
  * The thread's newest check receipt (`checks.done`, plan 32 §6.10 R3). Met only on a receipt that passed every required
@@ -74,6 +87,7 @@ const CommandRead = Schema.TaggedStruct('Command', {
   cwd: Schema.String.check(Schema.isPattern(/^\//u), Schema.isMaxLength(1000)).annotate({ description: 'The absolute directory it runs in.' }),
   output: Schema.Literals(['json', 'lines']).annotate({ description: 'Decode stdout as JSON, or as a list of lines.' }),
   complete: Schema.optionalKey(Completeness),
+  maxAge: Schema.optionalKey(MaxAge),
   timeoutSeconds: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })).annotate({
       description: 'Seconds before the run is killed and the read is unknown. Default 30.',
@@ -86,8 +100,17 @@ export type GuardRead = typeof GuardRead.Type
 export type QueryRead = typeof QueryRead.Type
 export type CommandRead = typeof CommandRead.Type
 
-const Satisfies = Schema.Literals(['all', 'none', 'any']).annotate({
-  description: 'With `scope`: every item meets the clauses (`all`, default), no item does (`none`), or one does (`any`).',
+const Bound = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+const Satisfies = Schema.Union([
+  Schema.Literals(['all', 'none', 'any']),
+  Schema.Struct({
+    atLeast: Schema.optionalKey(Bound.annotate({ description: 'The fewest items that must meet the clauses.' })),
+    atMost: Schema.optionalKey(Bound.annotate({ description: 'The most items that may meet the clauses.' })),
+  }),
+]).annotate({
+  description:
+    'With `scope`: every item meets the clauses (`all`, default), no item does (`none`), one does (`any`), or a count of them within `{ atLeast, atMost }`.',
 })
 
 const EnumValues = Schema.Array(Schema.Json).check(Schema.isMaxLength(100))

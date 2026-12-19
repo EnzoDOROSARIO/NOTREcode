@@ -22,6 +22,8 @@ interface Decided {
   readonly status: GuardStatus
   readonly residual: ReadonlyArray<string>
   readonly unresolved: ReadonlyArray<string>
+  /** The status stands whatever items an unfinished read left out: a witness, or a violation more items cannot undo. */
+  readonly sure: boolean
 }
 
 const preview = (value: Json | undefined): string => {
@@ -41,7 +43,7 @@ const reasonsOf = (outcomes: ReadonlyArray<{ readonly label: string; readonly ou
   outcomes.filter(entry => entry.outcome.status === status).map(entry => `${entry.label}: ${entry.outcome.reason ?? 'holds'}`)
 
 /** Under `none` an element is fine when the clauses fail on it; otherwise when they hold. */
-const accepts = (guard: Guard, outcome: ClauseOutcome) => ((guard.satisfies ?? 'all') === 'none' ? outcome.status === 'fails' : outcome.status === 'holds')
+const accepts = (guard: Guard, outcome: ClauseOutcome) => (guard.satisfies === 'none' ? outcome.status === 'fails' : outcome.status === 'holds')
 
 const contradiction = (label: string, hit: { readonly path: string; readonly value: Json }) =>
   `${label}: the clauses accept it, but ${hit.path} is ${JSON.stringify(hit.value)}, which enumCoverage sorts as violating`
@@ -53,17 +55,41 @@ const overItems = (guard: Guard, outcomes: ReadonlyArray<{ readonly label: strin
   const holding = outcomes.filter(entry => entry.outcome.status === 'holds').map(entry => `${entry.label}: meets the clauses`)
   const satisfies = guard.satisfies ?? 'all'
   if (satisfies === 'all') {
-    if (failing.length > 0) return { status: 'unmet', residual: failing, unresolved: unknown }
-    return { status: unknown.length > 0 ? 'unknown' : 'met', residual: [], unresolved: unknown }
+    if (failing.length > 0) return { status: 'unmet', residual: failing, unresolved: unknown, sure: true }
+    return { status: unknown.length > 0 ? 'unknown' : 'met', residual: [], unresolved: unknown, sure: false }
   }
   if (satisfies === 'none') {
-    if (holding.length > 0) return { status: 'unmet', residual: holding, unresolved: unknown }
-    return { status: unknown.length > 0 ? 'unknown' : 'met', residual: [], unresolved: unknown }
+    if (holding.length > 0) return { status: 'unmet', residual: holding, unresolved: unknown, sure: true }
+    return { status: unknown.length > 0 ? 'unknown' : 'met', residual: [], unresolved: unknown, sure: false }
   }
-  if (holding.length > 0) return { status: 'met', residual: [], unresolved: [] }
-  if (unknown.length > 0) return { status: 'unknown', residual: [], unresolved: unknown }
+  if (satisfies === 'any') return overCount({ atLeast: 1, holding, failing, unknown })
 
-  return { status: 'unmet', residual: failing.length > 0 ? failing : ['no item to meet the clauses'], unresolved: [] }
+  return overCount({ atLeast: satisfies.atLeast, atMost: satisfies.atMost, holding, failing, unknown })
+}
+
+/** `any` and a count: met once enough hold, unmet once too many do or too few could; an open bound is not yet sure. */
+const overCount = (input: {
+  readonly atLeast?: number | undefined
+  readonly atMost?: number | undefined
+  readonly holding: ReadonlyArray<string>
+  readonly failing: ReadonlyArray<string>
+  readonly unknown: ReadonlyArray<string>
+}): Decided => {
+  const least = input.atLeast ?? 0
+  const most = input.atMost ?? Number.POSITIVE_INFINITY
+  const held = input.holding.length
+  const possible = held + input.unknown.length
+  if (held > most) return { status: 'unmet', residual: [...input.holding, `${held} items meet the clauses, more than ${most}`], unresolved: [], sure: true }
+  if (possible < least)
+    return {
+      status: 'unmet',
+      residual: [...input.failing.slice(0, 5), `${held} item(s) meet the clauses, fewer than ${least}`],
+      unresolved: input.unknown,
+      sure: false,
+    }
+  if (held >= least && possible <= most) return { status: 'met', residual: [], unresolved: [], sure: input.atMost === undefined }
+
+  return { status: 'unknown', residual: [], unresolved: input.unknown, sure: false }
 }
 
 /**
@@ -93,13 +119,20 @@ export const decide = (input: {
         status: statusOf(outcome),
         residual: outcome.status === 'fails' ? reason : [],
         unresolved: outcome.status === 'unknown' ? reason : [],
+        sure: outcome.status === 'fails',
         contradictions: [],
       }
     }
     const scope = Coverage.scopeSegments(guard.scope)
     const items = Clauses.readPath(context, guard.scope)
     if (!Array.isArray(items))
-      return { status: 'unknown', residual: [], unresolved: [`${guard.scope} is ${items === undefined ? 'missing' : 'not a list'}`], contradictions: [] }
+      return {
+        status: 'unknown',
+        residual: [],
+        unresolved: [`${guard.scope} is ${items === undefined ? 'missing' : 'not a list'}`],
+        sure: false,
+        contradictions: [],
+      }
     const outcomes = items.map((item: Json, index) => {
       const named = guard.label === undefined ? undefined : Clauses.readPath(item, guard.label)
 
@@ -116,17 +149,18 @@ export const decide = (input: {
     ...(decided.status === 'met' ? Coverage.violatingValues({ spec: guard, root: context }).map(hit => contradiction('the guard', hit)) : []),
   ]
   const violations = reads.flatMap(read => (read._tag === 'Read' && read.violation !== null ? [read.violation] : []))
-  const witnessed = (guard.satisfies ?? 'all') === 'any' && decided.status === 'met' && contradictions.length === 0
-  const blocked = [...input.drift, ...contradictions]
-  const held = decided.status === 'met' && (blocked.length > 0 || (incomplete.length > 0 && !witnessed)) ? 'unknown' : decided.status
+  const blocked = decided.status === 'met' && [...input.drift, ...contradictions].length > 0
+  const unsettled = decided.status !== 'unknown' && incomplete.length > 0 && !decided.sure
+  const held = blocked || unsettled ? 'unknown' : decided.status
   const status = violations.length > 0 ? 'unmet' : held
+  const shortfall = held === 'unknown' && decided.status === 'unmet' ? decided.residual : []
 
   return {
     guardId: guard.id,
     revision: guard.revision,
     status,
-    residual: bounded([...violations, ...decided.residual]),
-    unresolved: bounded([...input.drift, ...contradictions, ...incomplete, ...decided.unresolved]),
+    residual: bounded([...violations, ...(shortfall.length > 0 ? [] : decided.residual)]),
+    unresolved: bounded([...input.drift, ...contradictions, ...incomplete, ...shortfall, ...decided.unresolved]),
     evidenceHash: ContentHash.long(JSON.stringify(reads.map(read => (read._tag === 'Read' ? read.output : null)))),
     evaluatedAt: now,
   }
