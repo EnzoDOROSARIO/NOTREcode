@@ -632,6 +632,64 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return woken.runId
         })
 
+      /**
+       * The thread a notice for `thread` reaches: itself, or, while it is archived, the thread that delegated it, up the
+       * tree. `via` names each archived thread passed, nearest first. A grandchild's end posted to its archived parent
+       * failed and woke nobody (2026-12-20).
+       */
+      const readerOf = (
+        thread: string,
+        via: ReadonlyArray<string>,
+      ): Effect.Effect<{ readonly thread: string; readonly via: ReadonlyArray<string> }, DelegationFailure, Kernel> =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const target = yield* Effect.option(kernel.invoke(threadsGet, { thread }))
+          if (Option.isNone(target) || target.value.archivedAt === null || via.length > maxDepth) return { thread, via }
+          const above = yield* byChild(thread)
+          if (Option.isNone(above)) return { thread, via }
+          return yield* readerOf(above.value.parent_thread, [...via, above.value.title])
+        })
+
+      /** Posts a delegation notice to the coordinator, or to the nearest live thread above an archived one. */
+      const deliver = (input: { readonly thread: string; readonly text: string; readonly results: DelegationResults }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const reader = yield* readerOf(input.thread, [])
+          const relayed = reader.via.length === 0 ? '' : `Relayed because ${reader.via.map(title => `"${title}"`).join(' and ')} is archived.\n\n`
+          const message = yield* kernel
+            .invoke(messagesSend, {
+              thread: reader.thread,
+              parts: [
+                { _tag: 'Text', text: `${relayed}${input.text}` },
+                { _tag: 'Extension', kind: 'delegation.results', data: input.results },
+              ],
+            })
+            .pipe(Effect.mapError(failure('messages.send')))
+
+          return { messageId: message.id, thread: reader.thread }
+        })
+
+      /**
+       * Wakes the thread a notice reached. A coordinator that cannot be woken (its agent refuses to run) is a dead end:
+       * the notice goes one level up with the reason, so a failure always reaches a turn that runs.
+       */
+      const wakeReader = (input: {
+        readonly thread: string
+        readonly text: string
+        readonly results: DelegationResults
+      }): Effect.Effect<string | null, DelegationFailure, Kernel> =>
+        wakeCoordinator(input.thread).pipe(
+          Effect.catch(error =>
+            Effect.gen(function* () {
+              const above = yield* byChild(input.thread)
+              if (Option.isNone(above)) return yield* error
+              const text = `Could not wake "${above.value.title}" (${error.message}); the notice it was given:\n\n${input.text}`
+              const posted = yield* deliver({ thread: above.value.parent_thread, text, results: input.results })
+              return yield* wakeReader({ thread: posted.thread, text, results: input.results })
+            }),
+          ),
+        )
+
       const report = (input: typeof delegationReport.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -783,18 +841,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const told = settled.filter(child => Option.isNone(child.live) || child.waitingAt === null)
           const text = [`Subagent result${finished.length === 1 ? '' : 's'} (${finished.length} reported):`, ...told.map(entry)].join('\n')
           // A child whose work still runs, already announced, is followed silently: its own end reports.
-          const message =
-            told.length === 0
-              ? { id: '' }
-              : yield* kernel
-                  .invoke(messagesSend, {
-                    thread: input.parentThreadId,
-                    parts: [
-                      { _tag: 'Text', text },
-                      { _tag: 'Extension', kind: 'delegation.results', data: results },
-                    ],
-                  })
-                  .pipe(Effect.mapError(failure('messages.send')))
+          const posted = told.length === 0 ? { messageId: '', thread: input.parentThreadId } : yield* deliver({ thread: input.parentThreadId, text, results })
           const reportedIds = finished.map(child => child.runId)
           if (reportedIds.length > 0)
             yield* sql`UPDATE delegations SET reported_at = ${at} WHERE ${sql.in('run_id', reportedIds)}`.pipe(Effect.mapError(storage('record report')))
@@ -819,9 +866,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }
           // A wave that only handed its tasks back wakes nobody: the resumed children wake the coordinator with their
           // results, and the message above already says what was started again.
-          if (finished.length === 0) return { messageId: message.id, runId: null, reported: reportedIds }
+          if (finished.length === 0) return { messageId: posted.messageId, runId: null, reported: reportedIds }
 
-          return { messageId: message.id, runId: yield* wakeCoordinator(input.parentThreadId), reported: reportedIds }
+          return { messageId: posted.messageId, runId: yield* wakeReader({ thread: posted.thread, text, results }), reported: reportedIds }
         }).pipe(Effect.withSpan('delegation report', { attributes: { parent: input.parentThreadId, children: input.runIds.length } }))
 
       const children = (input: typeof agentChildren.input.Type) =>
@@ -1365,17 +1412,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 resumed: [],
                 ...(row.parent_run === null ? {} : { turnRunId: row.parent_run }),
               }
-              yield* kernel
-                .invoke(messagesSend, {
-                  thread: row.parent_thread,
-                  parts: [
-                    { _tag: 'Text', text },
-                    { _tag: 'Extension', kind: 'delegation.results', data: results },
-                  ],
-                })
-                .pipe(Effect.mapError(failure('messages.send')))
+              const posted = yield* deliver({ thread: row.parent_thread, text, results })
               yield* sql`UPDATE delegations SET stalled_at = ${now} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record stalled')))
-              yield* wakeCoordinator(row.parent_thread)
+              yield* wakeReader({ thread: posted.thread, text, results })
             }).pipe(Effect.catchCause(cause => Effect.logWarning('delegation: a stalled child was not reported', { child: row.child_thread, cause }))),
           { discard: true },
         )
