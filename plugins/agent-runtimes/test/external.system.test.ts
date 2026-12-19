@@ -15,7 +15,7 @@ import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory } from '../src/history.ts'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { agentOscKind } from '../src/notification.ts'
-import { findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+import { accountIn, findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 const claudeTurnKind = 'agent.external.claude-code'
 
@@ -570,6 +570,31 @@ describe.concurrent('external agent runtimes', () => {
           assert.strictEqual(started.state, 'failed', 'a turn whose turn.completed line never came is not a completed turn')
           assert.include((yield* kernel.invoke(runsGet, { runId: started.runId })).reason ?? '', 'result')
         }),
+      ),
+    spawns(1),
+  )
+
+  live(
+    'a codex turn that spent and then failed records what its rollout says it spent',
+    () =>
+      withSession(
+        'codex',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('fails-after-spending')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+            assert.strictEqual(started.state, 'failed')
+            assert.deepInclude(
+              (yield* kernel.invoke(usageReport, { groupBy: 'model' })).groups.find(entry => entry.key === 'codex'),
+              { calls: 1, inputTokens: 5000, cachedTokens: 4000, outputTokens: 60 },
+            )
+          }),
+        {
+          account: dirs => [
+            accountIn({ runtime: 'codex', account: 'codex-work', profileDir: `${dirs.home}/codex-work`, environment: profile => ({ CODEX_HOME: profile }) }),
+          ],
+        },
       ),
     spawns(1),
   )
