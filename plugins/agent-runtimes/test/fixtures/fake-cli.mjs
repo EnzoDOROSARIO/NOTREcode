@@ -44,7 +44,8 @@ const claude = prompt => {
       type: 'result',
       subtype: 'success',
       is_error: true,
-      result: "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 5:40pm (Europe/Paris)",
+      result:
+        "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 5:40pm (Europe/Paris)",
       session_id: 'sess-spend',
     })
     process.exitCode = 1
