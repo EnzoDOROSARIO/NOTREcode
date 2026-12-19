@@ -995,6 +995,20 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | Keep-warm ping budget, savings badge and auto-off        | DEFERRED | Both seats of the 2026-12-19 megacook asked for a daily cap on speculative pings ($0.50–1 or about 40 pings), a per-thread badge of ping spend against avoided rewrites, and turning pings off when the 7-day hit rate drops under about 8 %. Waits for a week of usage recorded with the corrected ping cost (`pingSpend`).                                                           |
 | Inbox grouping, Archive all read and an opt-in purge     | DEFERRED | The 2026-12-19 megacook decided archive-not-delete with an hourly auto-archive pass. Still open: folding a delegated child's finished and failed rows under its parent thread's row, an Archive all read button on the bell and panel, and a purge of archived rows older than N days that previews by default and deletes only on explicit opt-in (golden rule 17).                   | 09-decisions.md (notifications are archived, never deleted) | 2026-12-19 |
 
+## Paired device (2026-12-20)
+
+Pair a phone mints a paired device: no idle window, `deviceDays` (90) past each use, one revoke ends it on every origin,
+never over plain-HTTP Wi-Fi. Blind council Sol + Opus, `.tmp/megacook/2026-12-20/council/`.
+
+| Item                                                               | Status   | Why                                                                                                                                                                                                               |
+| ------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A database read failure refuses as transient, not as ended         | OPEN     | The resolver maps a `WebFailure` (SQLITE_BUSY during a takeover) to `Ended`, so the page clears a 90-day token. Both seats rank it first; it needs a transport error the page reads as retry. Not reproduced yet. |
+| Pair a phone defaults to Tailscale when it is reachable            | OPEN     | Both seats: one https origin works at home and away, and Wi-Fi is plain HTTP, which now pairs no device. The owner chose Wi-Fi on 2026-12-19; the owner decides.                                                  |
+| HttpOnly `__Host-` cookie instead of localStorage                  | DEFERRED | Removes iOS Safari's 7-day eviction of script-writable storage and token reads by injected script; needs `Secure`, so only on the https origin, plus CSRF checks on writes.                                       |
+| Bind a session to the origin it was issued on; Host allowlist      | DEFERRED | Opus: a token issued on one origin is accepted on every bind, and an unlisted `Host` leaves the redeem route open to DNS rebinding.                                                                               |
+| Lowering `deviceDays` shortens live pairings; one child per origin | DEFERRED | `MAX(expires_at, …)` never pulls an end in; a paired device may mint any number of sibling links (each ends with the device).                                                                                     |
+| Passkey recovery; Tailscale identity headers                       | DEFERRED | A passkey lets a phone sign itself back in. Identity headers are spoofable while the server also binds the LAN: only when Tailscale serve is the sole ingress.                                                    |
+
 ## File chip card (2026-12-19)
 
 | Item                                | Status   | Why                                                                                                                                                                                                                                                                                                           |
