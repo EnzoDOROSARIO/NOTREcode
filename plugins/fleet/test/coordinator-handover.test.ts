@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, FileSystem, Path, Queue, Ref, Schedule } from 'effect'
-import { fleetEnroll, fleetHandover, fleetPlugin } from '../src/index.ts'
+import { fleetEnroll, fleetHandover, fleetPlugin, fleetWorkers } from '../src/index.ts'
 import { joinWorker } from '../src/worker-main.ts'
 import { live } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
@@ -60,6 +60,52 @@ describe('fleet coordinator handover', () => {
           const back = yield* Queue.take(statuses).pipe(Effect.timeout('10 seconds'))
           assert.include(lost, 'lost the coordinator')
           assert.include(back, 'rejoined')
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'back-to-back restarts: a successor handed over before it ever bound stops waiting, so the newest one gets the port and the worker',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-coordinator-handover-twice-' })
+          const rejoinFile = path.join(root, 'data', 'fleet', 'rejoin-tokens.json')
+          const timing = { leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile }
+          const first = yield* makeTestCoordinator(timing)
+          const port = Number(first.url.slice(first.url.lastIndexOf(':') + 1))
+          // The 02:08 then 02:21 restarts of 2026-12-19: the second serve boots while the first still drains.
+          const second = yield* makeTestCoordinator({ ...timing, port })
+          const third = yield* makeTestCoordinator({ ...timing, port })
+          const firstKernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
+          const secondKernel = yield* makeKernel([fleetPlugin({ coordinator: second })])
+          const thirdKernel = yield* makeKernel([fleetPlugin({ coordinator: third })])
+          const enrollment = yield* firstKernel.invoke(fleetEnroll, { workerId: 'w1' })
+          const joins = yield* Queue.unbounded<void>()
+          yield* Effect.forkScoped(
+            joinWorker(
+              { url: enrollment.url, token: enrollment.token, workerId: 'w1', home: path.join(root, 'worker') },
+              { onJoined: Queue.offer(joins, undefined).pipe(Effect.asVoid), onStatus: () => Effect.void, reconnect: Schedule.spaced('10 millis') },
+            ),
+          )
+          yield* Queue.take(joins).pipe(Effect.timeout('10 seconds'))
+
+          const unbound = yield* secondKernel.invoke(fleetHandover, { timeoutMs: 5_000 })
+          assert.strictEqual(unbound.workers, 0, 'the second serve never bound the port, so it held no worker')
+          const handed = yield* firstKernel.invoke(fleetHandover, { timeoutMs: 5_000 })
+          assert.strictEqual(handed.workers, 1)
+          yield* Queue.take(joins).pipe(Effect.timeout('10 seconds'))
+          const onThird = yield* thirdKernel.invoke(fleetWorkers, {})
+          const onSecond = yield* secondKernel.invoke(fleetWorkers, {})
+          assert.deepStrictEqual(
+            onThird.map(worker => worker.id),
+            ['w1'],
+            'the newest serve holds the worker',
+          )
+          assert.deepStrictEqual(onSecond, [], 'the handed-over second serve took nothing back')
         }),
       ),
     deadline,
