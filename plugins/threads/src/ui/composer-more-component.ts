@@ -87,7 +87,7 @@ const OpenFolder = Command.make('composer-more/OpenFolder', { args: { pickerId: 
 const entryOf = (command: ComposerCommand): Entry => ({
   id: command.id,
   title: command.title,
-  icon: command.icon ?? 'dots',
+  icon: command.icon,
   section: command.section,
   needsThread: command.needsThread === true,
   run: command.run,

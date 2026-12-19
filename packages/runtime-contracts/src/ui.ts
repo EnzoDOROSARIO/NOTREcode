@@ -1193,8 +1193,11 @@ export const UiContribution = Schema.Union([
     slash: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/)),
     title: Schema.NonEmptyString,
     description: Schema.optionalKey(Schema.String),
-    /** An icon name the page knows (`iconMasks`: `plan`, `chat`, `archive`…); a generic mark otherwise. */
-    icon: Schema.optionalKey(Schema.String),
+    /**
+     * An icon name the page knows (`iconMasks`: `plan`, `chat`, `archive`…). Every declaration names one; a manifest
+     * loaded without it decodes to the generic `dots` mark.
+     */
+    icon: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed('dots'))),
     section: Schema.Literals(['thread', 'commands', 'mcp']),
     run: Schema.Union([
       Schema.TaggedStruct('Page', { command: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) }),

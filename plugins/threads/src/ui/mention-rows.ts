@@ -302,7 +302,7 @@ const commandRows = (input: {
       key: `command:${command.id}`,
       kind: 'command',
       group: commandGroups[section],
-      icon: command.icon ?? 'dots',
+      icon: command.icon,
       label: command.title,
       handle: `/${command.slash}`,
       detail: command.description ?? '',
