@@ -748,18 +748,21 @@ describe('the thread list empty drafts', () => {
 
   // Owner 2026-12-19: Idle held rows days old. `settled` is as of the facts' read, so a row that aged past the settle
   // delay while the list stayed open, or a paired server's row its older server answered no facts for, stayed under Idle.
-  it.effect('scene: a row that ages past the settle delay while the list is open leaves Idle for Done and reads its facts again', () =>
+  it.effect('scene: a row that ages past the settle delay while the list is open leaves Idle for Done and reads its facts again once Done unfolds', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('quiet', 6_000)])
       s.subscription(Subscription.keyOf('facts', ['quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('quiet', false)] }))
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:1:6000']),
+        Subscription.keyOf('counts', ['', '', '0:0:6000']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'quiet'))).toExist()
       s.subscription('clock', ThreadListMessage.Ticked({ now: 12_000 }))
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'quiet'))).toBeAbsent()
       s.expect(Locator.attr('data-section', 'done')).toExist()
+      // A folded Done draws no row, so nothing is asked about it until it unfolds.
+      s.subscription(Subscription.keyOf('facts', ['', 1]), ThreadListMessage.LoadedFacts({ facts: [] }))
+      s.click(Locator.attr('id', 'section-done')).resolve(RememberListFolds, Component.noop)
       s.subscription(Subscription.keyOf('facts', ['quiet', 1]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('quiet', false), settled: true }] }))
     }),
   )
@@ -773,7 +776,7 @@ describe('the thread list empty drafts', () => {
         ThreadListMessage.LoadedFacts({ facts: [fact('fresh', false), { ...fact(remote, false), host: 'lead' }] }),
       )
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:2:9000']),
+        Subscription.keyOf('counts', ['', '', '0:0:9000']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
@@ -788,7 +791,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('fresh', 9_000), thread('old', 1)])
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:2:9000']),
+        Subscription.keyOf('counts', ['', '', '0:0:9000']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, settleAfter: 5_000, sections: { idle: 1, done: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
@@ -910,7 +913,7 @@ describe('the thread list empty drafts', () => {
       )
       // The server's presets count both turns as working and the pinned one as pinned; its sections place them as the list does.
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:2:2']),
+        Subscription.keyOf('counts', ['', '', '0:0:2']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, pinned: 1, working: 2, sections: { 'needs-you': 1, active: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('id', 'section-needs-you'), Locator.text('1'))).toExist()
@@ -931,7 +934,7 @@ describe('the thread list empty drafts', () => {
       )
       // 52 threads: 2 loaded rows, 17 done, 3 failed, and 30 subagents and empty drafts drawn in no section.
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:2:2']),
+        Subscription.keyOf('counts', ['', '', '0:0:2']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 52, done: 17, working: 1, sections: { active: 1, failed: 3, idle: 1, done: 17 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
@@ -945,7 +948,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
       s.subscription(Subscription.keyOf('facts', ['cli,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('cli', false), fact('quiet', false)] }))
-      s.subscription(Subscription.keyOf('counts', ['', '', '0:2:2']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
+      s.subscription(Subscription.keyOf('counts', ['', '', '0:0:2']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running', refresh: false } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'cli'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
@@ -1042,7 +1045,7 @@ describe('the thread list rows', () => {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:1:2']),
+        Subscription.keyOf('counts', ['', '', '0:0:2']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
@@ -1063,7 +1066,7 @@ describe('the thread list rows', () => {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:1:2']),
+        Subscription.keyOf('counts', ['', '', '0:0:2']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
       )
       pick(s, 'a', 'unpin')
@@ -1657,6 +1660,91 @@ describe('the thread list remembers what was folded on this device', () => {
         RememberListFolds,
         Component.noop,
       )
+      globalThis.localStorage.clear()
+    }).pipe(Effect.scoped),
+  )
+})
+
+// Owner 2026-12-19: after a reload the sidebar read ~95 idle threads and every subagent of a pinned thread, then drew 6.
+// The end sentinel stayed in reach while new pages landed under the folded Done, so pages chained until every thread was
+// loaded, and each page re-read the counts and every loaded row's facts. The list reads what it draws, when it draws it.
+describe('the thread list reads only what it draws', () => {
+  /** A first page in a scene, with the settle delay known (5 s at a clock of 10 s) and its facts answered. */
+  const pagedScene = (threads: ReadonlyArray<Thread>, facts: ReadonlyArray<ReturnType<typeof fact>>, next: string | null = null) =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next, append: false, empty: [] }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      const countsKey = s.subscriptions.find(key => key.startsWith('counts:'))
+      if (countsKey === undefined) return assert.fail('a first page reads the counts')
+      s.subscription(countsKey, ThreadListMessage.LoadedCounts({ counts: counts({ all: 40, settleAfter: 5_000, sections: { idle: 1, done: 39 } }) }))
+      const factsKey = s.subscriptions.find(key => key.startsWith('facts:'))
+      if (factsKey === undefined) return assert.fail('a first page reads its rows’ facts')
+      s.subscription(factsKey, ThreadListMessage.LoadedFacts({ facts }))
+
+      return s
+    })
+
+  it.effect('scene: a page whose rows all sit under the folded Done loads no next page by itself, Show older does', () =>
+    Effect.gen(function* () {
+      const s = yield* pagedScene(
+        [thread('old-a', 2), thread('old-b', 1)],
+        [
+          { ...fact('old-a', false), settled: true },
+          { ...fact('old-b', false), settled: true },
+        ],
+        'cursor-1',
+      )
+      const countsKey = s.subscriptions.find(key => key.startsWith('counts:'))
+      s.expect(Locator.attr('data-thread', 'old-a')).toBeAbsent()
+      s.expect(Locator.attr('id', 'threads-more')).toBeAbsent()
+      s.click(Locator.attr('id', 'threads-older'))
+      s.expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('old-c', 0)], next: 'cursor-2', append: true, empty: [] }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.include(s.subscriptions, countsKey, 'a next page is no change: the counts are not read again')
+      assert.include(
+        s.subscriptions,
+        Subscription.keyOf('facts', ['old-c', 0]),
+        'only the row never read is asked about, not the ones read under the folded Done',
+      )
+    }),
+  )
+
+  it.effect('scene: a turn that moves reads the facts of the drawn rows again, not of the rows under the folded Done', () =>
+    Effect.gen(function* () {
+      const s = yield* pagedScene([thread('fresh', 9_000), thread('old', 1)], [fact('fresh', false), { ...fact('old', false), settled: true }])
+      s.click(Locator.attr('data-row-actions', 'fresh'))
+      s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'pin' }))
+      s.resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'fresh', mark: 'pin' }))
+      const factsKey = s.subscriptions.find(key => key.startsWith('facts:'))
+      assert.strictEqual(factsKey, Subscription.keyOf('facts', ['fresh', 1]))
+    }),
+  )
+
+  // Coordinator 2026-12-19: a row's age only guesses Done; the thread row does not say pinned or waiting. Its one facts
+  // read still happens, so an old pinned orchestrator lands under Pinned.
+  it.effect('scene: an old pinned row the settle delay placed under Done moves to Pinned once its facts are read', () =>
+    Effect.gen(function* () {
+      const s = yield* pagedScene([thread('fresh', 9_000), thread('lead', 1)], [fact('fresh', false), { ...fact('lead', false), pinned: true }])
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'lead'))).toExist()
+    }),
+  )
+
+  it.effect('scene: after a reload only an opened row that is drawn reads its subagent page', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.setItem('notrecode.thread-list.folds', JSON.stringify({ collapsed: [], expandedParents: ['lead', 'old-lead'] }))
+      const s = yield* pagedScene(
+        [thread('lead', 9_000), thread('old-lead', 1)],
+        [
+          { ...fact('lead', false), pinned: true, subagents: 164 },
+          { ...fact('old-lead', false), settled: true, subagents: 40 },
+        ],
+      )
+      assert.include(s.subscriptions, Subscription.keyOf('children:lead', 'lead'))
+      assert.notInclude(s.subscriptions, Subscription.keyOf('children:old-lead', 'old-lead'), 'its row sits under the folded Done')
       globalThis.localStorage.clear()
     }).pipe(Effect.scoped),
   )

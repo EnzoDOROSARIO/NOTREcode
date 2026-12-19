@@ -1102,6 +1102,105 @@ const renderedThreads = (model: RenderedList): ReadonlyArray<Thread> =>
     .filter(group => !group.collapsed)
     .flatMap(group => group.threads)
 
+/** What decides which loaded rows the list draws: its presets, grouping, folds, opened rows and search. */
+type DrawnInput = SettleInput & {
+  readonly filter: ThreadFilter
+  readonly group: ThreadGroup
+  readonly collapsed: ReadonlyArray<string>
+  readonly activity: ReadonlyArray<ThreadActivity>
+  readonly empty: ReadonlyArray<string>
+  readonly activeThreadId: string
+  readonly openThreadIds: ReadonlyArray<string>
+  readonly expandedParents: ReadonlyArray<string>
+  readonly factsRead: boolean
+  readonly query: string
+  readonly hits: ReadonlyArray<ThreadSearchHit>
+}
+
+/** Whether a state section is folded: Done and Archived start folded, a press flips either way. */
+const sectionFolded = (model: Pick<DrawnInput, 'filter' | 'collapsed'>, section: Section) => {
+  // The Archived view holds archived rows only: its section starts open there.
+  const folded = foldedSections.includes(section) && !(section === 'archived' && model.filter === 'archived')
+  return folded !== model.collapsed.includes(`section:${section}`)
+}
+
+/**
+ * The loaded rows the list draws now: the rows of its open sections or groups, the opened extra groups' rows, and the
+ * subagents under each opened row that is drawn. What the list asks the server about, so a folded Done costs nothing.
+ */
+const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
+  if (model.query.trim() !== '') return new Set(model.hits.map(hit => hit.thread.id))
+  if (model.group === 'state' && !model.factsRead) return new Set()
+  const facts = settledFacts(model)
+  const read = { activity: model.activity, facts }
+  const busy = (threadId: string) => ['working', 'waiting'].includes(stateOfModel(read, threadId))
+  const presets = ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(facts))
+  const threads =
+    model.filter === 'working'
+      ? presets.filter(thread => busy(thread.id))
+      : model.filter === 'done'
+        ? presets.filter(thread => facts[thread.id]?.done === true || facts[thread.id]?.settled === true)
+        : presets
+  const loaded = new Set(model.threads.map(thread => thread.id))
+  const open = openThreads(model)
+  const placeOf = (thread: Thread) =>
+    ThreadSections.placeOf({
+      facts: facts[thread.id],
+      listed: parent => loaded.has(parent),
+      emptyMarked: model.empty.includes(thread.id),
+      open: open.includes(thread.id),
+      archived: thread.archivedAt !== null,
+    })
+  const rows = threads.filter(thread => placeOf(thread) === 'row')
+  const roots =
+    model.group === 'state'
+      ? rows.filter(
+          thread =>
+            !sectionFolded(
+              model,
+              ThreadSections.sectionOf({
+                archived: thread.archivedAt !== null,
+                state: stateOfModel(read, thread.id),
+                facts: facts[thread.id] ?? unreadPlacement(model, thread),
+              }),
+            ),
+        )
+      : model.group === 'none'
+        ? rows
+        : (model.group === 'host' ? ThreadRow.hostGroups(rows, model.collapsed) : ThreadRow.projectGroups(rows, model.collapsed))
+            .filter(group => !group.collapsed)
+            .flatMap(group => group.threads)
+  const extras = threads.filter(thread => {
+    const place = placeOf(thread)
+    if (place === 'draft') return model.collapsed.includes('extra:drafts')
+    return place === 'orphan' && model.collapsed.includes(`extra:parent:${facts[thread.id]?.parent ?? ''}`)
+  })
+  const childrenOf = (parent: string) => [...model.threads.filter(thread => facts[thread.id]?.parent === parent), ...(model.childPages[parent]?.threads ?? [])]
+  const withOpened = (level: ReadonlyArray<string>, drawn: ReadonlySet<string>): ReadonlySet<string> => {
+    const children = level
+      .filter(id => model.expandedParents.includes(id))
+      .flatMap(id => childrenOf(id).map(child => child.id))
+      .filter(id => !drawn.has(id))
+    return children.length === 0 ? drawn : withOpened(children, new Set([...drawn, ...children]))
+  }
+  const top = [...roots, ...extras].map(thread => thread.id)
+  return withOpened(top, new Set(top))
+}
+
+/**
+ * The rows whose facts the list asks for, sorted: each row never read (its age only guesses its section: an old pinned
+ * row or one waiting on an approval is not Done) and each drawn row, once per facts version. A row read under a folded
+ * section is read again only once it is drawn.
+ */
+const wantedFacts = (model: DrawnInput & { readonly factsVersion: number; readonly factsAt: Readonly<Record<string, number>> }) => {
+  const drawn = drawnRows(model)
+  const loaded = [...model.threads, ...Object.values(model.childPages).flatMap(page => page.threads)].map(thread => thread.id)
+  return [...new Set(loaded)]
+    .filter(id => (model.facts[id] === undefined || drawn.has(id)) && model.factsAt[id] !== model.factsVersion)
+    .sort()
+    .join(',')
+}
+
 /** An archived row is read-only, so a batch never takes one: the Archived view offers no selection at all. */
 const selectableThreads = (model: RenderedList): ReadonlyArray<Thread> => renderedThreads(model).filter(thread => thread.archivedAt === null)
 
@@ -1917,6 +2016,10 @@ const ThreadListDef = Html.component({
     /** The ids of the first page as it was last read: what a background refresh replaces, so its rows are never kept. */
     firstPage: Schema.optionalKey(Schema.Array(Schema.String)),
     next: Schema.NullOr(Schema.String),
+    /** The ids the last page read added: the end loads the next page by itself only while one of them is drawn. */
+    lastPage: Schema.Array(Schema.String),
+    /** Bumped when the feed adds or removes a row: the counts are read again, never because a next page landed. */
+    listVersion: Schema.Number,
     /**
      * The rows on the page nothing was ever sent in (`threads.list`): DSH's Empty drafts group. The page carries it so
      * the row is drawn in its final group on its first draw instead of moving once `threads.facts` says it is empty.
@@ -1960,6 +2063,8 @@ const ThreadListDef = Html.component({
     pendingMarks: Schema.Record(Schema.String, PendingMark),
     /** Bumped when a turn moves: the facts are read again. */
     factsVersion: Schema.Number,
+    /** The facts version each row's facts were last read at: a row is asked about once per version. */
+    factsAt: Schema.Record(Schema.String, Schema.Number),
     /**
      * `threads.facts` answered once (or failed): until then a row's state is unknown, and the state sections wait rather
      * than draw a run waiting on the person under Idle.
@@ -2028,6 +2133,8 @@ const makeThreadList = (compact: boolean) =>
         threads: [],
         firstPage: [],
         next: null,
+        lastPage: [],
+        listVersion: 0,
         empty: [],
         query: ListUrl.read().q,
         sort: ListUrl.read().sort,
@@ -2053,6 +2160,7 @@ const makeThreadList = (compact: boolean) =>
         facts: {},
         pendingMarks: {},
         factsVersion: 0,
+        factsAt: {},
         factsRead: false,
         hits: [],
         searching: ListUrl.read().q !== '',
@@ -2084,24 +2192,18 @@ const makeThreadList = (compact: boolean) =>
       Subscription.make('url', ListUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(ListUrl.read())))),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
       Subscription.make('subagent-window', subagentWindow),
-      // An opened row reads its first subagent page once it is loaded: also a row the last visit left opened.
+      // An opened row reads its first subagent page once it is drawn: also a row the last visit left opened, unless it
+      // sits under a folded section or group.
       ...$.model.expandedParents
-        .filter(parent => $.model.childPages[parent] === undefined && $.model.threads.some(thread => thread.id === parent))
+        .filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
         .map(parent => Subscription.make(`children:${parent}`, parent, () => Stream.fromEffect(readChildPage({ parent, limit: $.model.subagentsShown })))),
       Subscription.make(
         'counts',
-        [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
+        [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.listVersion}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
         readCounts,
       ),
       // Sorted ids: a message moves a thread to the top of the list, and the facts of the same rows are the same facts.
-      Subscription.make(
-        'facts',
-        [
-          [...new Set([...$.model.threads, ...Object.values($.model.childPages).flatMap(page => page.threads)].map(thread => thread.id))].sort().join(','),
-          $.model.factsVersion,
-        ] as const,
-        readFacts,
-      ),
+      Subscription.make('facts', [wantedFacts($.model), $.model.factsVersion] as const, readFacts),
       Subscription.make(
         'thread-pin-marks',
         threadPinMarks.changes.pipe(Stream.map(mark => ThreadListMessage.RemotePinned({ threadId: mark.threadId, pinned: mark.pinned }))),
@@ -2316,6 +2418,7 @@ const makeThreadList = (compact: boolean) =>
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
           empty: [...new Set([...keptEmpty, ...empty])],
           next: nextCursor,
+          lastPage: keeps ? $.model.lastPage : threads.map(thread => thread.id),
           loadingMore: cutMore && nextCursor !== null,
           slowMore: false,
           error: '',
@@ -2492,6 +2595,7 @@ const makeThreadList = (compact: boolean) =>
             ...$.model.facts,
             ...Object.fromEntries(facts.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])),
           },
+          factsAt: { ...$.model.factsAt, ...Object.fromEntries(facts.map(fact => [fact.thread, $.model.factsVersion])) },
           factsRead: true,
         }),
       Watched: ($, { event }) => {
@@ -2499,6 +2603,7 @@ const makeThreadList = (compact: boolean) =>
         if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project)))
         if (event._tag === 'Removed')
           return $.evolve({
+            listVersion: $.model.listVersion + 1,
             threads: $.model.threads.filter(thread => thread.id !== event.thread),
             hits: $.model.hits.filter(hit => hit.thread.id !== event.thread),
             activity: withRunState($.model.activity, event.thread, null),
@@ -2512,7 +2617,7 @@ const makeThreadList = (compact: boolean) =>
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
         const inProject = $.model.project === '' || (thread.project ?? '') === serverProject($.model.project)
         if (!inProject || $.model.filter === 'archived') return $.evolve({})
-        return $.evolve({ threads: [thread, ...$.model.threads] })
+        return $.evolve({ threads: [thread, ...$.model.threads], listVersion: $.model.listVersion + 1 })
       },
       ChoseSort: ($, { sort }) => {
         ListUrl.write({ sort }, 'push')
@@ -3738,11 +3843,7 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /** Whether a section is folded: Done and Archived start folded, a press flips either way. */
-      const sectionCollapsed = (section: Section) => {
-        // The Archived view holds archived rows only: its section starts open there.
-        const folded = foldedSections.includes(section) && !(section === 'archived' && model.filter === 'archived')
-        return folded !== model.collapsed.includes(`section:${section}`)
-      }
+      const sectionCollapsed = (section: Section) => sectionFolded(model, section)
 
       const stateSection = (section: Section, threads: ReadonlyArray<Thread>, count: number) => {
         const key = `section:${section}`
@@ -4032,16 +4133,30 @@ const makeThreadList = (compact: boolean) =>
             ...listed.extras.map(extra => extraGroup(extra.key, extra.title, extra.threads)),
             ...(model.next === null || stateUnread
               ? []
-              : [
-                  // Keyed by the cursor: each page mounts a fresh observer, which reports at once while the end is still in reach.
-                  h.li
-                    .key(`threads-more:${model.next}`)
-                    .attr('id', 'threads-more')
-                    .class(styles.sentinel)
-                    .attr('aria-hidden', 'true')
-                    .onMount(reachEnd)
-                    .children(h.span.children(model.slowMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
-                ]),
+              : !model.lastPage.some(id => drawnRows(model).has(id))
+                ? [
+                    // The last page drew nothing (its rows sit under a folded section or group): newest first, so the
+                    // pages after it would not either, and reaching the end must not read them one after another.
+                    h.li.key(`threads-older:${model.next}`).children(
+                      h.button
+                        .attr('type', 'button')
+                        .attr('id', 'threads-older')
+                        .class(classes(styles.childrenMore, phoneTargets))
+                        .attr('aria-busy', model.loadingMore ? 'true' : undefined)
+                        .on('click', ThreadListMessage.ReachedEnd())
+                        .children('Show older'),
+                    ),
+                  ]
+                : [
+                    // Keyed by the cursor: each page mounts a fresh observer, which reports at once while the end is still in reach.
+                    h.li
+                      .key(`threads-more:${model.next}`)
+                      .attr('id', 'threads-more')
+                      .class(styles.sentinel)
+                      .attr('aria-hidden', 'true')
+                      .onMount(reachEnd)
+                      .children(h.span.children(model.slowMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
+                  ]),
           )
       }
 
