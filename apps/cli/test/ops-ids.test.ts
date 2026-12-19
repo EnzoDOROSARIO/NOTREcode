@@ -541,6 +541,7 @@ watchtower.runs
 watchtower.scan
 watchtower.sources
 watchtower.watch
+webmcp.offers
 webmcp.page
 webmcp.pairings
 webmcp.tab

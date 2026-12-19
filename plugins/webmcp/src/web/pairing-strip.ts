@@ -13,7 +13,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
  *
  * Chrome's "is being controlled by automated test software" bar (owner rounds 11 and 13, r11-img9, r13-img5): one quiet
  * line, "An agent can drive this page · who paired", Revoke as a quiet button and × to hide. No countdown: the pairing
- * lasts while this tab is open (its polls renew it on the server). The pairing id is not printed: an icon-only copy
+ * lasts while this tab is open (its follow of `webmcp.offers` holds it on the server). The pairing id is not printed: an icon-only copy
  * control writes it and answers "Copied" in its tip, and a refused copy reveals it. Hidden, the strip folds into one icon in
  * the status bar (owner round 15: VS Code's and Chrome's status-bar indicators) whose menu holds Revoke behind one more
  * press, so a mis-tap on a phone cannot end the pairing, and Turn off auto-pair when the tab paired itself.

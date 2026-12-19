@@ -2,7 +2,7 @@ import { toolsSurface } from '@notrecode/mcp/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { type PageCall, WebMcpBridge } from '../bridge.ts'
-import { type PageAction, type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '../contracts.ts'
+import { type PageAction, type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpOffers, webmcpPage, webmcpTab } from '../contracts.ts'
 import { PagePick } from '../pick.ts'
 import { PageReads } from '../reads.ts'
 
@@ -95,7 +95,7 @@ const summarize = (tool: ReturnType<typeof WebMcpBridge.stateTool>): PageTool =>
 }
 
 /**
- * The page half of WebMCP for one pairing: opens it, answers the server's polls with the page's tools, and ends it when
+ * The page half of WebMCP for one pairing: opens it, answers the requests the server pushes with the page's tools, and ends it when
  * the stream is interrupted. The shell runs it while the tab asked for a pairing and hands its messages to its update.
  */
 export const pageAgent = <Message, Model>(host: PageAgentHost<Message, Model>): Stream.Stream<Message, never, KernelClient> =>
@@ -216,22 +216,26 @@ export const pageAgent = <Message, Model>(host: PageAgentHost<Message, Model>): 
           if (answer.structuredContent === undefined) return { _tag: 'Called', text }
           return { _tag: 'Called', text, structuredContent: answer.structuredContent }
         })
-      const poll = Effect.gen(function* () {
-        const offer = yield* client.invoke(webmcpTab, { _tag: 'Poll', pairing })
-        if (offer._tag !== 'Offered') return
-        const claim = yield* client.invoke(webmcpTab, { _tag: 'Claim', pairing, ticket: offer.ticket })
-        if (claim._tag !== 'Claimed') return
-        const result = yield* run(claim.dispatch)
-        yield* client.invoke(webmcpTab, { _tag: 'Finish', pairing, ticket: offer.ticket, result })
-      })
-      // The polls are the pairing's heartbeat: each renews it on the server, so it lasts while this tab is open and ends
-      // when it is revoked, or the server drops it as abandoned (the poll then fails and the strip says so).
-      const work = Stream.fromEffect(Effect.forever(poll)).pipe(Stream.drain)
+      const answer = (ticket: string) =>
+        Effect.gen(function* () {
+          const claim = yield* client.invoke(webmcpTab, { _tag: 'Claim', pairing, ticket })
+          if (claim._tag !== 'Claimed') return
+          const result = yield* run(claim.dispatch)
+          yield* client.invoke(webmcpTab, { _tag: 'Finish', pairing, ticket, result })
+        })
+      // The follow is the pairing's heartbeat: while it is open the server holds the pairing and pushes each request, so
+      // an idle tab sends nothing. It ends when the pairing is revoked or abandoned, and the strip then says so.
+      const work = client.stream(webmcpOffers, { pairing }).pipe(
+        Stream.mapEffect(offer => answer(offer.ticket)),
+        Stream.drain,
+        Stream.concat(Stream.make(host.ended('Tab pairing ended. Pair again to reconnect.'))),
+      )
       /** The render clock: a Model change bumps the render revision whether a page action, a server push or a reply caused it. */
       const watchRenders = Effect.forever(nextFrame().pipe(Effect.andThen(note), Effect.ignore))
       return Stream.concat(
         Stream.make(host.paired({ id: pairing, origin, participant: opened.participant })),
-        Stream.merge(Stream.fromQueue(dispatched), Stream.merge(Stream.fromEffect(watchRenders).pipe(Stream.drain), work)),
+        // The follow ending ends the pairing: the render clock and the dispatches stop with it.
+        Stream.merge(Stream.merge(Stream.fromQueue(dispatched), Stream.fromEffect(watchRenders).pipe(Stream.drain)), work, { haltStrategy: 'right' }),
       )
     }).pipe(Effect.catch(() => Effect.succeed(Stream.make(host.ended('Could not pair this tab. Check WebMCP permissions and try again.'))))),
   ).pipe(Stream.catch(() => Stream.make(host.ended('Tab pairing ended. Pair again to reconnect.'))))

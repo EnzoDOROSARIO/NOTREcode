@@ -701,6 +701,7 @@
     "web.serverTurns",
     "web.servers",
     "web.sessions",
+    "webmcp.offers",
     "webmcp.pairings",
     "webmcp.tab",
     "whiteboard.remove",
