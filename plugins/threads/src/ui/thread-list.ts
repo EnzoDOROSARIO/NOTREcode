@@ -2229,7 +2229,11 @@ const makeThreadList = (compact: boolean) =>
         closed: () => ThreadListMessage.ClosedRowCard(),
       }),
       $.model.hover.open !== '' && ThreadRow.hostOf($.model.hover.open) === ''
-        ? Subscription.make('row-usage', [$.model.hover.open, `${$.model.factsVersion}:${runStateOf($.model.activity, $.model.hover.open)}`] as const, readRowUsage)
+        ? Subscription.make(
+            'row-usage',
+            [$.model.hover.open, `${$.model.factsVersion}:${runStateOf($.model.activity, $.model.hover.open)}`] as const,
+            readRowUsage,
+          )
         : false,
       // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
       // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's

@@ -410,7 +410,10 @@ const metersOf = (reading: HostReading | null, slots: { readonly outstanding: nu
             max: reading.disk.totalBytes,
             text: percent(((reading.disk.totalBytes - reading.disk.availableBytes) / reading.disk.totalBytes) * 100),
           },
-    slots: slots === null || slots.slots === 0 ? null : { value: slots.outstanding, max: slots.slots, text: `${Math.max(0, slots.slots - slots.outstanding)}/${slots.slots} free` },
+    slots:
+      slots === null || slots.slots === 0
+        ? null
+        : { value: slots.outstanding, max: slots.slots, text: `${Math.max(0, slots.slots - slots.outstanding)}/${slots.slots} free` },
   }
   return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: measures[column.kind] }))
 }
@@ -508,7 +511,14 @@ const styles = {
     muted: css.class({ backgroundColor: 'fg-subtle' }),
   } satisfies Record<Tone, string>,
   main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
-  nameRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0, phone: { $raw: { minHeight: '44px', paddingRight: '6rem' } } }),
+  nameRow: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    phone: { $raw: { minHeight: '44px', paddingRight: '6rem' } },
+  }),
   name: css.class({ fontWeight: 'semibold', overflowWrap: 'anywhere' }),
   id: css.class(mono, { color: 'fg-subtle' }),
   // One class per tone: two colour atoms on one badge resolve by stylesheet order, not by the order they are listed.
@@ -888,8 +898,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             const cell = h.div.attr('data-fleet-meter', entry.kind).class(styles.meterCell)
             const label = h.span.attr('aria-hidden', 'true').class(styles.meterCellLabel).children(entry.label)
             const measure = entry.measure
-            if (measure === null)
-              return cell.children(label, h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children('—'))
+            if (measure === null) return cell.children(label, h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children('—'))
             const share = measure.max === 0 ? 0 : Math.min(100, Math.max(0, (measure.value / measure.max) * 100))
             return cell.children(
               label,
@@ -1002,7 +1011,11 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                     ]),
                 ...(host.note === '' ? [] : [h.span.attr('data-fleet-note', '').class(styles.note).children(host.note)]),
               ),
-              meters(kept === undefined ? null : kept.reading, kept === undefined || host.paused ? null : { outstanding: host.outstanding, slots: host.slots }, stale),
+              meters(
+                kept === undefined ? null : kept.reading,
+                kept === undefined || host.paused ? null : { outstanding: host.outstanding, slots: host.slots },
+                stale,
+              ),
             ),
           // A host that never joined has nothing to stop yet: holding it before its first join stays in the opened row.
           ...(!host.paused && host.lastSeenAt === 0
@@ -1155,11 +1168,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           : h.ul
               .attr('aria-label', 'Hosts')
               .class(styles.list)
-              .children(
-                columnsRow(),
-                ...(model.local === null ? [] : [localRow(model.local)]),
-                ...hosts.map(hostRow),
-              )
+              .children(columnsRow(), ...(model.local === null ? [] : [localRow(model.local)]), ...hosts.map(hostRow))
     return h.div
       .attr('data-fleet-panel', '')
       .class(styles.root)
