@@ -395,7 +395,9 @@ describe('the context column', () => {
       fresh.expect(Locator.inside(Locator.attr('data-context-card', 'agent-loop.questions'), Locator.attr('data-part', 'context-card-body'))).toExist()
       fresh
         .click(Locator.inside(Locator.attr('data-context-card', 'agent-loop.questions'), Locator.attr('data-part', 'context-card-head')))
-        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'agent-loop.questions', folded: true, attention: 'needs:1 question waits' } }))
+        .emitted(
+          ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'agent-loop.questions', folded: true, attention: 'needs:1 question waits' } }),
+        )
     }),
   )
 
