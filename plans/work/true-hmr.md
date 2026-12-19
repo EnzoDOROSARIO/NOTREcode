@@ -210,6 +210,37 @@ Boot: the median difference is **0.27 s**, inside both IQRs (5.3 s and 11.2 s), 
 
 With `--hot` on (same host, load 30–48): boot to address 14.1 s median (IQR 5.2–17.2, the watchers and the web build child start before it prints), RSS 374.5 MB median at boot, and over 50 saves RSS went 290 MB (base) → 423 MB (10) → 479 MB (20) → 509 MB (30) → 507 MB (40) → 585 MB (50): +295 MB, so the +150 MB bound (§ Memory under `--hot`) would hand over around save 17 on this host — by design, and the page reconnects. Reload latency: median 1 330 ms, IQR 1 166–1 623 ms, min 12 ms, max 7 554 ms (the first two saves carry the watcher's initial build).
 
+## Web save to screen (2026-12-19, M4)
+
+Lead's target: a CSS-only save on the page in under 2 s, a view save under 5 s. Method from vite-vs-next-turbo-hmr: the file write to the computed change in the open page (raf polling), 3 base.css and 3 Agents view saves per run, the Agents panel open and scrolled, a scratch `notre serve --hot` (`.tmp/hot-land/2026-12-19/run-timing.sh`). M4 load 6–9 throughout.
+
+| step | CSS save | view save |
+| --- | --- | --- |
+| before | 15.3, 16.8, 19.7 s | 14.4, 17.4, 18.4 s |
+| + yumcss transform memo | 3.1, 3.1, 2.8 s | 3.3, 3.3, 4.3 s |
+| + gzip kept across generations | 1.7, 2.0, 1.6 s | 1.8, 1.8, 2.3 s |
+| + watch build unminified | 1.8, 1.4, 1.4 s | 1.8, 3.3 (a 2.9 s build), 1.8 s |
+
+Every run: one page load, scroll kept, panel open, no Reload offer.
+
+Where the time went:
+
+1. **The rebuild.** Vite's build watch runs every plugin's transform on all 3714 modules per save; yumcss `extract-css` took ~8 of ~9 s. Rolldown's `incrementalBuild` does not reach Vite's build watch; minify off alone did not help.
+   1. The fix: `apps/web/src/transform-memo.ts` keeps yumcss's answer while a module's code is unchanged. A save drops the saved file's answer and its importers' two levels up, because yumcss folds a constant read through one barrel.
+   2. Rebuild: 1.2–1.9 s, 3713 of 3714 answers kept. The output is identical to a fresh build's manifest.
+2. **The first request after the refresh.** Each `--hot` refresh is a new web-app generation, whose loader re-read and re-gzipped the whole dist (1737 files, 47 MB): `/views/manifest.json` answered 1.3–2.6 s after the server said ready.
+   1. The fix: `assets-source.ts` keeps each file's gzip by SHA-256, and never reopens a hashed `assets/` name it has read.
+   2. The manifest now answers in ~20 ms.
+3. **Minify.** Off for the watch build only (−0.2 to −0.5 s per save); one-shot builds and binaries stay minified.
+
+What remains is Rolldown bundling and writing ~1700 chunks: 1.2–1.5 s on a quiet M4, more under load.
+
+Guards:
+
+1. `apps/web/test/transform-memo.test.ts`
+2. `plugins/web-app/test/assets-once.test.ts`
+3. `apps/web/test/served-hot-reload-tokens.system.test.ts` (first step, on the token test's server and browser so G14's boot count holds): a base.css save repaints the open page without a reload; red with the stylesheet swap off.
+
 ## Memory under `--hot` (owner, 2026-12-08)
 
 Owner: "with --hot on, why does memory grow ~200 MB and never go back down; is that expected?" and "we really have to let go of old modules and free memory when we're done with them". Measured on the M4 (scratch home, `--port 0`, 50 saves of `plugins/launcher/src/ui-metadata.ts`, `node --heapsnapshot-signal=SIGUSR1`):
