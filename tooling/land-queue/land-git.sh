@@ -1023,6 +1023,23 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   return 0
 }
 
+# keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
+# LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
+# 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
+GATE_KEEP_FILES='select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt'
+keep_gate_logs() {
+  local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]} f
+  [ "$1" = refused ] || a=$a-$1
+  mkdir -p "$a" || return 0
+  cp "$G"/*.log "$a"/ 2>/dev/null
+  for f in $GATE_KEEP_FILES; do [ -f "$G/$f" ] && cp "$G/$f" "$a/"; done
+  printf '%s\n' "${MEMBERS[@]}" >"$a/members"
+  [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
+  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
+  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-host' -o -name '*-batch' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  echo "$a"
+}
+
 # This host never pushes main: it leaves the verified commit in this clone and prints `LANDED <token> <sha>`. The queue
 # host fetches that sha over ssh and pushes main fast-forward only (lead, 2026-12-07), so a sleeping or stale lander has
 # nothing to push with.
@@ -1030,6 +1047,7 @@ land() { # land <branch>...
   stage "$@"
   [ ${#MEMBERS[@]} = 0 ] && return
   if gates; then
+    keep_gate_logs ready >/dev/null
     sha=$(git rev-parse HEAD)
     PRECHECKNOTE=""
     if [ "${LAND_PRECHECK:-0}" = 1 ]; then
@@ -1055,6 +1073,7 @@ land() { # land <branch>...
     return
   fi
   if [ "${FAILGATE:-}" = host ]; then  # the host failed, not the lines: no refusal, no bisect; the queue requeues them
+    keep_gate_logs host >/dev/null
     [ -n "${GATETIME:-}" ] && gate_record "VERDICT agent-imp-${MEMBERS[0]} HOST_FAILED $FAILLINE $GATETIME" >/dev/null
     for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b HOST_FAILED $FAILLINE ${GATETIME:-}"; done
     return
@@ -1062,7 +1081,7 @@ land() { # land <branch>...
   if [ ${#MEMBERS[@]} = 1 ]; then
     regate_on && regate record --branch "${MEMBERS[0]}" --tip "$(git rev-parse "origin/${MEMBERS[0]}")" --rerun "$(regate_rerun_steps)" \
       --failing "$(cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | sed 's/ > .*//' | sort -u | tr '\n' ',')" >/dev/null 2>&1
-    A=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]}; mkdir -p "$A" && cp "$G"/*.log "$A"/ 2>/dev/null; find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
+    A=$(keep_gate_logs refused)
     local headline="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates}${REDS:+ reds=$REDS} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" v="" slow="" repro="" tailfile=$G/refusal.tail extra=()
     # The kept output and the runnable repro: written before the verdict names the commit, and kept beside the gate logs.
     log_tail "${FAILGATE:-gates}" >"$tailfile"
@@ -1079,6 +1098,7 @@ land() { # land <branch>...
   # Bisect: a red batch of N costs about log2(N) more gate runs to find the culprit, and every other half still lands.
   # Each passing half prints its own LANDED; the queue pushes them in order and re-gates whatever main moved under.
   local ms=("${MEMBERS[@]}") half=$(( ${#MEMBERS[@]} / 2 ))
+  keep_gate_logs batch >/dev/null
   echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; bisecting ${#MEMBERS[@]} into ${half}+$(( ${#MEMBERS[@]} - half ))"
   land "${ms[@]:0:$half}"
   land "${ms[@]:$half}"
