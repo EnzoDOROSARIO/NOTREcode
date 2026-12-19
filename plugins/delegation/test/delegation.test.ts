@@ -580,6 +580,72 @@ describe('coordinator and subagents', () => {
   )
 
   it.live(
+    'a repeated agent.delegate (a retry after the caller timed out) returns the first children instead of starting them again',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'retried' })
+            const delegate = (task: string) => kernel.invoke(agentDelegate, { threadId: thread.id, tasks: [{ task, agent: 'holder', title: 'held' }] })
+            const first = yield* delegate('Task: hold the line')
+            const retried = yield* delegate('Task: hold the line')
+            assert.deepStrictEqual(retried, first)
+            assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 1, 'the retry started no second child')
+            const other = yield* delegate('Task: hold another line')
+            assert.notStrictEqual(other.children[0]?.threadId, first.children[0]?.threadId, 'another task is another child')
+          }).pipe(Effect.ensuring(Deferred.succeed(released, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and starts two held subagent turns.
+    15_000,
+  )
+
+  // 2026-12-20: a delegate that failed part-way left children behind (some running, some rows with no run), so the
+  // caller's retry after the error spawned the same work again.
+  it.live(
+    'a failed agent.delegate leaves no children behind: the ones it started are stopped and their threads archived',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'half started' })
+            const failed = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: thread.id,
+                tasks: [
+                  { task: 'Task: hold the line', agent: 'holder', title: 'held' },
+                  { task: 'Task: nobody runs this', agent: 'missing', title: 'missing' },
+                ],
+              })
+              .pipe(Effect.flip)
+            assert.include(failed.message, 'agent.run')
+            assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 0, 'no child stays recorded')
+            const live = yield* kernel.invoke(runsList, { states: ['running', 'queued'] })
+            assert.lengthOf(
+              live.filter(run => run.threadId !== thread.id),
+              0,
+              'the child it started is stopped',
+            )
+          }).pipe(Effect.ensuring(Deferred.succeed(released, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and starts one held subagent turn.
+    15_000,
+  )
+
+  it.live(
     'delegation depth and fan-out are bounded',
     () =>
       Effect.gen(function* () {

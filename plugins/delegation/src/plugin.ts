@@ -11,7 +11,17 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type RunSummary, runsGet, runsKinds, runsList } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
-import { type Message, messagesList, messagesSend, ModelChanges, threadsCreate, threadsGet, threadsLink, ThreadTitles } from '@notrecode/threads/contracts'
+import {
+  type Message,
+  messagesList,
+  messagesSend,
+  ModelChanges,
+  threadsArchive,
+  threadsCreate,
+  threadsGet,
+  threadsLink,
+  ThreadTitles,
+} from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Cache, Clock, Duration, Effect, Option, Schedule, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -155,6 +165,14 @@ const Row = Schema.Struct({
   stalled_at: Schema.NullOr(Schema.Number),
 })
 type Row = typeof Row.Type
+
+/** What one agent.delegate call made so far, so a call that fails part-way can undo all of it. */
+interface DelegateBatch {
+  readonly threads: Array<string>
+  readonly workspaces: Array<string>
+  readonly started: Array<Child>
+  trigger: string | undefined
+}
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
 const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.String })
@@ -370,8 +388,32 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         rateLimit: { max: Math.max(1, input.watched.length), perSeconds: 60 },
       })
 
-      const delegate = (input: typeof agentDelegate.input.Type) =>
+      /**
+       * Undoes what a failed or cancelled agent.delegate made: its caller sees an error and delegates again, so a child left
+       * running (or a row whose run never started) would do the same work twice. Best effort, step by step.
+       */
+      const undoBatch = (made: DelegateBatch) =>
         Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (made.trigger !== undefined) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: made.trigger }))
+          if (made.threads.length > 0) yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', made.threads)}`)
+          yield* Effect.forEach(
+            made.started,
+            child =>
+              Effect.ignore(
+                kernel.invokeEncoded('agent.interrupt', { runId: child.runId, reason: 'agent.delegate failed: its batch was undone', force: true }),
+              ),
+            { discard: true },
+          )
+          yield* Effect.forEach(made.workspaces, thread => Effect.ignore(kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true })), {
+            discard: true,
+          })
+          yield* Effect.forEach(made.threads, thread => Effect.ignore(kernel.invoke(threadsArchive, { thread })), { discard: true })
+        }).pipe(Effect.uninterruptible, Effect.withSpan('agent delegate undo', { attributes: { threads: made.threads.length, started: made.started.length } }))
+
+      const delegate = (input: typeof agentDelegate.input.Type) => {
+        const made: DelegateBatch = { threads: [], workspaces: [], started: [], trigger: undefined }
+        return Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
           const parentId = input.threadId ?? invocation.scope.thread
@@ -418,7 +460,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               })
           }
           const at = yield* Clock.currentTimeMillis
-          const children: Array<Child> = []
+          const children = made.started
           const pending: Array<{ readonly child: Child; readonly model: string | undefined }> = []
           // One child after the other: a failure stops before more threads and turns are created, and titles keep task order.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast creation
@@ -427,6 +469,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             // Delegation reports its children itself (`delegation.report`), so the generic creator notice opts out here.
             const create = parent.project === null ? { title, notifyCreator: false } : { title, notifyCreator: false, project: parent.project }
             const child = yield* kernel.invoke(threadsCreate, create).pipe(Effect.mapError(failure('threads.create')))
+            made.threads.push(child.id)
             if (input.workspace === 'isolated') {
               if (parent.project === null)
                 return yield* new DelegationRefused({
@@ -442,6 +485,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     }),
                 ),
               )
+              made.workspaces.push(child.id)
             }
             const agent = task.agent ?? runtimeOf(task.model) ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
             // An agent's own messages are never input to it: a task the coordinator posts to a child running the same
@@ -480,6 +524,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // The trigger exists (and its rows name it) before any child starts: a child that finishes at once still wakes
           // the coordinator, and its report can disable the trigger once every sibling reported.
           const trigger = yield* kernel.invoke(triggersCreate, triggerSpec(runIds)).pipe(Effect.mapError(failure('triggers.create')))
+          made.trigger = trigger.id
           yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
           const starts = Effect.gen(function* () {
             // The child whose first model response the batch is waiting for before it starts the next one.
@@ -528,17 +573,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             }
             if (previous !== undefined) yield* stagger.forget(previous)
           })
-          // A batch cancelled or failed mid-way: no run will report for the children that never started, so their rows go
-          // (an unreported row holds a maxChildren slot forever) and the trigger watches only the runs that did start.
-          const abandonUnstarted = Effect.gen(function* () {
-            const unstarted = pending.slice(children.length).map(entry => entry.child.runId)
-            if (unstarted.length > 0)
-              yield* sql`DELETE FROM delegations WHERE ${sql.in('run_id', unstarted)}`.pipe(Effect.mapError(storage('forget unstarted children')))
-            const waiting = (yield* byParent(parentId)).filter(row => row.trigger_id === trigger.id && row.reported_at === null)
-            if (waiting.length === 0) return yield* kernel.invoke(triggersDisable, { id: trigger.id })
-            yield* kernel.invoke(triggersUpdate, { id: trigger.id, ...triggerSpec(children.map(child => child.runId)) })
-          }).pipe(Effect.ignore)
-          yield* Effect.onError(starts, () => abandonUnstarted)
+          yield* starts
           if (children.some((child, index) => child.runId !== runIds[index]))
             yield* kernel
               .invoke(triggersUpdate, { id: trigger.id, ...triggerSpec(children.map(child => child.runId)) })
@@ -555,7 +590,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             triggerId: trigger.id,
             note: `${TextKit.plural({ count: children.length, one: 'subagent' })} started. End your turn now: you will be woken with ${each ? 'each result as it arrives' : 'all results once every child finished'}.`,
           }
-        }).pipe(Effect.withSpan('agent delegate', { attributes: { tasks: input.tasks.length } }))
+        }).pipe(
+          Effect.onError(() => undoBatch(made)),
+          Effect.withSpan('agent delegate', { attributes: { tasks: input.tasks.length } }),
+        )
+      }
 
       /** Wakes the coordinator with the agent and model it delegated from: the run it started, `null` when it was left asleep. */
       const wakeCoordinator = (parentThreadId: string) =>
