@@ -148,7 +148,11 @@ describe('traffic redaction', () => {
     assert.notInclude(stored, 'private words')
     assert.notInclude(stored, 'opaque-cursor-value')
 
-    const firstPage = frame({ atMs: 1, direction: 'sent', payload: { _tag: 'Stream', id: 's2', operation: 'inbox.watch', input: { cursor: null, view: 'free text view' } } })
+    const firstPage = frame({
+      atMs: 1,
+      direction: 'sent',
+      payload: { _tag: 'Stream', id: 's2', operation: 'inbox.watch', input: { cursor: null, view: 'free text view' } },
+    })
     assert.deepStrictEqual(firstPage.inputShape, { cursor: null, view: 'string' }, 'a view that is not a short token is only its kind')
 
     const wide = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`k${String(index).padStart(2, '0')}`, index]))
