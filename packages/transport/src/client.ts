@@ -190,8 +190,12 @@ export interface TransportClient {
   readonly backlog: Effect.Effect<Backlog>
 }
 
-/** The key fields an `invalidate` narrows to: a read is dropped only when its input holds every one of them. */
-type InvalidateWhere = Readonly<Record<string, string | number | boolean | null>>
+/**
+ * The key fields an `invalidate` narrows to: a read is dropped only when its input holds every one of them. `{ above: n }`
+ * holds for an input whose field is absent or a number over `n`: a history page that ends below a new item's position
+ * (a `desc` page's `cursor`) cannot hold it, so it is kept.
+ */
+type InvalidateWhere = Readonly<Record<string, string | number | boolean | null | { readonly above: number }>>
 
 export interface ConnectOptions {
   readonly token: string
@@ -293,13 +297,18 @@ const rememberedAnswers = 128
 
 // Every object's keys sorted, so two callers that build the same input in another order share a key.
 const sortedKeys = (_key: string, value: Schema.Json) =>
-  Predicate.isObject(value) && !Array.isArray(value) ? Record.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1))) : value
+  Predicate.isObject(value) ? Record.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1))) : value
 
 const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input, sortedKeys)}`
 
 /** Whether a read's input holds every key field `where` names; no `where` holds for every read. */
 const holds = (input: Schema.Json, where: InvalidateWhere | undefined) =>
-  where === undefined || (Schema.is(Schema.JsonObject)(input) && Object.entries(where).every(([field, value]) => input[field] === value))
+  where === undefined ||
+  (Schema.is(Schema.JsonObject)(input) &&
+    Object.entries(where).every(([field, value]) => {
+      const held = input[field]
+      return Predicate.isObject(value) ? held === undefined || (typeof held === 'number' && held > value.above) : held === value
+    }))
 
 const matches = (operation: string, pattern: string) => (pattern.endsWith('.*') ? operation.startsWith(pattern.slice(0, -1)) : operation === pattern)
 
@@ -387,6 +396,8 @@ const watchdog = (
   })
   return Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(Math.max(1, Math.min(interval, limit - interval)))), check))
 }
+
+const unexpectedHandshake = (frame: ServerFrame) => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag)
 
 const versionMismatch = (message: string, hint: string) => new ProtocolError({ kind: 'version', message, hint })
 
@@ -520,9 +531,9 @@ export const connect = Effect.fn('client connect')(function* (
       ProtocolError: frame => Effect.logWarning('the server could not decode a frame', frame.message),
       // Any frame proves the server alive (`heartbeat`): the read loop noted it already.
       Pong: () => Effect.void,
-      Welcome: frame => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag),
-      Rejected: frame => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag),
-      Incompatible: frame => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag),
+      Welcome: unexpectedHandshake,
+      Rejected: unexpectedHandshake,
+      Incompatible: unexpectedHandshake,
       Result: frame => {
         return Effect.sync(() => {
           const reply = connection.pending.get(frame.id)
@@ -788,9 +799,8 @@ export const connect = Effect.fn('client connect')(function* (
   }) => {
     answers.delete(options.key)
     answers.set(options.key, { input: options.input, value: options.value, at: options.at, generation: options.generation })
-    // The least recently answered goes first: past the cap, the oldest is the entry after the one just inserted.
-    const oldest = answers.size > rememberedAnswers ? answers.keys().next() : undefined
-    if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
+    // The least recently answered goes first: past the cap, the oldest is the first key (never undefined, the map is full).
+    if (answers.size > rememberedAnswers) answers.delete(answers.keys().next().value ?? '')
     keepOverlays(options.key, patch => !patch.settled)
   }
 
