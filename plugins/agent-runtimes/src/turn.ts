@@ -62,7 +62,7 @@ import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
-import type { CliCacheWarmer } from './cli-cache-warm.ts'
+import { type CliCacheWarmer, pingSpend } from './cli-cache-warm.ts'
 import { type CliAnswer, type CliQuestion, type KeeperOptions, type PermissionRequest, runExternalProcess, type StartedCli } from './process.ts'
 import { SessionLines } from './session-lines.ts'
 import { cliModel } from './protocols.ts'
@@ -582,6 +582,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const noSpend: ExternalSpent = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, costMicros: 0 }
     const processSpent = yield* Ref.make(noSpend)
     const sessionSpent = yield* Ref.make(noSpend)
+    /** The running totals of the turn's last report: what a resume of its session restores, so a ping takes them off. */
+    const lastReported = yield* Ref.make(noSpend)
     const toolCalls = yield* Ref.make(0)
     /** Content messages posted (not session markers): a refused account is retried only before any. */
     const produced = yield* Ref.make(0)
@@ -872,6 +874,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               cacheWriteTokens: event.cacheWriteTokens ?? 0,
               costMicros: event.costMicros,
             }
+            yield* Ref.set(lastReported, totals)
             const current = yield* Ref.get(sessionId)
             // A warm CLI process keeps its cumulative ledger across turns, so its baseline rides with the session's, as
             // a session ledger's does: without it every resumed turn records the whole process total again.
@@ -1594,6 +1597,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const warmSession = yield* Ref.get(sessionId)
             if (warm !== null && local && outcome.exitCode === 0 && outcome.signal === null && instructionsDirectory === null && warmSession !== null) {
               const spent = yield* Ref.make<Extract<ExternalEvent, { readonly _tag: 'Usage' }> | undefined>(undefined)
+              const session = yield* Ref.get(lastReported)
               const ping = runExternalProcess(deps.spawner, {
                 ...request,
                 // The turn's own launch, so the ping reads the prefix it wrote; nothing is saved to the session.
@@ -1612,31 +1616,50 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               }).pipe(
                 withPlatform,
                 Effect.andThen(Ref.get(spent)),
-                Effect.tap(usage =>
+                Effect.map(usage =>
                   usage === undefined
+                    ? undefined
+                    : {
+                        usage,
+                        own: pingSpend({
+                          reported: {
+                            inputTokens: usage.inputTokens,
+                            outputTokens: usage.outputTokens,
+                            cachedTokens: usage.cachedTokens,
+                            cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+                            costMicros: usage.costMicros,
+                          },
+                          session: { ...session, cacheWriteTokens: session.cacheWriteTokens ?? 0 },
+                        }),
+                      },
+                ),
+                Effect.tap(read =>
+                  read === undefined
                     ? Effect.void
                     : kernel
                         .invoke(usageRecord, {
-                          provider: usage.provider,
-                          model: usage.model ?? runModel ?? deps.protocol.defaultModel,
+                          provider: read.usage.provider,
+                          model: read.usage.model ?? runModel ?? deps.protocol.defaultModel,
                           thread: input.threadId,
                           ...attribution(leased.account),
-                          inputTokens: usage.inputTokens,
-                          outputTokens: usage.outputTokens,
-                          cachedTokens: usage.cachedTokens,
-                          cacheWriteTokens: usage.cacheWriteTokens ?? 0,
-                          costMicros: usage.costMicros,
+                          ...read.own,
                           measured: true,
                           purpose: 'cache-warm',
                         })
                         .pipe(withInvocation(as)),
                 ),
-                Effect.map(usage => (usage === undefined ? undefined : { cachedTokens: usage.cachedTokens, cacheWriteTokens: usage.cacheWriteTokens ?? 0 })),
+                Effect.map(read => read?.own),
                 Effect.catchCause(cause =>
                   Effect.as(Effect.logWarning('a cache-warm ping failed', { threadId: input.threadId, cause: Cause.pretty(cause) }), undefined),
                 ),
               )
-              yield* warm.warmer.arm({ threadId: input.threadId, ping, lifetimeMs: warm.lifetimeMs, durationMs: warm.durationMs })
+              yield* warm.warmer.arm({
+                threadId: input.threadId,
+                ping,
+                lifetimeMs: warm.lifetimeMs,
+                durationMs: warm.durationMs,
+                promptTokens: (yield* Ref.get(context))?.tokens ?? 0,
+              })
             }
 
             return outcome
