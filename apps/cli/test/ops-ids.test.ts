@@ -204,6 +204,7 @@ hosting.import
 identities.ensure
 inbox.act
 inbox.archive
+inbox.changes
 inbox.counts
 inbox.get
 inbox.list
@@ -213,6 +214,7 @@ inbox.markSeen
 inbox.markUnread
 inbox.readCommitted
 inbox.snooze
+inbox.threadBadges
 inbox.threadCounts
 inbox.unarchive
 inbox.watch

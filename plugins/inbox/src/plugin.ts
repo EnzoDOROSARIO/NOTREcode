@@ -62,6 +62,9 @@ import {
   type InboxReadReceipt,
   inboxSnooze,
   inboxThreadCounts,
+  inboxThreadBadges,
+  inboxChanges,
+  ThreadBadges,
   inboxUnarchive,
   InboxEvent,
   inboxWatch,
@@ -192,7 +195,7 @@ const decodeAskedQuestion = Schema.decodeUnknownOption(
   }),
 )
 
-const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, id: Schema.String })
+const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, id: Schema.String, kind: Schema.optionalKey(Schema.String) })
 
 /** The change feed on the event bus: every process sharing the bus backend sees it. */
 const inboxTopic = EventTopic.make({ name: 'inbox.center.changes', schema: Published })
@@ -378,6 +381,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           participant: recipientKey(change.item.participant),
           cursor: change.cursor,
           id: change.item.id,
+          kind: change.item.kind,
         })
 
       const hour = 3_600_000
@@ -397,11 +401,12 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           ),
         )
 
-      const publishRemoval = (removal: { readonly id: string; readonly cursor: number; readonly participant: string }) =>
+      const publishRemoval = (removal: { readonly id: string; readonly cursor: number; readonly participant: string; readonly kind: string }) =>
         live.bus.publish(inboxTopic, {
           participant: removal.participant,
           cursor: removal.cursor,
           id: removal.id,
+          kind: removal.kind,
         })
 
       /**
@@ -587,7 +592,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const participant = recipientKey(change.item.participant)
           yield* Effect.forEach(
             rows,
-            row => Effect.flatMap(store.remove(row.id), removal => (removal === undefined ? Effect.void : publishRemoval({ ...removal, participant }))),
+            row =>
+              Effect.flatMap(store.remove(row.id), removal =>
+                removal === undefined ? Effect.void : publishRemoval({ ...removal, participant, kind: row.kind }),
+              ),
             { discard: true },
           )
         })
@@ -609,8 +617,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const keep = new Map(wanted.map(recipient => [recipientKey(recipient.participant), recipient]))
           const stale = existing.filter(item => !keep.has(recipientKey(item.participant)))
           const removals = yield* Effect.forEach(stale, item =>
-            Effect.map(store.remove(item.id), (removal): (InboxRemoval & { readonly participant: string }) | undefined =>
-              removal === undefined ? undefined : { ...removal, participant: recipientKey(item.participant) },
+            Effect.map(store.remove(item.id), (removal): (InboxRemoval & { readonly participant: string; readonly kind: string }) | undefined =>
+              removal === undefined ? undefined : { ...removal, participant: recipientKey(item.participant), kind: item.kind },
             ),
           )
           yield* Effect.forEach(removals, removal => (removal === undefined ? Effect.void : publishRemoval(removal)), { discard: true })
@@ -1293,6 +1301,34 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 }),
               }
             }),
+        }),
+        contribute(inboxThreadBadges).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const snapshot = yield* store.snapshot(yield* filterFor({}))
+
+              return { threads: ThreadBadges.of(yield* visible(snapshot.items)) }
+            }),
+        }),
+        contribute(inboxChanges).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const subscription = yield* live.bus.subscribe(inboxTopic)
+                const participant = recipientKey((yield* filterFor({})).participant)
+                const ofKind = (kind: string | undefined) => input.kind === undefined || kind === undefined || kind === input.kind
+
+                // A lag may have dropped a change of this reader's: it signals too, so nothing waits on a missed one.
+                return subscription.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || (delivery.value.participant === participant && ofKind(delivery.value.kind))),
+                  Stream.as({}),
+                )
+              }),
+            ),
         }),
         contribute(inboxWatch).impl({
           name: 'sqlite',

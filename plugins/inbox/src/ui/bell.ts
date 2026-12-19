@@ -8,9 +8,8 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
-import { inboxCounts, InboxItem, inboxList } from '../contracts.ts'
-import { settledInbox } from './inbox-feed.ts'
+import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
+import { inboxChanges, inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { emptyNotes, iconMask, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
 
 /**
@@ -159,8 +158,9 @@ export class Write extends Command.Service<Write>()('inbox-bell/Write', {
   )
 }
 
-/** Any burst of changes to the person's inbox: the pill and an open list read again, once. */
-const watchInbox = settledInbox.pipe(
+/** Any burst of changes to the person's inbox, settled as the Notifications badge settles it: the pill and an open list read again, once. */
+export const bellChanges = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxChanges, {})))).pipe(
+  Stream.debounce(Duration.millis(150)),
   Stream.map(() => BellMessage.Changed()),
   Stream.catchCause(() => Stream.empty),
 )
@@ -381,7 +381,7 @@ export const InboxBellNoDeps = Def.make({
       .run(Configure.make())
       .run(Count.make()),
   subscriptions: ({ model }) => [
-    Subscription.make('inbox', watchInbox),
+    Subscription.make('inbox', bellChanges),
     // The sheet is a dialog: Escape closes it wherever the focus is (the wide menu handles its own).
     model.open &&
       model.compact === false &&
