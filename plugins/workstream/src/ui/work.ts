@@ -42,7 +42,7 @@ import { type BoardRow, BoardStage, BoardView, HistoryEntry, workstreamAsksClose
  *
  * A row opens a docked, full-height sheet at the panel's right (the whole body on a phone or a narrow pane): the stage and
  * owner strip, the description, the questions an item waits on, up to three Related rows of the same plan or file in the
- * same project, the activity, and the plumbing (Source, File, Id, Ledger) folded under Details; an ask closes or declines
+ * same project, the activity, and the plumbing (Source, File, Id, Note) folded under Details; an ask closes or declines
  * in the person's own words.
  * On a focused row or card j/k step and Enter opens; j/k also work outside a text field while no sheet or menu covers the
  * rows, and Escape closes what is open (Linear). An open sheet follows the caret.
@@ -1826,9 +1826,9 @@ interface SheetFact {
 }
 
 /**
- * The sheet's properties under the title (Stage · Owner · Age · Source · File · Id · Ledger, council rounds 16, 18). An
+ * The sheet's properties under the title (Stage · Owner · Age · Source · File · Id · Note, council rounds 16, 18). An
  * unknown Owner or Age is left out rather than drawn as a dash. Every value is whole (council round 12): the source is its
- * full title. Raw ledger shorthand (`queue C; no workspace`) is a quiet Ledger property, never a body section.
+ * full title. Raw ledger shorthand (`queue C; no workspace`) is a quiet Note property, never a body section.
  */
 const sheetFacts = (row: BoardRow): ReadonlyArray<SheetFact> => {
   const note = sheetNote(row)
@@ -1840,7 +1840,7 @@ const sheetFacts = (row: BoardRow): ReadonlyArray<SheetFact> => {
     { key: 'source', label: 'Source', value: sourceTitle(row) },
     { key: 'file', label: 'File', value: file, copy: `${row.path}:${String(row.line)}` },
     { key: 'id', label: 'Id', value: row.id, copy: row.id },
-    ...(note !== '' && ledgerNote(note) ? [{ key: 'ledger' as const, label: 'Ledger', value: note }] : []),
+    ...(note !== '' && ledgerNote(note) ? [{ key: 'ledger' as const, label: 'Note', value: note }] : []),
   ]
 }
 
@@ -3361,7 +3361,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         // what changed on it (Linear's activity rows, GitHub's event glyphs) and the commits that name it, each with its
         // age; an item with none of these ends at Related (council round 12).
         activityView(h, model, row),
-        // The plumbing last, folded (council round 19): Source, File, Id and Ledger under Details.
+        // The plumbing last, folded (council round 19): Source, File, Id and Note under Details.
         h.section
           .attr('data-work-section', 'details')
           .class(styles.peekSection)
@@ -3817,7 +3817,7 @@ export const WorkNoDeps = WorkDef.make({
       expanded: [],
       collapsed: [],
       filtersOpen: false,
-      // The plumbing (Source, File, Id, Ledger) starts folded under Details (council round 19).
+      // The plumbing (Source, File, Id, Note) starts folded under Details (council round 19).
       foldedSections: ['description', 'details'],
       lanes: [],
       cards: [],

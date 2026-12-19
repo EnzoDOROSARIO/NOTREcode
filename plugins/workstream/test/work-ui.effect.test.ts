@@ -531,12 +531,12 @@ describe('Workstreams panel', () => {
         .expect(Locator.attr('data-work-details'))
         .toBeAbsent()
         .click(Locator.attr('data-work-section-toggle', 'details'))
-        // The note drops the title the sheet already shows above it; raw ledger shorthand is a quiet Ledger property in
+        // The note drops the title the sheet already shows above it; raw ledger shorthand is a quiet Note property in
         // the strip, never a body section (council round 18).
         .expect(Locator.inside(Locator.attr('data-work-fact', 'ledger'), Locator.attr('data-work-fact-text')))
         .toHaveText('queue C; in agent-web-ux')
-        .expect(Locator.text('Note'))
-        .toBeAbsent()
+        .expect(Locator.text('queue C; in agent-web-ux'))
+        .toHaveCount(1)
         // The sheet heads with the kind's glyph and the title; the id is a copyable property, not the header.
         .expect(Locator.attr('data-work-detail-kind', 'item'))
         .toExist()
