@@ -591,6 +591,22 @@ drop_stale_package_dirs() { lander drop-stale-package-dirs; } # run in $W after 
 # rebase keeps all three); its children are rewritten onto it. Prints the tip to stage. A fast-forward wrote nothing.
 carry_change_ids() { lander carry-change-ids "$1" "$2"; }
 
+# conflict_peers <branch> <file>... → "<file> (with <who>) …": each conflicted file named with the batch members staged
+# before it that touch it, else the main commit that changed it since the branch forked. 2026-12-19: a bare file list
+# left the line's agent guessing which landing it clashed with.
+conflict_peers() {
+  local b=$1 f who m fork
+  shift
+  [ $# = 0 ] && { head -1 /tmp/land-git-pick.log; return; }
+  fork=$(git merge-base origin/main "origin/$b")
+  for f in "$@"; do
+    who=""
+    for m in "${MEMBERS[@]}"; do git diff --name-only "origin/main...origin/$m" -- "$f" | grep -q . && who="$who${who:+,}$m"; done
+    [ -n "$who" ] || who="main $(git log -1 --format=%h "$fork..origin/main" -- "$f")"
+    printf '%s (with %s) ' "$f" "$who"
+  done
+}
+
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
@@ -626,9 +642,9 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
       GIT_EDITOR=true git rebase --continue >>/tmp/land-git-pick.log 2>&1 && ok=1
     done
     if [ $ok = 0 ]; then
-      files=$(git diff --name-only --diff-filter=U | tr '\n' ' ' | cut -c1-150)
+      files=$(git diff --name-only --diff-filter=U)
       git rebase --abort >/dev/null 2>&1; git checkout -q -f _lander
-      echo "VERDICT agent-imp-$b CONFLICTS ${files:-$(head -1 /tmp/land-git-pick.log | cut -c1-150)}"
+      echo "VERDICT agent-imp-$b CONFLICTS $(conflict_peers "$b" $files | cut -c1-300)"
       continue
     fi
     git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b")"
