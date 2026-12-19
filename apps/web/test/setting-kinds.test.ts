@@ -122,6 +122,8 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
         'ai-accounts: cli.copilot.extraModels[].extraModels',
         'ai-accounts: cli.vibe.extraModels[].extraModels',
         'ai-accounts: vibeAppServer.extraModels[].extraModels',
+        // Alias names the owner machine holds, never stored here: a local secret picker would offer the wrong set.
+        'secret-sharing: ownerMachine.secrets[].secrets',
         // A switch: whether to read DSH's stored keys, not a credential.
         'ai-accounts: dshCredentials',
       ])
