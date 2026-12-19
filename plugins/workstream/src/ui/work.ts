@@ -14,6 +14,7 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { closeButton, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
+import { DragPreview, DragPreviews, DropEdge, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { watchInView } from '@notrecode/web-plugin/in-view'
@@ -93,9 +94,6 @@ type WorkUrl = typeof workUrl.defaults
 
 const day = 24 * 3_600_000
 const windowDays = { '7d': 7, '30d': 30, '90d': 90 } as const satisfies Record<Window, number>
-
-const DropEdge = Schema.Literals(['before', 'after'])
-type DropEdge = typeof DropEdge.Type
 
 export const WorkMessage = UiSchema.TaggedEnum({
   Loaded: { board: BoardView, now: Schema.Int },
@@ -354,9 +352,8 @@ const WorkModel = Schema.Struct({
   historyKey: Schema.String,
   historyState: Schema.Literals(['loading', 'ready', 'failed']),
   history: Schema.Array(HistoryEntry),
-  /** The queued row being dragged, `''` when none, and the row half it would drop on. Transient. */
-  dragging: Schema.String,
-  dropAt: Schema.NullOr(Schema.Struct({ key: Schema.String, edge: DropEdge })),
+  /** The queued row being dragged and the row half it would drop on. Transient. */
+  drag: DragPreview,
   /** The board before a drop reordered it, put back if the write fails; null when no move is in flight. */
   unmoved: Schema.NullOr(BoardView),
 })
@@ -861,17 +858,6 @@ const styles = {
   /** The li holds the row and its hover overflow, which sits over the row's reserved end. */
   rowItem: css.class({
     position: 'relative',
-    '&[data-dragging]': { opacity: 0.4 },
-    '&[data-drop-edge]::after': {
-      content: '""',
-      position: 'absolute',
-      insetInline: 0,
-      height: '2px',
-      backgroundColor: 'accent',
-      pointerEvents: 'none',
-    },
-    '&[data-drop-edge="before"]::after': { top: '-1px' },
-    '&[data-drop-edge="after"]::after': { bottom: '-1px' },
     hoverable: { '&:not(:hover):not(:focus-within) > [data-work-row-more]:not([aria-expanded="true"])': { opacity: 0 } },
   }),
   /** The row's overflow `…`: shown on hover or focus, at the row's right end; a narrow pane or a phone opens the sheet instead. */
@@ -1904,10 +1890,8 @@ const droppable = (model: WorkModel, dragged: string, target: string) => {
 /** The rows with `moved` put in front of or behind `onto` in their plan: the plan's lines dealt out again in the new order. */
 const reordered = (input: { readonly rows: ReadonlyArray<BoardRow>; readonly moved: BoardRow; readonly onto: BoardRow; readonly edge: DropEdge }) => {
   const group = input.rows.filter(each => rankGroupOf(each) === rankGroupOf(input.moved)).toSorted((left, right) => left.line - right.line)
-  const rest = group.filter(each => each.key !== input.moved.key)
-  const at = rest.findIndex(each => each.key === input.onto.key) + (input.edge === 'after' ? 1 : 0)
-  const order = [...rest.slice(0, at), input.moved, ...rest.slice(at)]
-  const lines = new Map(order.map((each, index) => [each.key, group[index]?.line ?? each.line]))
+  const order = DragPreviews.placed({ order: group.map(each => each.key), dragged: input.moved.key, target: input.onto.key, edge: input.edge })
+  const lines = new Map(order.map((key, index) => [key, group[index]?.line ?? 0]))
   return input.rows.map(each => {
     const line = lines.get(each.key)
     return line === undefined ? each : { ...each, line }
@@ -2325,24 +2309,24 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
   const menuOpen = model.rowMenu === key
   const threadId = row.threads[0]?.id
   const queued = row.stage === 'queued'
-  const item = h.li.key(key).class(styles.rowItem)
+  const item = h.li.key(key).class(queued ? classes(styles.rowItem, dragPreviewRow) : styles.rowItem)
   return (
     queued
       ? item
           .attr('data-work-drag', row.id)
-          .attr('data-dragging', model.dragging === key ? '' : undefined)
-          .attr('data-drop-edge', model.dropAt?.key === key ? model.dropAt.edge : undefined)
+          .attr('data-dragging', DragPreviews.draggingAttr(model.drag, key))
+          .attr('data-drop-edge', DragPreviews.dropEdgeAttr(model.drag, key))
           .draggable({ [itemDrag]: key }, { effectAllowed: 'move' })
           .on('dragstart', () => WorkMessage.DraggedRow({ key }))
           .on('dragend', () => WorkMessage.DragEnded())
           .dropTarget({ accepts: [itemDrag], dropEffect: 'move' })
-          .on('dragover', ({ y, height }) => WorkMessage.DraggedOver({ key, edge: y < height / 2 ? 'before' : 'after' }))
+          .on('dragover', ({ y, height }) => WorkMessage.DraggedOver({ key, edge: DragPreviews.edgeAt({ y, height }) }))
           .on('dragleave', () => WorkMessage.DragLeft({ key }))
           .on('drop', ({ data, y, height }) => {
             const dragged = data[itemDrag] ?? ''
             return dragged === '' || dragged === key
               ? undefined
-              : WorkMessage.DroppedRow({ key: dragged, target: key, edge: y < height / 2 ? 'before' : 'after' })
+              : WorkMessage.DroppedRow({ key: dragged, target: key, edge: DragPreviews.edgeAt({ y, height }) })
           })
       : item
   ).children(
@@ -3956,8 +3940,7 @@ export const WorkNoDeps = WorkDef.make({
       historyKey: '',
       historyState: 'loading',
       history: [],
-      dragging: '',
-      dropAt: null,
+      drag: DragPreviews.idle,
       unmoved: null,
     }).run(
       workUrl.load(values => WorkMessage.ReadUrl({ values })),
@@ -4122,20 +4105,17 @@ export const WorkNoDeps = WorkDef.make({
     },
     HistoryLoaded: ($, { key, entries }) => (key === $.model.historyKey ? $.evolve({ historyState: 'ready', history: entries }) : $),
     HistoryFailed: ($, { key }) => (key === $.model.historyKey ? $.evolve({ historyState: 'failed', history: [] }) : $),
-    DraggedRow: ($, { key }) => $.evolve({ dragging: key, dropAt: null }),
-    DraggedOver: ($, { key, edge }) => {
-      const current = $.model.dropAt
-      if (!droppable($.model, $.model.dragging, key) || (current?.key === key && current.edge === edge)) return $
-      return $.evolve({ dropAt: { key, edge } })
-    },
-    DragLeft: ($, { key }) => ($.model.dropAt?.key === key ? $.evolve({ dropAt: null }) : $),
-    DragEnded: $ => $.evolve({ dragging: '', dropAt: null }),
+    DraggedRow: ($, { key }) => $.evolve({ drag: DragPreviews.started(key) }),
+    DraggedOver: ($, { key, edge }) =>
+      droppable($.model, $.model.drag.dragging, key) ? $.evolve({ drag: DragPreviews.pointed($.model.drag, { id: key, edge }) }) : $,
+    DragLeft: ($, { key }) => $.evolve({ drag: DragPreviews.left($.model.drag, key) }),
+    DragEnded: $ => $.evolve({ drag: DragPreviews.idle }),
     DroppedRow: ($, { key, target, edge }) => {
       const rows = $.model.board?.rows ?? []
       const moved = rows.find(each => keyOf(each) === key)
       const onto = rows.find(each => keyOf(each) === target)
-      if ($.model.board === null || moved === undefined || onto === undefined || !droppable($.model, key, target)) return $.evolve({ dropAt: null })
-      return $.evolve({ dropAt: null, error: '', unmoved: $.model.board, board: { ...$.model.board, rows: reordered({ rows, moved, onto, edge }) } }).run(
+      if ($.model.board === null || moved === undefined || onto === undefined || !droppable($.model, key, target)) return $.evolve({ drag: { ...$.model.drag, over: null } })
+      return $.evolve({ drag: { ...$.model.drag, over: null }, error: '', unmoved: $.model.board, board: { ...$.model.board, rows: reordered({ rows, moved, onto, edge }) } }).run(
         MoveItem.make({ root: moved.project, id: moved.id, target: onto.id, edge }),
       )
     },
