@@ -74,3 +74,31 @@ export const queueFixture = (input: { readonly statuses: readonly [string, ...Ar
     ]),
   })
 }
+
+const Freshness = Schema.Literals(['current', 'stale', 'unknown'])
+const Receipt = Schema.Struct({
+  done: Schema.Boolean,
+  freshness: Freshness,
+  reason: Schema.String,
+  run: Schema.NullOr(Schema.Struct({ id: Schema.String, startedAt: Schema.Int, status: Schema.Literals(['passed', 'failed']) })),
+})
+
+export type Receipt = typeof Receipt.Type
+
+/** `checks.done` as project-checks answers it, from a Ref: the receipt a `Checks` read decides on. */
+export const receiptFixture = (receipt: Ref.Ref<Receipt>) => {
+  const done = defineOperation({
+    id: 'checks.done',
+    kind: 'query',
+    description: 'The newest receipt.',
+    input: Schema.Struct({ threadId: Schema.String }),
+    output: Receipt,
+  })
+
+  return definePlugin({
+    id: 'fixture-checks',
+    version: '0.1.0',
+    operations: [done],
+    setup: Effect.succeed([contribute(done).impl({ name: 'ref', strength: 'default', run: () => Ref.get(receipt) })]),
+  })
+}

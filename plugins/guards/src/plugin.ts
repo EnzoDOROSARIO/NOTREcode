@@ -6,13 +6,14 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, Option, type Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type Guard,
   GuardNotFound,
   GuardRefused,
   type GuardRead,
+  type QueryRead,
   type GuardSpec,
   guardsCreate,
   guardsEval,
@@ -30,7 +31,11 @@ type Json = typeof Schema.Json.Type
 const refused = (message: string, hint: string) => new GuardRefused({ message, hint })
 
 /** Why a read cannot be one, or null: a guard reads loaded query operations only, and never another guard. */
-const readProblem = Effect.fn('guard read check')(function* (kernel: KernelShape, read: GuardRead) {
+/** What a read invokes: a `Checks` read is `checks.done` for its thread, always whole. */
+const queryOf = (read: GuardRead): QueryRead =>
+  'op' in read ? read : { as: read.as, op: 'checks.done', input: { threadId: read.threadId }, complete: { _tag: 'Always' } }
+
+const readProblem = Effect.fn('guard read check')(function* (kernel: KernelShape, read: QueryRead) {
   if (read.as === 'item') return `${read.as}: \`item\` names the scope element; read under another name`
   if (read.op.startsWith('guards.')) return `${read.as}: a guard cannot read another guard (${read.op})`
   const operation = yield* Effect.option(kernel.operation(read.op))
@@ -41,7 +46,7 @@ const readProblem = Effect.fn('guard read check')(function* (kernel: KernelShape
 
 /** Every read's output contract as JSON Schema, as the operations declare it now. */
 const outputSchemas = Effect.fn('guard output schemas')(function* (kernel: KernelShape, reads: ReadonlyArray<GuardRead>) {
-  const found = yield* Effect.forEach(reads, read =>
+  const found = yield* Effect.forEach(reads.map(queryOf), read =>
     Effect.map(Effect.option(kernel.operation(read.op)), operation => ({
       read,
       document: Option.isSome(operation) ? Coverage.outputDocument(operation.value.output) : undefined,
@@ -64,11 +69,11 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   if (repeated !== undefined) return yield* refused(`two reads are named ${repeated}`, 'Give every read its own `as`.')
   const listed = listedReads(spec)
   const undeclared = spec.reads
-    .filter(read => read.complete === undefined && listed.has(read.as))
+    .filter(read => 'op' in read && read.complete === undefined && listed.has(read.as))
     .map(read => `${read.as}: a guard lists ${listed.get(read.as)}, so the read must declare \`complete\``)
   if (undeclared.length > 0)
     return yield* refused(undeclared.join('; '), 'Say how the read knows it returned everything: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.')
-  const problems = (yield* Effect.forEach(spec.reads, read => readProblem(kernel, read))).filter(problem => problem !== null)
+  const problems = (yield* Effect.forEach(spec.reads, read => readProblem(kernel, queryOf(read)))).filter(problem => problem !== null)
   if (problems.length > 0) return yield* refused(problems.join('; '), 'Read a loaded query operation: `notre operations` lists them with their kind.')
   const [broken] = Clauses.brokenPatterns(spec.clauses)
   if (broken !== undefined) return yield* refused(`${broken.path}: /${broken.matches}/ is not a valid regular expression`, 'Fix the pattern.')
@@ -95,7 +100,7 @@ const listedReads = (spec: GuardSpec) => {
 const counted = (value: Json | undefined) => (Array.isArray(value) ? value.length : undefined)
 
 /** Why a read's own declaration says it is not whole, or null when it is. A field it names that is missing proves nothing. */
-const partialOf = (complete: GuardRead['complete'], output: Json): string | null => {
+const partialOf = (complete: QueryRead['complete'], output: Json): string | null => {
   if (complete === undefined || complete._tag === 'Always') return null
   if (complete._tag === 'Cursor') {
     const next = Clauses.readPath(output, complete.path)
@@ -116,8 +121,32 @@ const partialOf = (complete: GuardRead['complete'], output: Json): string | null
   return items >= total ? null : `returned ${items} of ${total} items`
 }
 
+const Receipt = Schema.Struct({
+  done: Schema.Boolean,
+  freshness: Schema.String,
+  reason: Schema.String,
+  run: Schema.NullOr(Schema.Struct({ startedAt: Schema.Finite })),
+})
+const decodeReceipt = Schema.decodeUnknownOption(Receipt)
+
+/** A `Checks` read's receipt: a failure on the current revision is a violation; anything it cannot prove is partial. */
+const receiptOf = (input: { readonly read: GuardRead; readonly output: Json; readonly now: number }) => {
+  if ('op' in input.read) return { partial: partialOf(input.read.complete, input.output), violation: null }
+  const decoded = decodeReceipt(input.output)
+  if (Option.isNone(decoded)) return { partial: 'receipt does not decode as a check verdict', violation: null }
+  const receipt = decoded.value
+  if (receipt.run === null) return { partial: `has no receipt: ${receipt.reason}`, violation: null }
+  if (receipt.freshness !== 'current') return { partial: `receipt is ${receipt.freshness} for the workspace revision: ${receipt.reason}`, violation: null }
+  if (!receipt.done) return { partial: null, violation: `${input.read.as}: the checks did not pass: ${receipt.reason}` }
+  const maxAge = input.read.maxAgeMinutes
+  const old = maxAge !== undefined && input.now - receipt.run.startedAt > maxAge * 60_000
+
+  return { partial: old ? `receipt is older than ${maxAge} minutes` : null, violation: null }
+}
+
 /** One read. The operation is checked again, since a plugin may have unloaded or changed since the guard was stored. */
-const runRead = Effect.fn('guard read')(function* (kernel: KernelShape, read: GuardRead) {
+const runRead = Effect.fn('guard read')(function* (kernel: KernelShape, guardRead: GuardRead) {
+  const read = queryOf(guardRead)
   const problem = yield* readProblem(kernel, read)
   if (problem !== null) return { _tag: 'Failed', as: read.as, op: read.op, reason: problem } satisfies ReadResult
   const result = yield* Effect.result(kernel.invokeEncoded(read.op, read.input ?? {}))
@@ -128,7 +157,9 @@ const runRead = Effect.fn('guard read')(function* (kernel: KernelShape, read: Gu
     return { _tag: 'Failed', as: read.as, op: read.op, reason } satisfies ReadResult
   }
 
-  return { _tag: 'Read', as: read.as, op: read.op, output: result.success, partial: partialOf(read.complete, result.success) } satisfies ReadResult
+  const judged = receiptOf({ read: guardRead, output: result.success, now: yield* Clock.currentTimeMillis })
+
+  return { _tag: 'Read', as: read.as, op: read.op, output: result.success, ...judged } satisfies ReadResult
 })
 
 /** Guards over SQLite (plan 32 §6.4 C2): stored by hand, revised as immutable revisions, evaluated without a model. */

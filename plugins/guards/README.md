@@ -20,3 +20,5 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 2. `unmet` when a violation was seen, even if another read was incomplete.
 3. With `scope`, the clauses read each element as `item`: `satisfies` is `all` (default), `none` or `any`.
 4. `olderThan` measures from `evaluatedAt`; `evidenceHash` hashes every read result.
+5. A clause testing the value of an enum field needs `enumCoverage` sorting every value as fine or violating. A value the operation gains later, or one the clauses accept but the coverage calls violating, is `unknown`.
+6. A `Checks` read reads the thread's newest check receipt: a failure is `unmet`; a stale receipt, one with no revision to compare or one older than `maxAgeMinutes` is `unknown`. It never runs the checks.

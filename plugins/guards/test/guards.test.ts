@@ -2,9 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Exit, Ref, type Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type GuardRead, type GuardSpec, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
+import { type GuardSpec, type QueryRead, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
 import { guardsPlugin } from '../src/index.ts'
-import { database, fixture, queueFixture } from './harness.ts'
+import { database, fixture, queueFixture, type Receipt, receiptFixture } from './harness.ts'
 
 type Json = typeof Schema.Json.Type
 
@@ -227,7 +227,7 @@ describe('guards enumCoverage', () => {
  */
 describe('guards completeness', () => {
   const counted = (items: ReadonlyArray<Json>, total: number) => ({ items, next: null, total })
-  const allOpen = (complete: GuardRead['complete'], each = false): GuardSpec => ({
+  const allOpen = (complete: QueryRead['complete'], each = false): GuardSpec => ({
     objective: 'every pull request is open',
     reads: [{ as: 'prs', op: 'fixture.prs', ...(complete === undefined ? {} : { complete }) }],
     ...(each ? {} : { scope: 'prs.items' }),
@@ -257,7 +257,7 @@ describe('guards completeness', () => {
   it.effect('a total, a limit or a flag the read does not meet is unknown; met when it does', () =>
     Effect.gen(function* () {
       const { kernel, page } = yield* boot([{ state: 'open' }])
-      const verdict = (complete: GuardRead['complete']) =>
+      const verdict = (complete: QueryRead['complete']) =>
         Effect.flatMap(kernel.invoke(guardsCreate, allOpen(complete)), guard => kernel.invoke(guardsEval, { id: guard.id }))
       yield* Ref.set(page, counted([{ state: 'open' }], 3))
       const short = yield* verdict({ _tag: 'Total', items: 'items', total: 'total' })
@@ -274,6 +274,52 @@ describe('guards completeness', () => {
       assert.strictEqual((yield* verdict({ _tag: 'Flag', path: 'next', equals: null })).status, 'unknown')
       const missing = yield* verdict({ _tag: 'Total', items: 'items', total: 'total' })
       assert.strictEqual(missing.status, 'unknown', 'a declaration naming a missing field cannot prove the read whole')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+/**
+ * Plan 32 §6.10 R3: a `Checks` read decides on the thread's newest check receipt. Met only when it passed on the
+ * workspace's current revision within `maxAgeMinutes`; a failed receipt is unmet, a stale or unprovable one unknown.
+ */
+describe('guards checks read', () => {
+  const passed = (startedAt: number) => ({
+    done: true,
+    freshness: 'current' as const,
+    reason: 'passed',
+    run: { id: 'r1', startedAt, status: 'passed' as const },
+  })
+  const checksPass: GuardSpec = {
+    objective: 'the checks passed on this revision in the last hour',
+    reads: [{ _tag: 'Checks', as: 'checks', threadId: 't1', maxAgeMinutes: 60 }],
+    clauses: [{ path: 'checks.run.status', exists: true }],
+  }
+
+  it.effect('met on a current passing receipt; unmet when it failed; unknown when stale, unprovable or too old', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse('2026-12-20T10:00:00Z'))
+      const receipt = yield* Ref.make<Receipt>(passed(Date.parse('2026-12-20T09:30:00Z')))
+      const kernel = yield* makeKernel([receiptFixture(receipt), guardsPlugin()])
+      const guard = yield* kernel.invoke(guardsCreate, checksPass)
+      const status = () => Effect.map(kernel.invoke(guardsEval, { id: guard.id }), verdict => verdict.status)
+      assert.strictEqual(yield* status(), 'met')
+      yield* Ref.set(receipt, {
+        done: false,
+        freshness: 'current',
+        reason: 'lint failed',
+        run: { id: 'r2', startedAt: Date.parse('2026-12-20T09:50:00Z'), status: 'failed' },
+      })
+      const failed = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(failed.status, 'unmet')
+      assert.match(failed.residual.join('\n'), /lint failed/)
+      yield* Ref.set(receipt, { ...passed(Date.parse('2026-12-20T09:30:00Z')), freshness: 'unknown' })
+      const unprovable = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(unprovable.status, 'unknown', 'done with no revision to compare is not proof')
+      assert.match(unprovable.unresolved.join('\n'), /checks: checks\.done receipt is unknown for the workspace revision/)
+      yield* Ref.set(receipt, passed(Date.parse('2026-12-20T08:00:00Z')))
+      const old = yield* kernel.invoke(guardsEval, { id: guard.id })
+      assert.strictEqual(old.status, 'unknown')
+      assert.match(old.unresolved.join('\n'), /older than 60 minutes/)
     }).pipe(Effect.provide(database)),
   )
 })

@@ -8,7 +8,14 @@ type Json = typeof Schema.Json.Type
 
 /** One read as the evaluation saw it: its result, or why there is none. `partial` says why its declaration calls it not whole. */
 export type ReadResult =
-  | { readonly as: string; readonly _tag: 'Read'; readonly output: Json; readonly partial: string | null; readonly op: string }
+  | {
+      readonly as: string
+      readonly _tag: 'Read'
+      readonly output: Json
+      readonly partial: string | null
+      readonly violation: string | null
+      readonly op: string
+    }
   | { readonly as: string; readonly _tag: 'Failed'; readonly reason: string; readonly op: string }
 
 interface Decided {
@@ -108,15 +115,17 @@ export const decide = (input: {
     ...decided.contradictions,
     ...(decided.status === 'met' ? Coverage.violatingValues({ spec: guard, root: context }).map(hit => contradiction('the guard', hit)) : []),
   ]
+  const violations = reads.flatMap(read => (read._tag === 'Read' && read.violation !== null ? [read.violation] : []))
   const witnessed = (guard.satisfies ?? 'all') === 'any' && decided.status === 'met' && contradictions.length === 0
   const blocked = [...input.drift, ...contradictions]
-  const status = decided.status === 'met' && (blocked.length > 0 || (incomplete.length > 0 && !witnessed)) ? 'unknown' : decided.status
+  const held = decided.status === 'met' && (blocked.length > 0 || (incomplete.length > 0 && !witnessed)) ? 'unknown' : decided.status
+  const status = violations.length > 0 ? 'unmet' : held
 
   return {
     guardId: guard.id,
     revision: guard.revision,
     status,
-    residual: bounded(decided.residual),
+    residual: bounded([...violations, ...decided.residual]),
     unresolved: bounded([...input.drift, ...contradictions, ...incomplete, ...decided.unresolved]),
     evidenceHash: ContentHash.long(JSON.stringify(reads.map(read => (read._tag === 'Read' ? read.output : null)))),
     evaluatedAt: now,

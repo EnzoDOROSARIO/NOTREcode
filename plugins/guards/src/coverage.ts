@@ -40,8 +40,10 @@ const usesOf = (clauses: ReadonlyArray<Clause>, scope: string | undefined): Read
     segments: segmentsOf({ path: entry.path, scope, ...(base === undefined ? {} : { base }) }),
     values: [...(entry.equals === undefined ? [] : [entry.equals]), ...(entry.in ?? [])],
   })
+  // Only a test of the value (`equals`, `in`, `matches`) depends on which values the enum has; `exists` does not.
+  const readsValue = (entry: typeof Clauses.Condition.Type) => entry.equals !== undefined || entry.in !== undefined || entry.matches !== undefined
   const simple = (entry: typeof Clauses.Condition.Type | typeof Clauses.AnyOf.Type, base?: ReadonlyArray<string>) =>
-    'any' in entry ? entry.any.map(each => condition(each, base)) : [condition(entry, base)]
+    ('any' in entry ? entry.any : [entry]).filter(readsValue).map(each => condition(each, base))
 
   return clauses.flatMap(clause => {
     if ('each' in clause) return clause.where.flatMap(entry => simple(entry, segmentsOf({ path: clause.each, scope })))

@@ -40,13 +40,28 @@ const Completeness = Schema.Union([
   }),
 ]).annotate({ description: 'How the read proves it is whole: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.' })
 
-export const GuardRead = Schema.Struct({
+const QueryRead = Schema.Struct({
   as: ReadName,
   op: Schema.NonEmptyString.annotate({ description: 'A query operation id (`github.prs`); a mutation or another guard is refused.' }),
   input: Schema.optionalKey(Schema.Json).annotate({ description: 'The operation input. Default `{}`.' }),
   complete: Schema.optionalKey(Completeness),
 })
+/**
+ * The thread's newest check receipt (`checks.done`, plan 32 §6.10 R3). Met only on a receipt that passed every required
+ * check on the workspace's current revision, at most `maxAgeMinutes` old; a failure is a violation, and a stale receipt,
+ * one with no revision to compare or an old one is `unknown`. A guard reads the receipt and never runs the checks.
+ */
+const ChecksRead = Schema.TaggedStruct('Checks', {
+  as: ReadName,
+  threadId: Schema.NonEmptyString.annotate({ description: 'The thread whose check receipts are read.' }),
+  maxAgeMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 })).annotate({ description: 'The oldest receipt that still counts. Default: any age.' }),
+  ),
+})
+
+export const GuardRead = Schema.Union([QueryRead, ChecksRead])
 export type GuardRead = typeof GuardRead.Type
+export type QueryRead = typeof QueryRead.Type
 
 const Satisfies = Schema.Literals(['all', 'none', 'any']).annotate({
   description: 'With `scope`: every item meets the clauses (`all`, default), no item does (`none`), or one does (`any`).',
