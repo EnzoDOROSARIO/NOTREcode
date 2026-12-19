@@ -659,5 +659,30 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           return yield* Effect.forEach(rows, row => changeOf(row, input.now))
         }),
       ),
+
+    /**
+     * Archives what nobody needs to see again: read rows that ask nothing after `readMs`, unread ones after `unreadMs`,
+     * and read failures after `failedReadMs` (0 skips that rule). An unread failure, an open approval, a snoozed row and
+     * a row waiting on a tool stay; a material new event unarchives a row as before.
+     */
+    autoArchive: (input: { readonly now: number; readonly readMs: number; readonly unreadMs: number; readonly failedReadMs: number }) =>
+      atomically(
+        Effect.gen(function* () {
+          const never = input.now + 1
+          const readBefore = input.readMs > 0 ? input.now - input.readMs : -never
+          const unreadBefore = input.unreadMs > 0 ? input.now - input.unreadMs : -never
+          const failedReadBefore = input.failedReadMs > 0 ? input.now - input.failedReadMs : -never
+          const rows = yield* Effect.flatMap(
+            sql`UPDATE inbox_items SET archived_at = ${input.now}, updated_at = ${input.now}
+          WHERE archived_at IS NULL AND resolved_at IS NULL AND snooze IS NULL AND waiting_on IS NULL
+            AND ((needs_you = 0 AND status = 'read' AND updated_at <= ${readBefore})
+              OR (needs_you = 0 AND status = 'unread' AND created_at <= ${unreadBefore})
+              OR (kind = 'failed' AND status = 'read' AND updated_at <= ${failedReadBefore}))
+          RETURNING ${sql.literal(columns)}`,
+            decodeItems,
+          )
+          return yield* Effect.forEach(rows, row => changeOf(row, input.now))
+        }),
+      ),
   }
 }

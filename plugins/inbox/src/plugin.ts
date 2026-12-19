@@ -146,6 +146,13 @@ export interface InboxOptions {
    * be its only caller. Absent, each category routes alone, exactly as it did before routing existed.
    */
   readonly deliveryPolicy?: DeliveryPolicy | undefined
+  /**
+   * When an hourly pass archives rows nobody needs to see again (`store.autoArchive`). Nothing is deleted: an archived row
+   * stays listable and a material new event unarchives it. Each age at 0 turns its rule off.
+   */
+  readonly autoArchive?:
+    | { readonly readHours?: number | undefined; readonly unreadDays?: number | undefined; readonly failedReadDays?: number | undefined }
+    | undefined
 }
 
 /** One recipient a policy allows to be interrupted, with the channels it allows here, in the inbox's own vocabulary. */
@@ -364,6 +371,23 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           cursor: change.cursor,
           id: change.item.id,
         })
+
+      const hour = 3_600_000
+      const archiveAges = {
+        readMs: (options.autoArchive?.readHours ?? 24) * hour,
+        unreadMs: (options.autoArchive?.unreadDays ?? 7) * 24 * hour,
+        failedReadMs: (options.autoArchive?.failedReadDays ?? 7) * 24 * hour,
+      }
+      if (archiveAges.readMs > 0 || archiveAges.unreadMs > 0 || archiveAges.failedReadMs > 0)
+        yield* Effect.forkScoped(
+          Clock.currentTimeMillis.pipe(
+            Effect.flatMap(now => withWrites(store.autoArchive({ now, ...archiveAges }))),
+            Effect.flatMap(changes => Effect.forEach(changes, publish, { discard: true })),
+            Effect.catchCause(cause => Effect.logWarning('inbox: an auto-archive pass failed; the next one retries', { cause: String(cause) })),
+            Effect.delay('1 hour'),
+            Effect.forever,
+          ),
+        )
 
       const publishRemoval = (removal: { readonly id: string; readonly cursor: number; readonly participant: string }) =>
         live.bus.publish(inboxTopic, {
