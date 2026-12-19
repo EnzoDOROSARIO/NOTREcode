@@ -520,17 +520,25 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             if (thread === undefined) return [] satisfies ReadonlyArray<RunRecipient>
             const watching = new Set(yield* watcherIds(thread.id))
             return yield* Effect.forEach(uniqueParticipants(people), participant =>
-              Effect.map(
-                store.settledNoticeSince({ participant, thread: thread.id, since: run.createdAt }),
-                (seen): RunRecipient => ({ participant, kind, title, body, notify: !watching.has(participant.id) && !seen, seen }),
-              ),
+              Effect.map(store.settledNoticeSince({ participant, thread: thread.id, since: run.createdAt }), (seen): RunRecipient => ({
+                participant,
+                kind,
+                title,
+                body,
+                notify: !watching.has(participant.id) && !seen,
+                seen,
+              })),
             )
           }
 
           const actor = kind === 'needsApproval' ? humanBehind(invocation.participant) : directHuman(invocation.participant)
-          return uniqueParticipants(actor === undefined ? people : [actor, ...people]).map(
-            (participant): RunRecipient => ({ participant, kind, title, body, notify: true }),
-          )
+          return uniqueParticipants(actor === undefined ? people : [actor, ...people]).map((participant): RunRecipient => ({
+            participant,
+            kind,
+            title,
+            body,
+            notify: true,
+          }))
         })
 
       /** How the tools a run can wait on are answered, as plugins declare them; none without the layout plugin. */

@@ -357,9 +357,7 @@ describe('agent mail', () => {
           assert.strictEqual(read.state, 'read', "the step's promptThrough reached the message")
           assert.isNotNull(read.runId)
 
-          const toAlice = yield* kernel
-            .invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' })
-            .pipe(Effect.provideService(CurrentInvocation, bob))
+          const toAlice = yield* kernel.invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' }).pipe(Effect.provideService(CurrentInvocation, bob))
           assert.deepInclude(toAlice, { toKind: 'human', state: 'delivered' })
           const reading = yield* Effect.forkChild(reaches(toAlice.id, 'read'), { startImmediately: true })
           const items = yield* kernel.invoke(inboxList, {})
@@ -401,10 +399,7 @@ describe('agent mail', () => {
         { pingPong: false },
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const fromBeta = (body: string) =>
-            kernel
-              .invoke(agentsSend, { to: 'human:alice', body })
-              .pipe(Effect.provideService(CurrentInvocation, bob))
+          const fromBeta = (body: string) => kernel.invoke(agentsSend, { to: 'human:alice', body }).pipe(Effect.provideService(CurrentInvocation, bob))
           const shown = yield* fromBeta('FYI: the build is green.')
           const sleeping = yield* fromBeta('FYI: the deploy is done.')
           const items = (yield* kernel.invoke(inboxList, {})).items
@@ -494,9 +489,7 @@ describe('agent mail', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const sending = yield* Effect.forkChild(
-              kernel
-                .invoke(agentsSend, { to: 'human:alice', body: 'FYI: sent while you were reading' })
-                .pipe(Effect.provideService(CurrentInvocation, bob)),
+              kernel.invoke(agentsSend, { to: 'human:alice', body: 'FYI: sent while you were reading' }).pipe(Effect.provideService(CurrentInvocation, bob)),
               { startImmediately: true },
             )
             // The notice is committed and the message is still queued: this is the window the two paths race in.

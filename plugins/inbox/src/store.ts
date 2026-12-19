@@ -596,18 +596,19 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
 
     recordWriter: (input: { readonly thread: string; readonly participant: ParticipantRef }) =>
       Effect.mapError(
-        Effect.flatMap(encodeParticipant(input.participant), participant =>
-          sql`INSERT INTO inbox_thread_writers (thread, participant, participant_id, installation)
+        Effect.flatMap(
+          encodeParticipant(input.participant),
+          participant =>
+            sql`INSERT INTO inbox_thread_writers (thread, participant, participant_id, installation)
             VALUES (${input.thread}, ${participant}, ${input.participant.id}, ${input.participant.installation}) ON CONFLICT DO NOTHING`,
         ),
         storageFailure,
       ).pipe(Effect.asVoid),
 
     writersOf: (thread: string) =>
-      Effect.mapError(
-        Effect.flatMap(sql`SELECT participant FROM inbox_thread_writers WHERE thread = ${thread}`, decodeWriters),
-        storageFailure,
-      ).pipe(Effect.map(rows => rows.map(row => row.participant))),
+      Effect.mapError(Effect.flatMap(sql`SELECT participant FROM inbox_thread_writers WHERE thread = ${thread}`, decodeWriters), storageFailure).pipe(
+        Effect.map(rows => rows.map(row => row.participant)),
+      ),
 
     /** The run rows in `thread` waiting on `tool` for `participant`: a notice about that tool's subject replaces them. */
     runRowsWaitingOn: (input: { readonly participant: ParticipantRef; readonly thread: string; readonly tool: string }) =>
