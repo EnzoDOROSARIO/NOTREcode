@@ -233,8 +233,12 @@ export const makePortableThreadsPlugin = (
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
-      yield* ThreadSearchIndex.backfill(sql)
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
+      yield* Effect.forkScoped(
+        ThreadSearchIndex.backfill({ sql, fullTextSearch }).pipe(
+          Effect.catchCause(cause => Effect.logWarning('threads: the search backfill stopped; the next start resumes it', cause)),
+        ),
+      )
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
       const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })

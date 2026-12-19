@@ -159,6 +159,13 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE INDEX messages_model_changes ON messages (thread_id, seq) WHERE parts LIKE '%"${sql.literal(modelChangePartKind)}"%'`),
     ),
   },
+  {
+    // The last message rowid the start-up search backfill checked, so a start reads only the messages after it.
+    id: '014-thread-search-backfill',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE thread_search_backfill (source TEXT PRIMARY KEY, last_rowid INTEGER NOT NULL) WITHOUT ROWID`),
+    ),
+  },
 ]
 
 /**
