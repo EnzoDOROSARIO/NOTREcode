@@ -137,9 +137,7 @@ export const operationAnalytics =
         sinceUs: input.since === undefined ? null : input.since * 1_000,
         untilUs: input.until === undefined ? null : input.until * 1_000,
         rows: maxOperations,
-      }).pipe(
-        Effect.mapError(error => new TraceStoreError({ reason: `trace store query failed: ${error.message}` })),
-      )
+      }).pipe(Effect.mapError(error => new TraceStoreError({ reason: `trace store query failed: ${error.message}` })))
       const named = yield* Effect.forEach(rows, row =>
         Effect.map(pluginFor(kernel, invocation, row.operationId), plugin => ({
           operationId: row.operationId,
