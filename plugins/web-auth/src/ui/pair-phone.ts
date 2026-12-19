@@ -23,7 +23,7 @@ import { OriginReach, webLogin, webOrigins } from '../contracts.ts'
  * (`web.listenOnLan`, `tailscale.serve.start`), and that press is the consent, never the open or the pick.
  */
 
-const reachLabels = { tailnet: 'Tailscale', lan: 'Wi-Fi', internet: 'Internet' } satisfies Record<OriginReach, string>
+export const reachLabels = { tailnet: 'Tailscale', lan: 'Wi-Fi', internet: 'Internet' } satisfies Record<OriginReach, string>
 const enableLabels = { tailnet: 'Turn on Tailscale', lan: 'Listen on Wi-Fi', internet: 'Turn on' } satisfies Record<OriginReach, string>
 /** Tailscale's choice while its plugin is off: the press turns the plugin on, then its serve. */
 const tailscalePlugin = 'plugins.enable'
