@@ -623,6 +623,9 @@ const rowFrame = {
   phone: { height: '44px', minHeight: '44px', paddingInlineStart: '12px', paddingInlineEnd: '12px' },
 } as const
 
+/** The changelog's Jump to day where the day rail has no room: a narrow pane or a phone. */
+const dayJumpShown = { display: 'block', position: 'sticky', top: 0, zIndex: 2, backgroundColor: 'bg', paddingBlock: 1 } as const
+
 const styles = {
   /** The page fills its pane: the header and toolbar stay, the list scrolls inside the body. */
   fill: css.class({ height: '100%', minHeight: 0, overflow: 'hidden' }),
@@ -1562,13 +1565,30 @@ const styles = {
   }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   words: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  changelog: css.class({ display: 'flex', flexDirection: 'column', gap: 4, padding: 3, maxWidth: '80ch', phone: { padding: 1.5 } }),
+  changelog: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+    padding: 3,
+    maxWidth: '80ch',
+    paneCompact: { padding: 1.5, maxWidth: 'none' },
+    phone: { padding: 1.5 },
+  }),
   week: css.class({ display: 'flex', flexDirection: 'column', gap: 1, scrollMarginTop: '4px' }),
   /** The day stays named while its lines scroll under it (GitHub's commit list). */
-  // On a phone it sits under the sticky Jump to day, never behind it.
-  dayHead: css.class({ position: 'sticky', top: 0, zIndex: 1, backgroundColor: 'bg', paddingBlock: 1, marginBlock: 0, phone: { top: '52px' } }),
+  // On a narrow pane or a phone it sits under the sticky Jump to day, never behind it.
+  dayHead: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    backgroundColor: 'bg',
+    paddingBlock: 1,
+    marginBlock: 0,
+    paneCompact: { top: '52px' },
+    phone: { top: '52px' },
+  }),
   dayCount: css.class({ color: 'fg-subtle', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
-  /** The changelog's scroller and its day rail side by side; the rail steps aside on a phone. */
+  /** The changelog's scroller and its day rail side by side; the rail steps aside on a narrow pane or a phone. */
   changelogBody: css.class({ display: 'flex', flex: '1 1 auto', minHeight: 0, minWidth: 0 }),
   dayRail: css.class({
     flex: 'none',
@@ -1578,6 +1598,7 @@ const styles = {
     borderInlineStartWidth: '1px',
     borderInlineStartStyle: 'solid',
     borderInlineStartColor: 'border',
+    paneCompact: { display: 'none' },
     phone: { display: 'none' },
   }),
   dayRailList: css.class({ listStyleType: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }),
@@ -1601,8 +1622,7 @@ const styles = {
   dayMarkBar: css.class({ display: 'block', height: '6px', borderRadius: 'full', backgroundColor: 'fg-muted', transition: 'background-color 120ms' }),
   dayRailMonth: css.class({ display: 'block', paddingInline: 1, paddingBlock: 0.5, fontSize: 'xs', fontWeight: 'medium', color: 'fg-muted' }),
   wrap: css.class({ overflowWrap: 'anywhere' }),
-  /** A phone's Jump to day, where the rail has no room. */
-  dayJump: css.class({ display: 'none', phone: { display: 'block', position: 'sticky', top: 0, zIndex: 2, backgroundColor: 'bg', paddingBlock: 1 } }),
+  dayJump: css.class({ display: 'none', paneCompact: dayJumpShown, phone: dayJumpShown }),
   lineToggle: css.class({
     display: 'inline-flex',
     alignItems: 'center',
