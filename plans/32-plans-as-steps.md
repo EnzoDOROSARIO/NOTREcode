@@ -243,14 +243,14 @@ comes before that guard compiles; the guard is then `reads: [{ as: 'prs', op: 'g
 
 ### 6.5 Slices
 
-| #   | Slice                                                                                                              | Status                                                                                                         |
-| --- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| C0  | The falsifier (§6.6), run before any code                                                                          | `DONE`: failed twice, §6.7 and §6.9                                                                            |
-| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `DONE`: `packages/kernel/src/clause.ts`                                                                        |
-| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `DONE`: `plugins/guards`                                                                                       |
-| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `CANDIDATE` (§7.4 P3)                                                                                          |
-| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `◐`: goal `Guard` done condition, plan step `Guard` with probe (P4); trigger source, `decide` rule are §7.4 P4 |
-| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `CANDIDATE` (§7.4 P5)                                                                                          |
+| #   | Slice                                                                                                              | Status                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| C0  | The falsifier (§6.6), run before any code                                                                          | `DONE`: failed twice, §6.7 and §6.9                                                                                    |
+| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `DONE`: `packages/kernel/src/clause.ts`                                                                                |
+| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `DONE`: `plugins/guards`                                                                                               |
+| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `CANDIDATE` (§7.4 P3)                                                                                                  |
+| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `DONE`: goal `Guard` done condition; plan step `Guard` with probe, `guard` trigger source, `decide.ask` `guardId` (P4) |
+| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `CANDIDATE` (§7.4 P5)                                                                                                  |
 
 ### 6.6 Riskiest assumption and its falsifier
 
@@ -468,7 +468,7 @@ Each row is `CANDIDATE`: an assistant proposal, not a decision, until the owner 
 | P1  | Slice 3: a judge agreement report on labelled fixtures (non-gating), and the §5.3 PoC numbers for the land-and-fix loop's 3 arms                                   | §5.3, §7.3 | `CANDIDATE`                        |
 | P2  | Slice 4: durable steps, `Approval` and `Event` conditions through the plan run, one decide function shared with the plans engine                                   | §7.3       | `CANDIDATE`                        |
 | P3  | C3: `guards.compile`, a sentence to a guard, with fixtures and the deterministic review rendering (G6, G7)                                                         | §6.5       | `CANDIDATE`                        |
-| P4  | C4 rest: a plan step's `Guard` condition with probe, a guard as a trigger source, a guard as a `decide` rule (G5)                                                  | §6.5       | `CANDIDATE`                        |
+| P4  | C4 rest: a plan step's `Guard` condition with probe, a guard as a trigger source, a guard as a `decide` rule (G5)                                                  | §6.5       | `DONE`                             |
 | P5  | C5: shadow evaluation, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                                                      | §6.5       | `CANDIDATE`                        |
 | P6  | The §6.8 read additions guards do not have yet: E2 fetch reads (gh/jj/git in R4; HTTP GET not built), dependent reads, `maxAge` on a read, a count for `satisfies` | §6.8       | `DONE` but the HTTP GET fetch read |
 | P7  | Recorded CLI evidence for the `notre guards …` verbs; the features surfaces cap (130) is full, so this needs a surface freed or the cap reviewed                   | §6.5       | `CANDIDATE`                        |
