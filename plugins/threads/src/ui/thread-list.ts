@@ -215,18 +215,21 @@ const burstDebounce = '250 millis'
  * changes (`[project, open, version]`), after the same short wait as the facts.
  */
 const readCounts = (input: readonly [string, string, string]) =>
-  Stream.fromEffect(
-    Effect.gen(function* () {
-      yield* Effect.sleep(burstDebounce)
-      const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
-      const open = input[1] === '' ? [] : input[1].split(',')
-      const counts = yield* KernelClient.use(client =>
-        client.invoke(contracts.threadsCounts, input[0] === '' ? { open } : { project: serverProject(input[0]), open }),
-      )
+  Stream.concat(
+    Stream.succeed(ThreadListMessage.ReadingCounts({ version: input[2] })),
+    Stream.fromEffect(
+      Effect.gen(function* () {
+        yield* Effect.sleep(burstDebounce)
+        const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+        const open = input[1] === '' ? [] : input[1].split(',')
+        const counts = yield* KernelClient.use(client =>
+          client.invoke(contracts.threadsCounts, input[0] === '' ? { open } : { project: serverProject(input[0]), open }),
+        )
 
-      return ThreadListMessage.LoadedCounts({ counts })
-      // A server that cannot count draws the presets without counts, never a count of zero it did not read.
-    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedCounts({ counts: null })))),
+        return ThreadListMessage.LoadedCounts({ counts })
+        // A server that cannot count draws the presets without counts, never a count of zero it did not read.
+      }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedCounts({ counts: null })))),
+    ),
   )
 
 /**
@@ -335,6 +338,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** A group's Archive all (orphaned subagents, empty drafts): the batch archive, with its Undo. */
   ArchiveGroup: { threadIds: Schema.Array(Schema.String) },
   ResetList: {},
+  /** A `threads.counts` read started for this `factsVersion:listVersion`: a later change waits for its answer. */
+  ReadingCounts: { version: Schema.String },
   /** `threads.counts` answered: every thread's count per preset and section, not only the loaded page's. */
   LoadedCounts: { counts: Schema.NullOr(Counts) },
   /** `web.servers` answered: each paired server's link, by name. */
@@ -2079,6 +2084,8 @@ const ThreadListDef = Html.component({
     knownVersion: Schema.Number,
     /** Every thread's counts per preset and section; `null` until `threads.counts` answered. */
     counts: Schema.NullOr(Counts),
+    /** The version the `threads.counts` read in flight serves; `null` when none runs. */
+    countsReading: Schema.NullOr(Schema.String),
     /** Each paired server's link by name, while a row of one is on the page; `{}` otherwise. */
     hosts: Schema.Record(Schema.String, HostLink),
     /** Whether this device has a hovering fine pointer: a phone or touch-only screen gets no row card. */
@@ -2186,6 +2193,7 @@ const makeThreadList = (compact: boolean) =>
         known: [],
         knownVersion: 0,
         counts: null,
+        countsReading: null,
         hosts: {},
         canHover: false,
         hover: hoverIntent.idle,
@@ -2236,7 +2244,13 @@ const makeThreadList = (compact: boolean) =>
       ...$.model.expandedParents
         .filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
         .map(parent => Subscription.make(`children:${parent}`, parent, () => Stream.fromEffect(readChildPage({ parent, limit: $.model.subagentsShown })))),
-      Subscription.make('counts', [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.listVersion}`] as const, readCounts),
+      // A change while a read runs waits for its answer, then reads once: the server can take seconds to count, and a
+      // restart on every turn step cancelled each read before it answered (owner 2026-12-19: 56 of 56 cancelled on :7340).
+      Subscription.make(
+        'counts',
+        [$.model.project, openThreads($.model).join(','), $.model.countsReading ?? `${$.model.factsVersion}:${$.model.listVersion}`] as const,
+        readCounts,
+      ),
       // Sorted ids: a message moves a thread to the top of the list, and the facts of the same rows are the same facts.
       Subscription.make('facts', [wantedFacts($.model), $.model.factsVersion] as const, readFacts),
       Subscription.make(
@@ -2558,7 +2572,8 @@ const makeThreadList = (compact: boolean) =>
         const picked = [...new Set(threadIds)].slice(0, maxSelected)
         return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
       },
-      LoadedCounts: ($, { counts }) => $.evolve({ counts }),
+      ReadingCounts: ($, { version }) => $.evolve({ countsReading: version }),
+      LoadedCounts: ($, { counts }) => $.evolve({ counts, countsReading: null }),
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
       PointedRow: ($, { thread }) => (!$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ hover: hoverIntent.pointed($.model.hover, thread) })),

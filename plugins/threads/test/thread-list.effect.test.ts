@@ -429,6 +429,26 @@ describe('the thread list tells the shell what was picked', () => {
     }),
   )
 
+  // Owner 2026-12-19, :7340: the server took 4 to 95 s to count, and each turn step restarted the read, so 56 of 56
+  // threads.counts Invokes were cancelled before they answered.
+  it.effect('a change while threads.counts is being read waits for its answer, then reads once more', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3), thread('b', 2)])
+      const countsKey = () => s.subscriptions.find(key => key.startsWith('counts:')) ?? ''
+      const reading = countsKey()
+      s.subscription(reading, ThreadListMessage.ReadingCounts({ version: '0:0' }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 50) } }))
+      assert.strictEqual(countsKey(), reading, 'the read in flight keeps running')
+      s.subscription(reading, ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: {} }) }))
+      assert.notStrictEqual(countsKey(), reading, 'its answer is older than the list, so the counts are read again')
+      s.subscription(countsKey(), ThreadListMessage.ReadingCounts({ version: `${s.model.factsVersion}:${s.model.listVersion}` }))
+      const again = countsKey()
+      s.subscription(again, ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: {} }) }))
+      assert.strictEqual(countsKey(), again, 'an answer for the current list reads nothing more')
+    }),
+  )
+
   it.effect("a project's + starts a thread in that folder; Add project groups by project; Remove forgets the folder only", () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
