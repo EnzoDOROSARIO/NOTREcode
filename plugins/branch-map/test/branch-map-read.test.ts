@@ -98,6 +98,8 @@ const queued = (bookmark: string) => ({
   bookmark,
   status: 'running' as const,
   since: '2026-12-17 10:00:00',
+  sinceAt: null,
+  seq: null,
   detail: null,
   lane: 1,
   lander: 'cachyos',
