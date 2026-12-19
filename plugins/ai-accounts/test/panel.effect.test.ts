@@ -160,6 +160,25 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  // Owner 2026-12-19: in a narrow pane the state folds to a dot so the name keeps the space; the words stay its label.
+  it.effect('scene: a row state keeps its words as its label and tip, for the dot a narrow pane folds it to', () =>
+    Effect.gen(function* () {
+      const off = view('off', { displayName: 'Codex off', enabled: false })
+      const stateOf = (id: string) => Locator.inside(Locator.attr('data-account-row', id), Locator.attr('data-part', 'account-state'))
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work, off], recovery: [], now: readAt, focus: '' }))
+        .expect(stateOf('off'))
+        .toHaveAttribute('aria-label', 'Off')
+        .expect(stateOf('off'))
+        .toHaveAttribute('data-tip', 'Off')
+        .expect(stateOf('off'))
+        .toHaveAttribute('role', 'img')
+        // A healthy row says nothing, so it draws no dot either.
+        .expect(stateOf('work'))
+        .toHaveAttribute('role', false)
+    }),
+  )
+
   // Owner 2026-12-19: rows reordered by drag and drop, but nothing said they could and nothing showed where one would land.
   it.effect('scene: a row shows its grip, dims while dragged and marks the edge it would drop on', () =>
     Effect.gen(function* () {

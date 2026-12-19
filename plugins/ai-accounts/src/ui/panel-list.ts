@@ -143,6 +143,17 @@ const styles = {
     '&[data-health="limited"]': { color: 'danger-ink' },
     '&[data-health="down"]': { color: 'danger-ink' },
     phone: { fontSize: '2xs' },
+    // A narrow pane gives the name the space: the words fold to a dot in their tone, kept as its label and title.
+    paneCompact: {
+      '&:not(:empty)': {
+        width: '8px',
+        height: '8px',
+        overflow: 'hidden',
+        borderRadius: 'full',
+        backgroundColor: 'currentColor',
+        textIndent: '100%',
+      },
+    },
   }),
   tools: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, gridColumn: '-2' }),
   menu: css.class({
@@ -263,11 +274,14 @@ const row = <M>(
                 .attr('data-dim', '')
                 .children(QuotaWindowView.cell(h, { window, now: input.now }))
         })
+  const tip = (status.health === 'down' ? status.detail : undefined) ?? (stateWords === '' ? undefined : stateWords)
   const state = h.span
     .class(styles.state)
     .attr('data-health', account.enabled ? status.health : 'off')
     .attr('data-part', 'account-state')
-    .attr('data-tip', status.health === 'down' ? (status.detail ?? undefined) : undefined)
+    .attr('data-tip', tip)
+    .attr('role', stateWords === '' ? undefined : 'img')
+    .attr('aria-label', stateWords === '' ? undefined : stateWords)
     .children(stateWords)
   const tools = h.div.class(styles.tools).children(
     switchControl(h, {
