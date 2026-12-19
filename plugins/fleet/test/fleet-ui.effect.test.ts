@@ -38,7 +38,7 @@ const inHost = (id: string, locator: Locator.Locator) => Locator.inside(host(id)
 const toggle = (id: string) => inHost(id, Locator.attr('aria-expanded'))
 const join = 'notre worker join ws://100.64.0.7:7341 --token 0f1e2d'
 const untitled = HostsMessage.Titled({ titles: { 't-1': '' } })
-const unread = HostsMessage.Read({ readings: {}, local: null })
+const unread = HostsMessage.Read({ readings: {}, missed: [], at, local: null })
 // The populated scene's own `host.metrics` answers, keyed by the worker each one answers for (none: this machine).
 const sceneReadings =
   populated?.fixtures.flatMap(fixture => {
@@ -46,11 +46,17 @@ const sceneReadings =
     const worker = Schema.decodeUnknownOption(Schema.Struct({ worker: Schema.String }))(fixture.input)
     return [{ worker: worker._tag === 'Some' ? worker.value.worker : null, output: fixture.reply.output }]
   }) ?? []
-const read = Schema.decodeUnknownSync(HostsMessage)({
-  _tag: 'Read',
-  readings: Object.fromEntries(sceneReadings.flatMap(entry => (entry.worker === null ? [] : [[entry.worker, entry.output]]))),
-  local: sceneReadings.find(entry => entry.worker === null)?.output ?? null,
-})
+const readAt = (input: { readonly answered: ReadonlyArray<string>; readonly missed: ReadonlyArray<string>; readonly at: number }) =>
+  Schema.decodeUnknownSync(HostsMessage)({
+    _tag: 'Read',
+    readings: Object.fromEntries(
+      sceneReadings.flatMap(entry => (entry.worker === null || !input.answered.includes(entry.worker) ? [] : [[entry.worker, entry.output]])),
+    ),
+    missed: input.missed,
+    at: input.at,
+    local: sceneReadings.find(entry => entry.worker === null)?.output ?? null,
+  })
+const read = readAt({ answered: ['linux-tower', 'mac-mini'], missed: [], at })
 const meter = (id: string, kind: string) => inHost(id, Locator.inside(Locator.attr('data-fleet-meter', kind), Locator.attr('data-fleet-meter-value')))
 
 describe('fleet: declared as islands', () => {
@@ -141,6 +147,38 @@ describe('fleet: the Fleet panel', () => {
         // A host that did not answer keeps its roster line; one never connected is never asked.
         .expect(inHost('wsl-box', Locator.attr('data-fleet-meters')))
         .toBeAbsent()
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('keeps a host that stops answering on its last reading, dimmed with a stale chip, until it answers again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, read)
+        .expect(inHost('linux-tower', Locator.attr('data-fleet-stale')))
+        .toBeAbsent()
+        .resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at + 5_000 }))
+        .resolve(LoadReadings, readAt({ answered: ['mac-mini'], missed: ['linux-tower'], at: at + 5_000 }))
+        .expect(meter('linux-tower', 'cpu'))
+        .toHaveText('93%')
+        .expect(inHost('linux-tower', Locator.attr('data-fleet-meters', 'stale')))
+        .toHaveCount(1)
+        .expect(inHost('linux-tower', Locator.attr('data-fleet-stale')))
+        .toHaveCount(1)
+        .expect(inHost('mac-mini', Locator.attr('data-fleet-stale')))
+        .toBeAbsent()
+        // A read that answers nothing new for longer than two polls is stale too, failed or not.
+        .resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at + 16_000 }))
+        .expect(inHost('mac-mini', Locator.attr('data-fleet-stale')))
+        .toHaveCount(1)
+        .resolve(LoadReadings, readAt({ answered: ['linux-tower', 'mac-mini'], missed: [], at: at + 16_000 }))
+        .expect(Locator.attr('data-fleet-stale'))
+        .toBeAbsent()
+        .expect(inHost('linux-tower', Locator.attr('data-fleet-meters', '')))
+        .toHaveCount(1)
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
         .expectNone()
     }),

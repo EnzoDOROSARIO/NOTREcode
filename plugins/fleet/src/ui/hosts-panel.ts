@@ -8,7 +8,7 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Clock, Duration, Effect, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Option, Record, Schema } from 'effect'
 import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
 
 /**
@@ -55,6 +55,11 @@ const HostReading = Schema.Struct({
 })
 type HostReading = typeof HostReading.Type
 const decodeReading = Schema.decodeUnknownOption(HostReading)
+/** A host's last reading and when it was taken: kept when a read fails, so a slow host dims instead of losing its meters. */
+const KeptReading = Schema.Struct({ reading: HostReading, at: Schema.Number, missed: Schema.Boolean })
+type KeptReading = typeof KeptReading.Type
+const staleAfterMillis = 2 * pollMillis
+const isStale = (kept: KeptReading, now: number) => kept.missed || now - kept.at > staleAfterMillis
 
 const HostsModel = Schema.Struct({
   hosts: Schema.NullOr(Schema.Array(FleetHost)),
@@ -77,8 +82,8 @@ const HostsModel = Schema.Struct({
   now: Schema.Number,
   /** A fresh token was asked for because the shown one ran out; the answer replaces the command. */
   renewing: Schema.Boolean,
-  /** Each connected host's own machine reading, by host id; a host that did not answer has none. */
-  readings: Schema.Record(Schema.String, HostReading),
+  /** Each connected host's last machine reading, by host id; a host that never answered has none. */
+  readings: Schema.Record(Schema.String, KeptReading),
   /** The coordinator's machine, which runs no fleet work but carries the server: null until read or when nothing reads it. */
   local: Schema.NullOr(HostReading),
 })
@@ -87,7 +92,7 @@ type HostsModel = typeof HostsModel.Type
 export const HostsMessage = UiSchema.TaggedEnum({
   Seen: { hosts: Schema.Array(FleetHost), now: Schema.Number },
   Titled: { titles: Schema.Record(Schema.String, Schema.String) },
-  Read: { readings: Schema.Record(Schema.String, HostReading), local: Schema.NullOr(HostReading) },
+  Read: { readings: Schema.Record(Schema.String, HostReading), missed: Schema.Array(Schema.String), at: Schema.Number, local: Schema.NullOr(HostReading) },
   Failed: { message: Schema.String },
   Toggled: { host: Schema.String },
   Drafted: { text: Schema.String },
@@ -266,11 +271,15 @@ export class LoadReadings extends Command.Service<LoadReadings>()('fleet-hosts/R
         Effect.all([Effect.forEach(workers, worker => Effect.map(read({ worker }), reading => [worker, reading] as const), { concurrency: 4 }), read({})], {
           concurrency: 2,
         }).pipe(
-          Effect.map(([pairs, local]) =>
-            HostsMessage.Read({
-              readings: Object.fromEntries(pairs.flatMap(([worker, reading]) => (Option.isSome(reading) ? [[worker, reading.value] as const] : []))),
-              local: Option.getOrNull(local),
-            }),
+          Effect.flatMap(([pairs, local]) =>
+            Effect.map(Clock.currentTimeMillis, at =>
+              HostsMessage.Read({
+                readings: Object.fromEntries(pairs.flatMap(([worker, reading]) => (Option.isSome(reading) ? [[worker, reading.value] as const] : []))),
+                missed: pairs.flatMap(([worker, reading]) => (Option.isNone(reading) ? [worker] : [])),
+                at,
+                local: Option.getOrNull(local),
+              }),
+            ),
           ),
         )
     }),
@@ -509,6 +518,7 @@ const styles = {
     paddingTop: 0.5,
     '@container (inline-size < 32rem)': { columnGap: 1 },
   }),
+  metersStale: css.class({ opacity: 0.5 }),
   meterCell: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) auto',
@@ -704,7 +714,19 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       return ids.length === 0 ? next : next.run(LoadTitles.make({ ids }))
     },
     Titled: ($, titled) => $.evolve({ titles: titles => ({ ...titles, ...titled.titles }) }),
-    Read: ($, read) => $.evolve({ readings: read.readings, local: read.local }),
+    Read: ($, read) =>
+      $.evolve({
+        readings: readings => ({
+          ...Object.fromEntries(
+            read.missed.flatMap(worker => {
+              const kept = readings[worker]
+              return kept === undefined ? [] : [[worker, { reading: kept.reading, at: kept.at, missed: true }] as const]
+            }),
+          ),
+          ...Record.map(read.readings, reading => ({ reading, at: read.at, missed: false })),
+        }),
+        local: read.local,
+      }),
     Failed: ($, failure) => $.evolve({ error: failure.message }),
     Toggled: ($, toggled) => {
       const host = $.model.hosts?.find(candidate => candidate.id === toggled.host)
@@ -853,10 +875,10 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         )
 
     // The Host panel's disk meter, markup and tokens, so the kit meter that replaces both picks this one up too.
-    const meters = (reading: HostReading, slots: { readonly outstanding: number; readonly slots: number } | null) =>
+    const meters = (reading: HostReading, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
       h.div
-        .attr('data-fleet-meters', '')
-        .class(styles.meters)
+        .attr('data-fleet-meters', stale ? 'stale' : '')
+        .class(stale ? `${styles.meters} ${styles.metersStale}` : styles.meters)
         .children(
           ...metersOf(reading, slots).map(entry => {
             const share = entry.max === 0 ? 0 : Math.min(100, Math.max(0, (entry.value / entry.max) * 100))
@@ -907,8 +929,9 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     const hostRow = (host: FleetHost) => {
       const status = statusOf(host, model.now)
       const open = model.open === host.id
-      const reading = host.connected ? model.readings[host.id] : undefined
-      const resources = reading === undefined ? resourcesOf(host) : ''
+      const kept = host.connected ? model.readings[host.id] : undefined
+      const stale = kept !== undefined && isStale(kept, model.now)
+      const resources = kept === undefined ? resourcesOf(host) : ''
       const working = host.threads.map(id => model.titles[id] || id.slice(0, 8))
       return h.li
         .key(host.id)
@@ -936,8 +959,16 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                     .class(status.tone === 'warning' ? `${styles.badge} ${styles.badgeWarning}` : styles.badge)
                     .children(status.label),
                   ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.badge).children(`×${host.weight}`)]),
+                  ...(kept === undefined || !stale
+                    ? []
+                    : [
+                        h.span
+                          .attr('data-fleet-stale', '')
+                          .class(`${styles.badge} ${styles.badgeWarning}`)
+                          .children(`Stale · read ${ago(kept.at, model.now)}`),
+                      ]),
                 ),
-                ...(reading === undefined ? [] : [meters(reading, { outstanding: host.outstanding, slots: host.slots })]),
+                ...(kept === undefined ? [] : [meters(kept.reading, { outstanding: host.outstanding, slots: host.slots }, stale)]),
                 ...(resources === '' ? [] : [h.span.class(styles.meta).children(resources)]),
                 ...(working.length === 0
                   ? []
