@@ -425,14 +425,17 @@ const styles = {
   }),
   // A section of the column, not a box (DESIGN.md principle 15): a hairline between two sections, as Linear's issue
   // sidebar and Zed's panels divide theirs, so the controls inside are the only bordered things.
+  // One column, each part on its own line; from 21rem the title row also holds the card's head actions (`head`).
   card: css.class({
-    display: 'flex',
-    flexDirection: 'column',
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignContent: 'start',
     containerType: 'inline-size',
     paddingBlock: 0.5,
     '& + &': { paddingTop: 1.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   cardHead: css.class({
+    gridColumn: '1 / -1',
     display: 'flex',
     flexWrap: 'nowrap',
     alignItems: 'center',
@@ -452,6 +455,8 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
+    '@container (inline-size >= 21rem)': { '&:has(+ [data-part="context-card-head-actions"])': { gridColumn: '1', gridRow: '1' } },
+    '&:has(+ [data-part="context-card-head-actions"][data-quiet])': { gridColumn: '1', gridRow: '1' },
   }),
   chevron: css.class(iconBox, { transition: 'transform 120ms ease-out', '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' } }),
   icon: css.class(iconBox),
@@ -467,12 +472,23 @@ const styles = {
    * The title, what it needs and what is new, as one line that never wraps ("Questions · 3 waiting · 1 new"): a wrapped
    * header left a "·" dangling at a line's end.
    */
-  headLine: css.class({ display: 'flex', alignItems: 'baseline', flex: '1 1 auto', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden' }),
+  headLine: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    flex: '1 1 auto',
+    minWidth: 0,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    // An open card whose rows already count what its summary says keeps the summary for a column wide enough to hold it.
+    '&[data-rows-say-it] > *:not(:first-child)': { display: 'none' },
+    '@container (inline-size >= 21rem)': { '&[data-rows-say-it] > *:not(:first-child)': { display: 'inline' } },
+  }),
   /**
    * The delta's whole anchor ("since today 18:06, your last visit"), quiet under the header, drawn only where it fits
    * whole: a card narrower than its words drops it (the header's tip still has it) rather than cut or wrap it.
    */
   anchor: css.class({
+    gridColumn: '1 / -1',
     margin: 0,
     // On the questions' text edge (past the rows' mark and avatar columns), on a desk card and a sheet's only card alike.
     paddingInlineStart: '56px',
@@ -483,7 +499,7 @@ const styles = {
     whiteSpace: 'nowrap',
     '@container (inline-size < 16rem)': { display: 'none' },
   }),
-  body: css.class({ display: 'flex', flexDirection: 'column', paddingBottom: 1 }),
+  body: css.class({ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', paddingBottom: 1 }),
   // Linear's property row: a muted label column, the value in the page's text, its copy on hover.
   fact: css.class({
     display: 'grid',
@@ -731,6 +747,46 @@ const styles = {
     // the button is from it and from the card's edge below.
     '&[data-quiet]': { marginTop: 1 },
   }),
+  /**
+   * A card's head actions (Land, Review, VCS graph): its footer, after the body, in a narrow column, and hidden while it
+   * is folded; from 21rem, the end of its title row, folded or not (GitHub's PR header, Linear's issue toolbar).
+   */
+  headActions: css.class({
+    gridColumn: '1 / -1',
+    order: 1,
+    '&[data-folded]': { display: 'none' },
+    '@container (inline-size >= 21rem)': {
+      order: 0,
+      gridColumn: '2',
+      gridRow: '1',
+      alignSelf: 'center',
+      flexWrap: 'nowrap',
+      marginTop: 0,
+      paddingTop: 0,
+      paddingInlineStart: 0,
+      borderTopWidth: 0,
+      '&[data-folded]': { display: 'flex' },
+      '&[data-quiet]': { marginTop: 0 },
+      // Beside the title a verb is as tall as the title; a lone verb that is not the main one is a bare icon (VS Code's view
+      // toolbar), a verb with places keeps its split box (GitHub's merge button).
+      '& [data-context-action], & [data-context-place]': { minHeight: '22px' },
+      '& [data-context-action]:not([data-primary]):not(:has(+ button))': { borderColor: 'transparent' },
+    },
+    // Only a way into a fuller view (the Branch map's icon): it fits the title row at any width, so it never makes a footer.
+    '&[data-quiet]': {
+      order: 0,
+      gridColumn: '2',
+      gridRow: '1',
+      alignSelf: 'center',
+      flexWrap: 'nowrap',
+      marginTop: 0,
+      paddingTop: 0,
+      paddingInlineStart: 0,
+      borderTopWidth: 0,
+    },
+    '&[data-quiet][data-folded]': { display: 'flex' },
+  }),
+  actionLabelHidden: css.class({ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }),
   actionGroup: css.class({ position: 'relative', display: 'inline-flex', alignItems: 'stretch' }),
   action: css.class({
     display: 'inline-flex',
@@ -1254,6 +1310,7 @@ const cardView = (
           .class(classes(styles.cardHead, phoneTargets))
           .attr('data-part', 'context-card-head')
           .children(...headWords),
+        headActionsView(h, card, options),
         anchor,
         bodyView(h, card, options),
       )
@@ -1271,6 +1328,7 @@ const cardView = (
         .attr('data-part', 'context-card-head')
         .on('click', ContextColumnMessage.PressedFold({ card: card.id, folded: !options.folded }))
         .children(h.span.class(classes(styles.chevron, iconMasks.chevronDown)).attr('aria-hidden', 'true'), ...headWords),
+      headActionsView(h, card, options),
       !options.folded && anchor,
       !options.folded && bodyView(h, card, options),
     )
@@ -1338,20 +1396,28 @@ const actionView = (
   h: H,
   card: Cards[number],
   action: Cards[number]['actions'][number],
-  options: { readonly scope: string; readonly placing: string; readonly phone: boolean },
+  options: { readonly scope: string; readonly placing: string; readonly phone: boolean; readonly inHead?: boolean },
 ) => {
   const { placing, phone } = options
   const icon = iconOf(action.icon)
   const key = `${card.id}:${action.id}`
+  // A head verb with an icon is that icon alone, at any width, so the head's verbs keep one row; its words are its name and tip.
+  const iconOnly = options.inHead === true && (action.icon !== null || !action.primary)
   const button = Link.on(
     h.button
       .attr('type', 'button')
       .class(classes(styles.action, phoneTargets))
       .attr('data-context-action', action.id)
       .attr('data-primary', action.primary ? '' : undefined)
-      .attr('data-quiet', action.quiet ? '' : undefined),
+      .attr('data-quiet', action.quiet ? '' : undefined)
+      .attr('data-tip', iconOnly ? action.title : undefined)
+      // Beside the end of a title row the tip opens to its left, as the column's own head button's does.
+      .attr('data-tip-side', iconOnly ? 'left' : undefined),
     { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: action.command, input: action.input, intent }) },
-  ).children(icon !== undefined && h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), action.title)
+  ).children(
+    icon !== undefined && h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
+    iconOnly ? h.span.class(styles.actionLabelHidden).children(action.title) : action.title,
+  )
   if (!opensPanel(action.command) || !action.places) return button
   const kind = typeof action.input['kind'] === 'string' ? action.input['kind'] : ''
   const open = placing === key
@@ -1425,10 +1491,12 @@ const actionView = (
     .attr('id', triggerId)
     .class(classes(styles.placeSegment, phoneTargets))
     .attr('data-context-place', action.id)
+    .attr('data-quiet', action.quiet ? '' : undefined)
     .attr('aria-haspopup', 'menu')
     .attr('aria-expanded', open ? 'true' : 'false')
     .attr('aria-label', `Open ${action.title} in…`)
-    .attr('data-tip', `Open ${action.title} in…`)
+    // A split verb in the title row tips that verb's icon ("Review"): its chevron is already said to open a menu.
+    .attr('data-tip', iconOnly ? action.title : `Open ${action.title} in…`)
     .attr('aria-controls', open ? `${triggerId}-menu` : undefined)
     .on('click', ContextColumnMessage.PressedPlace({ action: open ? '' : key }))
     .children(h.span.class(classes(styles.icon, iconMasks.chevronDown)).attr('aria-hidden', 'true'))
@@ -1464,6 +1532,25 @@ const rowsView = (
 const footerActions = (card: Cards[number]) =>
   card.actions.filter(action => action.beside === undefined || !card.facts.some(fact => fact.label === action.beside))
 
+/**
+ * The actions a card draws in its title row where it is wide enough (`head`), else after its body; none on a pinned card.
+ */
+const headActionsView = (
+  h: H,
+  card: Cards[number],
+  options: { readonly id: string; readonly placing: string; readonly phone: boolean; readonly pinned: string; readonly folded: boolean },
+) => {
+  const inHead = card.actions.filter(action => action.head === true)
+  if (inHead.length === 0 || options.pinned === card.id) return null
+  const quiet = inHead.every(action => action.quiet)
+  return h.div
+    .class(classes(styles.actions, styles.headActions))
+    .attr('data-part', 'context-card-head-actions')
+    .attr('data-folded', options.folded ? '' : undefined)
+    .attr('data-quiet', quiet ? '' : undefined)
+    .children(...inHead.map(action => actionView(h, card, action, { scope: options.id, placing: options.placing, phone: options.phone, inHead: true })))
+}
+
 const bodyView = (
   h: H,
   card: Cards[number],
@@ -1484,7 +1571,7 @@ const bodyView = (
   const listed = tab === undefined ? card.rows : tab.rows
   const shown = listed.slice(0, rowsShown)
   const besideOf = (label: string) => card.actions.filter(action => action.beside === label)
-  const footer = footerActions(card)
+  const footer = footerActions(card).filter(action => action.head !== true)
   // A card whose body a plugin contributes (`context.card:<card>`) draws that body in place of its facts and rows.
   const contributed = slotItems(h, {
     slot: `context.card:${card.id}`,
