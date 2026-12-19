@@ -83,12 +83,14 @@ describe('the repository’s eval tasks', () => {
           loaded.tasks,
           ({ task }) =>
             Effect.gen(function* () {
-              const starting = Effect.scoped(Effect.flatMap(workspaceOf(task), workspace => scorers.score({ workspace, task, reply: '', judge })))
+              const starting = Effect.scoped(
+                Effect.flatMap(workspaceOf(task), workspace => scorers.score({ workspace, task, reply: '', judge, skillsLoaded: [] })),
+              )
               const solved = Effect.scoped(
                 Effect.gen(function* () {
                   const workspace = yield* workspaceOf(task)
                   for (const command of commandsOf(task)) assert.strictEqual(yield* sh(command, workspace), 0, `${task.id}: its script runs`)
-                  return yield* scorers.score({ workspace, task, reply: 'the plan', judge })
+                  return yield* scorers.score({ workspace, task, reply: 'the plan', judge, skillsLoaded: [] })
                 }),
               )
               const [before, after] = yield* Effect.all([starting, solved], { concurrency: 2 })
