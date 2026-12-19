@@ -593,12 +593,14 @@ describe.concurrent('runs operations', () => {
         db,
         use: session =>
           Effect.gen(function* () {
-            yield* Effect.forEach(Array.from({ length: 40 }, (_, index) => index), index =>
-              session.kernel.invoke(runsStart, {
-                kind: 'fixture.lines',
-                input: { path: file, lines: [], agent: 'codex', model: 'gpt-6.2-sol', execution: { workerId: 'm1' } },
-                runId: `run-${index}`,
-              }),
+            yield* Effect.forEach(
+              Array.from({ length: 40 }, (_, index) => index),
+              index =>
+                session.kernel.invoke(runsStart, {
+                  kind: 'fixture.lines',
+                  input: { path: file, lines: [], agent: 'codex', model: 'gpt-6.2-sol', execution: { workerId: 'm1' } },
+                  runId: `run-${index}`,
+                }),
             )
             const nextFiberId = () => Effect.runSync(Effect.fiberId)
             yield* session.kernel.invoke(runsList, { limit: 1 })
