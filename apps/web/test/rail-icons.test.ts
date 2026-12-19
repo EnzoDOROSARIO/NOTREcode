@@ -79,12 +79,18 @@ const webSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const repo = path.resolve(import.meta.dirname, '../../..')
-  const roots = ['apps/web/src', 'packages/web-plugin/src', 'packages/runtime/src', ...(yield* fs.readDirectory(path.join(repo, 'plugins'))).map(plugin => `plugins/${plugin}/src`)]
+  const roots = [
+    'apps/web/src',
+    'packages/web-plugin/src',
+    'packages/runtime/src',
+    ...(yield* fs.readDirectory(path.join(repo, 'plugins'))).map(plugin => `plugins/${plugin}/src`),
+  ]
   const found: Array<{ readonly file: string; readonly text: string }> = []
   for (const root of roots.toSorted()) {
     if (!(yield* fs.exists(path.join(repo, root)))) continue
     for (const name of (yield* fs.readDirectory(path.join(repo, root), { recursive: true })).toSorted())
-      if (name.endsWith('.ts') && !name.endsWith('.gen.ts')) found.push({ file: `${root}/${name}`, text: yield* fs.readFileString(path.join(repo, root, name)) })
+      if (name.endsWith('.ts') && !name.endsWith('.gen.ts'))
+        found.push({ file: `${root}/${name}`, text: yield* fs.readFileString(path.join(repo, root, name)) })
   }
 
   return found
@@ -166,7 +172,11 @@ describe('the glyphs plugins declare', () => {
         const count = [...each.text.matchAll(/icon: '(?:sidebar|panel)'|iconMasks\.(?:sidebar|panel)\b|glyph\('sidebar'\)/gu)].length
         if (count > 0) drawn[each.file] = count
       }
-      assert.deepStrictEqual(drawn, sideColumnControls, 'a new use of the side column’s glyph: give it a glyph of its own, or list it here if it opens a side column')
+      assert.deepStrictEqual(
+        drawn,
+        sideColumnControls,
+        'a new use of the side column’s glyph: give it a glyph of its own, or list it here if it opens a side column',
+      )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
