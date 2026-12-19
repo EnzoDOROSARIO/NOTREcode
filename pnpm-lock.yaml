@@ -284,6 +284,7 @@ catalogs:
       version: 0.2.2
 
 patchedDependencies:
+  '@effect/sql-sqlite-node@4.1.7': 6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76
   '@effect/ui': 0109db3be6d0de7fc828b6c47bdd3acb60d4fc58af94ee7758b22de784d9f8f7
 
 importers:
@@ -295,7 +296,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -1190,7 +1191,7 @@ importers:
         version: 4.1.7(effect@4.1.7)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../packages/kernel
@@ -1540,7 +1541,7 @@ importers:
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -1853,7 +1854,7 @@ importers:
         version: 4.1.7(effect@4.1.7)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -1865,7 +1866,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -2828,7 +2829,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=0109db3be6d0de7fc828b6c47bdd3acb60d4fc58af94ee7758b22de784d9f8f7)(effect@4.1.7)
@@ -5465,7 +5466,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -6383,7 +6384,7 @@ importers:
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -6564,7 +6565,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -8521,7 +8522,7 @@ importers:
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -16080,7 +16081,7 @@ snapshots:
     dependencies:
       effect: 4.1.7
 
-  '@effect/sql-sqlite-node@4.1.7(effect@4.1.7)':
+  '@effect/sql-sqlite-node@4.1.7(patch_hash=6ff3fc6c9bcd034fe7c0c6be5dba90f8bf93a8c4531bfcfbe3d5841a679dcd76)(effect@4.1.7)':
     dependencies:
       effect: 4.1.7
 
