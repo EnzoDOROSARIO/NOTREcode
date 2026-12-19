@@ -74,6 +74,7 @@ const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('@notrecode/
  */
 const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
 const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
+import { contextCardsRegion } from '../views/context-arrangement.ts'
 const ContextColumnChild = Component.lazy('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
 const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
 const FollowFrame = Component.lazy('FollowFrame', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowFrame))
@@ -392,6 +393,10 @@ export const makeShellView = (options: ShellViewOptions) => {
                 width: ShellRead.contextColumnWidth(model.contextColumn),
                 phone: model.panels.phone,
                 answering: threadView.answerWait,
+                arrangement: {
+                  order: model.regionLayout[contextCardsRegion]?.order ?? [],
+                  hidden: model.regionLayout[contextCardsRegion]?.hidden ?? [],
+                },
               },
               onEmit: event => ShellMessage.PressedCommand({ command: { id: pageCommandId(event.command), input: event.input } }),
             }),

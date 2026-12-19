@@ -2897,6 +2897,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded })],
   }),
   action({
+    name: 'context.arrange',
+    affects: ['kernel', 'context.column'],
+    paletteless: "it needs an order: the context column's Arrange drags, moves and hides its cards",
+    webmcpLocal: true,
+    title: 'Arrange the context cards',
+    description:
+      "Sets the person's order of the thread context column's cards (`order`, card ids as ui.contextCards lists them, first on top) and the cards taken off it (`hidden`), as the column's Arrange does; both empty give the column its own order back (what needs you first). A hidden card that needs the person still shows. Kept in web.regions, so every page and device follows.",
+    input: Schema.Struct({ order: Schema.Array(Schema.NonEmptyString), hidden: Schema.Array(Schema.NonEmptyString) }),
+    run: call => [call.m.ArrangedContextCards({ order: call.input.order, hidden: call.input.hidden })],
+  }),
+  action({
     name: 'context.width',
     affects: ['context.column'],
     paletteless: "it needs a width: the context column's edge is dragged, nudged with the arrows or double-clicked to reset",

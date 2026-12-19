@@ -27,6 +27,9 @@ import { Ui } from '@notrecode/web-plugin/parts'
 import { slotSource } from '@notrecode/web-plugin/page-sources'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
+import { gripGlyph } from '@notrecode/web-plugin/grip'
+import { switchControl } from '@notrecode/web-plugin/switch'
+import { CardArrangement, ContextArrangement } from './context-arrangement.ts'
 import { cardTabs } from '@notrecode/web-plugin/card-tabs'
 
 /**
@@ -77,6 +80,8 @@ const ContextColumnProps = Schema.Struct({
   phone: Schema.Boolean,
   /** The thread's run card answers a question in place: a card that declares `answeredInPlace` folds to that counter. */
   answering: Schema.Boolean,
+  /** The person's order and the cards they took off (`web.regions['context.cards']`); an empty order is the column's own. */
+  arrangement: CardArrangement,
 })
 
 export const ContextColumnMessage = UiSchema.TaggedEnum({
@@ -128,6 +133,14 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   Resized: { width: Schema.NullOr(Schema.Number) },
   /** The widest the column may be in the room it has now (`ContextColumnBounds.widest`): the stage or the window moved. */
   Roomed: { widest: Schema.Number },
+  /** The column's Arrange: its cards become one row each to order, show or hide, until Done. */
+  PressedArrange: {},
+  ToggledShown: { card: Schema.String, shown: Schema.Boolean },
+  SteppedCard: { card: Schema.String, by: Schema.Literals([-1, 1]) },
+  DroppedCard: { card: Schema.String, target: Schema.String },
+  /** Done writes the arrangement once (`page.context.arrange`); Reset gives the column its own order back. */
+  PressedArrangeDone: {},
+  PressedArrangeReset: {},
 })
 type ContextColumnMessage = typeof ContextColumnMessage.Type
 
@@ -165,6 +178,11 @@ const ContextColumnModel = Schema.Struct({
   widest: Schema.NullOr(Schema.Number),
   /** The `[threadId, since]` whose cards were drawn from `rememberedCards` at mount: its first read is skipped. */
   seeded: Schema.String,
+  /**
+   * The arrangement being edited, `null` outside Arrange: written once on Done, so another page's change never moves a
+   * row under the pointer and a half-made order is never saved.
+   */
+  arranging: Schema.NullOr(CardArrangement),
 })
 type ContextColumnModel = typeof ContextColumnModel.Type
 
@@ -310,12 +328,15 @@ const orderOf = (order: ReadonlyArray<string>, cards: Cards): ReadonlyArray<stri
  * The cards in their order. While the run card answers a question in place, a card that declares `answeredInPlace` says
  * only that counter: the question is said once, on the run card, so it leaves Needs you and draws no rows.
  */
-const ordered = (model: ContextColumnModel, answering: boolean): Cards =>
-  model.order.flatMap(id =>
-    model.cards
-      .filter(card => card.id === id)
-      .map(card => (answering && card.answeredInPlace !== undefined ? { ...card, needs: null, summary: card.answeredInPlace, rows: [] } : card)),
-  )
+const ordered = (model: ContextColumnModel, options: { readonly answering: boolean; readonly arrangement: CardArrangement }): Cards =>
+  ContextArrangement.drawn({
+    cards: model.order.flatMap(id =>
+      model.cards
+        .filter(card => card.id === id)
+        .map(card => (options.answering && card.answeredInPlace !== undefined ? { ...card, needs: null, summary: card.answeredInPlace, rows: [] } : card)),
+    ),
+    arrangement: options.arrangement,
+  })
 
 /** The cards a person folded, and those the run card speaks for while it answers a question in place. */
 const foldedOf = (model: ContextColumnModel, props: Props): ReadonlyArray<string> =>
@@ -531,6 +552,27 @@ const styles = {
     phone: { width: '44px', height: '44px' },
   }),
   rule: css.class({ height: '1px', marginBlock: 0.5, marginInline: 1, backgroundColor: 'border' }),
+  arrange: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  arrangeRows: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
+  // The rail's Organize row: grip, icon, name, then its arrows and its switch at the end; a card taken off reads muted.
+  arrangeRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '32px',
+    paddingInline: 0.5,
+    borderRadius: 'sm',
+    color: 'fg',
+    fontSize: 'sm',
+    phone: { minHeight: '44px' },
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[data-hidden]': { color: 'fg-muted' },
+    '& button[disabled]': { opacity: 0.4, cursor: 'default' },
+  }),
+  arrangeGrip: css.class({ cursor: 'grab' }),
+  arrangeTitle: css.class({ flex: 1, minWidth: 0 }),
+  arrowUp: css.class({ transform: 'rotate(180deg)' }),
+  arrangeFoot: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 0.75, paddingInline: 0.5 }),
   rows: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
   // One rhythm with the facts and the Subagents rows: 28 px a line, the words in the page's small size, the detail under
   // them a step smaller (Linear's issue sidebar, Zed's agent panel).
@@ -1550,11 +1592,12 @@ const cardsView = (
     readonly folded: ReadonlyArray<string>
     readonly phone: boolean
     readonly answering: boolean
+    readonly arrangement: CardArrangement
     readonly pinned?: string
     readonly single?: boolean
   },
 ) => {
-  const cards = ordered(model, options.answering)
+  const cards = ordered(model, options)
   return cards.map(card =>
     cardView(h, card, {
       threadId: options.threadId,
@@ -1602,6 +1645,84 @@ const failedView = (h: H, failure: string) =>
 
 /** A thread no card has anything to say about keeps the frame its measure already took, and says why it is empty. */
 const emptyView = (h: H) => h.p.class(Ui.stateText).attr('data-part', 'context-empty').children('Nothing to show for this thread yet.')
+
+/** The HTML drag data type an arranged card's row carries: its id. */
+const cardDrag = 'application/x-notrecode-context-card'
+
+/**
+ * Arrange (VS Code's view menu, the rail's Organize): one row per card, dragged by its grip or moved with its arrows into
+ * the person's order, its switch taking it off the column or putting it back. Done writes it; Reset forgets it.
+ */
+const arrangeView = (h: H, model: ContextColumnModel, arranging: CardArrangement) => {
+  const titled = arranging.order.flatMap(id => model.cards.filter(card => card.id === id))
+  return h.div
+    .class(styles.arrange)
+    .attr('data-part', 'context-arrange-list')
+    .children(
+      h.ol.class(styles.arrangeRows).children(
+        ...titled.map((card, index) => {
+          const shown = !arranging.hidden.includes(card.id)
+          const icon = iconOf(card.icon)
+          return h.li
+            .key(`arrange:${card.id}`)
+            .class(styles.arrangeRow)
+            .attr('data-context-arrange', card.id)
+            .attr('data-hidden', shown ? undefined : '')
+            .draggable({ [cardDrag]: card.id }, { effectAllowed: 'move' })
+            .dropTarget({ accepts: [cardDrag], dropEffect: 'move' })
+            .on('drop', drop => {
+              const dragged = drop.data[cardDrag]
+              return dragged === undefined || dragged === card.id ? undefined : ContextColumnMessage.DroppedCard({ card: dragged, target: card.id })
+            })
+            .children(
+              h.span.class(classes(styles.arrangeGrip, gripGlyph)).attr('aria-hidden', 'true'),
+              icon === undefined ? h.span.class(styles.icon) : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
+              h.span.class(classes(styles.arrangeTitle, truncate)).children(card.title),
+              h.button
+                .attr('type', 'button')
+                .class(classes(styles.iconButton, phoneTargets))
+                .attr('data-context-arrange-up', card.id)
+                .attr('aria-label', `Move ${card.title} up`)
+                .attr('disabled', index === 0 ? '' : undefined)
+                .on('click', ContextColumnMessage.SteppedCard({ card: card.id, by: -1 }))
+                .children(h.span.class(classes(styles.icon, styles.arrowUp, iconMasks.arrowDown)).attr('aria-hidden', 'true')),
+              h.button
+                .attr('type', 'button')
+                .class(classes(styles.iconButton, phoneTargets))
+                .attr('data-context-arrange-down', card.id)
+                .attr('aria-label', `Move ${card.title} down`)
+                .attr('disabled', index === titled.length - 1 ? '' : undefined)
+                .on('click', ContextColumnMessage.SteppedCard({ card: card.id, by: 1 }))
+                .children(h.span.class(classes(styles.icon, iconMasks.arrowDown)).attr('aria-hidden', 'true')),
+              switchControl(h, {
+                id: `context-arrange-shown-${card.id.replace(/[^a-z0-9-]/giu, '-')}`,
+                label: `Show ${card.title}`,
+                checked: shown,
+                onToggle: ContextColumnMessage.ToggledShown({ card: card.id, shown: !shown }),
+                showLabel: false,
+                size: 'small',
+              }),
+            )
+        }),
+      ),
+      h.div
+        .class(styles.arrangeFoot)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .class(buttonClasses.ghostSm)
+            .attr('data-part', 'context-arrange-reset')
+            .on('click', ContextColumnMessage.PressedArrangeReset())
+            .children('Reset'),
+          h.button
+            .attr('type', 'button')
+            .class(buttonClasses.primarySm)
+            .attr('data-part', 'context-arrange-done')
+            .on('click', ContextColumnMessage.PressedArrangeDone())
+            .children('Done'),
+        ),
+    )
+}
 
 /**
  * One card's icon in the folded strip (VS Code's activity bar, Linear's collapsed rail): the card's own icon, a dot when it
@@ -1674,7 +1795,7 @@ const stripIconView = (
 const columnView = (h: H, model: ContextColumnModel, props: Props) => {
   const id = `context-${props.panel}`
   const widest = model.widest ?? Math.max(props.width, ContextColumnBounds.initial)
-  const cards = ordered(model, props.answering)
+  const cards = ordered(model, props)
   const needing = cards.filter(card => card.needs !== null).length
   if (props.open === false)
     return h.aside
@@ -1729,6 +1850,18 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
         ),
       h.div.class(styles.head).children(
         h.span.class(styles.headTitle).children('Context'),
+        model.loaded &&
+          model.cards.length > 0 &&
+          h.button
+            .attr('type', 'button')
+            .class(styles.iconButton)
+            .attr('data-part', 'context-arrange')
+            .attr('aria-pressed', model.arranging === null ? 'false' : 'true')
+            .attr('aria-label', 'Arrange the context cards')
+            .attr('data-tip', 'Arrange cards')
+            .attr('data-tip-side', 'left')
+            .on('click', model.arranging === null ? ContextColumnMessage.PressedArrange() : ContextColumnMessage.PressedArrangeDone())
+            .children(h.span.class(classes(styles.icon, iconMasks.layers)).attr('aria-hidden', 'true')),
         h.button
           .attr('type', 'button')
           .class(styles.iconButton)
@@ -1742,14 +1875,23 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
       ...(model.loaded
         ? cards.length === 0
           ? [emptyView(h)]
-          : cardsView(h, model, { threadId: props.threadId, id, folded: foldedOf(model, props), phone: props.phone, answering: props.answering })
+          : model.arranging !== null
+            ? [arrangeView(h, model, model.arranging)]
+            : cardsView(h, model, {
+                threadId: props.threadId,
+                id,
+                folded: foldedOf(model, props),
+                phone: props.phone,
+                answering: props.answering,
+                arrangement: props.arrangement,
+              })
         : [model.failure === '' ? loadingView(h) : failedView(h, model.failure)]),
     )
 }
 
 const stripView = (h: H, model: ContextColumnModel, props: Props) => {
   // While the run card asks in place it sits right above the strip: "1 waiting" there would only repeat it.
-  const cards = ordered(model, props.answering).filter(card => !(props.answering && card.answeredInPlace !== undefined))
+  const cards = ordered(model, props).filter(card => !(props.answering && card.answeredInPlace !== undefined))
   if (cards.length === 0) return h.div.attr('data-part', 'context-strip').attr('data-empty', '')
   const needs = cards.some(card => card.needs !== null)
   const strip = stripText(cards, props.phone)
@@ -1833,6 +1975,7 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                     folded: foldedOf(model, props),
                     phone: props.phone,
                     answering: props.answering,
+                    arrangement: props.arrangement,
                     pinned: pinned?.id ?? '',
                     single: cards.length === 1,
                   }),
@@ -1898,6 +2041,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       peek: hoverIntent.idle,
       widest: null,
       seeded: '',
+      arranging: null,
     }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
@@ -1997,6 +2141,28 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
         .emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } })),
     Resized: ($, { width }) => $.emit(ContextColumnEvents.Ran({ command: 'context.width', input: { width } })),
     Roomed: ($, { widest }) => $.evolve({ widest }),
+    PressedArrange: $ =>
+      $.evolve({
+        arranging: { order: ContextArrangement.arrangedIds({ seen: $.model.order, order: $.props.arrangement.order }), hidden: $.props.arrangement.hidden },
+      }),
+    ToggledShown: ($, { card, shown }) =>
+      $.model.arranging === null ? $ : $.evolve({ arranging: ContextArrangement.shown({ arrangement: $.model.arranging, card, hidden: !shown }) }),
+    SteppedCard: ($, { card, by }) =>
+      $.model.arranging === null
+        ? $
+        : $.evolve({ arranging: { ...$.model.arranging, order: ContextArrangement.stepped({ order: $.model.arranging.order, card, by }) } }),
+    DroppedCard: ($, { card, target }) =>
+      $.model.arranging === null
+        ? $
+        : $.evolve({ arranging: { ...$.model.arranging, order: ContextArrangement.dropped({ order: $.model.arranging.order, card, target }) } }),
+    PressedArrangeDone: $ => {
+      const arranging = $.model.arranging
+      if (arranging === null) return $
+      return $.evolve({ arranging: null }).emit(
+        ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: [...arranging.order], hidden: [...arranging.hidden] } }),
+      )
+    },
+    PressedArrangeReset: $ => $.evolve({ arranging: null }).emit(ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: [], hidden: [] } })),
     Focused: $ => $,
   },
   view: (h, model) => (h.props.part === 'strip' ? stripView(h, model, h.props) : columnView(h, model, h.props)),

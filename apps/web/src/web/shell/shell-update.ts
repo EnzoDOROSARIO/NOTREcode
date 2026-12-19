@@ -38,6 +38,7 @@ import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
 import { Regions } from './regions.ts'
 import { StatusItems } from './status-items.ts'
+import { contextCardsRegion } from '../views/context-arrangement.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
@@ -1024,6 +1025,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       FoldedContextCard: (message): ShellStep => {
         const contextColumn = ContextColumnStore.foldedCard(model.contextColumn, message)
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
+      },
+      ArrangedContextCards: (message): ShellStep => {
+        const { [contextCardsRegion]: previous, ...others } = model.regionLayout
+        const layout =
+          message.order.length === 0 && message.hidden.length === 0
+            ? others
+            : { ...others, [contextCardsRegion]: { ...previous, order: [...message.order], hidden: [...message.hidden] } }
+        return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout })])
       },
       ResizedContextColumn: (message): ShellStep => {
         const contextColumn = ContextColumnStore.resized(model.contextColumn, message.width)

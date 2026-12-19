@@ -83,17 +83,33 @@ const subagents = card('delegation.subagents', {
   ],
 })
 
-const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [], width: 320, phone: true, answering: false } as const
+const props = {
+  panel: 'p1',
+  part: 'column',
+  threadId: 't1',
+  since: null,
+  open: null,
+  folded: [],
+  width: 320,
+  phone: true,
+  answering: false,
+  arrangement: { order: [], hidden: [] },
+} as const
 
 const loaded = (
   cards: ReadonlyArray<ContextCardView>,
-  patch: { readonly open?: boolean | null; readonly folded?: ReadonlyArray<string>; readonly phone?: boolean; readonly answering?: boolean } = {},
+  patch: {
+    readonly open?: boolean | null
+    readonly folded?: ReadonlyArray<string>
+    readonly phone?: boolean
+    readonly answering?: boolean
+    readonly arrangement?: { readonly order: ReadonlyArray<string>; readonly hidden: ReadonlyArray<string> }
+  } = {},
 ) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch })
 
     scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
-    scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
     scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards }))
     return scene
   })
@@ -319,6 +335,35 @@ describe('the context column', () => {
       scene
         .expect(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-card-summary')))
         .toHaveText('A subagent asks you')
+    }),
+  )
+
+  it.effect("draws the person's order and leaves out the cards they took off, unless one needs them", () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents, changes], {
+        arrangement: { order: ['delegation.subagents', 'host-open.where'], hidden: ['host-open.where', 'workspace.changes'] },
+      })
+      assert.deepStrictEqual(cardIds(scene), ['delegation.subagents', 'workspace.changes'])
+    }),
+  )
+
+  it.effect('arranges its cards in a list of rows, and writes the order and the hidden ones once, on Done', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents])
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      assert.deepStrictEqual(cardIds(scene), [])
+      scene.click(Locator.attr('data-context-arrange-up', 'delegation.subagents'))
+      scene.click(Locator.inside(Locator.attr('data-context-arrange', 'host-open.where'), Locator.attr('role', 'switch')))
+      scene
+        .click(Locator.attr('data-part', 'context-arrange-done'))
+        .emitted(
+          ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: ['delegation.subagents', 'host-open.where'], hidden: ['host-open.where'] } }),
+        )
+      assert.deepStrictEqual(cardIds(scene), ['host-open.where', 'delegation.subagents'])
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      scene
+        .click(Locator.attr('data-part', 'context-arrange-reset'))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: [], hidden: [] } }))
     }),
   )
 

@@ -108,6 +108,7 @@ const renderedCard = (threadId: 't-1' | 't-2') =>
       width: 320,
       phone: false,
       answering: false,
+      arrangement: { order: [], hidden: [] },
     })
 
     scene.subscription(Subscription.keyOf('read', [threadId, since]), ContextColumnMessage.Refresh())
@@ -182,6 +183,7 @@ describe('the Questions card and the panel across threads dot the same rows', ()
         width: 320,
         phone: false,
         answering: false,
+        arrangement: { order: [], hidden: [] },
       })
       column.subscription(Subscription.keyOf('read', ['t-1', null]), ContextColumnMessage.Refresh())
       column.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't-1', cards: card === null ? [] : [card] }))

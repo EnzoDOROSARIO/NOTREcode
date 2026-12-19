@@ -332,6 +332,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ToggledContextColumn: { open: Schema.Boolean },
   /** `page.context.fold`: one card of the context column folds to its one line, or opens. */
   FoldedContextCard: { card: Schema.String, folded: Schema.Boolean },
+  /** `page.context.arrange`: the person's order of the context cards and the ones taken off (`web.regions`). */
+  ArrangedContextCards: { order: Schema.Array(Schema.String), hidden: Schema.Array(Schema.String) },
   /** `page.context.width`: the context column's edge was dragged (`null`: back to its default width). */
   ResizedContextColumn: { width: Schema.NullOr(Schema.Number) },
   /** An entry of that menu: the page command it stands for, run as a palette row runs one. */
