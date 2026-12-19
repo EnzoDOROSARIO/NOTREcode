@@ -765,7 +765,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (known !== undefined) return { threadId: known, made: false }
         const launchInput = launches.inputOf(launch)
         const title = SubagentThreads.title(started?.name ?? SubagentThreads.nameOf(launchInput), ThreadTitles.fromParts(first))
-        const made = yield* kernel.invoke(threadsCreate, input.project === undefined ? { title } : { title, project: input.project }).pipe(withInvocation(as))
+        const made = yield* kernel.invoke(threadsCreate, SubagentThreads.createInput({ title, project: input.project })).pipe(withInvocation(as))
         yield* kernel.invoke(threadsLink, { threadId: made.id, parentId: input.threadId, kind: 'subagent' }).pipe(withInvocation(as))
         subagentThreads.set(launch, made.id)
         const route = SubagentThreads.routeOf({
