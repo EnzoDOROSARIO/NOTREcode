@@ -348,14 +348,29 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   return outcome('complete', 'its done-when conditions passed', input.runId)
                 }
                 stored = yield* commit(stored, { kind: 'probed', by, detail: probeDetail(probed.verdict) })
-                // Plan 32 §7.5: an opt-in second opinion beside a failing condition. It is journaled and never completes the goal;
-                // a judge calling the work done probe after probe pauses it for a person to review the condition (S3).
+                // Plan 32 §7.5: an opt-in second opinion beside a failing condition, journaled. With `selfHeal.complete` on, a judge
+                // calling the work done beside every failing guard and checks completes the goal, its reasons the evidence; a
+                // Judge, Approval or Event condition is never overruled. Otherwise a judge calling the work done probe after
+                // probe pauses the goal for a person to review the condition (S3).
                 if (!probed.waiting) {
                   const second = yield* secondOpinions({ goal: stored.goal, memo: stored.opinionMemo })
                   const disputed = second.opinions.filter(opinion => opinion.verdict === 'pass')
                   stored = { ...stored, opinionMemo: second.memo, disputes: disputed.length > 0 ? stored.disputes + 1 : 0 }
                   for (const opinion of second.opinions)
                     if (opinion.fresh) stored = yield* commit(stored, { kind: 'second-opinion', by, detail: opinionLine(opinion) })
+                  const judgeMayComplete =
+                    stored.goal.selfHeal?.complete === true &&
+                    second.judgedDone &&
+                    probed.waitsHeld &&
+                    !(stored.goal.doneWhen ?? []).some(condition => condition._tag === 'Judge')
+                  if (judgeMayComplete) {
+                    const reasons = disputed.map(opinion => `${opinion.subject} (${opinion.finding.slice(0, 300)}): ${opinion.reason}`).join('; ')
+                    yield* finish(
+                      { ...stored, lastRunId: input.runId ?? stored.lastRunId },
+                      { evidence: `self-heal: the judge called the work done beside failing conditions. ${reasons}`, by },
+                    )
+                    return outcome('complete', 'the judge called the work done beside its failing conditions (selfHeal.complete)', input.runId)
+                  }
                   const reviewAfter = stored.goal.selfHeal?.reviewAfter ?? 2
                   if (disputed.length > 0 && stored.disputes >= reviewAfter) {
                     const review = disputed.map(opinion => `${opinion.subject}: \`${opinion.review}\``).join('; ')

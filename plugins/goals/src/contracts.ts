@@ -79,14 +79,18 @@ export type GoalVerdict = typeof GoalVerdict.Type
 
 /**
  * Opt-in self-heal (plan 32 §7.5): when a `Guard` condition is not met or a `Checks` condition is red, a judge gives a
- * second opinion. It is journaled on the goal (and beside the guard), and a disagreement names the condition for review;
- * it never completes the goal.
+ * second opinion. It is journaled on the goal (and beside the guard), and a disagreement names the condition for review.
+ * It completes the goal only when `complete` is on too.
  */
 export const SelfHeal = Schema.Struct({
   model: Schema.optionalKey(Schema.String).annotate({ description: 'The judge model; the decide plugin’s default when omitted.' }),
   reviewAfter: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))).annotate({
     description:
       'Probes in a row the judge may call the work done beside a failing condition before the goal pauses (`disputed`) and its owner is told to review the condition; default 2.',
+  }),
+  complete: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Let the judge alone complete the goal: when it calls the work done beside every failing guard and red checks, the goal completes with its reasons as the evidence. Never overrules a Judge, Approval or Event condition. Off by default.',
   }),
 })
 export type SelfHeal = typeof SelfHeal.Type

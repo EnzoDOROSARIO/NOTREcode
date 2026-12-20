@@ -573,13 +573,17 @@ itself.
 7. Disputes: a probe where the judge calls the work done beside a failing condition counts one; a stored answer that
    still stands counts too, and any other probe resets it. At `selfHeal.reviewAfter` in a row (default 2) the goal
    pauses with reason `disputed`, names each condition's review command and notifies its owner; resuming resets it.
+8. Judge completes (S4, owner decision 2026-12-20): with `selfHeal.complete` on, a probe where the judge calls the work
+   done beside every failing guard and red checks completes the goal. The evidence names each condition, its finding
+   and the judge's reason. It never overrules a `Judge`, `Approval` or `Event` condition: with one left, the goal
+   pauses as in 7 instead.
 
-| Slice                                                                                                                               | Status                       |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| S1. `selfHeal` on create, the second opinion on `Guard` conditions, the `second-opinion` event                                      | `DONE` 2026-12-20            |
-| S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `DONE` 2026-12-20            |
-| S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `DONE` 2026-12-20            |
-| S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `CANDIDATE`, owner to decide |
+| Slice                                                                                                                               | Status            |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| S1. `selfHeal` on create, the second opinion on `Guard` conditions, the `second-opinion` event                                      | `DONE` 2026-12-20 |
+| S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `DONE` 2026-12-20 |
+| S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `DONE` 2026-12-20 |
+| S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `DONE` 2026-12-20 |
 
 ### 7.6 Where else a cheap judge pays: decision callbacks, ranked (2026-12-20)
 
@@ -589,15 +593,17 @@ a verdict cache and an audit ledger. Guards add the memo per question and eviden
 (`guards.consult` and `guards.observe`). Ten callers are declared today. Most are off by default: backlog `readiness`,
 delegation `handback`, integration-queue `flake`, memory `supersede`, self-improve `signal`, watchtower
 `weak-detection`, goals `stall` and `selfHeal`, notification-routing `urgency`, tools `risk`, and plans `judge-step`.
+Owner decisions, 2026-12-20: delegation `handback` is on by default, and notification-routing `urgency` stays off.
 
 Rule for every new caller: the judge only advises. It may demote, label or suggest, and it never takes an irreversible
-step on a pass. A caller whose wrong pass destroys something may only use the judge as a veto.
+step on a pass. The one owner-approved exception is a goal's `selfHeal.complete` (7.5 point 8), opt-in per goal. A
+caller whose wrong pass destroys something may only use the judge as a veto.
 
 | #   | Place                                               | Decision                                                       | Evidence                                                          | Cost                      | Wrong call costs                                                                  | Status                                  |
 | --- | --------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------- | --------------------------------------- |
 | 1   | integration-queue: a refused fleet land             | Did the change cause the red, or is it unrelated?              | The refusal note, the failed gate's log tail, the change's files  | 1 call per refusal        | "unrelated" on a real red: one wasted requeue; the gate still blocks it           | `DONE`: `refusalAdvice`, advisory note  |
 | 2   | agent-mail: mail received by an agent               | Does this mail need an answer or an action, or is it FYI?      | The mail body, its sender, whether it is a reply                  | 1 call per mail           | An ask read as FYI waits until the next turn; it is posted unread, never dropped  | `DONE`: `wakeAdvice`, FYI posts unwoken |
-| 3   | delegation: a child's turn on wake or completion    | Is the child done, or did it hand the task back?               | The child's last answer                                           | 1 call per unclear answer | A done child resumed once: one turn                                               | built (`handback`), off by default      |
+| 3   | delegation: a child's turn on wake or completion    | Is the child done, or did it hand the task back?               | The child's last answer                                           | 1 call per unclear answer | A done child resumed once: one turn                                               | built (`handback`), on by default       |
 | 4   | delegation/runs: a child run that failed            | Is the failure transient (rate limit, network, host lost)?     | The run's reason and last error, the host's state                 | 1 call per failed child   | A permanent failure restarted once (cap 1); a transient one waits for a person    | candidate                               |
 | 5   | questions: an open question whose answer went stale | Was the question answered, or made moot, by what followed?     | The question, the thread's messages since                         | 1 call per stale question | A live question closed: the asker asks again                                      | another child builds it on `decide.ask` |
 | 6   | notification-routing: route a notice                | Is it urgent for this person now?                              | The notice, the person's rules                                    | 1 call per notice         | A late notice, or an extra one                                                    | built (`urgency`), off by default       |
