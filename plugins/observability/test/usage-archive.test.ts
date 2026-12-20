@@ -253,6 +253,54 @@ describe('usage.archive', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('archives and prunes a minute after boot, then daily, unless the daily pass is off', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      // The pass runs on its own fiber and does real file IO, which TestClock cannot drive.
+      const pause = (millis: number) =>
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the forked pass writes segments on real IO; the test has no other signal
+        Effect.promise(() => new Promise(done => setTimeout(done, millis)))
+      const settled = (count: number) =>
+        Effect.gen(function* () {
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- polls the forked pass
+          for (let attempt = 0; attempt < 250 && (yield* rows).length !== count; attempt++) yield* pause(40)
+
+          return (yield* rows).length
+        })
+      // A pass that should not run: wait as long as one takes, then count.
+      const unchanged = Effect.andThen(
+        pause(500),
+        Effect.map(rows, all => all.length),
+      )
+      yield* Effect.gen(function* () {
+        yield* seeded
+        yield* TestClock.setTime(now)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* makeKernel([makeUsagePlugin({ archiveDaily: false })])
+            yield* TestClock.adjust('2 days')
+            assert.strictEqual(yield* unchanged, 6)
+          }),
+        )
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* makeKernel([usagePlugin])
+            // Two days on, the 30-day cutoff is 2026-11-22: only the 2026-12-19 call stays.
+            yield* TestClock.adjust('59 seconds')
+            assert.strictEqual(yield* unchanged, 6)
+            yield* TestClock.adjust('1 second')
+            assert.strictEqual(yield* settled(1), 1)
+            yield* insert({ at: now - 40 * 86_400_000, model: 'opus', cost: 1 })
+            yield* TestClock.adjust('1 day')
+            assert.strictEqual(yield* settled(1), 1)
+          }),
+        )
+      }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, SqliteClient.layer({ filename: path.join(root, 'notre.db') }))))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a store with no database file refuses instead of archiving somewhere else', () =>
     Effect.gen(function* () {
       const refused = yield* Effect.flatMap(makeKernel([usagePlugin]), kernel =>

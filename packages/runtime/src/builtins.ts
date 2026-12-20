@@ -175,7 +175,13 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       const { makeUsagePlugin } = await loadPlugin('@notrecode/observability')
       const { entries } = await import('@notrecode/observability/usage-exposures')
 
-      return [ObservabilityCatalog.withRows('usage', entries, makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays }))]
+      return [
+        ObservabilityCatalog.withRows(
+          'usage',
+          entries,
+          makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays, archiveDaily: config.archive?.daily }),
+        ),
+      ]
     },
   }),
   builtin({

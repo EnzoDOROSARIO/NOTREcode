@@ -232,10 +232,16 @@ const threadTiming = (
 export interface UsagePluginOptions {
   /** `usage.archive`'s window when the call names none. Default {@link defaultArchiveOlderThanDays}. */
   readonly archiveOlderThanDays?: number | undefined
+  /** Archive and prune once a day, starting a minute after boot. Default true. */
+  readonly archiveDaily?: boolean | undefined
 }
 
 /** The owner's window (2026-12-20): calls stay row-level for 30 days, then live on as daily rollups and cold segments. */
 const defaultArchiveOlderThanDays = 30
+
+/** The daily pass waits this long after boot, so a one-shot CLI command never pays for it. */
+const archiveStartAfter = '1 minute'
+const archiveEvery = '1 day'
 
 const decodeDatabaseFiles = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ file: Schema.String })))
 
@@ -297,6 +303,37 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
         archiveFailure(
           `${what}: ${error.message}`,
           'Check that <dataDir>/archive is writable and the segments are intact, then retry; usage.archive without apply shows what it would take.',
+        )
+      const archivePass = Effect.fn('usage archive pass')(function* (input: { readonly olderThanDays?: number | undefined; readonly apply: boolean }) {
+        const olderThanDays = input.olderThanDays ?? options.archiveOlderThanDays ?? defaultArchiveOlderThanDays
+        const now = yield* Clock.currentTimeMillis
+        const dryRun = !input.apply
+        return yield* archiving(directory =>
+          Effect.gen(function* () {
+            const plan = yield* planUsageArchive({ olderThanDays, now })
+            if (!dryRun) yield* archiveUsage({ olderThanDays, now, directory })
+            const deleted = dryRun ? 0 : (yield* pruneArchivedUsage({ directory })).deleted
+            yield* Effect.annotateCurrentSpan({ 'usage.archive.rows': plan.rows, 'usage.archive.deleted': deleted, 'usage.archive.dryRun': dryRun })
+
+            return { dryRun, olderThanDays, cutoff: plan.cutoff, days: plan.days, rows: plan.rows, rollupRows: plan.rollupRows, deleted, directory }
+          }).pipe(Effect.mapError(failed('the usage archive stopped'))),
+        )
+      })
+      // A store with no database file has nothing to archive: only a SQLite home runs the daily pass.
+      if (options.archiveDaily !== false && Option.isSome(archiveContext))
+        yield* Effect.forkScoped(
+          Effect.andThen(
+            Effect.sleep(archiveStartAfter),
+            Effect.forever(
+              Effect.andThen(
+                archivePass({ apply: true }).pipe(
+                  Effect.tap(pass => Effect.logInfo(`usage archive: ${pass.rows} call(s) archived, ${pass.deleted} deleted`)),
+                  Effect.catchCause(cause => Effect.logWarning('usage archive: the daily pass failed; it retries in a day', cause)),
+                ),
+                Effect.sleep(archiveEvery),
+              ),
+            ),
+          ),
         )
 
       return [
@@ -499,21 +536,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
         }),
         contribute(usageArchive).impl({
           name: 'sqlite',
-          run: Effect.fn('usage archive')(function* (input) {
-            const olderThanDays = input.olderThanDays ?? options.archiveOlderThanDays ?? defaultArchiveOlderThanDays
-            const now = yield* Clock.currentTimeMillis
-            const dryRun = input.apply !== true
-            return yield* archiving(directory =>
-              Effect.gen(function* () {
-                const plan = yield* planUsageArchive({ olderThanDays, now })
-                if (!dryRun) yield* archiveUsage({ olderThanDays, now, directory })
-                const deleted = dryRun ? 0 : (yield* pruneArchivedUsage({ directory })).deleted
-                yield* Effect.annotateCurrentSpan({ 'usage.archive.rows': plan.rows, 'usage.archive.deleted': deleted, 'usage.archive.dryRun': dryRun })
-
-                return { dryRun, olderThanDays, cutoff: plan.cutoff, days: plan.days, rows: plan.rows, rollupRows: plan.rollupRows, deleted, directory }
-              }).pipe(Effect.mapError(failed('the usage archive stopped'))),
-            )
-          }),
+          run: input => archivePass({ olderThanDays: input.olderThanDays, apply: input.apply === true }),
         }),
         contribute(usageRestore).impl({
           name: 'sqlite',
