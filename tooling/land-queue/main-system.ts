@@ -21,7 +21,8 @@ import { QueueConfRules } from './conf.ts'
  *
  * Locations come from landq.conf (`LANDQ_CONFIG`; `setup-lander.ts --queue`): fleet, repo, every `host` line with a
  * config= (a when=unreachable host is no lander), main_check_leads, main_check_notify, and the optional
- * main_system_workers (a test-workers.json for test:remote; else NOTRECODE_TEST_REMOTE_WORKERS from the environment).
+ * main_system_workers (a test-workers.json copied over the worktree's .notrecode/test-workers.json before each run;
+ * else whatever list that worktree already holds).
  */
 
 interface ExecResult {
@@ -218,8 +219,16 @@ const program = Effect.gen(function* () {
       })
       ready = install.code === 0
     }
+    if (ready && workers !== '') {
+      const notrecodeDir = path.join(worktree, '.notrecode')
+      ready = yield* fs.makeDirectory(notrecodeDir, { recursive: true }).pipe(
+        Effect.andThen(fs.copyFile(workers, path.join(notrecodeDir, 'test-workers.json'))),
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      )
+    }
     if (!ready) {
-      yield* log(`main-system ${mainSha.slice(0, 12)}: INCOMPLETE (checkout or install failed in ${worktree}), known reds kept`)
+      yield* log(`main-system ${mainSha.slice(0, 12)}: INCOMPLETE (checkout, install or workers copy failed in ${worktree}), known reds kept`)
       return 1
     }
     const runLog = path.join(outDir, `system-${mainSha}.log`)

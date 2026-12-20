@@ -62,7 +62,10 @@ node "$SETUPDIR/setup-lander.ts" --queue --config "$T/landq.conf" --fleet "$T/fl
   --checkout "$T/src" \
   --main-check-leads lead-session --main-check-notify "$T/notify.log" \
   --host "l1,ssh=a1,config=$T/l1.conf" --host "l2,config=$T/l2.conf" --host "l3,config=$T/l3.conf,when=unreachable" >/dev/null
+printf '{ "workers": [{ "name": "w1", "ssh": "w1" }] }\n' >"$T/workers.json"
+printf 'main_system_workers=%s\n' "$T/workers.json" >>"$T/landq.conf"
 echo red >"$T/scenario"; run
+check "test:remote runs on the main_system_workers list" 'cmp -s "$T/workers.json" "$T/fleet/main-system/wt/.notrecode/test-workers.json"'
 check "a complete run records main's system reds, ids clean" '[ "$(cat "$T/rc")" = 0 ] && [ "$(cat "$T/fleet/main-system/reds.txt")" = "$(printf "%s\n%s" "$R1" "$R2")" ]'
 check "it ran test:remote system in its own worktree of the queue repo at main's tip" 'grep -q "^node --run test:remote -- system --shards auto --state" "$T/calls" && [ "$(git -C "$T/fleet/main-system/wt" rev-parse HEAD)" = "$MAIN" ]'
 check "every lander's known reds gain them and keep their rows" 'grep -qxF "red $R2" "$T/kr-l1" && grep -qxF "red plugins/x/test/old.test.ts > old" "$T/kr-l1" && grep -qxF "red $R1" "$T/kr-l2" && head -1 "$T/kr-l2" | grep -q "^main 0000"'
