@@ -4,6 +4,7 @@ import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequestsQuery } from './usage-contracts.ts'
+import { usageArchiveMigrations } from './usage-archive.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageSlot } from './usage-dashboard.ts'
 import { defaultRequestsLimit, type ImportedUsageEntry, UsageStore } from './usage-store.ts'
 
@@ -266,7 +267,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
   UsageStore,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    yield* migrate({ plugin: 'observability', migrations })
+    yield* migrate({ plugin: 'observability', migrations: [...migrations, ...usageArchiveMigrations] })
 
     const groupExpression = (groupBy: UsageQuery['groupBy']) => (groupBy === 'hour' ? sql.literal(hourExpression) : sql.literal(groupColumns[groupBy]))
     // Only the filters a query sets: `(? IS NULL OR thread = ?)` cannot use an index and scanned every entry.
