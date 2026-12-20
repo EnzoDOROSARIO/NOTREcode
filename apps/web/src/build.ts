@@ -135,37 +135,69 @@ const watchWeb = (options: { readonly outDir: string }) =>
     yield* fs.remove(path.join(path.resolve(packageDirectory, options.outDir), inputsFile), { force: true }).pipe(Effect.ignore)
     const config = webViteConfig({ root: packageDirectory })
     globalThis.process.env['NODE_ENV'] = 'production'
-    const watcher = yield* Effect.promise(() =>
-      build({
-        ...config,
-        // yumcss's transform was ~8 s of a ~9 s rebuild: unchanged modules keep its last answer (`transform-memo.ts`).
-        plugins: (config.plugins ?? []).map(plugin =>
-          plugin !== null && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'yumcss:extract-css' ? TransformMemo.wrap(plugin) : plugin,
-        ),
-        // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.
-        define: { ...config.define, [hotBuildDefine]: 'true' },
-        build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: false, watch: {} },
-      }),
+    // yumcss's transform was ~8 s of a ~9 s rebuild: unchanged modules keep its last answer (`transform-memo.ts`).
+    const plugins = (config.plugins ?? []).map(plugin =>
+      plugin !== null && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'yumcss:extract-css' ? TransformMemo.wrap(plugin) : plugin,
     )
-    if (!('on' in watcher))
-      return yield* new WebWatchUnavailable({ hint: 'vite build returned no watcher for build.watch: check the Vite version, then restart notre serve --hot' })
-    let started = WallClock.currentTimeMillis()
-    // Rolldown ends a failed run with END too: only a run without an ERROR is a build the server may serve.
-    let failed = false
-    watcher.on('event', event => {
-      if (event.code === 'START') {
-        started = WallClock.currentTimeMillis()
-        failed = false
-      }
-      if (event.code === 'BUNDLE_END') return event.result.close()
-      if (event.code === 'END' && !failed) console.log(`web build ready ${WallClock.currentTimeMillis() - started}`)
-      if (event.code === 'ERROR') {
-        failed = true
-        console.log(`web build failed: ${describeBuildError(event.error)}`)
-        return event.result.close()
-      }
+    /** A watch build up to the end of its first run, with the files that run read and that were saved after it started. */
+    const firstRun = Effect.gen(function* () {
+      const startedAt = WallClock.currentTimeMillis()
+      const read = new Set<string>()
+      let firstEnd = () => {}
+      const ended = new Promise<void>(resolve => (firstEnd = resolve))
+      const watcher = yield* Effect.promise(() =>
+        build({
+          ...config,
+          plugins: [...plugins, { name: 'notrecode:watch-inputs', moduleParsed: info => void read.add(info.id) }],
+          // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.
+          define: { ...config.define, [hotBuildDefine]: 'true' },
+          build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: false, watch: {} },
+        }),
+      )
+      if (!('on' in watcher))
+        return yield* new WebWatchUnavailable({
+          hint: 'vite build returned no watcher for build.watch: check the Vite version, then restart notre serve --hot',
+        })
+      yield* Effect.addFinalizer(() => Effect.promise(() => watcher.close()))
+      let started = startedAt
+      // Rolldown ends a failed run with END too: only a run without an ERROR is a build the server may serve.
+      let failed = false
+      watcher.on('event', event => {
+        if (event.code === 'START') {
+          started = WallClock.currentTimeMillis()
+          failed = false
+        }
+        if (event.code === 'BUNDLE_END') return event.result.close()
+        if (event.code === 'END') {
+          if (!failed) console.log(`web build ready ${WallClock.currentTimeMillis() - started}`)
+          firstEnd()
+        }
+        if (event.code === 'ERROR') {
+          failed = true
+          console.log(`web build failed: ${describeBuildError(event.error)}`)
+          return event.result.close()
+        }
+      })
+      yield* Effect.promise(() => ended)
+      const files = [...read].map(id => id.replace(/\?.*$/u, '')).filter(file => path.isAbsolute(file))
+      const savedSince = yield* Effect.filter(files, file =>
+        fs.stat(file).pipe(
+          Effect.map(info => Option.exists(info.mtime, mtime => mtime.getTime() >= startedAt)),
+          Effect.orElseSucceed(() => false),
+        ),
+      )
+
+      return { watcher, savedSince }
     })
-    yield* Effect.addFinalizer(() => Effect.promise(() => watcher.close()))
+    // Breaker F1 (round 5): Rolldown watches a file only once its first run is done, so a save during that run built nothing
+    // until a later save. A first run that read a file saved since it started is closed and run again.
+    while (true) {
+      const run = yield* firstRun
+      const [saved] = run.savedSince
+      if (saved === undefined) break
+      console.log(`web build: ${path.relative(repositoryRoot, saved)} was saved during the first build, building again`)
+      yield* Effect.promise(() => run.watcher.close())
+    }
     // `notre serve --hot` holds this process's stdin open: when it closes, the server is gone and so is the reason to watch.
     return yield* Effect.callback<void>(resume => {
       const stdin = globalThis.process.stdin

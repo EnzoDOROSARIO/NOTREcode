@@ -79,22 +79,26 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
     // line, and nothing reached the person outside the server's terminal. Breaker W-A (round 5): a watch child the OOM
     // killer took ended the stream with no line and no entry, and every later save built nothing.
     it.effect(
-      'a web view saved with a syntax error is reported with its file and line in health.list; the fix answers it; a web watch that dies is said, restarted, and builds the next save',
+      'a web view saved with a syntax error, even while the first watch build runs, is reported with its file and line in health.list; the fix answers it; a web watch that dies is said, restarted, and builds the next save',
       () =>
         Effect.gen(function* () {
           const view = yield* checkoutFile(threadListView)
           const served = yield* servedHome({ args: ['--hot'], ownWebBuild: true })
           yield* eventually(
-            Effect.map(served.serve.stderr, text => text.includes('web build ready')),
-            '240 seconds',
-            served.failure('the first web build of --hot'),
+            Effect.map(served.serve.stderr, text => text.includes('hot: rebuilding the web UI')),
+            '120 seconds',
+            served.failure('the web watch child to start'),
           )
           const reported = Effect.map(served.call('health.list', { source: 'hot:web build' }), body => Schema.decodeUnknownSync(HealthEntries)(body).entries)
+          // Breaker F1 (round 5): Rolldown watches only once its first bundle is done, so a save while it runs (here once
+          // the view was read, ~8 s into a ~16 s build on an M4) built nothing until some later save.
+          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the save must land after the child's bundler read the view and before its first bundle ends; the child says nothing in between
+          yield* Effect.sleep('8 seconds')
           yield* view.write(`${view.original}\nconst = ;\n`)
           yield* eventually(
             Effect.map(reported, entries => entries.length > 0),
-            '120 seconds',
-            served.failure('the failed web build to be reported'),
+            '240 seconds',
+            served.failure('the save made during the first build to be built and reported'),
           )
           const [entry] = yield* reported
           assert.match(entry?.problem ?? '', /thread-list\.ts:\d+:\d+/u, 'the entry names the file and line')
