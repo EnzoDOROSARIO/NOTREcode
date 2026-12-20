@@ -179,7 +179,7 @@ export const stackRow = {
   title: css.class({ minWidth: 0, flex: 1, fontWeight: 'medium' }),
   duration: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   /** A link-like control on the row's line, its words hidden on a phone where the arrow stays. */
-  open: css.class(quietControl, { border: 0, alignSelf: 'center' }),
+  open: css.class(quietControl, { border: 0, alignSelf: 'baseline', touch: { alignSelf: 'center' }, phone: { alignSelf: 'center' } }),
   /** A phone keeps the arrow: the words stay for screen readers. */
   openWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
   /** What an open row shows under its line. */
