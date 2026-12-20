@@ -254,7 +254,9 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
  * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
  * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
  * the `watch` subscription (called with `watchInput`, default `{}`, so a badge counting one kind of row follows only that
- * kind's changes), or every 5 min while the page is visible when the kind names none. Zero
+ * kind's changes), or every 5 min while the page is visible when the kind names none. The watch opens before the first
+ * read, and its first event is taken for the snapshot that read answers: `watchSnapshot: false` names a watch that sends
+ * none (one that streams only what changes from now), so any event before that read answers reads again. Zero
  * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures, `success` for something ready.
  * `otherwise`: while that count is 0, the count at another field of the same answer, in its own tone (Update NOTREcode:
  * the revisions to fetch, otherwise the revisions a restart runs).
@@ -270,6 +272,7 @@ export const PanelBadge = Schema.Struct({
   field: Schema.optionalKey(FieldPath),
   watch: Schema.optionalKey(Schema.NonEmptyString),
   watchInput: Schema.optionalKey(JsonObject),
+  watchSnapshot: Schema.optionalKey(Schema.Boolean),
   tone: Schema.optionalKey(PanelBadgeTone),
   otherwise: Schema.optionalKey(Schema.Struct({ field: FieldPath, tone: PanelBadgeTone })),
   dangerField: Schema.optionalKey(FieldPath),

@@ -127,7 +127,13 @@ describe('Update NOTREcode', () => {
         })
         // The rail item counts the revisions waiting, as every badged panel's does: `installation.updates`'s `behind`.
         assert.deepInclude(panel, {
-          badge: { operation: 'installation.updates', field: 'behind', otherwise: { field: 'restart', tone: 'success' }, watch: 'installation.watch' },
+          badge: {
+            operation: 'installation.updates',
+            field: 'behind',
+            otherwise: { field: 'restart', tone: 'success' },
+            watch: 'installation.watch',
+            watchSnapshot: false,
+          },
         })
         const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'notrecode-update.chip')
         assert.deepInclude(item, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update-chip' } })
