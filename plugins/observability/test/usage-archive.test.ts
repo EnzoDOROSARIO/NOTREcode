@@ -312,7 +312,7 @@ describe('usage.archive', () => {
         const sqlite = path.join(home, 'data', 'notrecode.sqlite')
         yield* fs.makeDirectory(path.dirname(sqlite), { recursive: true })
         const gated = makeUsagePlugin({ archiveDaily: false, requireBackup: true })
-        const backups = Effect.map(fs.readDirectory(path.join(home, 'backups')).pipe(Effect.orElseSucceed(() => [])), names =>
+        const backups = Effect.map(fs.readDirectory(path.join(home, 'backups', 'gate')).pipe(Effect.orElseSucceed(() => [])), names =>
           names.filter(name => name.endsWith('.tar.gz')),
         )
         yield* Effect.gen(function* () {

@@ -84,6 +84,7 @@ export const backupPlugin = (options: BackupOptions) =>
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>()
 
       const current = { home: options.home, sqlite: options.sqlite }
+      const verified = new Map<string, number>()
       // The archive code is imported on the first call: a boot pays for the contracts only.
       const archive = <A, E>(
         use: (
@@ -112,7 +113,7 @@ export const backupPlugin = (options: BackupOptions) =>
           name: 'archive',
           run: input =>
             archive(backup =>
-              backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis: input.maxAgeHours * 3_600_000 }),
+              backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis: input.maxAgeHours * 3_600_000, verified }),
             ),
         }),
         contributeUi({ plugin: 'backup', entries: [backupSection] }),

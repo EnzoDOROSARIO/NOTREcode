@@ -47,6 +47,8 @@ const adapters = [
   // process group a cancelled login must kill, not this file's.
   "plugins/ai-accounts/test/interactive-login-cancel.test.ts: from 'node:child_process",
   "plugins/ai-accounts/test/interactive-login-cancel.test.ts: from 'node:fs",
+  // The backup gate's free-space check: `statfs` reports a volume's free bytes, and Effect's `FileSystem` has no such call.
+  "plugins/backup/src/backup.ts: import('node:fs/promises",
   // The fake language server the pool test writes logs each start and stop: the import is that child's, not the test's.
   "plugins/code-intel/test/server-pool.system.test.ts: from 'node:fs",
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.

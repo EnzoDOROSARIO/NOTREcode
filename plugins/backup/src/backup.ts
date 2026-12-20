@@ -345,35 +345,88 @@ const restore = Effect.fn('installation restore')(function* (options: {
   } satisfies RestorePlan
 }, Effect.scoped)
 
+const archiveName = /^notrecode-\d{8}T\d{6}Z\.tar\.gz$/u
+/** Gate backups kept once a new one verifies: the new one and the one before it. */
+const gateKept = 2
+/** A gate backup needs room for the snapshot, the staged archive and the backups kept beside it. */
+const roomFactor = 3
+
+/** Free bytes on the file system holding `directory`, or its nearest existing parent. */
+const freeBytes = (directory: string) =>
+  Effect.tryPromise({
+    try: async () => {
+      const { statfs } = await import('node:fs/promises')
+      const info = await statfs(directory)
+      return info.bavail * info.bsize
+    },
+    catch: error => failed(`could not read the free space of ${directory}: ${String(error)}`, 'Check that the backups directory is readable, then retry.'),
+  })
+
 /**
- * The newest `<home>/backups/notrecode-*.tar.gz`, when it verifies and was created within `maxAgeMillis`; else a new
- * backup, verified the same way. What a pass that deletes rows for good relies on.
+ * The newest `notrecode-*.tar.gz` in `<home>/backups` or the gate's own `<home>/backups/gate`, when it verifies and was
+ * created within `maxAgeMillis`; else a new backup into `backups/gate`, verified the same way, after which only the
+ * newest `gateKept` gate backups stay. A backup a person took is never removed. `verified` remembers an archive that
+ * verified (by path, size and mtime) for the plugin's lifetime: checking a 1.7 GB archive costs minutes, and the daily
+ * passes ask once each.
  */
 const recent = Effect.fn('installation recent backup')(function* (options: {
   readonly home: string
   readonly dataDir: string
   readonly sqlite: string
   readonly maxAgeMillis: number
+  readonly verified: Map<string, number>
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = path.join(options.home, 'backups')
+  const gate = path.join(directory, 'gate')
   const current = { home: options.home, sqlite: options.sqlite }
-  const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
-  const newest = names
-    .filter(name => /^notrecode-.*\.tar\.gz$/u.test(name))
-    .toSorted()
-    .at(-1)
+  const archivesIn = (folder: string) =>
+    Effect.map(fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => [])), names =>
+      names.filter(name => archiveName.test(name)).map(name => ({ name, file: path.join(folder, name) })),
+    )
+  const byName = (a: { readonly name: string }, b: { readonly name: string }) => a.name.localeCompare(b.name)
+  const verify = (archive: string) =>
+    Effect.gen(function* () {
+      const info = yield* fs.stat(archive).pipe(Effect.mapError(error => failed(`could not read ${archive}: ${error.message}`, 'Retry.')))
+      const key = `${archive}\0${Number(info.size)}\0${Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() })}`
+      const known = options.verified.get(key)
+      if (known !== undefined) return known
+      const checked = yield* preview({ archive, home: options.home, current })
+      options.verified.set(key, checked.createdAt)
+
+      return checked.createdAt
+    })
+  const gated = (yield* archivesIn(gate)).toSorted(byName)
+  const newest = [...(yield* archivesIn(directory)), ...gated].toSorted(byName).at(-1)
   const now = yield* Clock.currentTimeMillis
   if (newest !== undefined) {
-    const archive = path.join(directory, newest)
-    const verified = yield* Effect.option(preview({ archive, home: options.home, current }))
-    if (Option.isSome(verified) && now - verified.value.createdAt < options.maxAgeMillis) return { archive, createdAt: verified.value.createdAt, taken: false }
+    const createdAt = yield* Effect.option(verify(newest.file))
+    if (Option.isSome(createdAt) && now - createdAt.value < options.maxAgeMillis) return { archive: newest.file, createdAt: createdAt.value, taken: false }
   }
-  const written = yield* backup({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, input: {} })
-  const checked = yield* preview({ archive: written.archive, home: options.home, current })
+  const databaseBytes = Number(
+    (yield* fs.stat(options.sqlite).pipe(Effect.mapError(error => failed(`could not read ${options.sqlite}: ${error.message}`, 'Retry.')))).size,
+  )
+  yield* fs
+    .makeDirectory(gate, { recursive: true })
+    .pipe(Effect.mapError(error => failed(`could not create ${gate}: ${error.message}`, 'Check the permissions of the home directory.')))
+  const free = yield* freeBytes(gate)
+  if (free < roomFactor * databaseBytes)
+    return yield* failed(
+      `only ${free} bytes are free beside ${gate}; a backup of the ${databaseBytes}-byte database needs ${roomFactor * databaseBytes}`,
+      'Free disk space or remove old archives under backups/, then retry.',
+    )
+  const written = yield* backup({
+    home: options.home,
+    dataDir: options.dataDir,
+    sqlite: options.sqlite,
+    input: { out: path.join(gate, `notrecode-${timestamp(now)}.tar.gz`) },
+  })
+  const createdAt = yield* verify(written.archive)
+  const stale = gated.filter(each => each.file !== written.archive).slice(0, Math.max(0, gated.length + 1 - gateKept))
+  yield* Effect.forEach(stale, each => Effect.ignore(fs.remove(each.file)), { discard: true })
 
-  return { archive: written.archive, createdAt: checked.createdAt, taken: true }
+  return { archive: written.archive, createdAt, taken: true }
 })
 
 export class InstallationBackup {
