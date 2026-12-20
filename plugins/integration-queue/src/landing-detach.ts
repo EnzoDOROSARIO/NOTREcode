@@ -44,7 +44,12 @@ export class HookRules {
   static missing = Effect.fnUntraced(function* (hooks: ReadonlyArray<{ readonly key: string; readonly script: Option.Option<string> }>) {
     const fs = yield* FileSystem.FileSystem
     const configured = hooks.flatMap(hook => Option.toArray(Option.map(hook.script, script => ({ key: hook.key, script }))))
-    const gone = yield* Effect.filter(configured, hook => fs.exists(hook.script).pipe(Effect.map(found => !found), Effect.orElseSucceed(() => true)))
+    const gone = yield* Effect.filter(configured, hook =>
+      fs.exists(hook.script).pipe(
+        Effect.map(found => !found),
+        Effect.orElseSucceed(() => true),
+      ),
+    )
 
     return gone.map(hook => `${hook.key}=${hook.script} does not exist`)
   })
