@@ -14,6 +14,21 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * did. Only a checkout has the build script; a bundle reports that and serves what it embedded. Runs, and owns the
  * child, until it is interrupted.
  */
+/**
+ * The watch child's old space, about twice the ~360 MB it keeps live after a GC. V8's default (~4.3 GB on a 24 GB M4)
+ * let each rebuild's garbage pile up to a 3.1 GB RSS before a collection (breaker W-B2, plans/work/true-hmr.md).
+ */
+const watchHeapMb = 768
+
+/** The arguments the watch child runs with, after the Node executable. */
+export const webWatchArgs = (input: { readonly script: string; readonly outDir: string }) => [
+  `--max-old-space-size=${watchHeapMb}`,
+  input.script,
+  '--watch',
+  '--out-dir',
+  input.outDir,
+]
+
 export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly report: (line: string) => Effect.Effect<void> }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -25,7 +40,7 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
     const override = yield* Config.option(Config.String('NOTRECODE_WEB_DIST'))
     const outDir = Option.isSome(override) ? override.value : yield* path.fromFileUrl(new URL('../../web/dist', import.meta.url))
     const child = yield* spawner.spawn(
-      ChildProcess.make(host.execPath, [script, '--watch', '--out-dir', outDir], {
+      ChildProcess.make(host.execPath, webWatchArgs({ script, outDir }), {
         cwd: path.dirname(path.dirname(script)),
         extendEnv: true,
         // A pipe this server never writes or ends: the watcher exits when it closes, which is when this process is gone.
