@@ -648,7 +648,10 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     if [ $ok = 0 ]; then
       files=$(git diff --name-only --diff-filter=U)
       git rebase --abort >/dev/null 2>&1; git checkout -q -f _lander
-      echo "VERDICT agent-imp-$b CONFLICTS $(conflict_peers "$b" $files | cut -c1-300)"
+      # Every file clashing only with lines staged before it: the queue requeues it to stage on main once they land.
+      peers=$(conflict_peers "$b" $files) kind=CONFLICTS
+      [ -n "$files" ] && [[ $peers != *"(with main "* ]] && kind=PEER_CONFLICT
+      echo "VERDICT agent-imp-$b $kind $(cut -c1-300 <<<"$peers")"
       continue
     fi
     git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b" "$b")"
