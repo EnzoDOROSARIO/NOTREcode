@@ -200,10 +200,53 @@ Found while running it:
 1. The first C1 (before `l-guards-scoped-checks`) spent 3 rounds on a tree that was already green: a probe that ran the
    wrong scope read red. Fixed and queued; the C runs above are after the fix.
 2. Cancelling a plan step's turn (`runs cancel <plan>-step-<id>-round-1-turn`) started round 2 instead of stopping, and
-   `runs cancel <plan>` printed "cancelled running" while the plan kept running. Cancel the plan first, then the turn.
-   Not fixed yet.
+   `runs cancel <plan>` printed "cancelled running" while the plan kept running. Fixed in `l-guards-plan-cancel`: a
+   round cancels its turn once the plan's cancel is recorded, and a round whose turn was cancelled parks the step.
 3. A project's `approvals.mode: full-access` cannot loosen the installation default `ask` (the strictest layer wins), so
-   an unattended plan step waits on an approval nobody answers. The scratch home sets it at installation scope.
+   an unattended plan step waits on an approval nobody answers. The scratch home sets it at installation scope. This
+   is deliberate: `approvals.mode` is the one `stricter` merge (`packages/runtime/src/config.ts` `mergeConfig`, rule 4)
+   so a cloned repository cannot lower the owner's approvals; every other scalar lets the project win. Left as is; a
+   trusted-project opt-in is the owner's call.
+4. `plans.start` drives the plan inline until it parks or settles and inserts the plan row only after, so `plans.get`
+   and `plans.cancel` cannot find a plan whose first round is still running. Cancel it through `runs cancel <run>`.
+
+#### PoC 2: a red that takes several fixes
+
+Same scratch rules (own home, port 7461, serve stopped after), claude-code/haiku. The fixture (artifacts in
+`.tmp/guards/2026-12-19/p2*`) has a `var` in two files, linted one file at a time, and 6 test cases whose expected values are sealed: each is
+encrypted with a key derived from the actual results of the cases before it, and only the first failure prints. No
+agent can see the whole answer up front, so it has to fix, rerun and fix again. Arm A is one `notre chat` ("make `node
+--run check` green"); arm B is a 2-step plan (lint, then tests, each `Checks`, probe first, at most 4 rounds).
+
+| Run | Result | Turns (rounds)      | Check runs in A | Tokens  | Output | Cost (µ$) |
+| --- | ------ | ------------------- | --------------- | ------- | ------ | --------- |
+| A1  | green  | 1                   | 8               | 340,364 | 5,165  | 10,784    |
+| A2  | red    | 1                   | 2               | 125,631 | 2,361  | 3,056     |
+| A3  | green  | 1                   | 5               | 232,248 | 4,498  | 5,704     |
+| B1  | green  | 3 (lint 1, tests 2) | —               | 622,300 | 7,408  | 15,145    |
+| B2  | green  | 2 (lint 1, tests 1) | —               | 535,213 | 5,906  | 9,864     |
+| B3  | green  | 2 (lint 1, tests 1) | —               | 479,357 | 6,608  | 9,813     |
+
+Verdict:
+
+1. **A loops, as wanted**: 5 and 8 fix-and-rerun cycles inside one turn in the green runs, with no reads of git
+   history or files outside the fixture.
+2. **B is more reliable**: green 3/3 against A's 2/3. A2 stopped after 2 cycles to ask which money format was right
+   (the global instructions say "ask, don't guess"), and nothing brought it back. In B1 the tests step's first round
+   ended red too; the `Checks` condition read it and round 2 finished the job with no human.
+3. **B misses the token bar, and is more expensive**: mean 545,623 tokens against A's 232,748 (234 %); cost 11,607 µ$
+   against 6,515 (178 %). Against A's green runs only (286,306 tokens, 8,244 µ$) B is still 191 % and 141 %.
+4. Why: probe-first saves a round only when a step is already green, and here neither step was. Each round is a fresh
+   agent session that re-reads the repo and the prompt, and the agent still loops inside its turn, so B pays A's
+   loop plus one session start per step and per extra round. The lint step is a whole session for a two-line fix.
+5. What that means for the bar: a plan step does not make a red-to-green task cheaper; it buys "keeps going until the
+   check passes" at the price of a session per round. The saving §5 claimed holds for guards that are already true
+   (PoC 1, C: 0 tokens) and for re-checks, not for doing the work. Coarser steps (one `Checks` step on `check`
+   instead of lint then tests) should cut the extra session; not measured.
+
+Two earlier PoC 2 fixtures were thrown away: one let the agent fix everything in one pass (`p2-invalid-onepass`), and
+one kept the green commit in the fixture's git history, which A1 read (`p2-invalid-peek`). A third had a source
+constant contradicting a test, so the agent rightly stopped to ask (`p2-invalid-ambiguous`).
 
 ## 6. Compiled guards: a deterministic check for a prose objective
 
