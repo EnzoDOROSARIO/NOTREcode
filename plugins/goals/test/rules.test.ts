@@ -275,6 +275,26 @@ describe('brief rules', () => {
     )
   })
 
+  it('counts the own goal’s done-when items, the ones goals_complete must cite', () => {
+    const goal = {
+      threadId: 'mine',
+      objective: 'Fix the parser. Done when (1) the test is red then green, (2) the fix landed.',
+      rounds: 1,
+      maxRounds: 30,
+      phase: 'active',
+      lastRoundAt: now,
+      residual: null,
+      own: true,
+    }
+    assert.include(GoalRules.brief({ now, afterMinutes: 120, goals: [goal] }) ?? '', 'Done-when items: 2; cite each as (k) in goals_complete.')
+    assert.notInclude(
+      GoalRules.brief({ now, afterMinutes: 120, goals: [{ ...goal, own: false }] }) ?? '',
+      'Done-when items',
+      'a child’s goal is closed by its own thread',
+    )
+    assert.notInclude(GoalRules.brief({ now, afterMinutes: 120, goals: [{ ...goal, objective: 'Fix the parser.' }] }) ?? '', 'Done-when items')
+  })
+
   it('prints nothing when no thread it saw has an open goal, and never more than six', () => {
     assert.isNull(GoalRules.brief({ now, afterMinutes: 120, goals: [] }))
     const many = Array.from({ length: 8 }, (_, index) => ({
@@ -287,6 +307,11 @@ describe('brief rules', () => {
       residual: null,
       own: index === 0,
     }))
-    assert.strictEqual(GoalRules.brief({ now, afterMinutes: 120, goals: many })?.split('\n').filter(line => line.includes('round 0/30')).length, 6)
+    assert.strictEqual(
+      GoalRules.brief({ now, afterMinutes: 120, goals: many })
+        ?.split('\n')
+        .filter(line => line.includes('round 0/30')).length,
+      6,
+    )
   })
 })

@@ -232,6 +232,12 @@ const briefResidual = (goal: BriefGoal) =>
     ? []
     : [`${goal.own ? '' : '  '}Done-when still failing: ${goal.residual.trim().slice(0, briefResidualChars)}`]
 
+/** An agent's `goals.complete` is refused until its evidence cites every numbered item, so the turn learns the count up front. */
+const briefItems = (goal: BriefGoal) => {
+  const count = doneWhenItems(goal.objective).length
+  return count === 0 ? [] : [`Done-when items: ${count}; cite each as (k) in goals_complete.`]
+}
+
 /**
  * The block a turn opens with (`goals.brief`): the thread's own open goal, then the open goals of the threads it
  * delegated to, each with its round, how long it stood still and what still fails. A CLI runtime gets no agent-loop
@@ -245,6 +251,7 @@ const brief = (input: { readonly now: number; readonly afterMinutes: number; rea
     lines.push(
       `Your goal, round ${goal.rounds}/${goal.maxRounds}${briefFacts(goal, input)}: ${goal.objective.slice(0, ownObjectiveChars)}`,
       ...briefResidual(goal),
+      ...briefItems(goal),
     )
   const children = goals.filter(goal => !goal.own)
   if (children.length > 0) {
