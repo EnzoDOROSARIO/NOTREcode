@@ -580,6 +580,43 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
     30_000,
   )
 
+  // Owner, 2026-12-20: the list of settled threads holding work took 75 s on a home with 74 workspaces, because every
+  // workspace's `jj log` snapshotted its whole working copy. The count is a listing nobody deletes on, so it reads what
+  // commands already recorded: 0.07–0.27 s per workspace instead of 3.5–7.8 s, for the same revisions.
+  it.live(
+    'counts the recorded revisions without a working-copy snapshot',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith({ kinds: ['unlanded-thread'], settleAfter: '0 millis' })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'holds work', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+        yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'work\n')
+        yield* jj.text(['describe', '-m', 'thread work'], { cwd: workspace.path })
+        // An edit no command recorded yet: only a snapshot sees it, and the count must not pay for one.
+        yield* fs.writeFileString(path.join(workspace.path, 'later.txt'), 'later\n')
+        const operations = (cwd: string) =>
+          Effect.map(
+            jj.text(['op', 'log', '--no-graph', '-T', 'id ++ "\\n"'], { cwd, ignoreWorkingCopy: true }),
+            output => output.split('\n').filter(line => line.trim().length > 0).length,
+          )
+
+        const before = yield* operations(workspace.path)
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })
+        const after = yield* operations(workspace.path)
+
+        assert.strictEqual(after - before, 0, 'the count records no operation: it reads what the commands before it recorded')
+        assert.deepStrictEqual(
+          listed.items.map(item => [item.commits, item.reasons]),
+          [[1, ['unlanded']]],
+          'and still counts the revision above the base',
+        )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
   // Owner 2026-12-15 (council, option a): an idle thread is a settled one, `threads.settleAfterHours` (24 h by default).
   it.live(
     'waits for the thread to settle before listing it, whatever the grace period',
