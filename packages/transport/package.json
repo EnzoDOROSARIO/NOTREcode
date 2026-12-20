@@ -11,6 +11,7 @@
     "./contracts": "./src/contracts.ts",
     "./http-mount": "./src/http-mount.ts",
     "./server": "./src/server-entry.ts",
+    "./sync-snapshot": "./src/sync-snapshot.ts",
     "./sha256": "./src/sha256.ts"
   },
   "dependencies": {

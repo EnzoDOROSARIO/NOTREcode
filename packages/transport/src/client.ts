@@ -27,6 +27,7 @@ import {
 import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
+import type { SyncProbe, SyncSnapshot } from './sync-snapshot.ts'
 import {
   type ClientFrame,
   type ClientInfo,
@@ -188,6 +189,11 @@ export interface TransportClient {
   readonly protocol: Effect.Effect<number>
   /** Elements received and not yet consumed: bounded by `streamWindow` per stream. */
   readonly backlog: Effect.Effect<Backlog>
+  /**
+   * Every read the page holds now, from memory only: it sends nothing, so an inspector reading it adds no traffic.
+   * `connect` never sets it: the page that passed a `probe` hands on its `SyncProbe.inspect`.
+   */
+  readonly inspect?: Effect.Effect<SyncSnapshot> | undefined
 }
 
 /**
@@ -199,6 +205,8 @@ type InvalidateWhere = Readonly<Record<string, string | number | boolean | null 
 
 export interface ConnectOptions {
   readonly token: string
+  /** Shown every frame and the client's maps, for its `inspect` (`syncProbe` from `./sync-snapshot`). Default: none. */
+  readonly probe?: SyncProbe | undefined
   /**
    * Asked when the server refuses the token on a reconnect, never on the first dial: a server that replaced the one this
    * client first reached (`notre serve --restart`) may hand out per-process credentials, such as the loopback page's
@@ -252,7 +260,7 @@ interface Subscription {
   /** Renewed on every resume after a lag, so a late element of the cancelled request cannot pass for a new one. */
   id: string
   readonly operation: AnyOperation
-  readonly input: unknown
+  readonly input: Schema.Json
   readonly correlationId: string | undefined
   /** The behavior this subscription runs on, kept across reconnects and resumes like its input. */
   readonly pin: PinRef | undefined
@@ -299,7 +307,7 @@ const rememberedAnswers = 128
 const sortedKeys = (_key: string, value: Schema.Json) =>
   Predicate.isObject(value) ? Record.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1))) : value
 
-const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input, sortedKeys)}`
+export const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input, sortedKeys)}`
 
 /** Whether a read's input holds every key field `where` names; no `where` holds for every read. */
 const holds = (input: Schema.Json, where: InvalidateWhere | undefined) =>
@@ -416,6 +424,18 @@ export const connect = Effect.fn('client connect')(function* (
   const ready = yield* Latch.make(false)
   const welcomed = yield* Deferred.make<{ readonly participant: Participant }, Disconnected | Unauthenticated | ProtocolError>()
   const generation = yield* SubscriptionRef.make<GenerationInfo | undefined>(undefined)
+  // A page's islands often ask the same thing at the same moment, so identical calls share one request: a query in
+  // flight, or a subscription. The request runs in the client's scope, so a caller that gives up does not cancel it for
+  // the others; the last one to leave does. A newcomer joins only while the request has sent nothing, unless it replays:
+  // a query's answer, or a snapshot-style feed (`StreamOptions.replay`), whose late subscriber first gets every element
+  // sent so far, up to `shareHistory`. Past that, the request takes no newcomer: the next caller opens its own.
+  const queries = new Map<string, Shared>()
+  const feeds = new Map<string, Shared>()
+  // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
+  // `at` is when the answer arrived, or -Infinity once a write that can change it ran: still drawn, never reused.
+  // `generation` is the kernel generation a catalog's answer was asked in (`ConnectOptions.catalogs`).
+  const answers = new Map<string, { readonly input: Schema.Json; readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined }>()
+  const observe = options.probe?.attach({ queries, feeds, subscriptions, answers, generation })
   const status = yield* SubscriptionRef.make<ConnectionStatus>('reconnecting')
   const nextAttempt = yield* SubscriptionRef.make<NextAttempt | undefined>(undefined)
   // Each press of Retry now bumps it; a delay waiting on the schedule ends at the next bump.
@@ -626,6 +646,7 @@ export const connect = Effect.fn('client connect')(function* (
     negotiated = version
     const limits = first.limits
     const request = (frame: RequestFrame): Effect.Effect<void, Disconnected | InvalidInput> => {
+      observe?.(frame)
       const text = encodeClientFrame(frame)
       if (limits === undefined || text.length <= limits.maxFrameBytes / 3) return write(text)
       const bytes = utf8.encode(text).byteLength
@@ -645,7 +666,10 @@ export const connect = Effect.fn('client connect')(function* (
         raw =>
           decodeServerFrame(raw).pipe(
             Effect.matchEffect({
-              onSuccess: frame => route(connection, frame),
+              onSuccess: frame => {
+                observe?.(frame, raw.length)
+                return route(connection, frame)
+              },
               onFailure: error => Effect.logWarning('dropped an undecodable server frame', error.message),
             }),
           ),
@@ -762,17 +786,6 @@ export const connect = Effect.fn('client connect')(function* (
         )
     }).pipe(Effect.catchTag('Disconnected', error => (request.repeatable && terminal === undefined ? call(request) : Effect.fail(error))))
 
-  // A page's islands often ask the same thing at the same moment, so identical calls share one request: a query in
-  // flight, or a subscription. The request runs in the client's scope, so a caller that gives up does not cancel it for
-  // the others; the last one to leave does. A newcomer joins only while the request has sent nothing, unless it replays:
-  // a query's answer, or a snapshot-style feed (`StreamOptions.replay`), whose late subscriber first gets every element
-  // sent so far, up to `shareHistory`. Past that, the request takes no newcomer: the next caller opens its own.
-  const queries = new Map<string, Shared>()
-  const feeds = new Map<string, Shared>()
-  // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
-  // `at` is when the answer arrived, or -Infinity once a write that can change it ran: still drawn, never reused.
-  // `generation` is the kernel generation a catalog's answer was asked in (`ConnectOptions.catalogs`).
-  const answers = new Map<string, { readonly input: Schema.Json; readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined }>()
   // The reads a view asked to `keep`: reused until an `invalidate` or a recognition names them.
   const keptFresh = new Set<string>()
   // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh; a catalog counts
