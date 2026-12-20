@@ -100,6 +100,7 @@ Adapters:
 | ---- | ----- |
 | S1 | written |
 | S2 | port, model, local adapter: `test/landing-store.test.ts` |
-| S3 | Worker + HTTP adapter: `test/landing-store-http.test.ts`, `apps/landing-store-worker/test/worker.system.test.ts`; not deployed |
+| S3 | Worker + HTTP adapter: `test/landing-store-http.test.ts`, `apps/landing-store-worker/test/worker.system.test.ts`; deployed 2026-12-20 to `notrecode-landing-store.astahmer.workers.dev`, live drill on queue `drill-20261220` |
+| S4 | `landing.claim/renew/pushTurn/settle` on `leases: "local"` or `{url, token: "secret:LANDING_STORE_TOKEN"}` (off by default): `test/landing-leases.test.ts` |
 
-Resume here: S4 (`landing.*` ops) after the owner deploys S3 or picks `store=local` first.
+Resume here: S5 (per-host landing worker) on the main megaland e2c6d4cc pushes, thread 6e762a32 pinged; switch one host (never emi-fixe) to the shared store and prove a land before the rest.

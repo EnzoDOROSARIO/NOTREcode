@@ -1,5 +1,6 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import {
+  landingClaim,
   landingDrop,
   landingEnqueue,
   landingEntry,
@@ -7,11 +8,14 @@ import {
   landingHistory,
   landingLanders,
   landingLog,
+  landingPushTurn,
   landingQueue,
   landingReorder,
+  landingRenew,
   landingRequeue,
   landingStats,
   landingWait,
+  landingSettle,
 } from './contracts.ts'
 
 /**
@@ -103,6 +107,10 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingLanders.id, render: landersLines },
   { _tag: 'Tool', operation: landingStats.id, render: statsLines },
   { _tag: 'Tool', operation: landingWait.id, render: waitLines },
+  { _tag: 'Tool', operation: landingClaim.id },
+  { _tag: 'Tool', operation: landingRenew.id },
+  { _tag: 'Tool', operation: landingPushTurn.id },
+  { _tag: 'Tool', operation: landingSettle.id },
   {
     _tag: 'View',
     operation: landingFleetSetup.id,

@@ -1,8 +1,10 @@
 import { defineOperation } from '@notrecode/kernel/operation'
+import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { FlakeAdvice } from './flake-advice.ts'
 import { FleetSettings } from './landing-config.ts'
+import * as Store from './landing-store-model.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
 
 /**
@@ -386,6 +388,23 @@ export const LandingFleet = Schema.Struct({
     }),
   ),
   ...FleetSettings.fields,
+  leases: Schema.optionalKey(
+    Schema.Union([
+      Schema.Literal('local'),
+      Schema.Struct({
+        url: Schema.String.check(
+          Schema.isPattern(/^https:\/\/\S+\/queues\/[a-z0-9][a-z0-9-]{0,62}$/u, { message: 'a store queue is https://<worker>/queues/<name>' }),
+        ).annotate({ description: 'One queue on the shared store, e.g. https://notrecode-landing-store.<account>.workers.dev/queues/notrecode.' }),
+        token: SecretReference.annotate({
+          description: 'The store’s LANDING_STORE_TOKEN as a secret reference, resolved on each host from its secrets store.',
+          default: 'secret:LANDING_STORE_TOKEN',
+        }),
+      }),
+    ]).annotate({
+      description:
+        'Where fleet hosts take landing leases (`landing.claim`): `local` keeps them in `leases.json` beside the ledger; `{url, token}` uses the shared Cloudflare store. Absent: claims are refused and the central consumer alone lands.',
+    }),
+  ),
 })
 export type LandingFleet = typeof LandingFleet.Type
 
@@ -792,6 +811,45 @@ export const landingWait = defineOperation({
   error: LandingError,
 })
 
+const leaseNote =
+  'A shared-store landing worker runs it (plans/work/shared-landing-store.md); refused unless the fleet setting `leases` is set. Runs only when the user or a landing worker asked.'
+
+export const landingClaim = defineOperation({
+  id: 'landing.claim',
+  kind: 'mutation',
+  description: `Claims up to \`max\` queued lines of the fleet landing queue for one host on a lease that lasts \`leaseMillis\` from the store's clock, marking them running in the ledger. With \`seqs\`, exactly the lines among them still queued, in queue order, never topped up. An expired lease's lines are queued again first. ${leaseNote}`,
+  input: Store.ClaimInput,
+  output: Store.ClaimResult,
+  error: LandingError,
+})
+
+export const landingRenew = defineOperation({
+  id: 'landing.renew',
+  kind: 'mutation',
+  description: `Extends a live lease by \`leaseMillis\` from now; \`Lost\` once it expired and its lines went back to the queue. ${leaseNote}`,
+  input: Store.RenewInput,
+  output: Store.RenewResult,
+  error: LandingError,
+})
+
+export const landingPushTurn = defineOperation({
+  id: 'landing.pushTurn',
+  kind: 'mutation',
+  description: `Takes the one push turn for a live lease, answering the fence its settle must carry; \`Busy\` names the lease holding it. ${leaseNote}`,
+  input: Store.PushTurnInput,
+  output: Store.PushTurnResult,
+  error: LandingError,
+})
+
+export const landingSettle = defineOperation({
+  id: 'landing.settle',
+  kind: 'mutation',
+  description: `Ends a lease with its verdict: \`pushed\` (needs the current fence) and \`refused\` end its lines, \`host-failed\` queues them again. \`Fenced\` or \`Lost\` means another lease owns the push now: do not report the push as this host's. ${leaseNote}`,
+  input: Store.SettleInput,
+  output: Store.SettleResult,
+  error: LandingError,
+})
+
 export const operations = [
   integrationsEnqueue,
   integrationsList,
@@ -812,4 +870,8 @@ export const operations = [
   landingLanders,
   landingStats,
   landingWait,
+  landingClaim,
+  landingRenew,
+  landingPushTurn,
+  landingSettle,
 ] as const

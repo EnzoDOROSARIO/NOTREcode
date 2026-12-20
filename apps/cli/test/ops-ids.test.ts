@@ -240,6 +240,7 @@ integrations.move
 integrations.retry
 integrations.watch
 kit.catalog
+landing.claim
 landing.drop
 landing.enqueue
 landing.entry
@@ -247,9 +248,12 @@ landing.fleetSetup
 landing.history
 landing.landers
 landing.log
+landing.pushTurn
 landing.queue
+landing.renew
 landing.reorder
 landing.requeue
+landing.settle
 landing.stats
 landing.wait
 mcp.approvals.grant

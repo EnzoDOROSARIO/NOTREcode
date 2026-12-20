@@ -1,7 +1,9 @@
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Clock, Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { FetchHttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type LandingFleet,
@@ -22,6 +24,10 @@ import {
   landingRequeue,
   landingStats,
   landingWait,
+  landingClaim,
+  landingPushTurn,
+  landingRenew,
+  landingSettle,
   LandingQueueBusy,
   LandingQueueUnavailable,
   LandingWriteFailed,
@@ -32,6 +38,9 @@ import { unpushedBranches } from './landing-host-steps.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup, findConf } from './landing-setup.ts'
+import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
+import { makeHttpLandingStore } from './landing-store-http.ts'
+import { makeLocalLandingStore } from './landing-store-local.ts'
 import { landedElsewhere } from './landed-elsewhere.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
@@ -384,6 +393,38 @@ const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, boo
   return yield* entriesNow(deps)
 })
 
+/** The shared landing store beside the ledger, when the fleet setting `leases` opts in; refused otherwise. */
+const httpStoreOf = Effect.fn('fleet landing store http open')(function* (leases: { readonly url: string; readonly token: string }) {
+  const secrets = yield* Effect.serviceOption(Secrets)
+  if (Option.isNone(secrets))
+    return yield* new LandingQueueUnavailable({
+      message: `the fleet’s landing store token ${leases.token} cannot be resolved: no Secrets service is loaded`,
+      hint: 'Run the landing operations on a `notre serve` host, which provides Secrets at boot.',
+    })
+  const token = yield* secrets.value.resolve(leases.token).pipe(Effect.mapError(error => new LandingQueueUnavailable({ message: error.message, hint: error.hint })))
+  return yield* makeHttpLandingStore({ url: leases.url, token }).pipe(Effect.provide(FetchHttpClient.layer))
+})
+
+const storeOf = Effect.fn('fleet landing store open')(function* (deps: LandingDeps) {
+  const fleet = yield* fleetOf(deps)
+  if (fleet.leases === undefined)
+    return yield* Effect.fail(
+      new LandingQueueUnavailable({
+        message: 'landing leases are off: the central consumer alone lands',
+        hint: 'Set `leases: "local"` in the fleet setting once every lander runs the shared-store worker (plans/work/shared-landing-store.md).',
+      }),
+    )
+  if (fleet.leases !== 'local') return yield* httpStoreOf(fleet.leases)
+  return yield* makeLocalLandingStore({ directory: deps.path.dirname(fleet.ledger) }).pipe(
+    Effect.provideService(FileSystem.FileSystem, deps.fs),
+    Effect.provideService(Path.Path, deps.path),
+    Effect.mapError(ledgerFailure(fleet.ledger)),
+  )
+})
+
+const onStore = <A>(deps: LandingDeps, use: (store: LandingStore) => Effect.Effect<A, LandingStoreUnavailable>) =>
+  Effect.flatMap(storeOf(deps), store => use(store).pipe(Effect.mapError(error => new LandingQueueBusy({ message: error.message, hint: error.hint }))))
+
 /** Every `landq.conf` / `LANDQ_*` variable the queue config decoder reads, from this host's environment. */
 const setupEnv = Effect.gen(function* () {
   const found = yield* Config.all(configEnvironmentNames.map(name => Config.String(name).pipe(Config.option)))
@@ -650,6 +691,10 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => reorderLine(deps, input) }),
     contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input.bookmark) }),
     contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
+    contribute(landingClaim).impl({ name: 'leases', run: input => onStore(deps, store => store.claim(input)) }),
+    contribute(landingRenew).impl({ name: 'leases', run: input => onStore(deps, store => store.renew(input)) }),
+    contribute(landingPushTurn).impl({ name: 'leases', run: input => onStore(deps, store => store.pushTurn(input)) }),
+    contribute(landingSettle).impl({ name: 'leases', run: input => onStore(deps, store => store.settle(input)) }),
     contribute(landingFleetSetup).impl({
       name: 'detect',
       run: () =>
