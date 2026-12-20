@@ -66,7 +66,6 @@ export const pluginIslands = {
   '@notrecode/fork-sync/ui/fork-card': () => import('@notrecode/fork-sync/ui/fork-card'),
   '@notrecode/fork-sync/ui/fork-chip': () => import('@notrecode/fork-sync/ui/fork-chip'),
   '@notrecode/goals/ui/goal-row': () => import('@notrecode/goals/ui/goal-row'),
-  '@notrecode/goals/ui/goals': () => import('@notrecode/goals/ui/goals'),
   '@notrecode/host-monitor/ui/host': () => import('@notrecode/host-monitor/ui/host'),
   '@notrecode/host-monitor/ui/status-cpu': () => import('@notrecode/host-monitor/ui/status-cpu'),
   '@notrecode/host-monitor/ui/status-disk': () => import('@notrecode/host-monitor/ui/status-disk'),
