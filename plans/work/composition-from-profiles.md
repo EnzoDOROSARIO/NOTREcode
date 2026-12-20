@@ -19,7 +19,7 @@ the same for the CLI core split file); their open items are rows here.
 | 1 | The runtime gives every plugin entry back (`src/builtin.ts` per plugin) | `OPEN`: 1a–1g landed (2026-12-13, 1e dissolved `capability-builtins`); A16 (boot reads the plugin index) `REQUIRED` next |
 | 2 | Raw HTML/JS UI → Effect UI islands; no docklayout dependency; web test kit adoption | `OPEN`: first islands (compositions, task-collab) and the web-testing move landed (2026-12-13); the rest open |
 | 3 | Web leaf moves into their plugins | `OPEN`: first leaf moves landed (2026-12-13: plugin-manager Discover, threads holds, triggers dock item, drafts composer); the rest open |
-| 4 | The thread panel and the chat stack | `OPEN`: 4a–4g first halves landed (2026-12-13); 4c-seams, 4e-host and 4f-run-control on the integ-f1 line; 4f-panel briefed to executors; 4g-setup `DONE` |
+| 4 | The thread panel and the chat stack | `OPEN`: 4a–4g first halves landed (2026-12-13); 4a dock views `DONE` 2026-12-20 (ea7eeccb: queue and thread-context views in `plugins/agent-loop/src/ui/`, approval `PageCommand`s left for 4a-approvals); 4c-seams, 4e-host and 4f-run-control on the integ-f1 line; 4f-panel briefed to executors; 4g-setup `DONE` |
 | 5 | TUI and CLI features to their plugins | `OPEN`: the TUI chunks and 5a, 5c, 5d, 5e landed (2026-12-13); guard debt A10–A14 |
 | 6 | The profile drives every surface; exposure audiences per operation | `OPEN`: 6a `DONE` 2026-12-14 (the island tables are scoped by the distribution; the app-dep floor is A21, not reachable from tables work); 6b `DONE` 2026-12-14 (exposure audiences on `defineOperation` + the snapshot pin); 6c `DONE` 2026-12-14 (item 3: `harness-exposures.ts` dissolved into the plugins and deleted); 6d after |
 
