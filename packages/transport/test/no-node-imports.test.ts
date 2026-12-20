@@ -165,6 +165,9 @@ const processReaders = [
   // `node tooling/land-queue/static-diff-main.ts` is the gate's M3 static decision, run by path from the gated tree: its argv
   // names the step, the base and the state folder, and Effect has no service that reads a process's own arguments.
   'tooling/land-queue/static-diff-main.ts',
+  // `node tooling/land-queue/deploy-lander.ts` is the queue consumer's lander deploy, run by path: its argv names the mode,
+  // its temporary file is named by its pid, and it sets its exit code for the consumer that waits on it.
+  'tooling/land-queue/deploy-lander.ts',
   // The x64 fallback check hands `node -p process.arch` to the x64 child it spawns: the arch it prints is the child's,
   // and this source reads no `process` global of its own.
   'verification/src/checks/assist-x64.ts',
