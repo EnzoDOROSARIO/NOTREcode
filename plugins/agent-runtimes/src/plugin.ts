@@ -11,6 +11,7 @@ import {
   awaitEvent,
   makeApprovalGrants,
   runKind,
+  RunScope,
   runsCancel,
   runsGet,
   runsList,
@@ -52,7 +53,7 @@ import { inventoryDomain } from './contributions/inventory.ts'
 import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
 import { backgroundStepFailed } from './background-step-failed.ts'
 import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
-import { runsControlDomain } from './contributions/runs-control.ts'
+import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
 import { steeringDomain } from './contributions/steering.ts'
 import { viewsDomain } from './contributions/views.ts'
@@ -780,7 +781,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           cliProcesses.delete(runId)
         },
       }
-      const body = (input: ExternalTurnInput) => Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input))
+      // With `handoverRetry: "auto"`, a failed turn is offered to the lost-turn resume, which reads the reason it settles with.
+      const body = (input: ExternalTurnInput) =>
+        Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input)).pipe(
+          Effect.tapError(() =>
+            definition.handoverRetry === 'auto'
+              ? Effect.flatMap(RunScope, scope => Effect.asVoid(Effect.forkIn(resumeAfterLoss(sources, { runId: scope.runId }), forkScope)))
+              : Effect.void,
+          ),
+        )
 
       /**
        * Once a turn of `threadId` settled, a person's message it never read starts the next one: a message that arrived
