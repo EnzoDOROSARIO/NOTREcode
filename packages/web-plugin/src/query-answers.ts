@@ -5,7 +5,7 @@ import { KernelClient } from './client.ts'
 
 /**
  * A declared query's answers as they change (`PanelKind.badge`, `StatusItem.query`): read once connected, then again on
- * every event of its `watch` subscription, and nothing else: a watched query has no timer. A query that names no watch
+ * every event of its `watch` subscription (called with `watchInput`, default `{}`), and nothing else: a watched query has no timer. A query that names no watch
  * is read again every 5 min while the page is visible, a safety net rather than a refresh: an idle page re-reading every
  * status item every 30 s was most of its WebSocket traffic, so a value that should move sooner declares its plugin's
  * watch. A failed read (the plugin turned off, the query refused) answers `null`, so a stale value never stays; a watch
@@ -22,6 +22,7 @@ export const queryAnswers = (query: {
   readonly operation: string
   readonly input?: Readonly<Record<string, Schema.Json>> | undefined
   readonly watch?: string | undefined
+  readonly watchInput?: Readonly<Record<string, Schema.Json>> | undefined
 }): Stream.Stream<Schema.Json | null, never, KernelClient> =>
   Stream.unwrap(
     KernelClient.use(client => {
@@ -34,7 +35,7 @@ export const queryAnswers = (query: {
           ? poll
           : Stream.concat(
               Stream.make(undefined),
-              client.stream(encodedOperation(query.watch, 'subscription'), {}).pipe(
+              client.stream(encodedOperation(query.watch, 'subscription'), query.watchInput ?? {}).pipe(
                 Stream.debounce(settle),
                 Stream.catch(() => poll),
               ),

@@ -249,7 +249,8 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
  * The count a panel kind shows on its rail item and its tab (DSH's Inbox pill): how many things wait in that view. The
  * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
  * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
- * the `watch` subscription (called with `{}`), or every 5 min while the page is visible when the kind names none. Zero
+ * the `watch` subscription (called with `watchInput`, default `{}`, so a badge counting one kind of row follows only that
+ * kind's changes), or every 5 min while the page is visible when the kind names none. Zero
  * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures, `success` for something ready.
  * `otherwise`: while that count is 0, the count at another field of the same answer, in its own tone (Update NOTREcode:
  * the revisions to fetch, otherwise the revisions a restart runs).
@@ -264,6 +265,7 @@ export const PanelBadge = Schema.Struct({
   input: Schema.optionalKey(JsonObject),
   field: Schema.optionalKey(FieldPath),
   watch: Schema.optionalKey(Schema.NonEmptyString),
+  watchInput: Schema.optionalKey(JsonObject),
   tone: Schema.optionalKey(PanelBadgeTone),
   otherwise: Schema.optionalKey(Schema.Struct({ field: FieldPath, tone: PanelBadgeTone })),
   dangerField: Schema.optionalKey(FieldPath),
