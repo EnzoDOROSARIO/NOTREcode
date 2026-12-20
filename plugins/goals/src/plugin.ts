@@ -352,11 +352,30 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   return outcome('complete', 'its done-when conditions passed', input.runId)
                 }
                 stored = yield* commit(stored, { kind: 'probed', by, detail: probeDetail(probed.verdict) })
-                // Plan 32 §7.5: an opt-in second opinion beside a guard that is not met. It is journaled and never completes the goal.
+                // Plan 32 §7.5: an opt-in second opinion beside a failing condition. It is journaled and never completes the goal;
+                // a judge calling the work done probe after probe pauses it for a person to review the condition (S3).
                 if (!probed.waiting) {
                   const second = yield* secondOpinions({ goal: stored.goal, memo: stored.opinionMemo })
-                  stored = { ...stored, opinionMemo: second.memo }
-                  for (const opinion of second.opinions) stored = yield* commit(stored, { kind: 'second-opinion', by, detail: opinionLine(opinion) })
+                  const disputed = second.opinions.filter(opinion => opinion.verdict === 'pass')
+                  stored = { ...stored, opinionMemo: second.memo, disputes: disputed.length > 0 ? stored.disputes + 1 : 0 }
+                  for (const opinion of second.opinions)
+                    if (opinion.fresh) stored = yield* commit(stored, { kind: 'second-opinion', by, detail: opinionLine(opinion) })
+                  const reviewAfter = stored.goal.selfHeal?.reviewAfter ?? 2
+                  if (disputed.length > 0 && stored.disputes >= reviewAfter) {
+                    const review = disputed.map(opinion => `${opinion.subject}: \`${opinion.review}\``).join('; ')
+                    yield* settle(
+                      { ...stored, lastRunId: input.runId ?? stored.lastRunId },
+                      {
+                        phase: 'paused',
+                        reason: {
+                          code: 'disputed',
+                          message: `the judge called the work done on ${stored.disputes} probes in a row while its condition failed. Review the condition (${review}), then fix it and resume, or complete the goal.`,
+                        },
+                        by,
+                      },
+                    )
+                    return outcome('paused', `disputed on ${stored.disputes} probes in a row`, input.runId)
+                  }
                 }
                 if (probed.waiting) {
                   if (input.runId !== null)
@@ -605,6 +624,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   blockRound: null,
                   judgeMemo: null,
                   opinionMemo: null,
+                  disputes: 0,
                   claimRound: null,
                 },
                 { kind: 'created', by: invocation.participant.id, detail: input.objective.slice(0, 500) },
@@ -721,6 +741,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             {
               ...stored,
               blockRound: null,
+              disputes: 0,
               goal: {
                 ...stored.goal,
                 ...(planId === null ? {} : { planId }),

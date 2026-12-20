@@ -20,6 +20,8 @@ export interface SecondOpinion {
   readonly review: string
   readonly verdict: 'pass' | 'fail'
   readonly reason: string
+  /** False when the answer is the judge's stored one for the same evidence: it still stands, and is not journaled again. */
+  readonly fresh: boolean
 }
 
 const question = 'Is this goal actually done, whatever its guard says? Answer pass only if the work meets the objective.'
@@ -34,10 +36,18 @@ const ofGuard = Effect.fn('goal second opinion')(function* (input: { readonly go
   const evidence = yield* judgeEvidence({ goal: input.goal, receipt: null })
   const questionHash = ContentHash.long(JSON.stringify([question, input.goal.objective, evidence, input.model ?? null]))
   const consulted = yield* Effect.option(kernel.invoke(guardsConsult, { id: input.guardId, questionHash }))
-  if (Option.isNone(consulted) || consulted.value.memo !== null) return Option.none<SecondOpinion>()
+  if (Option.isNone(consulted)) return Option.none<SecondOpinion>()
   const verdict = consulted.value.verdict
   if (verdict.status === 'met') return Option.none<SecondOpinion>()
   const finding = (verdict.status === 'unmet' ? verdict.residual : verdict.unresolved).slice(0, 5).join('; ')
+  const standing = {
+    subject: `guard ${input.guardId} r${verdict.revision}`,
+    status: verdict.status,
+    finding,
+    review: `notre guards review ${input.guardId}`,
+  }
+  const memo = consulted.value.memo
+  if (memo !== null) return Option.some<SecondOpinion>({ ...standing, verdict: memo.verdict, reason: memo.reason, fresh: false })
   const judged = yield* ConditionProbes.judge({
     question,
     criteria: `Objective: ${input.goal.objective.slice(0, 2_000)}\n\nGuard ${input.guardId} r${verdict.revision} says ${verdict.status}: ${finding.slice(0, 2_000)}`,
@@ -57,14 +67,7 @@ const ofGuard = Effect.fn('goal second opinion')(function* (input: { readonly go
       reason: judged.reason.slice(0, 4_000),
     })
     .pipe(Effect.catch(error => Effect.logWarning(`goal ${input.goal.id}: the second opinion on guard ${input.guardId} was not journaled`, error)))
-  const opinion: SecondOpinion = {
-    subject: `guard ${input.guardId} r${verdict.revision}`,
-    status: verdict.status,
-    finding,
-    review: `notre guards review ${input.guardId}`,
-    verdict: judged.verdict,
-    reason: judged.reason,
-  }
+  const opinion: SecondOpinion = { ...standing, verdict: judged.verdict, reason: judged.reason, fresh: true }
 
   return Option.some(opinion)
 })
@@ -74,7 +77,7 @@ const checksQuestion =
 
 /**
  * S2: red checks' second opinion, the failing checks' own output as the evidence. The goal keeps the last answer
- * (`memo`), so the same red at the same agent message is not asked about twice.
+ * (`memo`), so the same red at the same agent message is not asked about twice: the stored answer stands instead.
  */
 const ofChecks = Effect.fn('goal checks second opinion')(function* (input: {
   readonly goal: Goal
@@ -90,9 +93,10 @@ const ofChecks = Effect.fn('goal checks second opinion')(function* (input: {
   const finding = red.map(result => `${result.label} ${result.status}: ${result.output.trim().slice(-1_500)}`).join('\n')
   const evidence = `${yield* judgeEvidence({ goal: input.goal, receipt: null })}\n\nRed checks:\n${finding.slice(0, 6_000)}`
   const key = GoalRules.judgeKey({ criteria: checksQuestion, evidence, model: input.model })
+  const stored = input.memo !== null && input.memo.key === key ? input.memo : null
   const answer =
-    input.memo !== null && input.memo.key === key
-      ? Option.none<JudgeMemo>()
+    stored !== null
+      ? Option.some(stored)
       : yield* Effect.map(
           ConditionProbes.judge({
             question: checksQuestion,
@@ -111,6 +115,7 @@ const ofChecks = Effect.fn('goal checks second opinion')(function* (input: {
     review: `notre checks get --run-id ${receiptId}`,
     verdict: answer.value.verdict,
     reason: answer.value.reason,
+    fresh: stored === null,
   }
 
   return Option.some({ opinion, memo: answer.value })

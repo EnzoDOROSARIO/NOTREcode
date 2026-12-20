@@ -142,7 +142,11 @@ describe('a goal’s Guard condition', () => {
     () =>
       Effect.gen(function* () {
         const result = yield* run({ state: 'red', judge: true, selfHeal: true, maxRounds: 2 })
-        assert.deepStrictEqual([result.goal.phase, result.goal.verdict?.status], ['blocked', 'unmet'], 'the guard decides, the judge only flags it')
+        assert.deepStrictEqual(
+          [result.goal.phase, result.goal.reason?.code, result.goal.verdict?.status],
+          ['paused', 'disputed', 'unmet'],
+          'the guard decides, the judge only flags it, and two disputes in a row pause the goal for review',
+        )
         const opinions = result.events.filter(event => event.kind === 'second-opinion')
         assert.isAtLeast(opinions.length, 1)
         assert.include(opinions[0]?.detail ?? '', `guard ${result.guardId}`)

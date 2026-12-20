@@ -37,7 +37,7 @@ export type GoalPhase = typeof GoalPhase.Type
  * round. `cancelled`: a person interrupted the turn. `round-limit`: no rounds left. `reported`: the agent reported the
  * same blocking condition across rounds. `user`: a person paused or blocked it.
  */
-const reasonCodes = ['stalled', 'budget', 'cancelled', 'round-limit', 'reported', 'user'] as const
+const reasonCodes = ['stalled', 'budget', 'cancelled', 'round-limit', 'reported', 'user', 'disputed'] as const
 const ReasonCode = Schema.Literals(reasonCodes)
 type ReasonCode = typeof ReasonCode.Type
 
@@ -84,6 +84,10 @@ export type GoalVerdict = typeof GoalVerdict.Type
  */
 export const SelfHeal = Schema.Struct({
   model: Schema.optionalKey(Schema.String).annotate({ description: 'The judge model; the decide plugin’s default when omitted.' }),
+  reviewAfter: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))).annotate({
+    description:
+      'Probes in a row the judge may call the work done beside a failing condition before the goal pauses (`disputed`) and its owner is told to review the condition; default 2.',
+  }),
 })
 export type SelfHeal = typeof SelfHeal.Type
 

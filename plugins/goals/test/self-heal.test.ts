@@ -13,7 +13,7 @@ import { goalWhere, roundOf, session, supervise } from './harness.ts'
  */
 const red: CheckDefinition = { id: 'tests', command: 'sh', args: ['-c', 'echo "cart total: expected 11, got 8" >&2; exit 1'] }
 
-const run = (input: { readonly selfHeal: 'create' | 'update' | 'never'; readonly maxRounds: number }) =>
+const run = (input: { readonly selfHeal: 'create' | 'update' | 'never'; readonly maxRounds: number; readonly reviewAfter?: number }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-home-' })
@@ -39,7 +39,7 @@ const run = (input: { readonly selfHeal: 'create' | 'update' | 'never'; readonly
           doneWhen: [{ _tag: 'Checks', checks: ['tests'] }],
           maxRounds: input.maxRounds,
           start: input.selfHeal !== 'update',
-          ...(input.selfHeal === 'create' ? { selfHeal: {} } : {}),
+          ...(input.selfHeal === 'create' ? { selfHeal: input.reviewAfter === undefined ? {} : { reviewAfter: input.reviewAfter } } : {}),
         })
         if (input.selfHeal === 'update') {
           const on = yield* kernel.invoke(goalsUpdate, { id: created.id, selfHeal: {} })
@@ -62,7 +62,7 @@ describe('self-heal on a red Checks condition', () => {
     'a judge that calls the work done beside red checks is journaled with the check’s own output, and the checks still decide',
     () =>
       Effect.gen(function* () {
-        const result = yield* run({ selfHeal: 'create', maxRounds: 2 })
+        const result = yield* run({ selfHeal: 'create', maxRounds: 2, reviewAfter: 10 })
         assert.deepStrictEqual([result.goal.phase, result.goal.verdict?.status], ['blocked', 'unmet'])
         assert.isAtLeast(result.opinions.length, 1)
         assert.include(result.opinions[0]?.detail ?? '', 'checks tests')
@@ -78,6 +78,27 @@ describe('self-heal on a red Checks condition', () => {
       Effect.gen(function* () {
         const result = yield* run({ selfHeal: 'update', maxRounds: 1 })
         assert.isAtLeast(result.opinions.length, 1)
+      }),
+    30_000,
+  )
+
+  it.live(
+    'a judge disputing the red checks on two probes in a row pauses the goal for review instead of spending its rounds',
+    () =>
+      Effect.gen(function* () {
+        const result = yield* run({ selfHeal: 'create', maxRounds: 6 })
+        assert.deepStrictEqual([result.goal.phase, result.goal.reason?.code, result.goal.rounds], ['paused', 'disputed', 1])
+        assert.include(result.goal.reason?.message ?? '', 'notre checks get --run-id')
+      }),
+    30_000,
+  )
+
+  it.live(
+    'reviewAfter sets how many disputed probes in a row the goal tolerates',
+    () =>
+      Effect.gen(function* () {
+        const result = yield* run({ selfHeal: 'create', maxRounds: 6, reviewAfter: 3 })
+        assert.deepStrictEqual([result.goal.phase, result.goal.reason?.code, result.goal.rounds], ['paused', 'disputed', 2])
       }),
     30_000,
   )

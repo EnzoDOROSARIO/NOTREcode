@@ -494,12 +494,15 @@ itself.
 6. Cost: at most one judge call per failing guard per distinct evidence. A round that changes the agent's message
    changes the evidence, so it can cost one call per round per failing guard. A red `Checks` keeps its last answer on
    the goal (`opinion_memo`), so the same red beside the same message is asked once.
+7. Disputes: a probe where the judge calls the work done beside a failing condition counts one; a stored answer that
+   still stands counts too, and any other probe resets it. At `selfHeal.reviewAfter` in a row (default 2) the goal
+   pauses with reason `disputed`, names each condition's review command and notifies its owner; resuming resets it.
 
 | Slice                                                                                                                               | Status                       |
 | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | S1. `selfHeal` on create, the second opinion on `Guard` conditions, the `second-opinion` event                                      | `DONE` 2026-12-20            |
 | S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `DONE` 2026-12-20            |
-| S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `CANDIDATE`                  |
+| S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `DONE` 2026-12-20            |
 | S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `CANDIDATE`, owner to decide |
 
 ### 7.6 Where else a cheap judge pays: decision callbacks, ranked (2026-12-20)
