@@ -9,7 +9,7 @@ export interface ThreadChange {
 }
 
 /** Where a `since` cursor lands: after a kept revision, or out of the kept history (another generation, or too old). */
-export type ResumePoint = { readonly _tag: 'After'; readonly revision: number } | { readonly _tag: 'Gone' }
+type ResumePoint = { readonly _tag: 'After'; readonly revision: number } | { readonly _tag: 'Gone' }
 
 /**
  * The thread collection's change history in this process: a revision per change, in the order the bus delivered them,
