@@ -1,5 +1,5 @@
-import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsKinds, runsList } from '@notrecode/runs'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type RunSummary, runsKinds, runsList } from '@notrecode/runs'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
@@ -18,6 +18,19 @@ const listedInReport = 20
 const Row = Schema.Struct({ child_thread: Schema.String, title: Schema.String })
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
+/** Reading a thread's turns out of a page of its runs: a background run follows a warm session's work after its turn. */
+export class TurnRuns {
+  /** The run kinds `agent.run` starts, the native loop's and every external runtime's alike. */
+  static kindsOf(kernel: KernelShape) {
+    return Effect.map(kernel.invoke(runsKinds, {}), kinds => new Set(kinds.filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)))
+  }
+
+  /** The newest turn of one thread, from a page of its runs: `undefined` when no turn ever ran. */
+  static latest(runs: ReadonlyArray<RunSummary>, turnKinds: ReadonlySet<string>) {
+    return runs.filter(run => turnKinds.has(run.kind)).toSorted((left, right) => right.createdAt - left.createdAt)[0]
+  }
+}
+
 /** Every open failure among a coordinator's children, oldest delegation first. A child the coordinator itself stopped is a decision, not a failure. */
 export const openFailures = Effect.fn('open failures')(function* (input: { readonly sql: SqlClient.SqlClient; readonly parentThreadId: string }) {
   const kernel = yield* Kernel
@@ -26,13 +39,12 @@ export const openFailures = Effect.fn('open failures')(function* (input: { reado
     decodeRows,
   )
   if (rows.length === 0) return []
-  // A background run follows a warm session's work after its turn: only a turn says whether the child was retried.
-  const turnKinds = new Set((yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind))
+  const turnKinds = yield* TurnRuns.kindsOf(kernel)
   const open = yield* Effect.forEach(
     rows,
     row =>
       Effect.map(kernel.invoke(runsList, { threadId: row.child_thread, limit: 50 }), (runs): ReadonlyArray<OpenFailure> => {
-        const latest = runs.filter(run => turnKinds.has(run.kind)).toSorted((left, right) => right.createdAt - left.createdAt)[0]
+        const latest = TurnRuns.latest(runs, turnKinds)
         if (latest === undefined || (latest.state !== 'failed' && latest.state !== 'cancelled')) return []
         if (latest.stoppedBy?.thread === input.parentThreadId) return []
         return [{ threadId: row.child_thread, runId: latest.runId, title: row.title, state: latest.state, reason: latest.reason, endedAt: latest.updatedAt }]

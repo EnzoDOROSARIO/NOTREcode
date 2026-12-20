@@ -28,7 +28,8 @@ import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
 import { settledSteps } from './settled.ts'
-import { openFailures, openFailuresText } from './open-failures.ts'
+import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
+import { type AccountLimit, limitResumeOf, resumeText } from './limit-resume.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
 import {
   agentChildren,
@@ -105,6 +106,17 @@ export interface DelegationOptions {
    * a report that never fired) is reported to its coordinator as stalled. Default 30; 0 turns it off.
    */
   readonly stalledMinutes?: number
+  /**
+   * A child whose turn stopped on a spend or a rate limit is started again once the limit resets, by a new message on its
+   * own thread (owner, 2026-12-20). `afterMinutes` is the wait when neither the failure nor the account names a reset
+   * (default 30) and `checkEveryMillis` how often the sweep looks (default 60 000). One resume per failed child, never
+   * on a cancelled turn or an account a person turned off; `enabled: false` leaves every failed child to the report.
+   */
+  readonly limitResume?: {
+    readonly enabled?: boolean
+    readonly afterMinutes?: number
+    readonly checkEveryMillis?: number
+  }
 }
 
 const migrations: ReadonlyArray<Migration> = [
@@ -167,6 +179,14 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.andThen(sql`ALTER TABLE delegations ADD COLUMN resolved_at INTEGER`, sql`ALTER TABLE delegations ADD COLUMN resolution TEXT`),
     ),
   },
+  {
+    // The failure a child was started again from after a limit reset, and when: one resume per failed child until its
+    // own work succeeds, and the record survives the restart that would otherwise repeat it.
+    id: '008-delegations-limit-resume',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(sql`ALTER TABLE delegations ADD COLUMN limit_resumed_run TEXT`, sql`ALTER TABLE delegations ADD COLUMN limit_resumed_at INTEGER`),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -213,6 +233,31 @@ const decodeTurnAccount = Schema.decodeUnknownOption(
 const decodeAccountNames = Schema.decodeUnknownOption(
   Schema.Array(Schema.Struct({ account: Schema.Struct({ id: Schema.String, displayName: Schema.String }) })),
 )
+/** `accounts.list` again, for the two things a resume needs: an account a person turned off, and a spent one's reset. */
+const decodeAccountLimits = Schema.decodeUnknownOption(
+  Schema.Array(
+    Schema.Struct({
+      account: Schema.Struct({ id: Schema.String, enabled: Schema.optionalKey(Schema.Boolean) }),
+      quota: Schema.optionalKey(Schema.NullOr(Schema.Struct({ exhaustedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)) }))),
+    }),
+  ),
+)
+/** The account a failed turn ran as, from its run input: a pinned route, else an execution binding. */
+const decodeRunAccount = Schema.decodeUnknownOption(
+  Schema.Struct({
+    route: Schema.optionalKey(Schema.NullOr(Schema.Struct({ account: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
+    execution: Schema.optionalKey(Schema.NullOr(Schema.Struct({ account: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
+  }),
+)
+/** The rows the limit sweep reads: whose child it is, the failure it was started again from, and the task to restate. */
+const LimitRow = Schema.Struct({
+  child_thread: Schema.String,
+  parent_thread: Schema.String,
+  agent: Schema.NullOr(Schema.String),
+  task: Schema.String,
+  limit_resumed_run: Schema.NullOr(Schema.String),
+})
+const decodeLimitRows = Schema.decodeUnknownEffect(Schema.Array(LimitRow))
 
 const failure = (what: string) => (error: { readonly _tag: string; readonly message?: string }) =>
   new DelegationFailure({
@@ -281,6 +326,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const injectSettled = options.injectSettled ?? false
       const handbackAdvice = options.handbackAdvice ?? 'off'
       const stalledMillis = (options.stalledMinutes ?? 30) * 60_000
+      const limitResume = options.limitResume ?? {}
+      const limitResumeAfterMillis = (limitResume.afterMinutes ?? 30) * 60_000
+      const limitResumeEveryMillis = limitResume.checkEveryMillis ?? 60_000
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
@@ -1513,6 +1561,102 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         )
       }).pipe(Effect.withSpan('delegation stalled sweep'))
       /**
+       * A child whose turn stopped on a spend or a rate limit is started again once the limit resets (owner, 2026-12-20):
+       * the 14-day audit found five threads whose work never landed, one of them failed on a weekly plan that reset with
+       * nobody looking again. `runs.retry` replays the message the failed turn already holds, which an external CLI
+       * refuses, so the way back is a new message on the child's own thread and a fresh turn that reports as any child's
+       * does. The row keeps the failure it answered: a child is started again once, never over a cancelled turn, never on
+       * an account a person turned off.
+       */
+      const resumeLimited = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const invocation = yield* CurrentInvocation
+        const now = yield* Clock.currentTimeMillis
+        const rows = yield* Effect.flatMap(
+          sql`SELECT child_thread, parent_thread, agent, task, limit_resumed_run FROM delegations
+            WHERE resolved_at IS NULL ORDER BY created_at, child_thread`,
+          decodeLimitRows,
+        ).pipe(Effect.mapError(storage('read delegations')))
+        if (rows.length === 0) return
+        const turnKinds = yield* TurnRuns.kindsOf(kernel)
+        // A turn a person or the fleet routed reads its account here; a kernel without ai-accounts skips neither.
+        const accounts = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
+          Effect.map(views =>
+            Option.match(decodeAccountLimits(views), {
+              onNone: (): ReadonlyArray<AccountLimit> => [],
+              onSome: listed =>
+                listed.map(view => ({ id: view.account.id, enabled: view.account.enabled ?? true, exhaustedUntil: view.quota?.exhaustedUntil ?? null })),
+            }),
+          ),
+          Effect.orElseSucceed((): ReadonlyArray<AccountLimit> => []),
+        )
+        yield* Effect.forEach(
+          rows,
+          row =>
+            Effect.gen(function* () {
+              const runs = yield* kernel.invoke(runsList, { threadId: row.child_thread, limit: 50 }).pipe(Effect.orElseSucceed(() => []))
+              const latest = TurnRuns.latest(runs, turnKinds)
+              if (latest === undefined) return
+              // Its own work succeeded since the resume, so a later limit failure may be started again.
+              if (latest.state === 'completed') {
+                if (row.limit_resumed_run === null) return
+                yield* sql`UPDATE delegations SET limit_resumed_run = NULL WHERE child_thread = ${row.child_thread}`.pipe(
+                  Effect.mapError(storage('clear limit resume')),
+                )
+                return
+              }
+              const detail = latest.state === 'failed' ? yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId })) : Option.none()
+              const runAccount = Option.getOrNull(
+                Option.flatMap(detail, found =>
+                  Option.flatMap(decodeRunAccount(found.input), input => Option.fromNullishOr(input.route?.account ?? input.execution?.account ?? undefined)),
+                ),
+              )
+              const verdict = limitResumeOf({
+                failedRun: latest.runId,
+                state: latest.state,
+                reason: latest.reason,
+                failedAt: latest.updatedAt,
+                afterMillis: limitResumeAfterMillis,
+                runAccount,
+                accounts,
+                answeredRun: row.limit_resumed_run,
+              })
+              if (verdict._tag === 'skip' || now < verdict.resumeAt) return
+              // Nobody waits on an archived child, as for a stalled one: closed for good.
+              const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
+              if (child.archivedAt !== null) return
+              const runId = WallClock.randomId()
+              // Armed before the child starts, as a delegation's trigger is: a resumed child that answers at once reports.
+              const armed = yield* kernel
+                .invoke(triggersCreate, reportTrigger({ parentId: row.parent_thread, watched: [runId], each: false }))
+                .pipe(Effect.mapError(failure('triggers.create')))
+              yield* sql`UPDATE delegations SET run_id = ${runId}, trigger_id = ${armed.id}, limit_resumed_run = ${latest.runId},
+                limit_resumed_at = ${now}, reported_at = NULL, waiting_at = NULL, stalled_at = NULL, late_run = NULL
+                WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record limit resume')))
+              yield* kernel
+                .invoke(messagesSend, {
+                  thread: row.child_thread,
+                  parts: [{ _tag: 'Text', text: resumeText({ task: row.task, reason: latest.reason }) }],
+                })
+                .pipe(
+                  Effect.mapError(failure('messages.send')),
+                  withInvocation({
+                    ...invocation,
+                    participant: { id: `delegation:${row.parent_thread}`, kind: 'automation', onBehalfOf: invocation.participant },
+                  }),
+                )
+              yield* kernel.invokeEncoded('agent.run', { threadId: row.child_thread, runId, ...(row.agent === null ? {} : { agent: row.agent }) }).pipe(
+                Effect.flatMap(decodeAgentRun),
+                // The row already names the new run: a resume that could not start leaves the child's failure as it was.
+                Effect.ignore,
+              )
+            }).pipe(
+              Effect.catchCause(cause => Effect.logWarning('delegation: a limit-failed child was not started again', { child: row.child_thread, cause })),
+            ),
+          { discard: true, concurrency: 4 },
+        )
+      }).pipe(Effect.withSpan('delegation limit resume'))
+      /**
        * A child's run that failed or was cancelled after its delegated run already reported: its coordinator is told and
        * woken once per run. S1b's child (919494fe) reported `completed`, kept working in later turns, and its last turn
        * failed with nobody told: the report trigger watches only the delegated run (2026-12-20).
@@ -1586,6 +1730,23 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           ).pipe(
             Effect.catchCause(cause => Effect.logWarning('delegation: the stalled sweep failed; the next one retries', { cause: String(cause) })),
             Effect.repeat(Schedule.spaced(Duration.millis(Math.min(stalledMillis, 60_000)))),
+          ),
+        )
+      }
+      if (limitResume.enabled ?? true) {
+        yield* Effect.forkScoped(
+          Effect.flatMap(handle.ready, kernel =>
+            resumeLimited.pipe(
+              Effect.provideService(Kernel, kernel),
+              withInvocation({
+                participant: { id: 'automation:delegation-limit-resume', kind: 'automation' },
+                scope: {},
+                correlationId: 'delegation-limit-resume',
+              }),
+            ),
+          ).pipe(
+            Effect.catchCause(cause => Effect.logWarning('delegation: the limit resume sweep failed; the next one retries', { cause: String(cause) })),
+            Effect.repeat(Schedule.spaced(Duration.millis(limitResumeEveryMillis))),
           ),
         )
       }
