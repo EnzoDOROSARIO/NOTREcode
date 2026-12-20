@@ -4,7 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Fiber, FileSystem, Path, PubSub, Schema } from 'effect'
+import { Effect, Fiber, FileSystem, Logger, Path, PubSub, Schema } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
 import { HostRoster } from '../src/host-roster.ts'
 import { runWorker } from '../src/worker.ts'
@@ -305,6 +305,30 @@ describe('fleet host roster', () => {
           const second = yield* HostRoster.make({ file })
           const spare = (yield* second.list).find(host => host.id === 'wsl-box')
           assert.deepInclude(spare, { id: 'wsl-box', note: 'at most one suite; never lands', weight: 1 })
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'hosts seen at the same moment all reach the file without a failed write',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-hosts-' }), 'fleet', 'hosts.json')
+          const warnings: Array<string> = []
+          const roster = yield* HostRoster.make({ file })
+          const ids = Array.from({ length: 16 }, (_, index) => `host-${index}`)
+          yield* Effect.forEach(ids, id => roster.seen({ id, platform: 'linux', arch: 'x64', cpus: 8, slots: 2 }, 10), { concurrency: 'unbounded' }).pipe(
+            Effect.provideService(Logger.CurrentLoggers, new Set([Logger.make(options => warnings.push(String(options.message)))])),
+          )
+
+          assert.deepEqual(warnings, [])
+          const reloaded = yield* HostRoster.make({ file })
+          assert.sameMembers((yield* reloaded.list).map(host => host.id), ids)
+          assert.deepEqual(yield* fs.readDirectory(path.dirname(file)), ['hosts.json'])
         }),
       ),
     10_000,

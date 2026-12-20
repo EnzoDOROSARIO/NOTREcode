@@ -20,6 +20,7 @@ import type { HostReading } from './host-reading.ts'
 import { HostRoster } from './host-roster.ts'
 import { claimPort, type PortClaimAnswer } from './port-claim.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
+import { makeStagedFile } from './staged-file.ts'
 import type { Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -458,7 +459,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const random = yield* SecureRandom.SecureRandom
   const digest = yield* Digest.Digest
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
   const minFreeDiskBytes = options.minFreeDiskBytes ?? DiskFloor.defaultBytes
   // Observers (logs, UI) keep the newest 1024 events when they lag; scheduling never reads this hub.
   const events = yield* PubSub.sliding<CoordinatorEvent>(1_024)
@@ -499,26 +499,20 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
    * readable by its owner alone. Best effort — a coordinator whose directory is read-only still admits the workers it
    * issued a token to in this process, and says why the restart would not.
    */
+  const writeTokens = options.rejoinFile === undefined ? undefined : yield* makeStagedFile({ file: options.rejoinFile })
   const keepTokens = Effect.suspend(() => {
     const file = options.rejoinFile
-    if (file === undefined) return Effect.void
+    if (file === undefined || writeTokens === undefined) return Effect.void
     const now = WallClock.currentTimeMillis()
     for (const [sha256, token] of kept) if (token.expiresAt < now) kept.delete(sha256)
-    const temporary = `${file}.tmp`
-    return fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
-      Effect.andThen(
-        fs.writeFileString(
-          temporary,
-          encodeRejoinTokens({
-            version: 1,
-            tokens: [...kept].map(([sha256, token]) =>
-              token.workerId === undefined ? { sha256, expiresAt: token.expiresAt } : { sha256, workerId: token.workerId, expiresAt: token.expiresAt },
-            ),
-          }),
-          { mode: 0o600 },
+    return writeTokens(
+      encodeRejoinTokens({
+        version: 1,
+        tokens: [...kept].map(([sha256, token]) =>
+          token.workerId === undefined ? { sha256, expiresAt: token.expiresAt } : { sha256, workerId: token.workerId, expiresAt: token.expiresAt },
         ),
-      ),
-      Effect.andThen(fs.rename(temporary, file)),
+      }),
+    ).pipe(
       Effect.catch(error =>
         Effect.logWarning(
           `fleet: could not write the rejoin tokens to ${file} (${error.reason._tag}); workers that lose this coordinator will need a fresh enrollment token`,
