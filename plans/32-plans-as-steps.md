@@ -472,3 +472,31 @@ Each row is `CANDIDATE`: an assistant proposal, not a decision, until the owner 
 | P5  | C5: shadow evaluation, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                                                      | §6.5       | `DONE`: shadow, memo, proposals, S5 meter (usage rows carry their run id)                                    |
 | P6  | The §6.8 read additions guards do not have yet: E2 fetch reads (gh/jj/git in R4; HTTP GET not built), dependent reads, `maxAge` on a read, a count for `satisfies` | §6.8       | `DONE` but the HTTP GET fetch read                                                                           |
 | P7  | Recorded CLI evidence for the `notre guards …` verbs; the features surfaces cap (130) is full, so this needs a surface freed or the cap reviewed                   | §6.5       | `DONE`: `guards-{list,get,eval,review}.txt` recorded; recordings cover the cli surface, so the cap stays 130 |
+
+### 7.5 Self-heal: a judge's second opinion when a condition fails (2026-12-20)
+
+Owner idea, 2026-12-20: a cheap judge is asked only when a programmatic condition fails or is in doubt. It checks
+whether the work was actually fine and the condition was wrong, then repairs: it proposes a corrected condition or marks
+the condition suspect for review. The programmatic conditions stay the primary path. The judge only helps the goal heal
+itself.
+
+1. Opt-in per goal: `goals.create { selfHeal: { model? } }`. Without it, nothing changes and no judge is asked.
+2. When: after a probe whose verdict is not `met` and that is not only waiting. Each `Guard` condition the guard does not
+   find `met` (`unmet` or `unknown`) gets one question to the judge. The evidence is the objective, the guard's residual
+   or unresolved reads, and the agent's latest message.
+3. Memo: the question goes through `guards.consult`, so the same question at the same evidence is answered from the
+   guard's journal at no cost. Every new answer is journaled with `guards.observe`.
+4. Repair: `guards.observe` counts the judge's disagreements with the guard. At three, `guards.review` proposes a
+   revision (G9), and a person makes it. That is the "corrected condition" path, already built in P5.
+5. Never a silent flip: the verdict stays the guard's. A judge that says done while the guard says unmet journals a
+   goal event `second-opinion` that names the guard, its residual, the judge's reason and `notre guards review <id>`.
+   The owner hears of it when S3 pauses the goal for review: the stop notice is the one goals already send. An agreeing judge journals a `second-opinion` event too, so every judge call has a line.
+6. Cost: at most one judge call per failing guard per distinct evidence. A round that changes the agent's message
+   changes the evidence, so it can cost one call per round per failing guard.
+
+| Slice                                                                                                                               | Status                       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| S1. `selfHeal` on create, the second opinion on `Guard` conditions, the `second-opinion` event                                      | `DONE` 2026-12-20            |
+| S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `CANDIDATE`                  |
+| S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `CANDIDATE`                  |
+| S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `CANDIDATE`, owner to decide |

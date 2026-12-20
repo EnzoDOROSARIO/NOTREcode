@@ -5469,6 +5469,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/guards':
+        specifier: workspace:*
+        version: link:../guards
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

@@ -77,6 +77,15 @@ export const GoalVerdict = Schema.Struct({
 }).annotate({ identifier: 'GoalVerdict' })
 export type GoalVerdict = typeof GoalVerdict.Type
 
+/**
+ * Opt-in self-heal (plan 32 §7.5): when a `Guard` condition is not met, a judge gives a second opinion. It is journaled
+ * beside the guard and on the goal, and a disagreement names the guard for review; it never completes the goal.
+ */
+export const SelfHeal = Schema.Struct({
+  model: Schema.optionalKey(Schema.String).annotate({ description: 'The judge model; the decide plugin’s default when omitted.' }),
+})
+export type SelfHeal = typeof SelfHeal.Type
+
 export const Goal = Schema.Struct({
   id: Schema.String,
   threadId: Schema.String,
@@ -111,6 +120,8 @@ export const Goal = Schema.Struct({
   verdict: Schema.optionalKey(GoalVerdict),
   /** The plan (`plans.get`) holding the goal's `Approval` and `Event` waits; absent when `doneWhen` has none. */
   planId: Schema.optionalKey(Schema.String),
+  /** A judge's second opinion when a guard fails; absent means none is asked. */
+  selfHeal: Schema.optionalKey(SelfHeal),
 })
 export type Goal = typeof Goal.Type
 
@@ -128,6 +139,7 @@ const goalEventKinds = [
   'skipped',
   'probed',
   'claim-refused',
+  'second-opinion',
 ] as const
 const GoalEventKind = Schema.Literals(goalEventKinds)
 
@@ -195,6 +207,10 @@ export const goalsCreate = defineOperation({
         'Conditions that complete the goal on their own, all required: `{ "_tag": "Checks", "checks"?: [ids] }` (the declared project checks pass), `{ "_tag": "Guard", "guardId": "…" }` (a stored guard holds, decided with no model) and `{ "_tag": "Judge", "criteria": "…" }` (a judge passes the work, asked only once the checks and guards pass), `{ "_tag": "Approval", "reason": "…" }` (a person approves) and `{ "_tag": "Event", "name": "…" }` (a `runs.signal` arrives). Probed before every round, so a goal already met costs no turn. Approval and Event start a plan (`planId`) with one step per wait: no round runs while only waits are left, and the plan completing continues the goal.',
     }),
     node: Schema.optionalKey(NodeId).annotate({ description: 'The workstream item the goal serves.' }),
+    selfHeal: Schema.optionalKey(SelfHeal).annotate({
+      description:
+        'Opt in to a judge’s second opinion whenever a `Guard` condition is not met: each answer is journaled (a `second-opinion` event), a judge that calls the work done names the guard for review, and the guard still decides. Costs at most one judge call per failing guard per distinct evidence.',
+    }),
     maxRounds: Schema.optionalKey(Rounds),
     maxCostMicros: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
       description: 'Spend limit of the goal’s rounds in micro-dollars (a `trigger` budget); needs the budgets plugin.',

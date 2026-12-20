@@ -1,7 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { DoneCondition, Goal, type GoalEvent, GoalEvent as GoalEventSchema, GoalVerdict, GoalsStorageFailure } from './contracts.ts'
+import { DoneCondition, Goal, type GoalEvent, GoalEvent as GoalEventSchema, GoalVerdict, GoalsStorageFailure, SelfHeal } from './contracts.ts'
 
 /**
  * One row per goal and an append-only history. DSH kept goals in its session event log; here they are this plugin's own
@@ -71,6 +71,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '003-goal-plan',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE goals ADD COLUMN plan_id TEXT`)),
   },
+  {
+    // Nullable: a goal that did not opt in to a judge's second opinion.
+    id: '004-goal-self-heal',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE goals ADD COLUMN self_heal TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -102,6 +107,7 @@ const Row = Schema.Struct({
   judge_memo: Schema.NullOr(Schema.String),
   claim_round: Schema.NullOr(Schema.Number),
   plan_id: Schema.NullOr(Schema.String),
+  self_heal: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
 
@@ -115,9 +121,11 @@ export type JudgeMemo = typeof JudgeMemo.Type
 const DoneWhenJson = Schema.fromJsonString(Schema.Array(DoneCondition))
 const VerdictJson = Schema.fromJsonString(GoalVerdict)
 const JudgeMemoJson = Schema.fromJsonString(JudgeMemo)
+const SelfHealJson = Schema.fromJsonString(SelfHeal)
 const encodeDoneWhen = Schema.encodeSync(DoneWhenJson)
 const encodeVerdict = Schema.encodeSync(VerdictJson)
 const encodeJudgeMemo = Schema.encodeSync(JudgeMemoJson)
+const encodeSelfHeal = Schema.encodeSync(SelfHealJson)
 
 /** A JSON column: null stays null, text decodes through its schema. */
 const decodeColumn = <A>(schema: Schema.Codec<A, string>, text: string | null) =>
@@ -155,6 +163,7 @@ const toStored = Effect.fn('goal decode')(function* (row: Row) {
   const doneWhen = yield* decodeColumn(DoneWhenJson, row.done_when)
   const verdict = yield* decodeColumn(VerdictJson, row.verdict)
   const judgeMemo = yield* decodeColumn(JudgeMemoJson, row.judge_memo)
+  const selfHeal = yield* decodeColumn(SelfHealJson, row.self_heal)
   const goal = yield* decodeGoal({
     id: row.id,
     threadId: row.thread_id,
@@ -177,6 +186,7 @@ const toStored = Effect.fn('goal decode')(function* (row: Row) {
     ...(row.node === null ? {} : { node: row.node }),
     ...(verdict === null ? {} : { verdict }),
     ...(row.plan_id === null ? {} : { planId: row.plan_id }),
+    ...(selfHeal === null ? {} : { selfHeal }),
   })
 
   return {
@@ -231,14 +241,15 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     const goal = stored.goal
     return sql`INSERT INTO goals (id, thread_id, objective, phase, revision, rounds, max_rounds, idle_rounds, block_reports,
         reason_code, reason_message, evidence, trigger_id, budget_id, owner, created_by, created_at, updated_at,
-        last_run_id, round_run_id, fingerprint, block_round, done_when, node, verdict, judge_memo, claim_round, plan_id)
+        last_run_id, round_run_id, fingerprint, block_round, done_when, node, verdict, judge_memo, claim_round, plan_id, self_heal)
       VALUES (${goal.id}, ${goal.threadId}, ${goal.objective}, ${goal.phase}, ${goal.revision}, ${goal.rounds}, ${goal.maxRounds},
         ${goal.idleRounds}, ${goal.blockReports}, ${goal.reason?.code ?? null}, ${goal.reason?.message ?? null}, ${goal.evidence},
         ${goal.triggerId}, ${goal.budgetId}, ${goal.owner}, ${goal.createdBy}, ${goal.createdAt}, ${goal.updatedAt},
         ${stored.lastRunId}, ${stored.roundRunId}, ${stored.fingerprint}, ${stored.blockRound},
         ${goal.doneWhen === undefined ? null : encodeDoneWhen(goal.doneWhen)}, ${goal.node ?? null},
         ${goal.verdict === undefined ? null : encodeVerdict(goal.verdict)},
-        ${stored.judgeMemo === null ? null : encodeJudgeMemo(stored.judgeMemo)}, ${stored.claimRound}, ${goal.planId ?? null})
+        ${stored.judgeMemo === null ? null : encodeJudgeMemo(stored.judgeMemo)}, ${stored.claimRound}, ${goal.planId ?? null},
+        ${goal.selfHeal === undefined ? null : encodeSelfHeal(goal.selfHeal)})
       ON CONFLICT (id) DO UPDATE SET
         objective = excluded.objective, phase = excluded.phase, revision = excluded.revision, rounds = excluded.rounds,
         max_rounds = excluded.max_rounds, idle_rounds = excluded.idle_rounds, block_reports = excluded.block_reports,
@@ -246,7 +257,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         budget_id = excluded.budget_id, updated_at = excluded.updated_at, last_run_id = excluded.last_run_id,
         round_run_id = excluded.round_run_id, fingerprint = excluded.fingerprint, block_round = excluded.block_round,
         done_when = excluded.done_when, node = excluded.node, verdict = excluded.verdict, judge_memo = excluded.judge_memo,
-        claim_round = excluded.claim_round, plan_id = excluded.plan_id`
+        claim_round = excluded.claim_round, plan_id = excluded.plan_id, self_heal = excluded.self_heal`
   }
 
   /** The goal row and its history line commit together: a change is never recorded without its reason, nor the reverse. */

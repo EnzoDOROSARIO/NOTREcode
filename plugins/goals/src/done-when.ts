@@ -103,7 +103,7 @@ const waitOutcomes = Effect.fn('goal waits')(function* (goal: Goal) {
 })
 
 /** What the judge reads: the objective, the checks' receipt and the agent's latest words, built here and bounded. */
-const judgeEvidence = Effect.fn('goal judge evidence')(function* (input: { readonly goal: Goal; readonly receipt: string | null }) {
+export const judgeEvidence = Effect.fn('goal judge evidence')(function* (input: { readonly goal: Goal; readonly receipt: string | null }) {
   const kernel = yield* Kernel
   const page = yield* kernel
     .invoke(messagesList, { thread: input.goal.threadId, order: 'desc', limit: 20 })

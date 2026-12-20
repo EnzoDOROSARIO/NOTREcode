@@ -44,6 +44,7 @@ import {
   operations,
 } from './contracts.ts'
 import { probeDoneWhen, waitPlanOf } from './done-when.ts'
+import { opinionLine, secondOpinions } from './second-opinion.ts'
 import { goalExposures } from './exposures.ts'
 import { GoalRules } from './rules.ts'
 import { goalTurnsSource } from './source.ts'
@@ -351,6 +352,10 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   return outcome('complete', 'its done-when conditions passed', input.runId)
                 }
                 stored = yield* commit(stored, { kind: 'probed', by, detail: probeDetail(probed.verdict) })
+                // Plan 32 §7.5: an opt-in second opinion beside a guard that is not met. It is journaled and never completes the goal.
+                if (!probed.waiting)
+                  for (const opinion of yield* secondOpinions(stored.goal))
+                    stored = yield* commit(stored, { kind: 'second-opinion', by, detail: opinionLine(opinion) })
                 if (probed.waiting) {
                   if (input.runId !== null)
                     stored = yield* commit(
@@ -588,6 +593,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     createdAt: at,
                     updatedAt: at,
                     ...(input.doneWhen === undefined ? {} : { doneWhen: input.doneWhen }),
+                    ...(input.selfHeal === undefined ? {} : { selfHeal: input.selfHeal }),
                     ...(input.node === undefined ? {} : { node: input.node }),
                     ...(planId === null ? {} : { planId }),
                   },
