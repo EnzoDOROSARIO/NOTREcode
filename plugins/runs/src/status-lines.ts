@@ -74,6 +74,19 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
   })
 }
 
+/** A run in one of these is at work, or next to be: every other occupied state waits on someone or something. */
+const workingStates: ReadonlyArray<string> = ['running', 'queued']
+
+/**
+ * The Activity rows, and how many threads (or thread-less runs) are at work: `working` is left out at zero, so the bar's
+ * item reads "{count} waiting" instead of "0 at work" (owner 2026-12-19: "18 at work" counted threads parked on an event).
+ */
+const statusOf = (runs: ReadonlyArray<RunRow>, now: number) => {
+  const working = new Set(runs.filter(run => workingStates.includes(run.state)).map(run => run.threadId ?? run.runId)).size
+  const lines = runLines(runs, now)
+  return working === 0 ? { lines } : { lines, working }
+}
+
 /**
  * What a check found about a place, in the words a person reads: `running` and `idle` are answers, and every other state
  * says why there is none, with the hint it carried — a place nothing answered is not an idle one.
@@ -166,7 +179,7 @@ const statusLinesImpl = contribute(runsStatusLines).impl({
       const runs = yield* kernel.invoke(runsList, { states: occupiedRunStates }).pipe(Effect.orElseSucceed(() => []))
       const now = yield* Clock.currentTimeMillis
 
-      return { lines: runLines(runs, now) }
+      return statusOf(runs, now)
     }),
 })
 
@@ -201,4 +214,4 @@ const watchLifecycleImpl = contribute(runsWatchLifecycle).impl({
 
 export const statusLines = [statusLinesImpl, watchLifecycleImpl, elsewhereLinesImpl] as const
 
-export const StatusLineText = { runLines, elsewhereLines } as const
+export const StatusLineText = { runLines, statusOf, elsewhereLines } as const

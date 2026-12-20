@@ -1260,7 +1260,12 @@ export const runsStatusLines = defineOperation({
   description:
     'What runs on this machine, one row per thread (or per run that names no thread): the run that needs a person first, its state in words, its age and the command that attaches to it. The Activity rows of `notre status`. Read-only.',
   input: Schema.Struct({}),
-  output: StatusLines,
+  output: Schema.Struct({
+    ...StatusLines.fields,
+    working: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+      description: 'How many of those threads a run works in or waits its turn in; absent when none does.',
+    }),
+  }),
 })
 
 /**
