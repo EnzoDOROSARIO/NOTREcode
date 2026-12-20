@@ -180,6 +180,11 @@ export const Question = Schema.Struct({
   links: Schema.Array(WorkLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<WorkLink>>([]))),
   /** Asked with `wait: false`: no call waits on it, so its answer is posted to the asking thread and wakes its agent. */
   detached: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Only a person settles it, so no timeout applies: a `wait: false` question its person already held past its timeout
+   * before questions timed out on the server.
+   */
+  waitsForPerson: Schema.optionalKey(Schema.Boolean),
   /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
   onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,

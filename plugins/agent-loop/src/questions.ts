@@ -123,6 +123,13 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '005-questions-earlier-pass',
+    // One row once the one-time pass over the questions asked before they climbed and timed out has run: its outcomes.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE inbox_questions_earlier_pass (ran_at INTEGER NOT NULL, summary TEXT NOT NULL)`),
+    ),
+  },
 ]
 
 const QuestionJson = Schema.fromJsonString(Question)
@@ -1166,6 +1173,95 @@ export const questionContributions = Effect.fn('question contributions')(functio
       ),
     )
   const sweepEvery = settings.sweepMillis ?? 15_000
+  const bootedAt = yield* Clock.currentTimeMillis
+
+  /** Rewrites an open question with where it now waits (`relay_thread_id` too): false when it settled meanwhile. */
+  const relocate = (question: Question) =>
+    Effect.flatMap(
+      encodeQuestion(question),
+      json =>
+        sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${json}, relay_thread_id = ${question.relayThreadId ?? null}
+            WHERE id = ${question.id} AND status = 'open' RETURNING id`,
+    ).pipe(
+      Effect.map(updated => updated.length > 0),
+      Effect.mapError(storageFailure),
+      Effect.tap(saved => (saved ? announce([question]) : Effect.void)),
+    )
+
+  /** Asked before questions climbed: no relay, no holder, never passed up, not yet kept for the person. */
+  const isEarlier = (question: Question) =>
+    question.relayThreadId === undefined && question.heldBy === undefined && question.escalation === undefined && question.waitsForPerson !== true
+
+  /**
+   * One batch asked before questions climbed and timed out. In an archived or gone thread it is withdrawn. Past its
+   * timeout, a question a call waited on takes its recommended option; one asked with `wait: false` went to the person,
+   * who held it past its timeout, so it stays theirs and shows in the top thread's form. Not yet timed out, a subagent's
+   * question climbs from the agent that delegated its thread, as a new one does.
+   */
+  const earlierBatch = (batch: ReadonlyArray<Question>, now: number) =>
+    Effect.gen(function* () {
+      const first = batch[0]
+      if (first === undefined) return []
+      const presence = first.threadId === null ? 'unknown' : yield* threadPresence(first.threadId)
+      if (presence === 'archived' || presence === 'missing') {
+        const reason = presence === 'archived' ? 'the asking thread was archived' : 'the asking thread is gone'
+        yield* Effect.forEach(batch, question => withdrawOpen(question, reason), { discard: true })
+        return batch.map(question => ({ questionId: question.id, outcome: 'withdrawn' as const }))
+      }
+      const chain = settings.relayToParent === false || first.threadId === null ? null : yield* delegationChain(first.threadId)
+      const relay = chain?.ancestors.at(-1)
+      const parent = chain?.ancestors[0]
+      const placed = (question: Question): Question =>
+        relay === undefined ? question : { ...question, relayThreadId: relay, ...(chain?.title == null ? {} : { threadTitle: chain.title }) }
+      if (now >= first.expiresAt) {
+        const settles = (question: Question) => question.detached !== true && recommendedLabels(question).length > 0
+        const settled = yield* Effect.forEach(batch.filter(settles), question => expire(question, now))
+        yield* Effect.forEach(
+          settled.flatMap(question => (question === null ? [] : [question])),
+          question => Effect.andThen(closeRelay([question], outcomeOf([question])), deliverLate(question)),
+          { discard: true },
+        )
+        const kept = batch.filter(question => !settles(question)).map(question => ({ ...placed(question), waitsForPerson: true }))
+        const relocated = yield* Effect.forEach(kept, relocate)
+        if (relay !== undefined) yield* reachPerson(kept.filter((_, index) => relocated[index] === true))
+        return batch.map(question => ({ questionId: question.id, outcome: settles(question) ? ('settled' as const) : ('keptWithPerson' as const) }))
+      }
+      if (parent === undefined) return batch.map(question => ({ questionId: question.id, outcome: 'unchanged' as const }))
+      const heldBy = { threadId: parent, until: Math.min(now + parentWindow * 1_000, climbEnds(first)) }
+      const climbing = batch.map(question => ({ ...placed(question), heldBy }))
+      yield* Effect.forEach(climbing, relocate, { discard: true })
+      if (!(yield* tellParent(climbing))) yield* passUp(climbing, { by: 'agent-loop', reason: 'the agent above could not be reached' })
+
+      return batch.map(question => ({ questionId: question.id, outcome: 'climbing' as const }))
+    })
+
+  /**
+   * Once per database, before the first sweep: the questions still open from before this process started, asked
+   * before questions climbed, timed out and closed on their own, are brought under those rules (`earlierBatch`).
+   * The outcome of each is stored with the pass, so it can be read back.
+   */
+  const earlierPass = Effect.gen(function* () {
+    const ran = yield* sql<{ readonly total: number }>`SELECT COUNT(*) AS total FROM inbox_questions_earlier_pass`.pipe(
+      Effect.flatMap(found => Schema.decodeUnknownEffect(AnchorTotalRows)(found)),
+      Effect.mapError(storageFailure),
+    )
+    if ((ran[0]?.total ?? 0) > 0) return
+    const now = yield* Clock.currentTimeMillis
+    const earlier = (yield* rows(
+      sql<{
+        readonly question: string
+      }>`SELECT question FROM inbox_questions WHERE status = 'open' AND created_at < ${bootedAt} ORDER BY created_at ASC, rowid ASC`,
+    )).filter(question => isEarlier(question) && !pending.has(question.id))
+    const batches = new Map<string, Array<Question>>()
+    for (const question of earlier) batches.set(batchIdOf(question), [...(batches.get(batchIdOf(question)) ?? []), question])
+    const outcomes = (yield* Effect.forEach(batches.values(), batch => earlierBatch(batch, now))).flat()
+    const counts: Record<string, number> = {}
+    for (const each of outcomes) counts[each.outcome] = (counts[each.outcome] ?? 0) + 1
+    yield* sql`INSERT INTO inbox_questions_earlier_pass (ran_at, summary) VALUES (${now}, ${JSON.stringify({ counts, outcomes })})`.pipe(
+      Effect.mapError(storageFailure),
+    )
+    yield* Effect.logInfo('questions: the one-time pass over earlier questions ran', { counts })
+  }).pipe(Effect.withSpan('questions earlier pass'))
 
   /**
    * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): one whose
@@ -1202,7 +1298,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
     )
     const settledMoot = new Set(moot.flatMap(found => Option.toArray(Option.map(found, each => each.question.id))))
     const live = open.filter(question => !abandoned.includes(question) && !settledMoot.has(question.id))
-    const timedOut = live.filter(question => now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0))
+    const timedOut = live.filter(
+      question => question.waitsForPerson !== true && now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0),
+    )
     yield* Effect.forEach(
       timedOut,
       question =>
@@ -1225,11 +1323,20 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const handle = yield* KernelHandle
   yield* Effect.forkIn(
     Effect.flatMap(handle.ready, kernel =>
-      sweep.pipe(
+      Effect.andThen(
+        earlierPass.pipe(
+          Effect.tapCause(cause =>
+            Effect.logWarning('questions: the pass over earlier questions failed; it retries before any sweep', { cause: String(cause) }),
+          ),
+          Effect.retry(Schedule.spaced(Duration.millis(sweepEvery))),
+        ),
+        sweep.pipe(
+          Effect.catchCause(cause => Effect.logWarning('questions: the sweep failed; the next one retries', { cause: String(cause) })),
+          Effect.repeat(Schedule.spaced(Duration.millis(sweepEvery))),
+        ),
+      ).pipe(
         Effect.provideService(Kernel, kernel),
         withInvocation({ participant: { id: 'automation:questions-sweep', kind: 'automation' }, scope: {}, correlationId: 'questions-sweep' }),
-        Effect.catchCause(cause => Effect.logWarning('questions: the sweep failed; the next one retries', { cause: String(cause) })),
-        Effect.repeat(Schedule.spaced(Duration.millis(sweepEvery))),
       ),
     ),
     scope,

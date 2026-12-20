@@ -105,19 +105,26 @@ const withQuestions = <A, E>(
 ) =>
   Effect.gen(function* () {
     const wakes = yield* Ref.make<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>([])
-    const { wake, judge, ...settings } = options
-    const kernel = yield* makeKernelWithBus([
-      exposureBase,
-      uiHostPlugin(),
-      threadsPlugin,
-      runsPlugin(),
-      makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
-      definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(settings) }),
-      ...(wake === false ? [] : [wakesPlugin(wakes)]),
-      ...(judge === undefined ? [] : [mootJudge(judge)]),
-    ])
+    const kernel = yield* questionsKernel(options, wakes)
     return yield* body(kernel, wakes)
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
+
+const questionsKernel = (
+  options: QuestionsOptions & { readonly wake?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
+  wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
+) => {
+  const { wake, judge, ...settings } = options
+  return makeKernelWithBus([
+    exposureBase,
+    uiHostPlugin(),
+    threadsPlugin,
+    runsPlugin(),
+    makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
+    definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(settings) }),
+    ...(wake === false ? [] : [wakesPlugin(wakes)]),
+    ...(judge === undefined ? [] : [mootJudge(judge)]),
+  ])
+}
 
 const createThread = (kernel: KernelShape, title: string) => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(alice))
 
@@ -603,5 +610,58 @@ describe('a question nobody can use any more', () => {
       assert.include(evidence ?? '', 'Question: Which region?')
       assert.include(evidence ?? '', 'Went with eu-west: the billing docs settle it.')
     }),
+  )
+})
+
+// Owner 2026-12-20: every question stored before they climbed had no relay, so none showed in the top thread's form.
+describe('a question asked before questions climbed', () => {
+  it.live('is withdrawn, settled, kept for the person or sent climbing once, by a pass before the first sweep', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const wakes = yield* Ref.make<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>([])
+      const ask = (kernel: KernelShape, thread: string, question: string) =>
+        kernel.invoke(questionsAsk, { questions: [{ question, options: [{ label: 'Yes', recommended: true }, { label: 'No' }] }], wait: false }).pipe(
+          withInvocation(agentIn(thread, `run-${question}`)),
+          Effect.map(asked => asked.questionId),
+        )
+      const seeded = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* questionsKernel({ pollMillis: 10, sweepMillis: 600_000 }, wakes)
+          const root = yield* createThread(kernel, 'Lead')
+          const child = yield* delegated(kernel, root.id, 'Child')
+          const spike = yield* delegated(kernel, root.id, 'Spike')
+          const ids = {
+            root: root.id,
+            archived: yield* ask(kernel, spike.id, 'Keep the spike?'),
+            kept: yield* ask(kernel, child.id, 'Land it?'),
+            settled: yield* ask(kernel, child.id, 'Retry the flake?'),
+            climbing: yield* ask(kernel, child.id, 'Which region?'),
+          }
+          yield* kernel.invoke(threadsArchive, { thread: spike.id }).pipe(withInvocation(alice))
+          // The shape these rows had before questions climbed: no relay, no holder, and two of them long past their timeout.
+          yield* sql`UPDATE inbox_questions SET relay_thread_id = NULL,
+              question = json_remove(question, '$.relayThreadId', '$.threadTitle', '$.heldBy', '$.escalation')`
+          yield* sql`UPDATE inbox_questions SET question = json_set(question, '$.expiresAt', 1) WHERE id IN (${ids.kept}, ${ids.settled})`
+          yield* sql`UPDATE inbox_questions SET question = json_remove(question, '$.detached') WHERE id = ${ids.settled}`
+          yield* sql`DELETE FROM inbox_questions_earlier_pass`
+
+          return ids
+        }),
+      )
+      yield* Ref.set(wakes, [])
+      const kernel = yield* questionsKernel({ pollMillis: 10, sweepMillis: 20, parentWindowSeconds: 600 }, wakes)
+      const read = (id: string) => kernel.invoke(questionsGet, { id }).pipe(withInvocation(alice))
+      const pass = yield* eventually(sql<{ readonly summary: string }>`SELECT summary FROM inbox_questions_earlier_pass`, found => found.length > 0)
+      assert.deepStrictEqual(JSON.parse(pass[0]?.summary ?? '{}').counts, { withdrawn: 1, keptWithPerson: 1, settled: 1, climbing: 1 })
+
+      assert.deepNestedInclude(yield* read(seeded.archived), { status: 'withdrawn', withdrawnReason: 'the asking thread was archived' })
+      assert.deepNestedInclude(yield* read(seeded.settled), { status: 'answered', 'answer.selected': ['Yes'], 'answer.via': 'recommended' })
+      assert.deepNestedInclude(yield* read(seeded.climbing), { status: 'open', relayThreadId: seeded.root, 'heldBy.threadId': seeded.root })
+      assert.isTrue((yield* Ref.get(wakes)).some(woken => woken.threadId === seeded.root && woken.text.includes('Which region?')))
+      yield* Effect.forEach(['first', 'second'], name => sweptSentinel(kernel, name), { discard: true })
+      const kept = yield* read(seeded.kept)
+      assert.deepNestedInclude(kept, { status: 'open', relayThreadId: seeded.root, waitsForPerson: true })
+      assert.isUndefined(kept.heldBy)
+    }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
