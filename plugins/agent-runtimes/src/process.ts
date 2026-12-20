@@ -116,6 +116,12 @@ interface WarmStart {
  * Where each message a warm turn wrote is: started by the CLI (`delivered`) and answered by a result (`applied`). The
  * turn settles once every message it wrote, its own and the steers that joined it, is answered.
  */
+/**
+ * What a recovered turn writes when its resumed session already holds the turn's message: the CLI read it before the
+ * server, keeper and CLI died, so sending it again would be dropped, and a fresh copy would ask twice.
+ */
+export const heldContinuation = 'The server restarted while you were answering my last message. Continue from where you stopped.'
+
 const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>, wake: boolean) {
   const tracked = new Map<string, { readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>()
   /**
