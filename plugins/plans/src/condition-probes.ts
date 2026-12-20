@@ -47,10 +47,12 @@ const checksToRetry = (input: {
   return red.every(result => retryable(result.status)) ? red.map(result => result.checkId) : []
 }
 
-const redOf = (results: ReadonlyArray<CheckResult>) => results.filter(result => result.required && result.status !== 'passed')
+/** Red checks that block: required ones, plus any the condition named, since naming a check asks for it whatever its default. */
+const redOf = (input: { readonly results: ReadonlyArray<CheckResult>; readonly named: ReadonlyArray<string> | undefined }) =>
+  input.results.filter(result => (result.required || (input.named?.includes(result.checkId) ?? false)) && result.status !== 'passed')
 
-const residualOf = (results: ReadonlyArray<CheckResult>) =>
-  redOf(results)
+const residualOf = (input: { readonly results: ReadonlyArray<CheckResult>; readonly named: ReadonlyArray<string> | undefined }) =>
+  redOf(input)
     .map(result => `check ${result.checkId} ${result.status}${result.output.trim() === '' ? '' : `: ${result.output.trim().slice(-400)}`}`)
     .join('\n')
 
@@ -96,10 +98,16 @@ const checks = (input: {
       flaky.push(...retry.filter(id => rerun.get(id)?.status === 'passed'))
       results = results.map(result => rerun.get(result.checkId) ?? result)
     }
-    if (redOf(results).length > 0) return { _tag: 'Failed', reason: residualOf(results), receiptId: ran.id, flaky } satisfies ChecksProbe
+    const red = { results, named: input.checks }
+    if (redOf(red).length > 0) return { _tag: 'Failed', reason: residualOf(red), receiptId: ran.id, flaky } satisfies ChecksProbe
     const done = yield* kernel.invoke(checksDone, { threadId: input.threadId })
+    // The receipt proves the checks passed; `checks.done` adds the one thing a receipt cannot: nothing moved since. A
+    // scoped condition asks only that, since `done` also wants the declared checks the scope left out.
+    if (input.checks !== undefined)
+      return done.freshness === 'stale'
+        ? ({ _tag: 'Failed', reason: `${ran.summary}, but the workspace changed since`, receiptId: ran.id, flaky } satisfies ChecksProbe)
+        : ({ _tag: 'Passed', reason: ran.summary, receiptId: ran.id, flaky } satisfies ChecksProbe)
 
-    // The receipt proves the checks passed; `checks.done` adds the one thing a receipt cannot: nothing moved since.
     return done.done
       ? ({ _tag: 'Passed', reason: ran.summary, receiptId: ran.id, flaky } satisfies ChecksProbe)
       : ({ _tag: 'Failed', reason: `${ran.summary}, but ${done.reason}`, receiptId: ran.id, flaky } satisfies ChecksProbe)

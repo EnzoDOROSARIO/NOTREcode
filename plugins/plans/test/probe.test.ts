@@ -91,6 +91,23 @@ describe('a probe asks the guard before it spends a round', () => {
   )
 
   scenario(
+    'a step that names one check passes on it, though the project declares another required check',
+    (kernel, calls) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'one check of two')
+        const started = yield* kernel
+          .invoke(plansStart, { threadId: thread.id, plan: fixStep({ probe: 'first', checks: 'green' }) })
+          .pipe(withInvocation(alice))
+        assert.strictEqual(started.state, 'completed', 'the named check passed, so the step is done')
+        assert.strictEqual(yield* calls, 0, 'a check the step does not name never holds it back')
+      }),
+    [
+      { id: 'green', command: 'echo', args: ['ok'] },
+      { id: 'other', command: 'false' },
+    ],
+  )
+
+  scenario(
     'the same step without the field spends the round: the probe is what makes the difference',
     (kernel, calls) =>
       Effect.gen(function* () {
