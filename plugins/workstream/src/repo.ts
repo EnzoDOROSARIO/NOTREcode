@@ -187,14 +187,7 @@ const namedCommits = (input: { readonly root: string; readonly revset: string })
   Effect.map(
     jj({
       root: input.root,
-      args: [
-        'log',
-        '--no-graph',
-        '-r',
-        input.revset,
-        '-T',
-        `commit_id ++ "${fieldSeparator}" ++ committer.timestamp().format("%s") ++ "${recordSeparator}"`,
-      ],
+      args: ['log', '--no-graph', '-r', input.revset, '-T', `commit_id ++ "${fieldSeparator}" ++ committer.timestamp().format("%s") ++ "${recordSeparator}"`],
     }),
     output =>
       output

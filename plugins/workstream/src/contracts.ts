@@ -118,7 +118,8 @@ export class WorkstreamFailure extends Schema.TaggedError<WorkstreamFailure>()('
 
 /** The window's older tip: a name, or the ISO date the window starts at (the first commit at or after it). */
 const OlderTip = Revision.annotate({
-  description: 'The older tip: a tag, a revision or a revset naming one commit on the line of `to`, or an ISO date (`2026-12-19`, `2026-12-20T00:50:00Z`) for the first commit at or after it.',
+  description:
+    'The older tip: a tag, a revision or a revset naming one commit on the line of `to`, or an ISO date (`2026-12-19`, `2026-12-20T00:50:00Z`) for the first commit at or after it.',
 })
 
 const RecapInput = Schema.Struct({

@@ -72,75 +72,86 @@ const scratchRepository = Effect.gen(function* () {
   yield* jj('new', 'main', '-m', 'chore: side note', ...at('2026-12-17T09:00:00Z'))
   yield* jj('new', 'main', '-m', 'feat: not landed\n\nWork-Item: zzzz0009', ...at('2026-12-20T11:00:00Z'))
 
-  return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'), linked, tidy, highlight, base: yield* jj('log', '--no-graph', '-r', 'base', '-T', 'commit_id') }
+  return {
+    root,
+    database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'),
+    linked,
+    tidy,
+    highlight,
+    base: yield* jj('log', '--no-graph', '-r', 'base', '-T', 'commit_id'),
+  }
 })
 
 describe('workstream recap and changelog over jj', () => {
-  it.effect('computes the recap and the changelog of a window from trailers, and the check names an unknown id about to land', () =>
-    Effect.gen(function* () {
-      const scratch = yield* scratchRepository
-      yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
-        const recap = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: 'base', to: 'main' })
-        assert.strictEqual(recap.to, scratch.tidy)
-        assert.deepStrictEqual(
-          recap.items.map(item => [item.id, item.state, item.workstreamTitle, item.planTitle, item.revisions]),
-          [
-            ['aaaa0001', 'done', 'Web parity', 'Files panel', [scratch.highlight]],
-            ['aaaa0002', 'partial', 'Web parity', 'Files panel', [scratch.linked]],
-          ],
-        )
-        assert.deepStrictEqual(recap.unattributed, [scratch.tidy])
-        const again = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: 'base', to: 'main' })
-        assert.strictEqual(JSON.stringify(again), JSON.stringify(recap), 'the same tips give the same bytes')
+  it.effect(
+    'computes the recap and the changelog of a window from trailers, and the check names an unknown id about to land',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
+          const recap = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: 'base', to: 'main' })
+          assert.strictEqual(recap.to, scratch.tidy)
+          assert.deepStrictEqual(
+            recap.items.map(item => [item.id, item.state, item.workstreamTitle, item.planTitle, item.revisions]),
+            [
+              ['aaaa0001', 'done', 'Web parity', 'Files panel', [scratch.highlight]],
+              ['aaaa0002', 'partial', 'Web parity', 'Files panel', [scratch.linked]],
+            ],
+          )
+          assert.deepStrictEqual(recap.unattributed, [scratch.tidy])
+          const again = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: 'base', to: 'main' })
+          assert.strictEqual(JSON.stringify(again), JSON.stringify(recap), 'the same tips give the same bytes')
 
-        const changelog = yield* kernel.invoke(workstreamChangelog, { root: scratch.root, from: 'base', to: 'main' })
-        assert.deepStrictEqual(
-          changelog.lines.map(line => [line.text, line.source, line.items]),
-          [
-            ['Files highlights the lines a change touched.', 'trailer', ['aaaa0001']],
-            ['half of edit', 'subject', ['aaaa0002']],
-          ],
-        )
-        assert.deepStrictEqual(changelog.missing, [scratch.linked, scratch.tidy])
+          const changelog = yield* kernel.invoke(workstreamChangelog, { root: scratch.root, from: 'base', to: 'main' })
+          assert.deepStrictEqual(
+            changelog.lines.map(line => [line.text, line.source, line.items]),
+            [
+              ['Files highlights the lines a change touched.', 'trailer', ['aaaa0001']],
+              ['half of edit', 'subject', ['aaaa0002']],
+            ],
+          )
+          assert.deepStrictEqual(changelog.missing, [scratch.linked, scratch.tidy])
 
-        const check = yield* kernel.invoke(workstreamCheck, { root: scratch.root })
-        assert.strictEqual(check.files, 2)
-        assert.deepStrictEqual(
-          check.issues.filter(issue => issue.severity === 'error').map(issue => [issue.rule, issue.message.split(' ')[0]]),
-          [['unknown-id', 'zzzz0009']],
-        )
-      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+          const check = yield* kernel.invoke(workstreamCheck, { root: scratch.root })
+          assert.strictEqual(check.files, 2)
+          assert.deepStrictEqual(
+            check.issues.filter(issue => issue.severity === 'error').map(issue => [issue.rule, issue.message.split(' ')[0]]),
+            [['unknown-id', 'zzzz0009']],
+          )
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One `git init`, five commits and ten `jj log` reads per test: a loaded machine takes more than the 10 s default.
     30_000,
   )
 
-  it.effect('starts a window at a date, on the line of `to`, and names a date after every commit', () =>
-    Effect.gen(function* () {
-      const scratch = yield* scratchRepository
-      yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
-        // A date names no revision: it picks the tip at the first commit at or after it, on `to`'s line. A date-time
-        // whose text holds `:` reaches jj as a string, not as an operator.
-        const byDatetime = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-19T00:00:00Z', to: 'main' })
-        assert.strictEqual(byDatetime.from, scratch.linked, 'the day starts at the first commit at or after it')
-        assert.deepStrictEqual(byDatetime.unattributed, [scratch.tidy], 'the window is that tip..`to`')
-        const byDay = yield* kernel.invoke(workstreamChangelog, { root: scratch.root, from: '2026-12-19', to: 'main' })
-        assert.strictEqual(byDay.from, scratch.linked, 'the same window as the date-time')
-        assert.deepStrictEqual(byDay.missing, [scratch.tidy], 'a `chore` decides no line')
-        // The oldest commit at or after this date is the one off `main` (2026-12-17T09:00), so an unanchored `after:` set
-        // starts the window there and `history` answers "is not an ancestor"; the window's own line starts at `base`.
-        const offLine = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-17', to: 'main' })
-        assert.strictEqual(offLine.from, scratch.base, 'the window starts on the line of `to`, not at an older head')
-        const byDate = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-18T08:00:00Z', to: 'main' })
-        const byRevision = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: 'base', to: 'main' })
-        assert.strictEqual(byDate.from, scratch.base, 'a date before every commit starts where `base` does')
-        assert.deepStrictEqual(byDate, byRevision, 'so the recap is the same bytes')
-        const refused = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-21', to: 'main' }).pipe(Effect.flip)
-        assert.strictEqual(refused.message, 'no commit at or after 2026-12-21 on the line of main', 'the date is text, not revset code')
-      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  it.effect(
+    'starts a window at a date, on the line of `to`, and names a date after every commit',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
+          // A date names no revision: it picks the tip at the first commit at or after it, on `to`'s line. A date-time
+          // whose text holds `:` reaches jj as a string, not as an operator.
+          const byDatetime = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-19T00:00:00Z', to: 'main' })
+          assert.strictEqual(byDatetime.from, scratch.linked, 'the day starts at the first commit at or after it')
+          assert.deepStrictEqual(byDatetime.unattributed, [scratch.tidy], 'the window is that tip..`to`')
+          const byDay = yield* kernel.invoke(workstreamChangelog, { root: scratch.root, from: '2026-12-19', to: 'main' })
+          assert.strictEqual(byDay.from, scratch.linked, 'the same window as the date-time')
+          assert.deepStrictEqual(byDay.missing, [scratch.tidy], 'a `chore` decides no line')
+          // The oldest commit at or after this date is the one off `main` (2026-12-17T09:00), so an unanchored `after:` set
+          // starts the window there and `history` answers "is not an ancestor"; the window's own line starts at `base`.
+          const offLine = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-17', to: 'main' })
+          assert.strictEqual(offLine.from, scratch.base, 'the window starts on the line of `to`, not at an older head')
+          const byDate = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-18T08:00:00Z', to: 'main' })
+          const byRevision = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: 'base', to: 'main' })
+          assert.strictEqual(byDate.from, scratch.base, 'a date before every commit starts where `base` does')
+          assert.deepStrictEqual(byDate, byRevision, 'so the recap is the same bytes')
+          const refused = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-21', to: 'main' }).pipe(Effect.flip)
+          assert.strictEqual(refused.message, 'no commit at or after 2026-12-21 on the line of main', 'the date is text, not revset code')
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One `git init`, five commits and ten `jj log` reads per test: a loaded machine takes more than the 10 s default.
     30_000,
   )
