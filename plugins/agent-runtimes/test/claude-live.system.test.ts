@@ -1651,15 +1651,20 @@ describe('a wake run across a server stop', () => {
         const thread = yield* kernel.invoke(threadsCreate, { title: 'wake across a stop' })
         assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
         yield* options.fs.writeFileString(options.tasks, '')
-        yield* Effect.repeat(
+        const wake = yield* Effect.repeat(
           Effect.gen(function* () {
             const runs = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id, limit: 20 })
 
             return runs.find(run => run.runId.startsWith('wake-'))
           }),
-          { schedule: Schedule.spaced('50 millis'), until: wake => wake !== undefined },
+          { schedule: Schedule.spaced('50 millis'), until: found => found !== undefined },
         ).pipe(Effect.timeout('15 seconds'))
-        KeeperTurns.handOver()
+        // The run lists before its drive holds the keeper turn: a hand-over in between marks nothing and the stop kills
+        // the CLI, taking the keeper with it.
+        yield* Effect.sync(() => KeeperTurns.handOver()).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: runIds => runIds.includes(wake?.runId ?? '') }),
+          Effect.timeout('10 seconds'),
+        )
 
         return thread.id
       }),
