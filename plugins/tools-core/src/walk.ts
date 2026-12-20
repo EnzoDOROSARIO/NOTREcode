@@ -45,6 +45,12 @@ export interface WalkOptions {
   readonly base: string
 }
 
+/** What a walk listed, and whether it stopped at its file cap before seeing the whole tree. */
+export interface Walked {
+  readonly files: ReadonlyArray<string>
+  readonly complete: boolean
+}
+
 /**
  * The .gitignore rules that apply to the entries of `base`: every ancestor's from the root down, then its own. A
  * missing .gitignore adds nothing.
@@ -72,16 +78,18 @@ export const makeIgnoreRules = Effect.gen(function* () {
 })
 
 /**
- * Lists every non-ignored file under `base` as root-relative `/`-separated paths, sorted. Each .gitignore applies below
+ * Lists the non-ignored files under `base` as root-relative `/`-separated paths, sorted. Each .gitignore applies below
  * its directory, including those between the root and `base`. Symbolic links are listed, never followed, so a walk
- * cannot leave the workspace.
+ * cannot leave the workspace. The walk stops at `maxFiles`: a workspace with no .gitignore (a home folder) would
+ * otherwise list every file under it into memory on each search.
  */
 export const makeWalker = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
-  return Effect.fn('workspace walk')(function* (options: WalkOptions) {
+  return Effect.fn('workspace walk')(function* (options: WalkOptions & { readonly maxFiles: number }) {
     const files: Array<string> = []
+    let complete = true
 
     const rulesOf = (directory: string, relative: string) =>
       fs.readFileString(path.join(directory, '.gitignore')).pipe(
@@ -91,6 +99,7 @@ export const makeWalker = Effect.gen(function* () {
 
     const visit = (directory: string, relative: string, inherited: ReadonlyArray<IgnoreRule>): Effect.Effect<void, PlatformError.PlatformError> =>
       Effect.gen(function* () {
+        if (!complete) return
         const entries = yield* fs.readDirectoryEntries(directory)
         const gitignore = entries.some(entry => entry.name === '.gitignore') ? yield* rulesOf(directory, relative) : []
         const rules = gitignore.length === 0 ? inherited : [...inherited, ...gitignore]
@@ -101,7 +110,11 @@ export const makeWalker = Effect.gen(function* () {
           if (directoryEntry && skippedDirectories.has(entry.name)) continue
           if (isIgnored(rules, child, directoryEntry)) continue
           if (directoryEntry) subdirectories.push({ absolute: path.join(directory, entry.name), relative: child })
-          else files.push(child)
+          else if (files.length < options.maxFiles) files.push(child)
+          else {
+            complete = false
+            return
+          }
         }
         yield* Effect.forEach(subdirectories, subdirectory => visit(subdirectory.absolute, subdirectory.relative, rules), {
           concurrency: 16,
@@ -114,6 +127,6 @@ export const makeWalker = Effect.gen(function* () {
     const inherited = yield* Effect.forEach(ancestors, relative => rulesOf(path.join(options.root, relative), relative), { concurrency: 'unbounded' })
     yield* visit(path.join(options.root, options.base), options.base, inherited.flat())
 
-    return files.sort()
+    return { files: files.sort(), complete } satisfies Walked
   })
 })
