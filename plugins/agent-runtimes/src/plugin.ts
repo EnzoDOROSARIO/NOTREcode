@@ -1010,6 +1010,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             ),
           )
           if (input.wait !== true) {
+            // The run row is written before the answer: a caller that does not wait reads `started` as a journaled turn,
+            // so a refusal fails this call instead of a forked start that only logs it.
+            yield* kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, deferDrive: true }).pipe(
+              Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
+              Effect.onExit(exit =>
+                exit._tag === 'Success'
+                  ? Effect.void
+                  : Effect.sync(() => {
+                      releaseClaim(thread.id, claimed.runId)
+                      stopOnRegister.delete(claimed.runId)
+                    }),
+              ),
+            )
             yield* Effect.forkIn(
               startRun.pipe(Effect.catchCause(cause => Effect.logWarning('external agent turn failed outside its run; inspect it with runs.get', cause))),
               forkScope,
