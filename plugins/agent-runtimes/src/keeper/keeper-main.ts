@@ -67,6 +67,8 @@ const stderrLines = 20
 
 /** How long a stopped CLI's process group has after SIGTERM before it gets SIGKILL: a CLI may trap or ignore SIGTERM. */
 const killGrace = Duration.seconds(3)
+/** How long the CLI's output may stay open after it exited, held by a process it left behind, before its end is reported. */
+const outputDrain = Duration.seconds(2)
 
 /** Stops the CLI's whole process group (it leads one): SIGTERM, then SIGKILL after `killGrace`, and waits for it. */
 const stopCli = (child: ChildProcessSpawner.ChildProcessHandle) => Effect.ignore(child.kill({ forceKillAfter: killGrace }))
@@ -166,9 +168,11 @@ const program = Effect.gen(function* () {
           Effect.map((code): Ended => ({ exitCode: Number(code), signal: null })),
           Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed<Ended>({ exitCode: null, signal: error.message })),
         )
-        // Every line the CLI printed is kept before its end is announced.
-        yield* Fiber.join(pump)
-        yield* Fiber.join(pumpErr)
+        // Every line the CLI printed is kept before its end is announced, but a process it left behind can hold its output
+        // open for hours: the end waits only a short drain for it.
+        yield* Effect.forEach([pump, pumpErr], fiber => Fiber.join(fiber).pipe(Effect.timeoutOption(outputDrain), Effect.andThen(Fiber.interrupt(fiber))), {
+          discard: true,
+        })
         yield* appendSpool({ _tag: 'Exit', exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
         yield* Deferred.succeed(ended, exit)
       }),
