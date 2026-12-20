@@ -67,6 +67,15 @@ export class LedgerFormat {
     )
   }
 
+  /** The last event of every sequence, in the order the consumer takes them: `landing.reorder`'s moves, else sequence. */
+  static inQueueOrder(rows: ReadonlyArray<LedgerRow>): ReadonlyArray<LedgerRow> {
+    const place = LandingQueueFiles.places(rows.map(row => ({ n: row.seq, detail: row.detail })))
+    return Array.sort(
+      LedgerFormat.latest(rows),
+      Order.mapInput(Order.Number, (row: LedgerRow) => place.get(row.seq) ?? row.seq),
+    )
+  }
+
   /**
    * The lander whose gate last refused this branch for its own reds (land-10x R5b): the host of that entry's last
    * `running` row, while the refusal is younger than `ttlSeconds`. A conflict, a host failure or an infra refusal has no

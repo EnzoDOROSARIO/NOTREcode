@@ -323,7 +323,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
 
   const queued = Effect.gen(function* () {
     const main = config.guard.on ? yield* mainSha : ''
-    const lines = Array.flatMap(LedgerFormat.latest(yield* ledger.rows), row =>
+    const lines = Array.flatMap(LedgerFormat.inQueueOrder(yield* ledger.rows), row =>
       row.state === 'queued' && !(config.guard.on && GuardRules.held(row, main)) ? [`${String(row.seq)}:${row.branch}`] : [],
     )
 
