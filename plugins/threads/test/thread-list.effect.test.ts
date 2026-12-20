@@ -83,6 +83,7 @@ const counts = (input: {
   readonly working?: number
   readonly settleAfter?: number
   readonly sections: Partial<Record<'needs-you' | 'pinned' | 'active' | 'failed' | 'idle' | 'done', number>>
+  readonly activeSubagents?: ReadonlyArray<{ readonly thread: string; readonly ancestors: ReadonlyArray<string> }>
 }) => ({
   all: input.all ?? 0,
   archived: 0,
@@ -92,6 +93,7 @@ const counts = (input: {
   working: input.working ?? 0,
   settleAfter: input.settleAfter ?? 86_400_000,
   sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0, ...input.sections },
+  activeSubagents: input.activeSubagents ?? [],
 })
 
 /** A story whose first page is already loaded: the init's read resolved, so later commands assert exactly. */
@@ -1021,6 +1023,32 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.inside(Locator.attr('id', 'section-idle'), Locator.text('1'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-failed'), Locator.text('3'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-done'), Locator.text('17'))).toExist()
+    }),
+  )
+
+  // Owner 2026-12-20: a subagent two levels under a folded lead ran and drew nowhere: no Active section, no row.
+  it.effect('scene: a running subagent at any depth is drawn in Active with its parents named, the lead folded', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:0']),
+        ThreadListMessage.LoadedCounts({
+          counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents: [{ thread: 'grand', ancestors: ['lead', 'mid'] }] }),
+        }),
+      )
+      s.subscription(
+        Subscription.keyOf('active-subagents', 'grand,mid'),
+        ThreadListMessage.LoadedActiveSubagents({
+          threads: [
+            { ...thread('grand', 1), title: 'Grand task' },
+            { ...thread('mid', 1), title: 'Mid step' },
+          ],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'grand'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'grand'), Locator.text('Lead plan › Mid step'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'mid'))).toBeAbsent()
     }),
   )
 
