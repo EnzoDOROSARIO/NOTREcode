@@ -159,6 +159,8 @@ export interface TransportClient {
    * `where` narrows it to the reads whose input holds each of these fields (`{ thread }`): another thread's pages stay.
    */
   readonly invalidate?: (options: { readonly operations: ReadonlyArray<string>; readonly where?: InvalidateWhere }) => Effect.Effect<void>
+  /** Drops what this client keeps on the device: the participant signed out of it. Absent on a client that keeps nothing there. */
+  readonly forget?: Effect.Effect<void>
   /**
    * Survives reconnects: the client resubscribes with the `cursor` of the last element it received, so an operation
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
@@ -201,7 +203,7 @@ export interface TransportClient {
  * holds for an input whose field is absent or a number over `n`: a history page that ends below a new item's position
  * (a `desc` page's `cursor`) cannot hold it, so it is kept.
  */
-type InvalidateWhere = Readonly<Record<string, string | number | boolean | null | { readonly above: number }>>
+export type InvalidateWhere = Readonly<Record<string, string | number | boolean | null | { readonly above: number }>>
 
 export interface ConnectOptions {
   readonly token: string
@@ -324,6 +326,14 @@ const holds = (input: Schema.Json, where: InvalidateWhere | undefined) =>
     }))
 
 const matches = (operation: string, pattern: string) => (pattern.endsWith('.*') ? operation.startsWith(pattern.slice(0, -1)) : operation === pattern)
+
+/** What an `invalidate` names, for a store outside the client that holds reads too (a device's pages). */
+export class Invalidation {
+  /** Whether a read's input holds every key field `where` names; no `where` holds for every read. */
+  static readonly holds = holds
+  /** Whether an operation id is the one a pattern names, or under its `prefix.*`. */
+  static readonly matches = matches
+}
 
 const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(100)), Schedule.spaced(Duration.seconds(5))])
 

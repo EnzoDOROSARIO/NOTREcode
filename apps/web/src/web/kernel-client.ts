@@ -4,8 +4,9 @@ import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followReads } from '@notrecode/web-plugin/followed-reads'
 import { cacheAnswerStore } from './answer-store.ts'
+import { webClients } from './web-clients.gen.ts'
 import { followSettingReads } from './web-settings.ts'
-import { type Effect as EffectType, Effect, Layer, type Option, Stream } from 'effect'
+import { Array, type Effect as EffectType, Effect, Layer, type Option, Stream } from 'effect'
 
 export { KernelClient } from '@notrecode/web-plugin/client'
 
@@ -67,8 +68,10 @@ export const kernelClientLayer = (options: {
 }) =>
   Layer.effect(
     KernelClient,
-    Effect.flatMap(syncProbe, probe =>
-      connect(options.url, {
+    Effect.gen(function* () {
+      const parts = Array.getSomes(yield* Effect.all(webClients))
+      const probe = yield* syncProbe
+      const socketClient = yield* connect(options.url, {
         token: options.token,
         ...(options.renewToken === undefined ? {} : { renewToken: options.renewToken }),
         client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) },
@@ -79,8 +82,11 @@ export const kernelClientLayer = (options: {
         catalogs: pageCatalogs,
         // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
         probe,
-      }).pipe(Effect.map(client => ({ ...client, inspect: probe.inspect }))),
-    ).pipe(
+      }).pipe(Effect.tapErrorTag('Unauthenticated', () => Effect.forEach(parts, part => part.forget, { discard: true })))
+      const client: TransportClient = { ...socketClient, inspect: probe.inspect }
+
+      return yield* Effect.reduce(parts, () => client, (wrapped, part) => part.wrap(wrapped))
+    }).pipe(
       Effect.provide(makeConditionalReads({ revalidate: deviceKeptReads, store: cacheAnswerStore(options.url) }).layer),
       Effect.flatMap(client => followReads(holdingDriftedWatches(client))),
       Effect.tap(followSettingReads),

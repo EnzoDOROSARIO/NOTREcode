@@ -121,6 +121,8 @@ export class RevokeSession extends Command.Service<RevokeSession>()('sessions-is
 
       return ({ id }: { readonly id: string }) =>
         client.invoke(webRevoke, { id, confirm: true }).pipe(
+          // Nothing of this person's threads stays on a device they signed out of.
+          Effect.tap(() => client.forget ?? Effect.void),
           Effect.match({
             onSuccess: () => SessionsMessage.SignedOut({ id }),
             onFailure: error => SessionsMessage.Failed({ message: describeError(error) }),

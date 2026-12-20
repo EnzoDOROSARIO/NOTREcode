@@ -8,9 +8,11 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./policy": "./src/policy.ts",
     "./config": "./src/config.ts",
     "./tui/members": "./src/tui/members.ts",
-    "./ui/members": "./src/ui/members.ts"
+    "./ui/members": "./src/ui/members.ts",
+    "./web-client/persisted-pages": "./src/web-client/persisted-pages.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -24,6 +26,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
