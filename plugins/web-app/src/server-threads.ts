@@ -153,7 +153,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
         const own = next(local === undefined ? fresh : { ...fresh, since: local }).pipe(
           Stream.map(event => {
             if (event._tag === 'Gone') return event
-            if (event.cursor !== undefined) local = event.cursor
+            local = event.resumeCursor ?? event.cursor ?? local
             return stamped(event)
           }),
         )
