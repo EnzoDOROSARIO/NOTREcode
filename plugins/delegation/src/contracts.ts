@@ -205,6 +205,11 @@ export const TurnChild = Schema.Struct({
    * context column) can name it. Absent on rows read before it existed.
    */
   turnRunId: Schema.optionalKey(Schema.String),
+  /**
+   * A failed delegation its coordinator delegated again under the same title: the newest later one (its run id and
+   * thread), so a view links the redo and stops counting this one as failed. Absent otherwise.
+   */
+  redoneBy: Schema.optionalKey(Schema.Struct({ id: Schema.String, threadId: Schema.String })),
 })
 export type TurnChild = typeof TurnChild.Type
 

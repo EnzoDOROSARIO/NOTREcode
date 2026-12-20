@@ -621,6 +621,35 @@ describe('the subagents under a turn', () => {
     }),
   )
 
+  // Owner 2026-12-20: a gone row stayed red with "Its run is gone: delegate the task again" after the same task was
+  // delegated again and completed.
+  it.effect('a failed delegation that was delegated again links its redo and is counted as redone, not failed', () =>
+    Effect.gen(function* () {
+      const gone: TurnChild = {
+        ...crashed,
+        id: 'run-g',
+        name: 'apples',
+        result: 'Failed',
+        detail: null,
+        retryBlockedBy: 'Its run is gone: delegate the task again.',
+        redoneBy: { id: 'run-a', threadId: 'child-a' },
+      }
+      const s = yield* loaded([gone, delegated, crashed])
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '3 subagents · 1 failed · 1 succeeded · 1 redone')
+      s.expect(row('run-g')).toHaveAttribute('data-state', 'redone')
+      s.expect(part('run-g', 'outcome')).toHaveText('Redone')
+      s.expect(Locator.attr('id', 'turn-subagents-run-g')).toHaveText(/^Failed\s*pears.*Succeeded\s*apples.*Redone\s*apples/su)
+      s.click(Locator.attr('data-turn-subagent-redo', 'run-g')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
+      s.click(row('run-g'))
+      const body = Locator.attr('id', 'turn-subagent-body-run-g')
+      s.expect(Locator.inside(body, Locator.attr('data-part', 'retry-reason'))).toBeAbsent()
+      s.click(Locator.inside(body, Locator.attr('data-part', 'redo'))).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
+      // Redone and succeeded is a settled list: an ended turn's footer folds it like an all-succeeded one.
+      const settled = yield* loaded([gone, delegated], true)
+      settled.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
   it.effect('a turn that started none draws nothing and does not poll', () =>
     Effect.gen(function* () {
       const s = yield* loaded([])

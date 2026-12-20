@@ -60,6 +60,7 @@ import {
 } from './contracts.ts'
 import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './turn-children.ts'
 import { CallSubagents } from './call-subagents.ts'
+import { Redos } from './redos.ts'
 import {
   callSubagentItems,
   resultsNoticeItem,
@@ -1213,6 +1214,18 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           } satisfies TurnChild
         })
 
+      /** A failed delegation its coordinator delegated again names the redo; read only when one of the rows failed. */
+      const withRedos = (parentThread: string, rows: ReadonlyArray<TurnChild>) =>
+        Effect.gen(function* () {
+          if (!rows.some(row => row.state === 'failed' && row.source === 'notrecode')) return rows
+          const redos = Redos.of(yield* byParent(parentThread).pipe(Effect.orElseSucceed((): ReadonlyArray<Row> => [])))
+
+          return rows.map(row => {
+            const redo = row.state === 'failed' ? redos.get(row.id) : undefined
+            return redo === undefined ? row : { ...row, redoneBy: redo }
+          })
+        })
+
       const turnChildren = (input: typeof delegationTurnChildren.input.Type & { readonly until?: number | null }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -1226,7 +1239,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             yield* rowsOfTurn({ threadId: input.threadId, runId: input.runId, started, until }),
             row => childRow({ row, parent: null, depth: 0, views }),
             { concurrency: 4 },
-          )
+          ).pipe(Effect.flatMap(rows => withRedos(input.threadId, rows)))
           // One read per opened row: a row a view opened (`expand`) lists its own delegations one level in, and the ones
           // it opened list theirs, recursively. The same thread-read check runs on that child's thread, so a viewer who
           // may not read it gets no nested rows — never an error and never a row they could not open anyway.
@@ -1249,7 +1262,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               yield* rowsOfTurn({ threadId: parent.threadId, runId: parent.id, started: parent.startedAt, until: null }),
               row => childRow({ row, parent: id, depth: Math.min(parent.depth + 1, maxTurnChildDepth), views }),
               { concurrency: 4 },
-            )
+            ).pipe(Effect.flatMap(rows => withRedos(parent.threadId ?? '', rows)))
             for (const child of children) {
               if (drawn.has(child.id)) continue
               drawn.set(child.id, child)

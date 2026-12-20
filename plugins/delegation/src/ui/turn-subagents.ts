@@ -72,6 +72,8 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   /** A failed CLI subagent's Copy failure details: what it was asked, its last steps and its error, for the turn. */
   PressedCopy: { id: Schema.String },
   PressedCall: { id: Schema.String },
+  /** A redone row's link to the delegation that redid it: its thread in a tab. */
+  PressedRedo: { id: Schema.String },
   Copied: { ok: Schema.Boolean },
 })
 
@@ -291,9 +293,13 @@ const ticks = wallSeconds.pipe(Stream.map(now => TurnSubagentsMessage.Ticked({ n
 /** A subagent no run journals and no message of the thread announces still settles within this. */
 const polls = Stream.tick('30 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
 
-const countWord = { failed: 'failed', running: 'running', finished: 'succeeded' } as const
-const groupWord = { failed: 'Failed', running: 'Running', finished: 'Succeeded' } as const
-const stateOrder = ['failed', 'running', 'finished'] as const
+const countWord = { failed: 'failed', running: 'running', finished: 'succeeded', redone: 'redone' } as const
+const groupWord = { failed: 'Failed', running: 'Running', finished: 'Succeeded', redone: 'Redone' } as const
+const stateOrder = ['failed', 'running', 'finished', 'redone'] as const
+type Shown = (typeof stateOrder)[number]
+
+/** A failed row its coordinator delegated again reads as redone: the redo carries the task now, nothing here to decide. */
+const shownOf = (row: TurnChild): Shown => (row.state === 'failed' && row.redoneBy !== undefined ? 'redone' : row.state)
 
 /** The turn's own subagents: a row whose parent is not in the list (it was cut) counts as the turn's own. */
 const turnOwn = (rows: ReadonlyArray<TurnChild>) => rows.filter(row => row.parent === null || !rows.some(each => each.id === row.parent))
@@ -302,19 +308,19 @@ const childrenOf = (rows: ReadonlyArray<TurnChild>, id: string) => rows.filter(r
 
 /** A subagent somewhere under this row failed: its chevron says so, its own state stays its own. */
 const nestedFailed = (rows: ReadonlyArray<TurnChild>, id: string): boolean =>
-  childrenOf(rows, id).some(child => child.state === 'failed' || nestedFailed(rows, child.id))
+  childrenOf(rows, id).some(child => shownOf(child) === 'failed' || nestedFailed(rows, child.id))
 
 /** Claude Code's agents list: what needs a look first, each group in the order it started; nested rows stay under their parent. */
 const groupsOf = (rows: ReadonlyArray<TurnChild>) =>
   stateOrder.flatMap(state => {
-    const members = turnOwn(rows).filter(row => row.state === state)
+    const members = turnOwn(rows).filter(row => shownOf(row) === state)
     return members.length === 0 ? [] : [{ state, rows: members }]
   })
 
 /** What needs a look first: `1 failed`, then `1 running`, then `2 succeeded`; a state nobody is in says nothing. */
-const countsOf = (rows: ReadonlyArray<TurnChild>): ReadonlyArray<{ readonly state: TurnChild['state']; readonly text: string }> =>
+const countsOf = (rows: ReadonlyArray<TurnChild>): ReadonlyArray<{ readonly state: Shown; readonly text: string }> =>
   stateOrder.flatMap(state => {
-    const count = turnOwn(rows).filter(row => row.state === state).length
+    const count = turnOwn(rows).filter(row => shownOf(row) === state).length
     return count === 0 ? [] : [{ state, text: `${count} ${countWord[state]}` }]
   })
 
@@ -500,6 +506,7 @@ const styles = {
   glyph: css.class({ gridArea: 'glyph', width: '14px', height: '14px' }),
   finished: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),
+  redone: css.class({ color: 'fg-subtle' }),
   // A still accent dot while a subagent runs (owner 2026-12-16: no spinner anywhere).
   running: css.class({
     gridArea: 'glyph',
@@ -718,8 +725,8 @@ type Model = typeof Model.Type
 
 const Def = Html.component({ name: 'TurnSubagents', model: Model, message: TurnSubagentsMessage, events: IslandEvents })
 
-/** Every subagent of the turn succeeded: nothing left to watch or decide. */
-const allSucceeded = (rows: ReadonlyArray<TurnChild>) => rows.length > 0 && rows.every(row => row.state === 'finished')
+/** Every subagent of the turn succeeded or was redone: nothing left to watch or decide. */
+const allSucceeded = (rows: ReadonlyArray<TurnChild>) => rows.length > 0 && rows.every(row => shownOf(row) === 'finished' || shownOf(row) === 'redone')
 
 /** Whether the list shows only its header: the person's press, else folded once every subagent succeeded. */
 const foldedOf = (model: Model) => model.folded ?? allSucceeded(model.rows)
@@ -732,6 +739,11 @@ const settledWhileLive = (model: Model) => !model.ended && allSucceeded(model.ro
 
 const glyphOf = Def.fragment((h, row: TurnChild) => {
   if (row.state === 'running') return h.span.class(styles.running).attr('data-part', 'glyph').attr('aria-hidden', 'true')
+  if (shownOf(row) === 'redone')
+    return h.span
+      .class(classes(iconMasks.refresh, styles.glyph, styles.redone))
+      .attr('data-part', 'glyph')
+      .attr('aria-hidden', 'true')
   return h.span
     .class(classes(row.state === 'failed' ? iconMasks.alert : iconMasks.circleCheck, styles.glyph, row.state === 'failed' ? styles.failed : styles.finished))
     .attr('data-part', 'glyph')
@@ -741,6 +753,7 @@ const glyphOf = Def.fragment((h, row: TurnChild) => {
 /** A running row says what it does now (`Running · shell.run sleep 30`), and that it outlived its turn once that ended. */
 const outcomeOf = (row: TurnChild, ended: boolean): string => {
   if (row.state === 'running') return [ended ? 'Still running after the turn' : 'Running', row.current].filter(part => part !== null).join(' · ')
+  if (shownOf(row) === 'redone') return 'Redone'
   return row.result ?? (row.state === 'failed' ? 'Failed' : 'done')
 }
 
@@ -864,7 +877,7 @@ const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: numb
     .attr('id', `turn-subagent-body-${row.id}`)
     .class(styles.body)
     .attr('data-part', 'body')
-    .attr('data-state', row.state)
+    .attr('data-state', shownOf(row))
     .attr('data-depth', String(row.depth))
     .children(
       // What it was asked, then how far it got, then how it ended (Temporal's input, GitHub Actions' steps, the error
@@ -885,7 +898,14 @@ const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: numb
           ]),
       !(row.source === 'cli' && row.state !== 'failed') &&
         h.div.class(styles.actions).children(
-          row.state === 'failed' && retryView(h, model, row),
+          shownOf(row) === 'failed' && retryView(h, model, row),
+          shownOf(row) === 'redone' &&
+            h.button
+              .attr('type', 'button')
+              .class(classes(styles.open, styles.primary))
+              .attr('data-part', 'redo')
+              .on('click', TurnSubagentsMessage.PressedRedo({ id: row.id }))
+              .children('Open the redo', h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
           // A delegation's thread opens beside its Stop and Retry; a CLI's call is the row's own ↗ alone.
           row.source !== 'cli' &&
             h.button
@@ -922,14 +942,14 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
   return h.li.key(row.id).children(
     h.div
       .class(styles.line)
-      .attr('data-state', row.state)
+      .attr('data-state', shownOf(row))
       .attr('data-depth', String(row.depth))
       .children(
         h.button
           .attr('type', 'button')
           .class(styles.row)
           .attr('data-turn-subagent', row.id)
-          .attr('data-state', row.state)
+          .attr('data-state', shownOf(row))
           .attr('data-source', row.source)
           .attr('data-depth', String(row.depth))
           .attr('aria-expanded', open ? 'true' : 'false')
@@ -944,7 +964,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
               .children(
                 h.span.class(classes(styles.name, truncate)).attr('data-part', 'name').children(row.name),
                 nested !== null && h.span.class(styles.nested).attr('data-part', 'nested').children(nested),
-                h.span.class(styles.outcome).attr('data-part', 'outcome').attr('data-state', row.state).children(outcome),
+                h.span.class(styles.outcome).attr('data-part', 'outcome').attr('data-state', shownOf(row)).children(outcome),
               ),
             modelView(h, row),
             h.span.class(styles.time).attr('data-part', 'duration').children(duration),
@@ -963,6 +983,18 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
           .attr('data-tip', goLabel)
           .on('click', TurnSubagentsMessage.Pressed({ id: row.id }))
           .children(h.span.class(classes(row.threadId === null ? iconMasks.target : stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
+        // The delegation that redid it: an arrow on to it, beside its own ↗.
+        row.redoneBy !== undefined &&
+          shownOf(row) === 'redone' &&
+          h.button
+            .attr('type', 'button')
+            .class(styles.go)
+            .attr('data-part', 'redo')
+            .attr('data-turn-subagent-redo', row.id)
+            .attr('aria-label', `Open the redo: ${row.name}`)
+            .attr('data-tip', 'Open the redo')
+            .on('click', TurnSubagentsMessage.PressedRedo({ id: row.id }))
+            .children(h.span.class(classes(iconMasks.arrowRight, styles.openIcon)).attr('aria-hidden', 'true')),
         // The call that started it, in this thread (the ↗ opens its own thread instead): a target, not a second arrow.
         row.threadId !== null &&
           row.callId !== null &&
@@ -1099,6 +1131,10 @@ export const TurnSubagentsNoDeps = Def.make({
       // A row with no thread of its own: the thread opens the call, and the closed fold that holds it, then scrolls to it.
       if (row.callId === null) return $
       return $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: row.callId } }))
+    },
+    PressedRedo: ($, { id }) => {
+      const redo = $.model.rows.find(each => each.id === id)?.redoneBy
+      return redo === undefined ? $ : $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: redo.threadId } }))
     },
     PressedCall: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
