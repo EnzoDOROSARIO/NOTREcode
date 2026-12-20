@@ -139,6 +139,7 @@ export interface SessionOptions {
         readonly globalInstructions?: boolean
         readonly waitForSignIn?: boolean
         readonly quotaResume?: boolean
+        readonly handoverRetry?: 'manual' | 'auto'
         readonly keeperAttachTimeoutMs?: number
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number
@@ -221,7 +222,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
         ...(options.mode === 'vibe-api-key' ? ['--fake-api-key-login'] : []),
       ],
     }
-    runtimes.push(withSpawner(vibeRuntime({ ...vibe, auth: options.vibeAuth ?? 'cli' }), NodeServices.layer))
+    runtimes.push(withSpawner(vibeRuntime({ ...vibe, ...options.runtimeOptions, auth: options.vibeAuth ?? 'cli' }), NodeServices.layer))
   }
   if (options.mode === 'pi' || options.mode === 'pi-hang') {
     const pi = { binary: process.execPath, args: [options.fakePi, ...(options.mode === 'pi-hang' ? ['--fake-hang'] : [])] }
