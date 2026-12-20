@@ -215,29 +215,27 @@ const hoverCapable = Stream.callback<ThreadListMessage>(queue =>
 const openThreads = (shell: { readonly activeThreadId: string; readonly openThreadIds: ReadonlyArray<string> }) =>
   [...new Set([shell.activeThreadId, ...shell.openThreadIds])].filter(thread => thread !== '')
 
-/** How long a restarted counts or facts read waits before it asks the server, so a burst of key changes costs one read. */
+/** How long a restarted facts read waits before it asks the server, so a burst of key changes costs one read. */
 const burstDebounce = '250 millis'
 
 /**
- * Every thread's counts, read again when the project, the open threads, a thread joining, leaving or archived, or a turn
- * changes (`[project, open, version]`), after the same short wait as the facts.
+ * Every thread's counts, pushed by the server after each burst of changes (`threads.countsWatch`); only another project
+ * or other open threads (`[project, open]`) open a new watch.
  */
-const readCounts = (input: readonly [string, string, string]) =>
-  Stream.concat(
-    Stream.succeed(ThreadListMessage.ReadingCounts({ version: input[2] })),
-    Stream.fromEffect(
-      Effect.gen(function* () {
-        yield* Effect.sleep(burstDebounce)
-        const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
-        const open = input[1] === '' ? [] : input[1].split(',')
-        const counts = yield* KernelClient.use(client =>
-          client.invoke(contracts.threadsCounts, input[0] === '' ? { open } : { project: serverProject(input[0]), open }),
-        )
+const watchCounts = (input: readonly [string, string]) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+      const open = input[1] === '' ? [] : input[1].split(',')
 
-        return ThreadListMessage.LoadedCounts({ counts })
-        // A server that cannot count draws the presets without counts, never a count of zero it did not read.
-      }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedCounts({ counts: null })))),
-    ),
+      return yield* KernelClient.use(client =>
+        Effect.succeed(client.stream(contracts.threadsCountsWatch, input[0] === '' ? { open } : { project: serverProject(input[0]), open })),
+      )
+    }),
+  ).pipe(
+    Stream.map(counts => ThreadListMessage.LoadedCounts({ counts })),
+    // A server that cannot count draws the presets without counts, never a count of zero it did not read.
+    Stream.catch(() => Stream.make(ThreadListMessage.LoadedCounts({ counts: null }))),
   )
 
 /**
@@ -368,9 +366,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** A group's Archive all (orphaned subagents, empty drafts): the batch archive, with its Undo. */
   ArchiveGroup: { threadIds: Schema.Array(Schema.String) },
   ResetList: {},
-  /** A `threads.counts` read started for this `factsVersion:listVersion`: a later change waits for its answer. */
-  ReadingCounts: { version: Schema.String },
-  /** `threads.counts` answered: every thread's count per preset and section, not only the loaded page's. */
+  /** `threads.countsWatch` sent: every thread's count per preset and section, not only the loaded page's. */
   LoadedCounts: { counts: Schema.NullOr(Counts) },
   /** `web.servers` answered: each paired server's link, by name. */
   LoadedHosts: { hosts: Schema.Record(Schema.String, HostLink) },
@@ -2719,8 +2715,6 @@ const ThreadListDef = Html.component({
     next: Schema.NullOr(Schema.String),
     /** The ids the last page read added: the end loads the next page by itself only while one of them is drawn. */
     lastPage: Schema.Array(Schema.String),
-    /** Bumped when the feed adds or removes a row: the counts are read again, never because a next page landed. */
-    listVersion: Schema.Number,
     /** Where the rows stand in the `threads.watch` history: a duplicate or overtaken change or page row is dropped. */
     feed: ThreadFeedState,
     /**
@@ -2780,10 +2774,8 @@ const ThreadListDef = Html.component({
     known: Schema.Array(Schema.String),
     /** Bumped when a project is added or removed: `projects.list` is read again. */
     knownVersion: Schema.Number,
-    /** Every thread's counts per preset and section; `null` until `threads.counts` answered. */
+    /** Every thread's counts per preset and section; `null` until `threads.countsWatch` sent them. */
     counts: Schema.NullOr(Counts),
-    /** The version the `threads.counts` read in flight serves; `null` when none runs. */
-    countsReading: Schema.NullOr(Schema.String),
     /** Each paired server's link by name, while a row of one is on the page; `{}` otherwise. */
     hosts: Schema.Record(Schema.String, HostLink),
     /** Whether this device has a hovering fine pointer: a phone or touch-only screen gets no row card. */
@@ -2916,7 +2908,6 @@ const makeThreadList = (compact: boolean) =>
         firstPage: [],
         next: null,
         lastPage: [],
-        listVersion: 0,
         feed: ThreadFeed.empty,
         empty: [],
         query: ListUrl.read().q,
@@ -2945,7 +2936,6 @@ const makeThreadList = (compact: boolean) =>
         known: [],
         knownVersion: 0,
         counts: null,
-        countsReading: null,
         hosts: {},
         canHover: false,
         hover: hoverIntent.idle,
@@ -3012,13 +3002,9 @@ const makeThreadList = (compact: boolean) =>
           return Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit })))
         }),
       ...(missingActive($.model) === '' ? [] : [Subscription.make('active-subagents', missingActive($.model), readActiveSubagents)]),
-      // A change while a read runs waits for its answer, then reads once: the server can take seconds to count, and a
-      // restart on every turn step cancelled each read before it answered (owner 2026-12-19: 56 of 56 cancelled on :7340).
-      Subscription.make(
-        'counts',
-        [soleProject($.model.project), openThreads($.model).join(','), $.model.countsReading ?? `${$.model.factsVersion}:${$.model.listVersion}`] as const,
-        readCounts,
-      ),
+      // The server counts after each burst and pushes: a read per turn step cost 30 reads in 5 idle minutes (scratch
+      // 2026-12-20), each the same input, and a restart on every step cancelled them (owner 2026-12-19, :7340).
+      Subscription.make('counts', [soleProject($.model.project), openThreads($.model).join(',')] as const, watchCounts),
       // Sorted ids: a message moves a thread to the top of the list, and the facts of the same rows are the same facts.
       // A change while a read runs waits for its answer, then reads what is still wanted: a restart on every turn step
       // cancelled 12 of 14 reads on :7340 (owner 2026-12-19), each asking for more rows than the last.
@@ -3555,8 +3541,7 @@ const makeThreadList = (compact: boolean) =>
         const picked = [...new Set(threadIds)].slice(0, maxSelected)
         return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
       },
-      ReadingCounts: ($, { version }) => $.evolve({ countsReading: version }),
-      LoadedCounts: ($, { counts }) => $.evolve({ counts, countsReading: null }),
+      LoadedCounts: ($, { counts }) => $.evolve({ counts }),
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
       PointedRow: ($, { thread }) => (!$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ hover: hoverIntent.pointed($.model.hover, thread) })),
@@ -3687,7 +3672,6 @@ const makeThreadList = (compact: boolean) =>
         if (event._tag === 'Removed')
           return $.evolve({
             feed,
-            listVersion: $.model.listVersion + 1,
             threads: $.model.threads.filter(thread => thread.id !== event.thread),
             childPages: withoutChildren($.model.childPages, new Set([event.thread])),
             hits: $.model.hits.filter(hit => hit.thread.id !== event.thread),
@@ -3695,20 +3679,18 @@ const makeThreadList = (compact: boolean) =>
           })
         const thread = event.thread
         const loaded = $.model.threads.find(row => row.id === thread.id)
-        // A message or a rename counts nothing new; an archive or a restore moves the thread between All and Archived.
         if (loaded !== undefined)
           return $.evolve({
             feed,
             threads: $.model.threads.map(row => (row.id === thread.id ? thread : row)),
             hits: $.model.hits.map(hit => (hit.thread.id === thread.id ? { ...hit, thread } : hit)),
-            listVersion: loaded.archivedAt === thread.archivedAt ? $.model.listVersion : $.model.listVersion + 1,
             // A change that is no write in it (a link: the thread became a subagent, or gained one) reads its facts again.
             factsAt: loaded.updatedAt === thread.updatedAt ? Record.remove($.model.factsAt, thread.id) : $.model.factsAt,
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
         if (!inListProject(thread, $.model.project, $.model.layoutProjects)) return $.evolve({ feed })
-        if (ListScope.onlyArchived($.model.filter)) return $.evolve({ feed, listVersion: $.model.listVersion + 1 })
-        return $.evolve({ feed, threads: [thread, ...$.model.threads], listVersion: $.model.listVersion + 1 })
+        if (ListScope.onlyArchived($.model.filter)) return $.evolve({ feed })
+        return $.evolve({ feed, threads: [thread, ...$.model.threads] })
       },
       ChoseSort: ($, { sort }) => {
         ListUrl.write({ sort }, 'push')
@@ -3749,7 +3731,7 @@ const makeThreadList = (compact: boolean) =>
               LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project, $.model.layoutProjects)),
               WaitSlowMore.make({ cursor: $.model.next }),
             ),
-      // A row that just aged past the settle delay reads its facts and the section counts again.
+      // A row that just aged past the settle delay reads its facts again.
       Ticked: ($, { now }) =>
         $.evolve({
           now,
@@ -3758,11 +3740,10 @@ const makeThreadList = (compact: boolean) =>
       TurnProgress: ($, { step }) => {
         const changed = (step.state ?? '') !== runStateOf($.model.activity, step.threadId)
         // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft. Only its
-        // own facts are read again (the other rows did not move), and the counts, whose Active and Needs you it moves.
+        // own facts are read again (the other rows did not move).
         return $.evolve({
           activity: withRunState($.model.activity, step.threadId, step.state),
           factsAt: changed ? { ...$.model.factsAt, [step.threadId]: factsStale } : $.model.factsAt,
-          listVersion: changed ? $.model.listVersion + 1 : $.model.listVersion,
           empty: $.model.empty.includes(step.threadId) ? $.model.empty.filter(id => id !== step.threadId) : $.model.empty,
         })
       },
