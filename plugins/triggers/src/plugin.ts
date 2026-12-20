@@ -802,7 +802,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               return rows.map(stored => listedTrigger(stored, now))
             }),
         }),
-        contribute(triggersGet).impl({ name: 'store', run: input => Effect.map(load(input.id), stored => stored.trigger) }),
+        contribute(triggersGet).impl({
+          name: 'store',
+          run: input => Effect.zipWith(load(input.id), Clock.currentTimeMillis, (stored, now) => listedTrigger(stored, now)),
+        }),
         contribute(triggersUpdate).impl({
           name: 'store',
           run: input =>
