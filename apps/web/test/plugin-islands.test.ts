@@ -128,7 +128,7 @@ describe('plugin islands', () => {
       yield* fs.makeDirectory(plugin, { recursive: true })
       yield* fs.copyFile(path.join(root, 'apps/web/test/fixtures/plugin-island/package.json'), path.join(plugin, 'package.json'))
       // A plugin is a row only when the distribution ships it, as for every other generated table.
-      const distribution = { packages: new Set(['@fixture/panels']), profile: {}, bootstrap: [], offline: [] }
+      const distribution = { packages: new Set(['@fixture/panels']), profile: {}, core: [], bootstrap: [], offline: [] }
       const rendered = yield* renderPluginIslands({ root: scratch, distribution })
       assert.include(rendered, `'${fixtureModule}': () => import('${fixtureModule}')`)
       assert.notInclude(rendered, '@fixture/panels/contracts')

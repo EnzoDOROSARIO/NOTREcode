@@ -155,7 +155,7 @@ export interface ProfileContribution {
   readonly order: number
 }
 
-/** The default profile a build ships (`distribution.json`), and where it lives: the base of every layering. */
+/** The default profile a build ships (`profiles/standard.json`), and where it lives: the base of every layering. */
 export interface DistributionProfile {
   readonly document: UserProfileFile
   readonly file: string
@@ -351,7 +351,7 @@ const resolve = Effect.fn('runtime resolve')(function* <E, R>(options: {
    */
   readonly strict?: boolean
   /**
-   * The default profile the build ships (`packages/runtime/distribution.json`), named in `layers`: it is the base of
+   * The default profile the build ships (`packages/runtime/profiles/standard.json`), named in `layers`: it is the base of
    * every resolution, beneath the installation, the user profiles and the project, and nobody selects it.
    */
   readonly distributionFile: string
