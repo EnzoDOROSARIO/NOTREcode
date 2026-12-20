@@ -141,6 +141,7 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.railFoot, 'core:install', 200),
   coreItem(ShellRegions.railFoot, 'core:theme', 500),
   coreItem(ShellRegions.railFoot, 'core:settings', 600),
+  coreItem(ShellRegions.railFoot, 'core:hot', 650),
   coreItem(ShellRegions.railFoot, 'core:connection', 700),
   coreItem(ShellRegions.phoneNav, 'core:phone-nav', 100),
   coreItem(ShellRegions.statusbar, 'core:status-row', 100),

@@ -912,6 +912,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (!message.on || !model.updateReady || model.reloadWaiting) return step({ ...model, reloadOnUpdate: message.on })
         return step({ ...model, reloadOnUpdate: true, updateReady: false, reloadWaiting: true }, [ReloadWhenQuiet.make()])
       },
+      ReceivedHot: (message): ShellStep => step({ ...model, hot: message.hot }),
       ReloadNeedsPerson: (): ShellStep => step({ ...model, reloadWaiting: false, updateReady: true }),
       QuietMomentCame: (): ShellStep => {
         if (!model.reloadOnUpdate) return step({ ...model, reloadWaiting: false, updateReady: true })
@@ -1545,6 +1546,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       reloadOnUpdate: true,
       reloadWaiting: false,
       restarted: false,
+      hot: null,
       railUndo: null,
       follow: null,
       webmcpRequested: false,

@@ -8,7 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contractManifest, ContractManifestSchema } from '@notrecode/language-host/manifest'
-import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
 import { configResolve } from './config-resolve.ts'
@@ -18,7 +18,15 @@ import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 import { pluginSwitch } from './plugin-switch.ts'
 import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
-import { serveRestart, type ServeRestarted, ServeRestartFailed, serveRestartFailure, ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
+import {
+  HotUpdate,
+  serveHot,
+  serveRestart,
+  type ServeRestarted,
+  ServeRestartFailed,
+  serveRestartFailure,
+  ServerUptime,
+} from '@notrecode/runtime-contracts/serve-restart'
 import { RestartFailures } from './restart-failure.ts'
 import { entries as catalogRows } from './runtime-exposures.ts'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
@@ -45,6 +53,8 @@ export const RuntimeInfo = Schema.Struct({
   uptime: Schema.NullOr(ServerUptime),
   /** Settings saved since boot that this process keeps at their old value until it restarts (`dataDir`, `sqlite`, …). */
   pendingRestart: Schema.Array(PendingRestart),
+  /** `notre serve --hot`: where its last web rebuild stands (`serve.hot` follows it); `null` when not hot. */
+  hot: Schema.NullOr(HotUpdate),
 })
 export type RuntimeInfo = typeof RuntimeInfo.Type
 
@@ -53,7 +63,7 @@ export const runtimeInfo = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time, server address, server uptime with the restarts and hot reloads since its cold start, and settings waiting for a restart.',
+    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time, server address, server uptime with the restarts and hot reloads since its cold start, settings waiting for a restart, and whether the server runs with --hot.',
   input: Schema.Struct({}),
   output: RuntimeInfo,
 })
@@ -150,6 +160,7 @@ export const runtimeOperations = [
   serverOwnerToken,
   serveRestart,
   serveRestartFailure,
+  serveHot,
   pluginsList,
   pluginsEnable,
   pluginsDisable,
@@ -166,6 +177,8 @@ export const runtimePlugin = (
   info: Ref.Ref<RuntimeInfo>,
   project: string | null = null,
   restart: Effect.Effect<ServeRestarted, ServeRestartFailed> = Effect.fail(noServerHere),
+  /** `serve.hot`: the hot server's web rebuilds, current first; `null` once in a process that is not hot. */
+  hot: Stream.Stream<HotUpdate | null> = Stream.make(null),
 ) =>
   definePlugin({
     id: 'runtime',
@@ -195,6 +208,7 @@ export const runtimePlugin = (
         ...(yield* pluginSwitch),
         httpStreamsBase,
         contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
+        contribute(serveHot).impl({ name: 'runtime', run: () => hot }),
         contributeUi({
           plugin: 'runtime',
           entries: [
