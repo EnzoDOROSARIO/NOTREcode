@@ -813,6 +813,8 @@ export const makeAccess = (options: AccessOptions) => {
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               if (invocation.participant === lookup) return next(input)
+              // An installation owner reads every thread under any policy: nothing to filter, so its watch resumes as is.
+              if (options.installationOwners.has(subjectOf(invocation))) return next(input)
               const changes = yield* state.bus.subscribe(changesTopic)
 
               const delivered = new Set<string>()

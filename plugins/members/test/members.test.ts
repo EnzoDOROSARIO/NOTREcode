@@ -55,6 +55,18 @@ describe('members', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('an installation owner resumes the thread watch from its cursor, without a snapshot', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const first = yield* (yield* open(kernel.stream(threadsWatch, {}), root)).take
+      if (first._tag !== 'Snapshot' || first.cursor === undefined) return assert.fail('expected a snapshot with a cursor')
+      const made = yield* createThread(kernel, alice, 'While away')
+      const next = yield* (yield* open(kernel.stream(threadsWatch, { since: first.cursor }), root)).take
+      assert.deepInclude(next, { _tag: 'Upserted' })
+      assert.strictEqual(next._tag === 'Upserted' ? next.thread.id : undefined, made.id)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.effect('boot creates no membership table', () =>
     Effect.gen(function* () {
       yield* membersKernel()
