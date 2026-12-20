@@ -148,4 +148,10 @@ describe('the thread row hover card lines', () => {
     assert.deepStrictEqual([quota?.value, quota?.tone], [`Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })} · 2s`, 'waiting'])
     assert.strictEqual(state(fact())?.tone, 'idle')
   })
+
+  it('writes a turn that stopped moving as stalled, in the failed tone', () => {
+    const base = { thread: thread(), machine: '', offline: false, usage: usage(), remote: false, now }
+    const stalled = rowCardLines({ ...base, facts: fact({ state: 'working', activity: 'Using Bash', settled: true, startedAt: now - 2_000 }) })[0]
+    assert.deepStrictEqual([stalled?.value, stalled?.tone], ['Stalled · Using Bash · 2s', 'failed'])
+  })
 })
