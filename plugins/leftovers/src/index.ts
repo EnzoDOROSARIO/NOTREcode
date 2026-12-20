@@ -9,6 +9,8 @@ export {
   leftoversOwn,
   leftoversOwnerGone,
   leftoversReap,
+  leftoversRelease,
+  leftoversReleaseCheck,
   leftoversRemove,
   leftoversScan,
   type Outcome,

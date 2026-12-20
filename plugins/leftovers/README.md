@@ -78,8 +78,24 @@ A thread declares, as it goes, what it creates that outlives a call (`leftovers.
 `leftovers.remove` the apply. With `thread`, every kind is narrowed to rows whose owner is that thread (another thread's
 row is never listed, whichever owner scanned it), the grace period does not apply, and every row of a thread that is not
 gone is listed blocked. The ledger kinds `bookmark`, `remote-branch`, `trigger` and `notification` are recorded (a ref
-with the `revision` it pointed at) and stay blocked until the plugin that owns them releases them; a `tmp` folder with a
-marker is released like a scratch home. Design and slices: [research/thread-cleanup-2026-12-20.md](../../research/thread-cleanup-2026-12-20.md).
+with the `revision` it pointed at) and released through the plugin that owns the kind: `leftovers.releaseCheck` says
+in the preview what it would do or why not, `leftovers.release` does it. With no such plugin the row stays blocked.
+A `tmp` folder with a marker is released like a scratch home.
+
+Safety rules:
+
+1. A declaration cannot carry a pid, command or process group: a declared process is listed but blocked.
+2. Only a `tmp` folder below a `.tmp/` segment can be declared with a path, and its marker must sit directly inside it.
+3. A key another thread already declared is refused.
+4. A thread-scoped removal, or one naming a released kind, needs the preview token. The token covers each row's blocker
+   and the owner's stated action.
+5. Owner releases run only for a person, never for the sweep.
+6. Releases run in rank order (triggers, processes, folders, bookmarks, remote branches, tmp, notifications). A trigger
+   or process that is not released stops every later rank.
+7. Ledger writes are serialized by a lock file beside `owners.json`. A forget after release removes the row only while
+   it is still the row that was released.
+
+Design and slices: [research/thread-cleanup-2026-12-20.md](../../research/thread-cleanup-2026-12-20.md).
 
 ## Configuration
 
