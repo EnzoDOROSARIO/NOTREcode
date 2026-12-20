@@ -959,6 +959,7 @@ export const builtinContributors: Contributors = {
   "host.kill": ["mcp","self-improve"],
   "host.open": ["mcp","self-improve"],
   "host.openUrl": ["mcp","self-improve"],
+  "http.streams": ["tools"],
   "improve.apply": ["mcp"],
   "improve.dismiss": ["mcp"],
   "improve.record": ["mcp"],

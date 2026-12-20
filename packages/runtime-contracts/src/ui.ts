@@ -320,7 +320,7 @@ export class PanelBadges {
   static readonly pillOf = pillOf
 }
 
-/** The text a `Copy` page command's `field` names in its query's answer, or undefined when the answer has no text there. */
+/** The text a `Copy` or `Download` page command's `field` names in its query's answer, or undefined when the answer has no text there. */
 const copiedTextOf = (answer: Schema.Json, field: string): string | undefined => {
   const value = field.split('.').reduce<Schema.Json | undefined>(fieldOf, answer)
   return typeof value === 'string' && value !== '' ? value : undefined

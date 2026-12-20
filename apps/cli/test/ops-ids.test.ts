@@ -201,6 +201,8 @@ fleet.workers
 fs.applyPatch
 fs.browseRoots
 fs.checkImages
+fs.download
+fs.downloadBytes
 fs.edit
 fs.glob
 fs.grep

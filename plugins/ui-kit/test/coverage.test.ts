@@ -34,6 +34,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/page-focus': 'a DOM attribute name',
     '@notrecode/web-plugin/page-address': 'the origin a copied link names',
     '@notrecode/web-plugin/clipboard': 'copying',
+    '@notrecode/web-plugin/download': "the browser's own download of a file the server streams",
     '@notrecode/web-plugin/theme-scene-resolution': 'a backdrop canvas size calculation; the theme scene draws',
     '@notrecode/web-plugin/quote-marks': 'quote parsing',
     '@notrecode/web-plugin/shell-channel': 'a page channel',

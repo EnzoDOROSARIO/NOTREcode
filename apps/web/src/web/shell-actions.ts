@@ -951,6 +951,12 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
     return [
       call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), copy: run.field, ...correlation(call) } }),
     ]
+  if (run._tag === 'Download')
+    return [
+      call.m.PaletteRan({
+        action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), download: run.field, ...correlation(call) },
+      }),
+    ]
   if (run._tag === 'PageEvent') return [call.m.PaletteRan({ action: { _tag: 'PageEvent', event: run.event, input: filled(run.input, values) } })]
   const kind = registry.kind(run.kind)
   if (kind === undefined) return `${command.title} opens the ${run.kind} panel, which no plugin registers now: turn its plugin on in Settings › Plugins.`
@@ -1006,11 +1012,14 @@ const entriesOf = (rows: NonNullable<PageCommand['rows']>, answer: Schema.Json):
   })
 }
 
-/** The state a contributed command's run moves: the layout, the kernel, the clipboard, or the page alone. */
-const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'clipboard', PageEvent: 'page' } satisfies Record.ReadonlyRecord<
-  PageCommand['run']['_tag'],
-  string
->
+/** The state a contributed command's run moves: the layout, the kernel, the clipboard, the browser's downloads, or the page alone. */
+const affectedBy = {
+  OpenPanel: 'layout.panels',
+  Operation: 'kernel',
+  Copy: 'clipboard',
+  Download: 'downloads',
+  PageEvent: 'page',
+} satisfies Record.ReadonlyRecord<PageCommand['run']['_tag'], string>
 
 /** The list a run-control command answers from and empties: the pending approvals, or the running turns. */
 const runListOf = { approval: WebItems.approvals, running: WebItems.runs } as const
