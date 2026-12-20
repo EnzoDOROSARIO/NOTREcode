@@ -43,7 +43,7 @@ import { isBinary, type ToolLimits } from './limits.ts'
 import { applyChunks, parsePatch } from './patch.ts'
 import { contentHash, type ReadLedger } from './read-ledger.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
-import { isDependencyDirectory, isIgnored, makeIgnoreRules, makeWalker, vcsDirectories } from './walk.ts'
+import { isDependencyDirectory, isIgnored, makeWorkspaceWalk, vcsDirectories } from './walk.ts'
 import { type Access, insideRoot, isClosedRelative, type Resolved, type Resolver } from './workspace.ts'
 
 type Step = { readonly _tag: 'Write'; readonly target: Resolved; readonly content: string } | { readonly _tag: 'Remove'; readonly target: Resolved }
@@ -109,8 +109,9 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const walkFiles = yield* makeWalker
-  const ignoreRules = yield* makeIgnoreRules
+  const workspaceWalk = yield* makeWorkspaceWalk({ home: options.home })
+  const walkFiles = workspaceWalk.walk
+  const ignoreRules = workspaceWalk.ignoreRules
   const { resolve, ledger, limits } = options
   const pathLocks = new Map<string, Semaphore.Semaphore>()
   const lockOf = (absolute: string) => {
