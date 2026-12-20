@@ -337,7 +337,7 @@ export class UsageArchiveFailure extends Schema.TaggedError<UsageArchiveFailure>
 
 const ArchiveWindow = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))
 
-/** `usage.archive`: old calls summed into `usage_daily` and copied to verified zstd segments; a dry run unless `apply`. */
+/** `usage.archive`: old calls summed per hour into `usage_hourly` and copied to verified zstd segments; a dry run unless `apply`. */
 export const usageArchive = defineOperation({
   id: 'usage.archive',
   kind: 'mutation',

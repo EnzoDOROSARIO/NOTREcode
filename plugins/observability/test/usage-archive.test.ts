@@ -26,7 +26,7 @@ const insert = (call: { readonly at: number; readonly model: string; readonly co
 const rows = Effect.flatMap(SqlClient.SqlClient, sql => sql`SELECT id, model, at, cost_micros, duration_ms, account FROM usage_entries ORDER BY id`)
 const daily = Effect.flatMap(
   SqlClient.SqlClient,
-  sql => sql`SELECT day, model, account, calls, cost_micros, input_tokens, timed_calls, duration_ms, duration_max_ms FROM usage_daily ORDER BY day, model`,
+  sql => sql`SELECT hour, model, account, calls, cost_micros, input_tokens, timed_calls, duration_ms, duration_max_ms FROM usage_hourly ORDER BY hour, model`,
 )
 
 const seeded = Effect.gen(function* () {
@@ -53,11 +53,11 @@ describe('usage archive', () => {
       assert.deepStrictEqual(plan, {
         cutoff: Date.UTC(2026, 10, 20),
         days: [
-          { day: '2026-10-05', rows: 3, rollupRows: 2 },
+          { day: '2026-10-05', rows: 3, rollupRows: 3 },
           { day: '2026-11-19', rows: 1, rollupRows: 1 },
         ],
         rows: 4,
-        rollupRows: 3,
+        rollupRows: 4,
       })
       assert.deepStrictEqual(yield* daily, [])
       assert.isFalse(yield* fs.exists(directory))
@@ -70,42 +70,44 @@ describe('usage archive', () => {
           ['2026-11-19', 1, true],
         ],
       )
+      const calm = { timed_calls: 0, duration_ms: 0, duration_max_ms: 0 }
       assert.deepStrictEqual(yield* daily, [
         {
-          day: '2026-10-05',
-          model: 'haiku',
-          account: 'claude-work',
-          calls: 1,
-          cost_micros: 3,
-          input_tokens: 10,
-          timed_calls: 0,
-          duration_ms: 0,
-          duration_max_ms: 0,
-        },
-        {
-          day: '2026-10-05',
+          hour: '2026-10-05T08:00',
           model: 'opus',
           account: '',
-          calls: 2,
-          cost_micros: 150,
-          input_tokens: 20,
-          timed_calls: 2,
-          duration_ms: 1300,
+          calls: 1,
+          cost_micros: 100,
+          input_tokens: 10,
+          timed_calls: 1,
+          duration_ms: 400,
+          duration_max_ms: 400,
+        },
+        {
+          hour: '2026-10-05T09:00',
+          model: 'opus',
+          account: '',
+          calls: 1,
+          cost_micros: 50,
+          input_tokens: 10,
+          timed_calls: 1,
+          duration_ms: 900,
           duration_max_ms: 900,
         },
-        { day: '2026-11-19', model: 'opus', account: '', calls: 1, cost_micros: 7, input_tokens: 10, timed_calls: 0, duration_ms: 0, duration_max_ms: 0 },
+        { hour: '2026-10-05T10:00', model: 'haiku', account: 'claude-work', calls: 1, cost_micros: 3, input_tokens: 10, ...calm },
+        { hour: '2026-11-19T23:00', model: 'opus', account: '', calls: 1, cost_micros: 7, input_tokens: 10, ...calm },
       ])
       assert.deepStrictEqual(yield* rows, before)
       assert.deepStrictEqual(yield* archiveUsage({ ...window, directory }), [])
       assert.deepStrictEqual((yield* planUsageArchive(window)).days, [])
 
-      yield* insert({ at: Date.UTC(2026, 9, 5, 11), model: 'opus', cost: 1, durationMs: 1000 })
+      yield* insert({ at: Date.UTC(2026, 9, 5, 9, 30), model: 'opus', cost: 1, durationMs: 1000 })
       assert.deepStrictEqual((yield* planUsageArchive(window)).days, [{ day: '2026-10-05', rows: 1, rollupRows: 1 }])
       assert.deepStrictEqual(
         (yield* archiveUsage({ ...window, directory })).map(day => [day.day, day.rows]),
         [['2026-10-05', 1]],
       )
-      assert.deepInclude((yield* daily)[1], { model: 'opus', calls: 3, cost_micros: 151, duration_ms: 2300, duration_max_ms: 1000 })
+      assert.deepInclude((yield* daily)[1], { hour: '2026-10-05T09:00', calls: 2, cost_micros: 51, duration_ms: 1900, duration_max_ms: 1000 })
     }).pipe(Effect.provide([database, NodeServices.layer])),
   )
 
@@ -148,7 +150,7 @@ describe('usage archive', () => {
 })
 
 describe('usage prune', () => {
-  const report = (query: { readonly groupBy: 'model' | 'account' | 'provider'; readonly from?: number; readonly to?: number }) =>
+  const report = (query: { readonly groupBy: 'model' | 'account' | 'provider' | 'hour'; readonly from?: number; readonly to?: number }) =>
     Effect.flatMap(UsageStore, store => Effect.map(store.report(query), read => read.groups))
 
   it.effect('deletes only archived calls, and reports keep their totals until a restore puts the calls back', () =>
@@ -159,6 +161,8 @@ describe('usage prune', () => {
         { groupBy: 'account' },
         { groupBy: 'provider', from: Date.UTC(2026, 10, 1) },
         { groupBy: 'model', to: Date.UTC(2026, 9, 6) },
+        { groupBy: 'hour' },
+        { groupBy: 'model', from: Date.UTC(2026, 9, 5, 9), to: Date.UTC(2026, 9, 5, 10) },
       ] as const
       const before = yield* Effect.forEach(queries, report)
       yield* archiveUsage({ ...window, directory })
@@ -236,13 +240,13 @@ describe('usage.archive', () => {
         assert.deepInclude(yield* configured.invoke(usageArchive, {}).pipe(withInvocation(human('local'))), { olderThanDays: 3650, rows: 0 })
         const defaults = yield* makeKernel([usagePlugin])
         const dry = yield* defaults.invoke(usageArchive, {}).pipe(withInvocation(human('local')))
-        assert.deepInclude(dry, { dryRun: true, olderThanDays: 30, rows: 4, rollupRows: 3, deleted: 0, directory })
+        assert.deepInclude(dry, { dryRun: true, olderThanDays: 30, rows: 4, rollupRows: 4, deleted: 0, directory })
         assert.isFalse(yield* fs.exists(directory))
         assert.deepStrictEqual(yield* daily, [])
 
         const applied = yield* defaults.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local')))
         assert.deepInclude(applied, { dryRun: false, olderThanDays: 30, rows: 4, deleted: 4 })
-        assert.lengthOf(yield* daily, 3)
+        assert.lengthOf(yield* daily, 4)
         assert.lengthOf(yield* fs.readDirectory(directory), 2)
         assert.deepInclude(yield* defaults.invoke(usageArchive, {}).pipe(withInvocation(human('local'))), { dryRun: true, rows: 0 })
       }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, SqliteClient.layer({ filename: path.join(root, 'notre.db') }))))

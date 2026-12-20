@@ -4,7 +4,7 @@ import { type Migration, transaction } from '@notrecode/storage'
 import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segments'
 
 /**
- * Growth control for `usage_entries`: old calls are summed into `usage_daily`, written to verified zstd segments under
+ * Growth control for `usage_entries`: old calls are summed per hour into `usage_hourly`, written to verified zstd segments under
  * the archive directory, and recorded in `usage_archive_segments`, so `restoreUsage` can put any month back.
  * `pruneArchivedUsage` then deletes the calls a verified segment holds; reports read a pruned day from its rollup.
  */
@@ -55,7 +55,47 @@ export const usageArchiveMigrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE INDEX usage_archive_segments_day ON usage_archive_segments (day, last_id)`
     }),
   },
+  {
+    // An hour of day is a report grouping, so a pruned day keeps its calls' hours: a daily rollup put them all at midnight.
+    id: '012_usage_hourly',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE usage_hourly (
+        hour TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        account TEXT NOT NULL,
+        project TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        source TEXT NOT NULL,
+        calls INTEGER NOT NULL,
+        model_calls INTEGER NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cached_tokens INTEGER NOT NULL,
+        cache_write_tokens INTEGER NOT NULL,
+        reasoning_tokens INTEGER NOT NULL,
+        cost_micros INTEGER NOT NULL,
+        estimated_calls INTEGER NOT NULL,
+        timed_calls INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        duration_max_ms INTEGER NOT NULL,
+        ttft_calls INTEGER NOT NULL,
+        ttft_ms INTEGER NOT NULL,
+        ttft_max_ms INTEGER NOT NULL,
+        PRIMARY KEY (hour, provider, model, account, project, purpose, outcome, source)
+      ) WITHOUT ROWID`
+      // A day rolled up before this migration keeps its totals at midnight: its hours are gone unless its month is restored.
+      yield* sql`INSERT INTO usage_hourly SELECT day || 'T00:00', provider, model, account, project, purpose, outcome, source, calls, model_calls,
+        input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, estimated_calls, timed_calls, duration_ms,
+        duration_max_ms, ttft_calls, ttft_ms, ttft_max_ms FROM usage_daily`
+      yield* sql`DROP TABLE usage_daily`
+    }),
+  },
 ]
+
+const hourOf = `strftime('%Y-%m-%dT%H:00', at / 1000, 'unixepoch')`
 
 /** One `usage_entries` row exactly as stored, column names included, so a restore writes back what was archived. */
 const ArchivedEntry = Schema.Struct({
@@ -128,8 +168,8 @@ const pendingDays = Effect.fn('usage archive pending days')(function* (cutoff: n
   const day = sql.literal(`strftime('%Y-%m-%d', at / 1000, 'unixepoch')`)
   // `after` is the last id an earlier pass archived for the day: an import can add calls to a day already archived.
   const rows = yield* sql`SELECT day, COUNT(*) AS "rows", after,
-      COUNT(DISTINCT json_array(provider, model, COALESCE(account, ''), COALESCE(project, ''), COALESCE(purpose, 'other'), outcome, COALESCE(source, ''))) AS "rollupRows"
-    FROM (SELECT ${day} AS day, id, provider, model, account, project, purpose, outcome, source,
+      COUNT(DISTINCT json_array(hour, provider, model, COALESCE(account, ''), COALESCE(project, ''), COALESCE(purpose, 'other'), outcome, COALESCE(source, ''))) AS "rollupRows"
+    FROM (SELECT ${day} AS day, ${sql.literal(hourOf)} AS hour, id, provider, model, account, project, purpose, outcome, source,
         COALESCE((SELECT MAX(last_id) FROM usage_archive_segments s WHERE s.day = ${day}), 0) AS after
       FROM usage_entries WHERE at < ${cutoff})
     WHERE id > after
@@ -188,16 +228,16 @@ export const archiveUsage = Effect.fn('usage archive')(function* (options: {
         const held = sql`at >= ${start} AND at < ${start + dayMs} AND id > ${day.after} AND id <= ${last.id}`
         const [count] = yield* decodeCount(yield* sql`SELECT COUNT(*) AS "count" FROM usage_entries WHERE ${held}`)
         if (count?.count !== entries.length) return yield* new UsageArchiveMoved({ day: day.day })
-        yield* sql`INSERT INTO usage_daily (day, provider, model, account, project, purpose, outcome, source, calls, model_calls, input_tokens,
+        yield* sql`INSERT INTO usage_hourly (hour, provider, model, account, project, purpose, outcome, source, calls, model_calls, input_tokens,
             output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, estimated_calls, timed_calls, duration_ms, duration_max_ms,
             ttft_calls, ttft_ms, ttft_max_ms)
-          SELECT ${day.day}, provider, model, COALESCE(account, ''), COALESCE(project, ''), COALESCE(purpose, 'other'), outcome, COALESCE(source, ''),
+          SELECT ${sql.literal(hourOf)}, provider, model, COALESCE(account, ''), COALESCE(project, ''), COALESCE(purpose, 'other'), outcome, COALESCE(source, ''),
             COUNT(*), SUM(model_calls), SUM(input_tokens), SUM(output_tokens), SUM(cached_tokens), SUM(cache_write_tokens), SUM(reasoning_tokens),
             SUM(cost_micros), SUM(1 - measured), COUNT(duration_ms), COALESCE(SUM(duration_ms), 0), COALESCE(MAX(duration_ms), 0), COUNT(ttft_ms),
             COALESCE(SUM(ttft_ms), 0), COALESCE(MAX(ttft_ms), 0)
           FROM usage_entries WHERE ${held}
-          GROUP BY 2, 3, 4, 5, 6, 7, 8
-          ON CONFLICT (day, provider, model, account, project, purpose, outcome, source) DO UPDATE SET
+          GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+          ON CONFLICT (hour, provider, model, account, project, purpose, outcome, source) DO UPDATE SET
             calls = calls + excluded.calls, model_calls = model_calls + excluded.model_calls, input_tokens = input_tokens + excluded.input_tokens,
             output_tokens = output_tokens + excluded.output_tokens, cached_tokens = cached_tokens + excluded.cached_tokens,
             cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens, reasoning_tokens = reasoning_tokens + excluded.reasoning_tokens,
@@ -253,7 +293,7 @@ export const restoreUsage = Effect.fn('usage restore')(function* (options: { rea
 /**
  * Deletes the calls each archived, not yet pruned, not restored segment holds, after reading the segment back and
  * verifying it: in transactions of {@link pruneBatch} ids, so a prune never holds the write lock long. Then the ledger
- * marks the segment pruned, and reports read its day from `usage_daily`.
+ * marks the segment pruned, and reports read its day from `usage_hourly`.
  */
 export const pruneArchivedUsage = Effect.fn('usage prune')(function* (options: { readonly directory: string }) {
   const sql = yield* SqlClient.SqlClient

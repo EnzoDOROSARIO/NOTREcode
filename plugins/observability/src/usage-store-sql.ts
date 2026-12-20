@@ -270,11 +270,11 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
     yield* migrate({ plugin: 'observability', migrations: [...migrations, ...usageArchiveMigrations] })
 
     // A day whose calls were all pruned and none restored reads from its rollup, under usage_entries' column names.
-    const prunedDaily = sql`SELECT CAST(strftime('%s', day) AS INTEGER) * 1000 AS at, provider, model, NULLIF(account, '') AS account,
+    const prunedDaily = sql`SELECT CAST(strftime('%s', hour) AS INTEGER) * 1000 AS at, provider, model, NULLIF(account, '') AS account,
         NULLIF(project, '') AS project, calls, model_calls, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens,
         cost_micros, estimated_calls
-      FROM usage_daily
-      WHERE day IN (SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*) AND COUNT(restored_at) = 0)`
+      FROM usage_hourly
+      WHERE substr(hour, 1, 10) IN (SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*) AND COUNT(restored_at) = 0)`
     const groupExpression = (groupBy: UsageQuery['groupBy']) => (groupBy === 'hour' ? sql.literal(hourExpression) : sql.literal(groupColumns[groupBy]))
     // Only the filters a query sets: `(? IS NULL OR thread = ?)` cannot use an index and scanned every entry.
     const filterOf = (query: UsageQuery) =>
