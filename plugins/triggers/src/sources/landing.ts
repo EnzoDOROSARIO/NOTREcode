@@ -12,6 +12,11 @@ const Config = Schema.Struct({
 })
 const Verdict = Schema.Struct({ bookmark: Schema.String, verdict: Schema.String, sha: Schema.NullOr(Schema.String), gate: Schema.NullOr(Schema.String) })
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Struct({ total: Schema.Int, rows: Schema.Array(Verdict) }))
+const decodeQueue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ bookmark: Schema.String, status: Schema.String })))
+/** The verdicts that end a bookmark's wait: `host-failed` requeues it, so a wake keeps waiting through one. */
+const final = new Set(['pushed', 'refused', 'cancelled'])
+/** A queue line still settled by its last verdict: a requeued refusal keeps `refused` until the gate picks it up again. */
+const closed = new Set(['pushed', 'cancelled'])
 const hint =
   'Enable integration-queue and set both fleet paths in the Fleet landing queue panel (or `notre config set integration-queue.fleet \'{"queue":"/path/to/land-queue.txt","ledger":"/path/to/ledger.tsv"}\'`); the panel lists the verdicts.'
 const history = (input: { readonly bookmark?: string; readonly limit: number }) =>
@@ -60,13 +65,19 @@ export const armLanding = (source: TriggerSource) =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeUnknownEffect(Config)(source.config)
     const baseline = yield* history({ bookmark: config.bookmark, limit: 1 })
+    const queue = yield* Kernel.use(kernel => kernel.invokeEncoded('landing.queue', {}).pipe(Effect.flatMap(decodeQueue)))
+    const queued = queue.some(entry => entry.bookmark === config.bookmark && !closed.has(entry.status))
+    const newest = baseline.rows[0]
+    // A wake armed after its bookmark already settled would wait for a verdict that never comes: it takes that one instead.
+    const settled = !queued && newest !== undefined && final.has(newest.verdict)
+    const after = settled ? baseline.total - 1 : baseline.total
 
-    return { type: 'landing', config: { bookmark: config.bookmark, every: config.every ?? '30s', after: baseline.total } }
+    return { type: 'landing', config: { bookmark: config.bookmark, every: config.every ?? '30s', after } }
   }).pipe(Effect.mapError(() => new InvalidTrigger({ message: 'Cannot read the fleet landing ledger.', hint })))
 
 export const landingSource = triggerSource({
   type: 'landing',
-  description: 'A fleet bookmark was pushed or refused. Checks landing.history every 30 seconds by default.',
+  description: 'A fleet bookmark was pushed, refused or cancelled. Checks landing.history every 30 seconds by default.',
   config: Config,
   eventData: Verdict,
   validate: (config: typeof Config.Type) => ((Durations.parse(config.every ?? '30s') ?? 0) < 1000 ? 'Use an interval of at least 1s.' : null),
@@ -87,7 +98,7 @@ export const landingSource = triggerSource({
         for (const [index, row] of page.rows.entries()) {
           const cursor = page.total - index
           if (cursor <= (state.after ?? page.total)) break
-          if (row.bookmark !== config.bookmark || (row.verdict !== 'pushed' && row.verdict !== 'refused')) continue
+          if (row.bookmark !== config.bookmark || !final.has(row.verdict)) continue
           events.unshift({
             key: `landing:${row.bookmark}:${cursor}`,
             subject: null,

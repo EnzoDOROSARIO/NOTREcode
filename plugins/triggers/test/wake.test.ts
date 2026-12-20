@@ -124,8 +124,14 @@ describe('wake', () => {
               assert.include(fire.reason, `l-test ${verdict}`)
               const [trigger] = yield* kernel.invoke(triggersList, {})
               assert.isFalse(trigger?.enabled)
-              const page = yield* kernel.invoke(messagesList, { thread: id })
-              assert.include(page.messages.map(textOf)[0] ?? '', `l-test ${verdict}`)
+              // The fire is reported before its wake message is written: wait on that write, not on time.
+              const woken = yield* kernel.stream(messagesWatch, { thread: id }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.map(textOf),
+                Stream.filter(text => text.includes(`l-test ${verdict}`)),
+                Stream.runHead,
+              )
+              assert.isTrue(Option.isSome(woken))
               assert.isTrue(Option.isNone(yield* Queue.poll(fires)), 'the second attempt must not wake a one-shot trigger')
             }),
           )
@@ -133,6 +139,48 @@ describe('wake', () => {
       // Boots the local runtime twice on one SQLite home and runs a scripted turn in between; 7.3 s measured on a loaded fleet host.
       30_000,
     )
+
+  it.effect(
+    'a landing wake retires on a cancel, and one armed after its bookmark settled takes that verdict',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-final-' })
+        const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+        const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+        yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+        yield* fs.writeFileString(fleet.queue, '')
+        const landed = '1\t2026-12-10 10:00:00\tl-done\tpushed\tsha=abc\n'
+        yield* fs.writeFileString(fleet.ledger, landed)
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            for (const target of ['l-done', 'l-drop']) {
+              const thread = yield* kernel.invoke(threadsCreate, { title: target })
+              yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'landing', target })
+            }
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+            yield* TestClock.adjust('1 second')
+            const done = yield* Queue.take(fires)
+            assert.strictEqual(done.outcome, 'fired', done.reason)
+            assert.include(done.reason, 'l-done pushed')
+            yield* fs.writeFileString(fleet.ledger, `${landed}2\t2026-12-10 10:00:01\tl-drop\tcancelled\tdropped\n`)
+            yield* TestClock.adjust('30 seconds')
+            const dropped = yield* Queue.take(fires)
+            assert.strictEqual(dropped.outcome, 'fired', dropped.reason)
+            assert.include(dropped.reason, 'l-drop cancelled')
+            const triggers = yield* kernel.invoke(triggersList, {})
+            assert.deepStrictEqual(
+              triggers.map(trigger => trigger.enabled),
+              [false, false],
+            )
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
 
   it.effect(
     'landing wakes share one ledger read: a waiting trigger reads its own bookmark only when a new verdict names it',
