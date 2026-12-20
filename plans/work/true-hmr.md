@@ -247,6 +247,13 @@ one package. Neither meets the rule, so a type error is **reported, not blocking
 of the saved package runs in the background, its errors become a `hot:` line and a health entry, a clean save clears it.
 Revisit with a tsrs watch/server mode or a module-HMR graph that checks its own modules.
 
+Built (`packages/runtime/src/hot-typecheck.ts`): each batch of hot saves queues its plugin packages; one fiber checks the
+queued packages together (`tooling/typecheck/main.ts`, deduped, one check at a time) and keeps one `hot:types <package>`
+health entry per package (first error with file, line, column and code, then "and N more"; the hint names the scoped
+`node --run typecheck`). A clean check marks it recovered and says "type-checks again". The save is served either way.
+Core and web-only saves are not checked yet. Proof: views system test "a view saved with a type error", red without the
+wiring (`.tmp/hmr-mem/2026-12-20/tc-test-red.txt`), green in 29 s on the M4.
+
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
 
 `verification/bench/hmr/serve-hot.ts` did not complete on m1-perso (it hung after the first `--hot` boot awaiting an address, then a landing gate started; the lander never gave a window longer than ~6 s, so the host was abandoned and its trees deleted). The numbers below come from a synchronous runner with the same steps (spawn `notre serve --port 0` from source on a scratch home, time to the printed address, RSS 3 s later, 50 saves of `plugins/launcher/src/ui-metadata.ts` with the `hot: reloaded` line timed), run on cachyos with the tip (`l-r102-hmrp3`, `--hot` work) and `main@origin` (`ff54186e`) **interleaved pair by pair**, 10 pairs per round, two rounds back to back (20 boots each side). Load range 16.0–48.4 on 12 cores — a noisy host, deliberately spread over both builds.

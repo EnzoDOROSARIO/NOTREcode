@@ -212,5 +212,38 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
       // The --hot server's first full web build, then six rebuilds and possibly a fresh watch.
       600_000,
     )
+
+    // Type errors under --hot (owner, 2026-12-20): reported, not blocking. The save is served; a background check of the
+    // saved package names the error in health.list, and the save that fixes it answers the entry.
+    it.effect(
+      'a view saved with a type error under --hot is served and its error is reported in health.list until a save fixes it',
+      () =>
+        Effect.gen(function* () {
+          const view = yield* checkoutFile(threadListView)
+          const served = yield* servedHome({ args: ['--hot'], ownWebBuild: true })
+          yield* eventually(
+            Effect.map(served.serve.stderr, text => text.includes('hot: watching the sources')),
+            '240 seconds',
+            served.failure('the --hot watchers'),
+          )
+          const typeErrors = Effect.map(served.call('health.list', {}), body =>
+            Schema.decodeUnknownSync(HealthEntries)(body).entries.filter(entry => entry.source.startsWith('hot:types')),
+          )
+          yield* view.write(`${view.original}\nexport const hotTypeProbe: number = 'not a number'\n`)
+          yield* eventually(
+            Effect.map(typeErrors, entries => entries.some(entry => /thread-list\.ts:\d+:\d+ TS2322/u.test(entry.problem))),
+            '180 seconds',
+            served.failure('health.list to name the type error'),
+          )
+          assert.match(yield* served.serve.stderr, /hot: .* has type errors: .*thread-list\.ts/u, 'the server says it')
+          yield* view.write(view.original)
+          yield* eventually(
+            Effect.map(typeErrors, entries => entries.length === 0),
+            '180 seconds',
+            served.failure('the fixing save to answer the type error'),
+          )
+        }).pipe(Effect.scoped),
+      600_000,
+    )
   })
 })
