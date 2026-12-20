@@ -1,4 +1,4 @@
-import { Clock, Effect, type Layer, type Redacted, Schema } from 'effect'
+import { Clock, type Duration, Effect, type Layer, type Redacted, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 import type { SqlError } from 'effect/sql/SqlError'
@@ -21,9 +21,13 @@ export const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Eff
 const ledgerReady = new WeakSet<SqlClient.SqlClient>()
 
 /**
- * Applies a plugin's pending migrations in order, in one transaction, and records them in `_migrations`. Each plugin
- * owns its migrations, so plugins never coordinate schema changes with each other. Safe to call on every start: a call
- * with nothing pending reads the ledger and writes nothing, so a warm boot opens no transaction per plugin.
+ * Applies a plugin's pending migrations in order and records each in `_migrations`. Each plugin owns its migrations, so
+ * plugins never coordinate schema changes with each other. Safe to call on every start: a call with nothing pending reads
+ * the ledger and writes nothing, so a warm boot opens no transaction per plugin.
+ *
+ * Each migration commits in its own transaction: the write lock is held for one migration at a time, not for their sum,
+ * so a serve still running beside a booting successor gets its writes in between. One that holds the lock for more than a
+ * second is logged: a long migration blocks every other writer on the file, and belongs in a batched backfill instead.
  */
 export const migrate = (options: { readonly plugin: string; readonly migrations: ReadonlyArray<Migration> }) =>
   Effect.gen(function* () {
@@ -35,20 +39,29 @@ export const migrate = (options: { readonly plugin: string; readonly migrations:
     const recorded = new Set((yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${options.plugin}`).map(row => row.id))
     // Everything is already applied, and a transaction could only re-read what this read saw: return without opening one.
     if (options.migrations.every(migration => recorded.has(migration.id))) return []
-    return yield* transaction(
-      Effect.gen(function* () {
-        const done = new Set((yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${options.plugin}`).map(row => row.id))
-        const pending = options.migrations.filter(migration => !done.has(migration.id))
-        // Migrations depend on the ones before them, so they run strictly in order.
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order is the point
-        for (const migration of pending) {
+    const applied: Array<string> = []
+    // Migrations depend on the ones before them, so they run strictly in order.
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order is the point
+    for (const migration of options.migrations.filter(each => !recorded.has(each.id))) {
+      const started = yield* Clock.currentTimeMillis
+      // Another process may have applied it since the read above: the transaction re-reads the ledger for this one id.
+      const ran = yield* transaction(
+        Effect.gen(function* () {
+          const done = yield* sql`SELECT 1 FROM _migrations WHERE plugin = ${options.plugin} AND id = ${migration.id}`
+          if (done.length > 0) return false
           yield* migration.run
           yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${migration.id}, ${yield* Clock.currentTimeMillis})`
-        }
 
-        return pending.map(migration => migration.id)
-      }),
-    )
+          return true
+        }),
+      )
+      const heldMs = (yield* Clock.currentTimeMillis) - started
+      if (heldMs > 1000)
+        yield* Effect.logWarning('storage migration held the write lock').pipe(Effect.annotateLogs({ plugin: options.plugin, migration: migration.id, heldMs }))
+      if (ran) applied.push(migration.id)
+    }
+
+    return applied
   }).pipe(Effect.withSpan('storage migrate', { attributes: { plugin: options.plugin } }))
 
 /** What a driver opens: one database file, or a Durable Object's storage, becomes the `SqlClient` plugins program against. */
@@ -59,6 +72,8 @@ export interface StorageOpenOptions {
   readonly libsql?: LibsqlSettings | undefined
   /** Resolves a `secret:ALIAS` a driver's options name; a driver that needs one fails to open without it. */
   readonly resolveSecret?: ((ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown>) | undefined
+  /** How long a statement keeps retrying while another connection holds the write lock before it fails with SQLITE_BUSY. */
+  readonly busyWait?: Duration.Input | undefined
 }
 
 /**
