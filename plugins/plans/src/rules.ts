@@ -155,6 +155,8 @@ const stepsFromTodos = (input: {
 /** How far one step got, read off the journal and the run: nothing is invented for a step the journal does not hold. */
 const stepStateOf = (input: {
   readonly rounds: number
+  /** The step journaled that its condition held. */
+  readonly passed: boolean
   /** The step's newest journaled activity is a person's refusal. */
   readonly rejected: boolean
   /** The step parked on `plan.extend` after its newest round and nothing has resumed it yet. */
@@ -163,6 +165,7 @@ const stepStateOf = (input: {
   readonly newest: boolean
   readonly runState: string
 }): PlanStepView['state'] => {
+  if (input.passed) return 'done'
   if (input.rounds === 0 && !input.rejected) return 'pending'
   // A refusal is the last word on the step until a repair round follows it.
   if (input.rejected) return 'rejected'
@@ -249,6 +252,7 @@ const stepViews = (input: {
       title: step.title ?? null,
       condition: step.condition,
       state: stepStateOf({
+        passed: names.includes('passed'),
         rounds: rounds.length,
         rejected: latestRefusal >= latestRound && latestRefusal >= 0,
         parked: latestPark >= latestRound && latestPark >= 0,

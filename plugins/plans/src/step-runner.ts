@@ -269,6 +269,8 @@ const proved = Effect.fn('plan step proved')(function* (input: {
   readonly round: number
   readonly outcome: Extract<ConditionOutcome, { _tag: 'Passed' }>
 }) {
+  // Journaled first, so the plan reads the step done from here on, even from its own `after` and `onComplete` work.
+  yield* activity(PlanKeys.passedActivityOf(input.step.key), Effect.succeed(null), { output: Schema.Null })
   if (input.outcome.receiptId !== null) yield* journalReceipt({ step: input.step, round: input.round, receiptId: input.outcome.receiptId })
   if (input.step.after !== undefined)
     yield* activity(PlanKeys.afterActivityOf(input.step.key), () => runActions({ plan: input.plan, actions: input.step.after ?? [] }), {

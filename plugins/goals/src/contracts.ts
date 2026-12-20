@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { ChecksCondition, JudgeCondition } from '@notrecode/plans/contracts'
+import { ApprovalCondition, ChecksCondition, EventCondition, JudgeCondition } from '@notrecode/plans/contracts'
 import { Schema } from 'effect'
 
 /**
@@ -53,9 +53,10 @@ const GuardCondition = Schema.TaggedStruct('Guard', {
  * A goal's "done when", every condition required. `Checks` reads the project's declared checks, `Guard` evaluates a
  * stored guard, and `Judge` asks `decide.ask` only once every check and guard holds. The goal probes them before each
  * round, so a condition that already holds completes it with no model turn, and an agent's `goals.complete` is refused
- * while one fails.
+ * while one fails. `Approval` (a person) and `Event` (a `runs.signal`) are waits: the goal starts a plan holding one
+ * step per wait, spends no round while only waits are left, and the plan completing continues the goal.
  */
-export const DoneCondition = Schema.Union([ChecksCondition, GuardCondition, JudgeCondition])
+export const DoneCondition = Schema.Union([ChecksCondition, GuardCondition, JudgeCondition, ApprovalCondition, EventCondition])
 export type DoneCondition = typeof DoneCondition.Type
 const DoneWhen = Schema.Array(DoneCondition).check(Schema.isMinLength(1), Schema.isMaxLength(8))
 
@@ -108,6 +109,8 @@ export const Goal = Schema.Struct({
   node: Schema.optionalKey(NodeId),
   /** The last probe of `doneWhen`; absent until one ran. */
   verdict: Schema.optionalKey(GoalVerdict),
+  /** The plan (`plans.get`) holding the goal's `Approval` and `Event` waits; absent when `doneWhen` has none. */
+  planId: Schema.optionalKey(Schema.String),
 })
 export type Goal = typeof Goal.Type
 
@@ -189,7 +192,7 @@ export const goalsCreate = defineOperation({
     objective: Objective.annotate({ description: 'The concrete completion objective.' }),
     doneWhen: Schema.optionalKey(DoneWhen).annotate({
       description:
-        'Conditions that complete the goal on their own, all required: `{ "_tag": "Checks", "checks"?: [ids] }` (the declared project checks pass), `{ "_tag": "Guard", "guardId": "…" }` (a stored guard holds, decided with no model) and `{ "_tag": "Judge", "criteria": "…" }` (a judge passes the work, asked only once the checks and guards pass). Probed before every round, so a goal already met costs no turn.',
+        'Conditions that complete the goal on their own, all required: `{ "_tag": "Checks", "checks"?: [ids] }` (the declared project checks pass), `{ "_tag": "Guard", "guardId": "…" }` (a stored guard holds, decided with no model) and `{ "_tag": "Judge", "criteria": "…" }` (a judge passes the work, asked only once the checks and guards pass), `{ "_tag": "Approval", "reason": "…" }` (a person approves) and `{ "_tag": "Event", "name": "…" }` (a `runs.signal` arrives). Probed before every round, so a goal already met costs no turn. Approval and Event start a plan (`planId`) with one step per wait: no round runs while only waits are left, and the plan completing continues the goal.',
     }),
     node: Schema.optionalKey(NodeId).annotate({ description: 'The workstream item the goal serves.' }),
     maxRounds: Schema.optionalKey(Rounds),
@@ -247,7 +250,9 @@ export const goalsUpdate = defineOperation({
     ...Target,
     objective: Schema.optionalKey(Objective),
     maxRounds: Schema.optionalKey(Rounds),
-    doneWhen: Schema.optionalKey(Schema.NullOr(DoneWhen)).annotate({ description: 'Replaces the goal’s conditions; null removes them.' }),
+    doneWhen: Schema.optionalKey(Schema.NullOr(DoneWhen)).annotate({
+      description: 'Replaces the goal’s conditions; null removes them. The plan holding the old waits is cancelled, and new waits start a new one.',
+    }),
     node: Schema.optionalKey(Schema.NullOr(NodeId)).annotate({ description: 'The workstream item the goal serves; null removes it.' }),
     revision: Schema.optionalKey(Count),
   }),

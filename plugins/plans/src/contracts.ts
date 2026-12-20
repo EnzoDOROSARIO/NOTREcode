@@ -57,28 +57,26 @@ const GuardCondition = Schema.TaggedStruct('Guard', {
   guardId: Schema.NonEmptyString.annotate({ description: 'The guard id, as `notre guards list` prints it; refused when no such guard exists.' }),
 })
 
+export const ApprovalCondition = Schema.TaggedStruct('Approval', {
+  reason: Schema.optionalKey(ApprovalReason).annotate({
+    description: 'Why a person decides, from approvalReasons. Required: a plan whose Approval step names no reason is refused.',
+  }),
+  by: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Participants allowed to approve, besides the plan’s owner.' }),
+  note: Schema.optionalKey(Schema.String).annotate({ description: 'What the approver reads: the diff, the receipt, the URL.' }),
+  timeoutHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))),
+})
+
+export const EventCondition = Schema.TaggedStruct('Event', {
+  name: Schema.NonEmptyString.annotate({ description: 'The `runs.signal` event the step waits for.' }),
+  where: Schema.optionalKey(Schema.Array(WhereClause)).annotate({ description: 'Conditions the event data must hold.' }),
+  timeoutHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))),
+})
+
 /**
  * What makes a step done. `Checks`, `Guard` and `Judge` are mechanical, `Approval` is a person, `Event` is something
  * outside.
  */
-export const Condition = Schema.Union([
-  ChecksCondition,
-  GuardCondition,
-  JudgeCondition,
-  Schema.TaggedStruct('Approval', {
-    reason: Schema.optionalKey(ApprovalReason).annotate({
-      description: 'Why a person decides, from approvalReasons. Required: a plan whose Approval step names no reason is refused.',
-    }),
-    by: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Participants allowed to approve, besides the plan’s owner.' }),
-    note: Schema.optionalKey(Schema.String).annotate({ description: 'What the approver reads: the diff, the receipt, the URL.' }),
-    timeoutHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))),
-  }),
-  Schema.TaggedStruct('Event', {
-    name: Schema.NonEmptyString.annotate({ description: 'The `runs.signal` event the step waits for.' }),
-    where: Schema.optionalKey(Schema.Array(WhereClause)).annotate({ description: 'Conditions the event data must hold.' }),
-    timeoutHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))),
-  }),
-])
+export const Condition = Schema.Union([ChecksCondition, GuardCondition, JudgeCondition, ApprovalCondition, EventCondition])
 export type Condition = typeof Condition.Type
 
 /** How many rounds a step gets and what one round may spend. */
@@ -538,7 +536,7 @@ const stepOfApprovalKey = (key: string): string | null => {
  * The journal names a plan derives. A step is its own namespace: `step:<key>:round-<n>` is one attempt (the change it
  * makes), `:check-<n>` what its condition said, `:probe-<n>` the check asked before that round, `:receipt-<id>` the checks
  * receipt it produced, `:held-<n>` that the probe proved the step with no turn, `:rejected-<n>` a person's
- * refusal, `:after` the work that ran once its condition held.
+ * refusal, `:passed` that its condition held, `:after` the work that ran then.
  */
 const roundActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:round-${round}`
 const probeActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:probe-${round}`
@@ -548,6 +546,7 @@ const rejectedActivityOf = (stepKey: string, attempt: number) => `${stepActivity
 const parkedActivityOf = (stepKey: string, park: number) => `${stepActivityOf(stepKey)}:parked-${park}`
 const afterActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:after`
 const heldActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:held-${round}`
+const passedActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:passed`
 /** The agent turn a round starts is named after the round's own journal key, so a retry finds the same turn. */
 const turnRunIdOf = (idempotencyKey: string) => `${idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')}-turn`
 /** The turn run a round of a plan run started: the run id its usage is metered under. */
@@ -567,6 +566,7 @@ export class PlanKeys {
   static readonly parkedActivityOf = parkedActivityOf
   static readonly afterActivityOf = afterActivityOf
   static readonly heldActivityOf = heldActivityOf
+  static readonly passedActivityOf = passedActivityOf
   static readonly turnRunIdOf = turnRunIdOf
   static readonly roundTurnOf = roundTurnOf
 }

@@ -66,6 +66,11 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Nullable: a goal without Approval or Event waits holds no plan.
+    id: '003-goal-plan',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE goals ADD COLUMN plan_id TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -96,6 +101,7 @@ const Row = Schema.Struct({
   verdict: Schema.NullOr(Schema.String),
   judge_memo: Schema.NullOr(Schema.String),
   claim_round: Schema.NullOr(Schema.Number),
+  plan_id: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
 
@@ -170,6 +176,7 @@ const toStored = Effect.fn('goal decode')(function* (row: Row) {
     ...(doneWhen === null ? {} : { doneWhen }),
     ...(row.node === null ? {} : { node: row.node }),
     ...(verdict === null ? {} : { verdict }),
+    ...(row.plan_id === null ? {} : { planId: row.plan_id }),
   })
 
   return {
@@ -224,14 +231,14 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     const goal = stored.goal
     return sql`INSERT INTO goals (id, thread_id, objective, phase, revision, rounds, max_rounds, idle_rounds, block_reports,
         reason_code, reason_message, evidence, trigger_id, budget_id, owner, created_by, created_at, updated_at,
-        last_run_id, round_run_id, fingerprint, block_round, done_when, node, verdict, judge_memo, claim_round)
+        last_run_id, round_run_id, fingerprint, block_round, done_when, node, verdict, judge_memo, claim_round, plan_id)
       VALUES (${goal.id}, ${goal.threadId}, ${goal.objective}, ${goal.phase}, ${goal.revision}, ${goal.rounds}, ${goal.maxRounds},
         ${goal.idleRounds}, ${goal.blockReports}, ${goal.reason?.code ?? null}, ${goal.reason?.message ?? null}, ${goal.evidence},
         ${goal.triggerId}, ${goal.budgetId}, ${goal.owner}, ${goal.createdBy}, ${goal.createdAt}, ${goal.updatedAt},
         ${stored.lastRunId}, ${stored.roundRunId}, ${stored.fingerprint}, ${stored.blockRound},
         ${goal.doneWhen === undefined ? null : encodeDoneWhen(goal.doneWhen)}, ${goal.node ?? null},
         ${goal.verdict === undefined ? null : encodeVerdict(goal.verdict)},
-        ${stored.judgeMemo === null ? null : encodeJudgeMemo(stored.judgeMemo)}, ${stored.claimRound})
+        ${stored.judgeMemo === null ? null : encodeJudgeMemo(stored.judgeMemo)}, ${stored.claimRound}, ${goal.planId ?? null})
       ON CONFLICT (id) DO UPDATE SET
         objective = excluded.objective, phase = excluded.phase, revision = excluded.revision, rounds = excluded.rounds,
         max_rounds = excluded.max_rounds, idle_rounds = excluded.idle_rounds, block_reports = excluded.block_reports,
@@ -239,7 +246,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         budget_id = excluded.budget_id, updated_at = excluded.updated_at, last_run_id = excluded.last_run_id,
         round_run_id = excluded.round_run_id, fingerprint = excluded.fingerprint, block_round = excluded.block_round,
         done_when = excluded.done_when, node = excluded.node, verdict = excluded.verdict, judge_memo = excluded.judge_memo,
-        claim_round = excluded.claim_round`
+        claim_round = excluded.claim_round, plan_id = excluded.plan_id`
   }
 
   /** The goal row and its history line commit together: a change is never recorded without its reason, nor the reverse. */
