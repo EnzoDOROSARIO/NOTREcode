@@ -118,7 +118,7 @@ describe('reopening a thread tab', () => {
         [messagesWatch.id],
         'the reopen asks for no page: what the tab holds is not read again',
       )
-      assert.deepEqual(askedSince[0]?.input, { thread, cursor: 500 }, 'and asks only for what came after the page it has')
+      assert.deepEqual(askedSince[0]?.input, { thread, cursor: 500, view: 'page' }, 'and asks only for what came after the page it has')
       assert.deepEqual(back.event, { _tag: 'Snapshot', thread, messages: [], cursor: 500 }, 'which is nothing, the thread having no newer message')
       assert.strictEqual(reopened.earlier, 421, 'and the kept page keeps the boundary it has, so older pages still page back')
     }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),
