@@ -29,6 +29,8 @@ export const usage = [
   "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
   '',
   'With no worker answering a run refuses and names the workers it tried; system, acceptance and preflight never run here.',
+  'A unit, system or acceptance run needs file filters (or unit --changed): a whole-project run is a full gate and is refused.',
+  '--nightly-main  the queue host\'s nightly main-system job (tooling/land-queue/main-system.ts) alone: a whole system run on main',
 ].join('\n')
 
 type Project = 'unit' | 'system' | 'acceptance' | 'preflight' | 'none'
@@ -81,11 +83,13 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   let durations: string | undefined
   let yieldLane: string | undefined
   let allowLocal = false
+  let nightlyMain = false
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index] ?? ''
     if (arg === '--typecheck') typecheck = true
     else if (arg === '--changed') changed = true
     else if (arg === '--allow-local') allowLocal = true
+    else if (arg === '--nightly-main') nightlyMain = true
     else if (arg === '--shards') {
       const value = rest[index + 1]
       if (value === undefined) return { _tag: 'Usage', message: '--shards needs a count or `auto`' }
@@ -106,12 +110,18 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
     } else if (arg.startsWith('-'))
       return {
         _tag: 'Usage',
-        message: `unknown flag ${arg}: pass only --typecheck, --changed, --shards, --state, --durations, --yield-lane, --allow-local and file filters`,
+        message: `unknown flag ${arg}: pass only --typecheck, --changed, --shards, --state, --durations, --yield-lane, --allow-local, --nightly-main and file filters`,
       }
     else files.push(arg)
   }
   if (changed && (first !== 'unit' || files.length > 0))
     return { _tag: 'Usage', message: '--changed picks unit files itself: use it with unit and no file filters' }
+  if (nightlyMain && first !== 'system') return { _tag: 'Usage', message: '--nightly-main is the queue host\'s nightly system run on main alone' }
+  if (!changed && !nightlyMain && files.length === 0)
+    return {
+      _tag: 'Usage',
+      message: `a whole ${first} project run is a full gate, and the owner never runs one: pass file filters, or unit --changed`,
+    }
   return {
     _tag: 'Request',
     project: first === 'unit' ? 'unit' : first === 'system' ? 'system' : 'acceptance',

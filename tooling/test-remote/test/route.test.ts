@@ -10,7 +10,18 @@ describe('what a test:remote run asks for', () => {
       changed: false,
       files: ['a.test.ts', 'b.test.ts'],
     })
-    assert.deepEqual(parseRequest(['system']), { _tag: 'Request', project: 'system', typecheck: false, changed: false, files: [] })
+  })
+
+  it('refuses a whole-project run with no file filters: a full gate', () => {
+    for (const project of ['unit', 'system', 'acceptance']) {
+      const whole = parseRequest([project])
+      assert.equal(whole._tag, 'Usage')
+      assert.include(whole._tag === 'Usage' ? whole.message : '', 'full gate')
+    }
+    assert.equal(parseRequest(['unit', '--typecheck', '--allow-local'])._tag, 'Usage')
+    assert.equal(parseRequest(['system', 'a.system.test.ts'])._tag, 'Request')
+    assert.equal(parseRequest(['system', '--nightly-main', '--shards', 'auto'])._tag, 'Request')
+    assert.equal(parseRequest(['unit', '--nightly-main'])._tag, 'Usage')
   })
 
   it('reads a bare preflight as the static landing checks on one worker', () => {
@@ -29,11 +40,11 @@ describe('what a test:remote run asks for', () => {
   })
 
   it('takes --allow-local for a unit run or typecheck, and reads the environment opt-in', () => {
-    const unit = parseRequest(['unit', '--allow-local'])
+    const unit = parseRequest(['unit', '--allow-local', 'a.test.ts'])
     assert.equal(unit._tag === 'Request' ? unit.allowLocal : undefined, true)
     const typecheck = parseRequest(['typecheck', '--allow-local'])
     assert.equal(typecheck._tag === 'Request' ? typecheck.allowLocal : undefined, true)
-    const plain = parseRequest(['unit'])
+    const plain = parseRequest(['unit', 'a.test.ts'])
     assert.equal(plain._tag === 'Request' ? plain.allowLocal : 'not-request', undefined)
     assert.isTrue(allowLocalFrom({ env: '1' }))
     assert.isTrue(allowLocalFrom({ env: 'true' }))
