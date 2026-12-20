@@ -1641,6 +1641,38 @@ describe('a child that ends badly wakes the thread that delegated it', () => {
     20_000,
   )
 
+  // 2026-12-20: S1b's child (919494fe) reported `completed` mid-work, kept working in later turns, and its last turn
+  // failed: its row was reported and its trigger spent, so nothing woke the coordinator.
+  it.live(
+    'a later turn of a child that already reported, failing, wakes its coordinator with the failure',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const parent = yield* watching('later failure')
+            const made = yield* delegateFrom(parent, [{ task: 'Task: count', agent: 'breaker', title: 'later' }])
+            yield* reportOn(parent, '### later — completed')
+            yield* woken(parent)
+            const child = made.children[0]?.threadId ?? ''
+            yield* kernel.invoke(messagesSend, { thread: child, parts: [{ _tag: 'Text', text: 'Now crash, please.' }] })
+            const failed = yield* kernel.invoke(agentRun, { threadId: child, agent: 'breaker', wait: true })
+            assert.strictEqual(failed.state, 'failed')
+            const told = yield* reportOn(parent, '### later — failed')
+            assert.include(told, 'scripted invalid request')
+            assert.include(told, child)
+            // The first noted is the watching turn, the second the completed report's wake, the third this failure's.
+            yield* said(parent, 'noted', 3)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
   it.live(
     'a grandchild that ends under an archived parent wakes the root coordinator, naming the grandchild',
     () =>

@@ -9,7 +9,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { type RunSummary, runsGet, runsKinds, runsList } from '@notrecode/runs'
+import { type RunSummary, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
 import {
   type Message,
@@ -23,7 +23,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Cache, Cause, Clock, Duration, Effect, Option, Schedule, Schema } from 'effect'
+import { Cache, Cause, Clock, Duration, Effect, Option, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -146,6 +146,16 @@ const migrations: ReadonlyArray<Migration> = [
     id: '005-delegations-stalled',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE delegations ADD COLUMN stalled_at INTEGER`),
   },
+  {
+    // A reported child's later run that failed or was cancelled, told once; and where the follower of those runs resumes.
+    id: '006-delegations-late-run',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`ALTER TABLE delegations ADD COLUMN late_run TEXT`,
+        sql`CREATE TABLE delegation_follow (id INTEGER PRIMARY KEY CHECK (id = 1), after INTEGER NOT NULL)`,
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -163,6 +173,7 @@ const Row = Schema.Struct({
   parent_run: Schema.NullOr(Schema.String),
   waiting_at: Schema.NullOr(Schema.Number),
   stalled_at: Schema.NullOr(Schema.Number),
+  late_run: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
 
@@ -1419,8 +1430,69 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           { discard: true },
         )
       }).pipe(Effect.withSpan('delegation stalled sweep'))
+      /**
+       * A child's run that failed or was cancelled after its delegated run already reported: its coordinator is told and
+       * woken once per run. S1b's child (919494fe) reported `completed`, kept working in later turns, and its last turn
+       * failed with nobody told: the report trigger watches only the delegated run (2026-12-20).
+       */
+      const reportLate = (runId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const run = yield* kernel.invoke(runsGet, { runId })
+          if (run.threadId === null) return
+          const found = yield* byChild(run.threadId)
+          if (Option.isNone(found)) return
+          const row = found.value
+          // An unreported row is the report trigger's (or the stalled sweep's) to tell; an archived child is closed for good.
+          if (row.reported_at === null || row.run_id === runId || row.late_run === runId) return
+          const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
+          if (child.archivedAt !== null) return
+          yield* sql`UPDATE delegations SET late_run = ${runId} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record late run')))
+          const answer = ((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)
+          const text = `Subagent ended again:\n\n### ${row.title} — ${run.state}${run.reason === null ? '' : ` (${run.reason})`}\nthread ${row.child_thread}\nrun ${runId} (${run.kind}), after its result was reported\n\n${answer}`
+          const results: DelegationResults = {
+            children: [{ threadId: row.child_thread, runId, title: row.title, state: run.state, text: answer, reason: run.reason }],
+            resumed: [],
+            ...(row.parent_run === null ? {} : { turnRunId: row.parent_run }),
+          }
+          const posted = yield* deliver({ thread: row.parent_thread, text, results })
+          yield* wakeReader({ thread: posted.thread, text, results })
+        }).pipe(
+          Effect.catchCause(cause => Effect.logWarning('delegation: a late child failure was not reported', { runId, cause: String(cause) })),
+          Effect.withSpan('delegation late run', { attributes: { runId } }),
+        )
+      /** Follows every run's end from where it stopped, so a restart misses none. */
+      const followLate = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const saved = yield* sql<{ readonly after: number }>`SELECT after FROM delegation_follow WHERE id = 1`.pipe(
+          Effect.mapError(storage('read follow cursor')),
+        )
+        const from = saved[0] === undefined ? { fromNow: true } : { after: saved[0].after }
+        yield* kernel.stream(runsWatch, from).pipe(
+          Stream.filter(event => event.event._tag === 'Lifecycle' && (event.event.state === 'failed' || event.event.state === 'cancelled')),
+          Stream.runForEach(event =>
+            Effect.andThen(
+              reportLate(event.runId),
+              sql`INSERT INTO delegation_follow (id, after) VALUES (1, ${event.cursor}) ON CONFLICT (id) DO UPDATE SET after = excluded.after`.pipe(
+                Effect.mapError(storage('record follow cursor')),
+              ),
+            ),
+          ),
+        )
+      })
+      const handle = yield* KernelHandle
+      yield* Effect.forkScoped(
+        Effect.flatMap(handle.ready, kernel =>
+          followLate.pipe(
+            Effect.provideService(Kernel, kernel),
+            withInvocation({ participant: { id: 'automation:delegation-late', kind: 'automation' }, scope: {}, correlationId: 'delegation-late' }),
+          ),
+        ).pipe(
+          Effect.catchCause(cause => Effect.logWarning('delegation: following child runs stopped; it restarts', { cause: String(cause) })),
+          Effect.repeat(Schedule.spaced(Duration.seconds(5))),
+        ),
+      )
       if (stalledMillis > 0) {
-        const handle = yield* KernelHandle
         yield* Effect.forkScoped(
           Effect.flatMap(handle.ready, kernel =>
             sweepStalled.pipe(
