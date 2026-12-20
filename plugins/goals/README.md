@@ -51,7 +51,8 @@ notre goals block <id> --reason '…' | extend <id> --rounds 5 --justification '
 
 1. `goals.create` stores the goal and one trigger, `goal-<id>`, with the `goal.turns` source (contributed here) and the
    action `Invoke goals.continue`. Its history (`notre triggers history goal-<id>`) says why each round ran or not.
-2. Whenever an agent turn of the thread ends (completed, failed or cancelled), the trigger fires `goals.continue`:
+2. Whenever an agent turn of the thread ends (completed, failed or cancelled), the trigger fires `goals.continue`: a turn
+   a CLI runtime ran (`agent.external.<agent>`) counts too, while its session's background work does not.
    1. a turn already counted, a goal not active, or another turn still running: nothing;
    2. a cancelled turn (a person interrupted): **paused** (`cancelled`);
    3. a failed turn whose reason is a guard refusal (a budget): **paused** (`budget`);
