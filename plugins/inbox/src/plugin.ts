@@ -4,6 +4,7 @@ import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { leftoverFailure, leftoversRelease, leftoversReleaseCheck, type OwnedRecord } from '@notrecode/leftovers/contracts'
 import { reportHealth } from '@notrecode/observability/health'
 import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -941,6 +942,35 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           return { marked: committed.marked }
         })
 
+      /**
+       * Thread cleanup's verdict on one declared notification: archived (never deleted), and only the remover's own row
+       * of the declaring thread that asks nothing of them. A row outside the remover's inbox may be someone else's.
+       */
+      const judgeRelease = (record: OwnedRecord) =>
+        Effect.gen(function* () {
+          const filter = yield* filterFor({})
+          const item = yield* getOwned(filter.participant, record.key, filter.now)
+          if (item === undefined) return { item, filter, blocker: `notification ${record.key} is not in your inbox; only its recipient can archive it.`, action: `archive notification ${record.key}` }
+          const action = item.archivedAt === null ? `archive notification ${item.title}` : `notification ${item.title} is already archived`
+          if (item.thread !== record.owner.thread) return { item, filter, blocker: `notification ${item.title} belongs to another thread; archive it from the inbox.`, action }
+          if (item.needsYou || item.waitingOn !== undefined) return { item, filter, blocker: `notification ${item.title} still needs you; answer it first.`, action }
+
+          return { item, filter, blocker: null, action }
+        })
+
+      const release = (record: OwnedRecord) =>
+        withWrites(
+          Effect.gen(function* () {
+            const verdict = yield* judgeRelease(record)
+            if (verdict.blocker !== null) return { released: false, message: verdict.blocker }
+            if (verdict.item.archivedAt !== null) return { released: true, message: verdict.action }
+            const changes = yield* store.changeRecipientState({ participant: verdict.filter.participant, ids: [verdict.item.id], change: { _tag: 'Archive' }, now: verdict.filter.now })
+            yield* Effect.forEach(changes, publish, { discard: true })
+
+            return { released: true, message: `archived notification ${verdict.item.title}` }
+          }),
+        )
+
       const authenticated = (owner: ParticipantRef | undefined, invocation: Invocation, grant: ReadonlySet<string> | undefined) =>
         owner !== undefined &&
         grant === undefined &&
@@ -1183,6 +1213,22 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               return item === undefined ? yield* itemNotFound([input.id]) : item
             }),
         }),
+        ...[
+          contribute(leftoversReleaseCheck).impl({
+            name: 'inbox',
+            match: { keys: ['notification'] },
+            run: input =>
+              judgeRelease(input.record).pipe(
+                Effect.map(verdict => ({ blocker: verdict.blocker, action: verdict.action })),
+                Effect.mapError(leftoverFailure),
+              ),
+          }),
+          contribute(leftoversRelease).impl({
+            name: 'inbox',
+            match: { keys: ['notification'] },
+            run: input => release(input.record).pipe(Effect.mapError(leftoverFailure)),
+          }),
+        ].map(whenLoaded),
         contribute(inboxArchive).impl({ name: 'sqlite', strength: 'default', run: input => changeSelected(input.ids, { _tag: 'Archive' }) }),
         contribute(inboxUnarchive).impl({ name: 'sqlite', strength: 'default', run: input => changeSelected(input.ids, { _tag: 'Unarchive' }) }),
         contribute(inboxMarkSeen).impl({ name: 'sqlite', strength: 'default', run: input => changeSelected(input.ids, { _tag: 'Seen' }) }),
