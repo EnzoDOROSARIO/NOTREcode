@@ -431,7 +431,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       }),
     )
 
-  /** `choose_lane_lander`: the second lane's lander, idle, on main's land-git.sh, never the first lane's. */
+  /** `choose_lane_lander`: a lander for a lane past the first, idle, on main's land-git.sh, never one a running lane holds. */
   const chooseSecond: ConsumerPorts['chooseSecond'] = (seq, branch, exclude) =>
     local(
       Effect.gen(function* () {
@@ -439,7 +439,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         const chosen = yield* pass({
           seq,
           branch,
-          exclude: [exclude],
+          exclude,
           requireIdle: true,
           affinity: Option.none(),
           reasons: withBehind(seen.reasons, yield* behind),

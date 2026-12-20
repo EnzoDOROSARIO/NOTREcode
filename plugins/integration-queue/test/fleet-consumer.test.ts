@@ -57,12 +57,18 @@ const fixture = Effect.gen(function* () {
     readonly behind: Effect.Effect<Option.Option<CheckoutMove>>
     readonly moveTo: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
   }
-  const consumer = (overrides: Partial<ConsumerPorts>, lanes = 2, stopWhenEmpty = true, selfUpdate = Option.none<SelfUpdate>()) =>
+  const consumer = (
+    overrides: Partial<ConsumerPorts>,
+    lanes = 2,
+    stopWhenEmpty = true,
+    selfUpdate = Option.none<SelfUpdate>(),
+    landers: ReadonlyArray<string> = ['m1', 'cachy'],
+  ) =>
     makeLandingConsumer({
       directory,
       ledger,
       ports: { ...ports, ...overrides },
-      landers: ['m1', 'cachy'],
+      landers,
       lanes,
       laneMinPending: 1,
       laneTrySeconds: 0,
@@ -167,7 +173,7 @@ describe('the landing consumer', () => {
 
             return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
           }).pipe(Effect.orDie),
-        chooseSecond: (_seq, _branch, exclude) => Effect.succeed(exclude === 'm1' ? Option.some('cachy') : Option.none()),
+        chooseSecond: (_seq, _branch, exclude) => Effect.succeed(exclude.includes('m1') ? Option.some('cachy') : Option.none()),
         lane: (lane, lander, _mode, lines) =>
           Effect.gen(function* () {
             yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
@@ -180,10 +186,54 @@ describe('the landing consumer', () => {
       })
       yield* consumer.run()
       assert.deepStrictEqual(yield* t.details('b'), ['queued by=me', 'running batch of 1 on cachy (lane 2) mode=selected', 'pushed abc'])
-      assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane1.files')), 'a.ts\n')
+      assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lanes.files')), 'a.ts\n')
       assert.deepStrictEqual(
         Array.filter(yield* Ref.get(t.calls), line => line.startsWith('lane ')),
         ['lane 1 m1 a', 'lane 2 cachy b'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('admits a third lane on the lander neither running lane holds, missing both batches files', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const release = yield* Deferred.make<void>()
+      const asked = yield* Ref.make<ReadonlyArray<string>>([])
+      const consumer = yield* t.consumer(
+        {
+          next: (_lander, exclude) =>
+            Effect.gen(function* () {
+              const rows = Array.filter(yield* t.ledger.latest, row => row.state === 'queued')
+              if (Option.isNone(exclude)) return rows[0] === undefined ? '' : `selected\n${String(rows[0].seq)}:${rows[0].branch}\n`
+              const files = yield* t.fs.readFileString(exclude.value.file)
+              yield* Ref.update(asked, list => [...list, files.trim().split('\n').join(',')])
+              const left = Array.filter(rows, row => !files.includes(`${row.branch}.ts`))
+
+              return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
+            }).pipe(Effect.orDie),
+          chooseSecond: (_seq, _branch, exclude) => Effect.succeed(Array.findFirst(['m1', 'cachy', 'emi'], lander => !exclude.includes(lander))),
+          lane: (lane, lander, _mode, lines) =>
+            Effect.gen(function* () {
+              yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
+              if (lane === 1) yield* t.ledger.enqueue('b', 'me')
+              if (lane === 2) yield* t.ledger.enqueue('c', 'me')
+              if (lane === 3) yield* Deferred.succeed(release, undefined)
+              else yield* Deferred.await(release)
+              yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+            }).pipe(Effect.orDie),
+        },
+        3,
+        true,
+        Option.none(),
+        ['m1', 'cachy', 'emi'],
+      )
+      yield* consumer.run()
+      assert.deepStrictEqual(yield* t.details('c'), ['queued by=me', 'running batch of 1 on emi (lane 3) mode=selected', 'pushed abc'])
+      assert.deepStrictEqual(yield* Ref.get(asked), ['a.ts', 'a.ts,b.ts'])
+      assert.deepStrictEqual(
+        Array.filter(yield* Ref.get(t.calls), line => line.startsWith('lane ')),
+        ['lane 1 m1 a', 'lane 2 cachy b', 'lane 3 emi c'],
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -210,7 +260,7 @@ describe('the landing consumer', () => {
 
             return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
           }).pipe(Effect.orDie),
-        chooseSecond: (_seq, _branch, exclude) => Effect.succeed(exclude === 'm1' ? Option.some('cachy') : Option.none()),
+        chooseSecond: (_seq, _branch, exclude) => Effect.succeed(exclude.includes('m1') ? Option.some('cachy') : Option.none()),
         lane: (lane, lander, _mode, lines) =>
           Effect.gen(function* () {
             yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
@@ -258,7 +308,7 @@ describe('the landing consumer', () => {
 
             return Option.some({ lander: exclude.includes('cachy') ? 'm1' : 'cachy', driftOk: true })
           }),
-        chooseSecond: (_seq, _branch, exclude) => Effect.succeed(Option.some(exclude === 'cachy' ? 'm1' : 'cachy')),
+        chooseSecond: (_seq, _branch, exclude) => Effect.succeed(Option.some(exclude.includes('cachy') ? 'm1' : 'cachy')),
         lane: (lane, lander, _mode, lines) =>
           Effect.gen(function* () {
             yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
