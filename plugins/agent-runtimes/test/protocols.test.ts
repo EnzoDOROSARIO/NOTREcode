@@ -786,7 +786,8 @@ describe('the MCP gateway a CLI turn is handed', () => {
         const home = (yield* scratch).home
         const fs = yield* FileSystem.FileSystem
         yield* fs.makeDirectory(`${home}/secrets`, { recursive: true })
-        yield* fs.writeFileString(`${home}/secrets/SERVER_OWNER`, 'owner-token_1\n')
+        // As `notre serve` mints it: no trailing newline, so a bare `read` reaches end of file and fails.
+        yield* fs.writeFileString(`${home}/secrets/SERVER_OWNER`, 'owner-token_1')
         const atHome = McpGatewayServers.reach(McpGatewayServers.for({ home, host: { execPath: '/opt/notre/bin/notre', script: undefined }, overHttp: true }), {
           served,
           project: '/repo',

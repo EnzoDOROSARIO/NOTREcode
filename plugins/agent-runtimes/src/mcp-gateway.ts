@@ -184,7 +184,8 @@ export class McpGatewayServers {
       JSON.stringify({ scope: { project: turn.project, thread: turn.threadId }, include: gatewayExposed, exclude: gatewayExcluded, core: gatewayCore }),
     )
     const headersHelper = [
-      `read -r t < ${shellQuote(`${gateway.env.NOTRECODE_HOME}/secrets/SERVER_OWNER`)} || exit 1`,
+      // `notre serve` writes the token with no trailing newline: `read` then fails at end of file with `t` already set.
+      `read -r t < ${shellQuote(`${gateway.env.NOTRECODE_HOME}/secrets/SERVER_OWNER`)} || [ -n "$t" ] || exit 1`,
       `printf '{"authorization":"Bearer %s","${forwardedCallerHeader}":"%s"}\\n' "$t" ${shellQuote(claim)}`,
     ].join('\n')
     return { ...gateway, http: { url: `${url.origin}/mcp`, headersHelper: `/bin/sh -c ${shellQuote(headersHelper)}` } }
