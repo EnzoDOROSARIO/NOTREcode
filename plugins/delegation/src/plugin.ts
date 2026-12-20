@@ -1401,25 +1401,27 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               )
               const idleSince = Math.max(row.created_at, ...runs.map(run => run.updatedAt))
               if (due || now - idleSince < stalledMillis) return
-              // Nobody waits on an archived child, and one that never had a run has no work to stall: neither wakes the
-              // coordinator (2026-12-19). An archived child is closed for good; a runless one stays open for a later run.
+              // Nobody waits on an archived child (2026-12-19): closed for good, silently.
               const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
               if (child.archivedAt !== null) {
                 yield* sql`UPDATE delegations SET stalled_at = ${now} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record stalled')))
                 return
               }
-              if (runs.length === 0) return
               const own = runs.find(run => run.runId === row.run_id)
               if (own !== undefined && RunStates.isTerminal(own.state)) {
                 yield* report({ parentThreadId: row.parent_thread, runIds: [row.run_id] })
                 return
               }
               const latest = own ?? runs[0]
-              const why = latest?.pendingWait?.reason?.label ?? (latest === undefined ? 'no run' : `${latest.kind} ${latest.state}`)
               const minutes = Math.round((now - idleSince) / 60_000)
-              const text = `Subagent stalled:\n\n### ${row.title} — stalled (${why}, idle ${minutes} min)\nthread ${row.child_thread}\n\n${((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)}`
+              // A child no run ever started for (a delegate that failed part-way, a runtime that accepted the task and
+              // never ran it) is told once as such: its coordinator waited on it with nothing to come (2026-12-20). The
+              // row stays open, so a run that starts later still reports.
+              const state = latest === undefined ? 'never started' : 'stalled'
+              const why = latest === undefined ? `no run in ${minutes} min` : (latest.pendingWait?.reason?.label ?? `${latest.kind} ${latest.state}`)
+              const text = `Subagent ${state}:\n\n### ${row.title} — ${state} (${latest === undefined ? why : `${why}, idle ${minutes} min`})\nthread ${row.child_thread}\n\n${((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)}`
               const results: DelegationResults = {
-                children: [{ threadId: row.child_thread, runId: row.run_id, title: row.title, state: 'stalled', text: '', reason: why }],
+                children: [{ threadId: row.child_thread, runId: row.run_id, title: row.title, state, text: '', reason: why }],
                 resumed: [],
                 ...(row.parent_run === null ? {} : { turnRunId: row.parent_run }),
               }

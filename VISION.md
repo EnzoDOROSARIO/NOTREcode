@@ -136,6 +136,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 37. ✓ Another agent's mail in a thread sits on the left under a rule down its sender and body, so it never looks like my own message, which keeps the filled bubble on the right. missing: nothing.
 38. ◐ A Claude Code or Codex session notrecode launches meets the same shell guards as notrecode's own shell: a Bash call that moves local main or runs past a command's spawn limit is refused before it runs. missing: a background Bash call gives its spawn slot back as soon as it starts, spawn limits count across calls only while notre serve runs, Codex runs a command when the hook itself crashes, and no live Claude Code or Codex turn has been recorded hitting the guard.
+39. ◐ However a subagent ends, the thread that delegated it is told and woken with the child, its state and its last error: a failure, a provider quota, an interrupt, a later turn that fails after its result was reported, and a child no run ever started for; a child whose delegating thread is archived reaches the nearest live thread above it, naming every archived thread it passed. missing: a scratch `notre serve` run proving a serve handover mid-turn and a keeper crash end the child's run so the report follows, and a run left `running` with no driver ending through runs recovery.
 
 ## 4. Tools and code intelligence
 

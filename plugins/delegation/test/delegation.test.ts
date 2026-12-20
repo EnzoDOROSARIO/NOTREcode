@@ -1514,10 +1514,10 @@ describe('a child nothing will wake', () => {
 })
 
 describe('a child nobody waits on', () => {
-  // 2026-12-19: archived children, and children whose runtime never started a run, woke their coordinator as
-  // "Subagent stalled (no run, idle 31 min)".
+  // 2026-12-19: archived children woke their coordinator as "Subagent stalled (no run, idle 31 min)". 2026-12-20: a
+  // child no run ever started for is told once, as never started, not as stalled (owner: every terminal child state wakes).
   it.live(
-    'is not reported as stalled when archived or when its runtime never started a run',
+    'is not reported when archived, and is reported once as never started when its runtime never started a run',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -1566,7 +1566,11 @@ describe('a child nobody waits on', () => {
             assert.lengthOf(yield* stallsOn(archivedParent.id), 0, 'an archived child is not reported as stalled')
             assert.strictEqual(yield* turnsOn(archivedParent.id), archivedTurns, 'nor does it wake its coordinator')
             assert.lengthOf(yield* stallsOn(runlessParent.id), 0, 'a child that never had a run is not reported as stalled')
-            assert.strictEqual(yield* turnsOn(runlessParent.id), 0, 'nor does it wake its coordinator')
+            const neverStarted = (yield* kernel.invoke(messagesList, { thread: runlessParent.id, limit: 50 })).messages
+              .map(textOf)
+              .filter(text => text.includes('### review — never started (no run in'))
+            assert.lengthOf(neverStarted, 1, 'but once as never started')
+            assert.include(neverStarted.join(''), runless.children[0]?.threadId ?? 'missing', 'naming the child')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [backgroundFixture, claudeRuntime(asked)],
           { stalledMinutes: stalledMillis / 60_000 },
