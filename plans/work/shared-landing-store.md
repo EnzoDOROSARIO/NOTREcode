@@ -99,6 +99,7 @@ Adapters:
 | Step | State |
 | ---- | ----- |
 | S1 | written |
-| S2 | in progress |
+| S2 | port, model, local adapter: `test/landing-store.test.ts` |
+| S3 | Worker + HTTP adapter: `test/landing-store-http.test.ts`, `apps/landing-store-worker/test/worker.system.test.ts`; not deployed |
 
-Resume here: S2.
+Resume here: S4 (`landing.*` ops) after the owner deploys S3 or picks `store=local` first.

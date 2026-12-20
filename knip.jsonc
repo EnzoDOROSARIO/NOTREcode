@@ -157,6 +157,9 @@
       // `alchemy deploy alchemy.run.ts` loads the stack by path.
       "entry": ["alchemy.run.ts"],
     },
+    "apps/landing-store-worker": {
+      "entry": ["alchemy.run.ts"],
+    },
     "plugins/docklayout": {
       // The bundle-size script and budget test bundle test/bundle-entry.ts by path.
       "entry": ["bench/*.ts", "test/bundle-entry.ts", "test/print-bundle-size.ts"],
@@ -287,6 +290,7 @@
     "deploy/src/cache-worker.ts": ["exports", "types"],
     // The Alchemy CLI imports the stack module's default export (`alchemy deploy alchemy.run.ts`); nothing else does.
     "apps/chat-bridge-worker/alchemy.run.ts": ["exports"],
+    "apps/landing-store-worker/alchemy.run.ts": ["exports"],
     "plugins/*/test/fixtures/*.ts": ["exports", "types"],
     // Vendored upstream source (koipond, dshfiles' scene and pond stage), kept as upstream wrote it so an update stays a
     // diff against upstream: its own exports the themes' adapters do not call are upstream's API, not dead code here.
