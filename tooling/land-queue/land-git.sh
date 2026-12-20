@@ -735,9 +735,14 @@ static_shadow() { # static_shadow <step>...
     echo "no m3 shadow: $BASE and origin/main cannot be resolved in $R" >>"$G/static-shadow.log"
     return 0
   fi
+  # main-check records only the shas it finished, a push or more behind the tip: the nearest record on main's
+  # first-parent chain decides (LAND_STATIC_CHAIN commits deep), and the answer names the sha it read.
+  local chain
+  chain=$(git -C "$R" rev-list --first-parent --max-count="${LAND_STATIC_CHAIN:-30}" "$base" 2>/dev/null | paste -sd, -)
+  [ -n "$chain" ] || chain=$base
   for n in "$@"; do
     [ -f "$G/$n.log" ] || continue
-    ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --base "$base" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
+    ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --base "$chain" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
     lander static-shadow-record "$n" "$?" "$G" "$(date '+%F %T')"
   done
   return 0
