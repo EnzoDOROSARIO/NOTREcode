@@ -43,6 +43,7 @@ case \$(cat "$T/scenario") in
   resume) grep -q '^total 6$' "\$state" && grep -q '^missing 3 5$' "\$state" && grep -qxF 'red $R1' "\$state" || { echo "resume saw wrong state" >&2; exit 9; }
     git rev-parse HEAD >"$T/seen-sha"; write_state 6 "" "$R1" "$R3"; exit 1 ;;
   complete-one) git rev-parse HEAD >"$T/seen-sha"; write_state 1 "" "$R4"; exit 1 ;;
+  killed) echo '[remote] system: 2 shards on w1, w2'; kill -9 \$\$ ;;
   slots) write_state 4 "" "$R1" "$R2" "$R1" "$R2" "$R1" "$R2" "$R1" "$R2"; exit 1 ;;
 esac
 NODE
@@ -97,6 +98,8 @@ MAIN6=$(git -C "$T/src" rev-parse HEAD); git -C "$T/src" push -q "$T/origin.git"
 : >"$T/calls"; echo complete-one >"$T/scenario"; run
 check "after more than 20 commits the partial result is dropped and main's tip runs fresh" '[ "$(cat "$T/rc")" = 0 ] && [ "$(cat "$T/seen-sha")" = "$MAIN6" ] && [ "$(cat "$T/fleet/main-system/reds.txt")" = "$R4" ]'
 check "the old outer timeout is gone, shards own their walls" '! grep -q "MAIN_SYSTEM_TIMEOUT" "$MS"'
+echo killed >"$T/scenario"; MAIN_SYSTEM_FORCE=1 run
+check "a test:remote killed by a signal keeps its output and names the signal" 'grep -q "^\[remote\] system: 2 shards on w1, w2" "$T/fleet/main-system/raw.log" && grep -q "SIGKILL" "$T/fleet/main-system/raw.log" && [ "$(cat "$T/fleet/main-system/reds.txt")" = "$R4" ]'
 check "the lock is released" '[ ! -d "$T/fleet/main-system/.lock" ]'
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/calls"; }
 echo "pass=$pass fail=$fail"

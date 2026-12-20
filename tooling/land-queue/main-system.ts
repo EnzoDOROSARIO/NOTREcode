@@ -48,12 +48,19 @@ const exec = Effect.fnUntraced(function* (command: string, args: ReadonlyArray<s
         }),
       )
       const stdin = options.stdin === undefined ? Effect.void : Stream.run(Stream.encodeText(Stream.make(options.stdin)), handle.stdin)
-      const [stdout, stderr, exitCode] = yield* Effect.all(
-        [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode, stdin],
+      // A child killed by a signal fails exitCode; keep what it printed and name the signal.
+      const exit = handle.exitCode.pipe(
+        Effect.match({
+          onSuccess: exitCode => ({ code: Number(exitCode), note: '' }),
+          onFailure: error => ({ code: 127, note: `\n${error.message}${error.cause instanceof Error ? `: ${error.cause.message}` : ''}\n` }),
+        }),
+      )
+      const [stdout, stderr, settled] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), exit, stdin],
         { concurrency: 'unbounded' },
       )
 
-      return { code: Number(exitCode), stdout, stderr } satisfies ExecResult
+      return { code: settled.code, stdout, stderr: `${stderr}${settled.note}` } satisfies ExecResult
     }),
   ).pipe(Effect.orElseSucceed((): ExecResult => ({ code: 127, stdout: '', stderr: '' })))
 })
