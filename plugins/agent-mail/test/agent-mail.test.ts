@@ -12,7 +12,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSnooze } from '@notrecode/inbox/contracts'
 import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
-import { type Message, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
 import { budgetsGet, budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
 import { agentMailPlugin, type AgentMailOptions, agentsMail, agentsMailWatch, agentsRead, agentsSend, type Mail, type MailState } from '../src/index.ts'
@@ -568,6 +568,40 @@ describe('agent mail', () => {
             yield* kernel.invokeEncoded('ui.contributions', {}),
           )
           assert.deepInclude(panels, { _tag: 'PanelKind', id: 'agent-mail.messages' }, 'the web panel is a layout contribution')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+  it.live(
+    'the rate limit counts each sending thread apart; a refused report reaches its recipient once as a notice',
+    () =>
+      session(
+        { pingPong: false, mail: { rateLimit: { max: 2, perSeconds: 3_600 } } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const parent = yield* kernel.invoke(threadsCreate, { title: 'coordinator' })
+          const first = yield* kernel.invoke(threadsCreate, { title: 'child one' })
+          const second = yield* kernel.invoke(threadsCreate, { title: 'child two' })
+          // Every Claude Code child calls in through the same MCP identity: only its thread tells them apart.
+          const report = (child: string, body: string) =>
+            kernel
+              .invoke(agentsSend, { to: `thread:${parent.id}`, body, wake: false })
+              .pipe(Effect.provideService(CurrentInvocation, agent('mcp:claude-code', { correlationId: `${child}-${body}`, scope: { thread: child } })))
+          yield* report(first.id, 'one: started')
+          yield* report(first.id, 'one: halfway')
+          yield* report(second.id, 'two: started')
+          yield* report(second.id, 'two: halfway')
+          const over = yield* Effect.flip(report(first.id, 'one: done, tests green'))
+          assert.deepInclude(over, { _tag: 'MailRefused', reason: 'rateLimited' })
+          assert.include(over.hint, parent.id, 'the sender is told its recipient heard of the refusal')
+          yield* Effect.flip(report(first.id, 'one: done, again'))
+
+          const posted = (yield* kernel.invoke(messagesList, { thread: parent.id })).messages.map(textOf)
+          const notices = posted.filter(text => text.includes('rate limit'))
+          assert.strictEqual(notices.length, 1, 'one notice per sending thread and window, not one per refusal')
+          assert.include(notices[0], first.id, 'the notice names the sending thread')
+          assert.include(notices[0], 'one: done, tests green', 'the notice carries the refused body')
         }),
       ),
     // Boots the local runtime (SQLite, every built-in).
