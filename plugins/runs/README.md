@@ -183,7 +183,11 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     stops it is fixed, or a higher cap), and `runs.recover` reports the run under `failed`. Only recovery counts:
     `runs.resume` and `runs.retry` are a person taking over, so they never read the cap. Tests:
     `test/redrive-cap.test.ts` boots one kernel and SQLite connection per simulated restart on one journal: the cap stops
-    the loop, a later restart still finds the run failed, and the default is three.
+    the loop, a later restart still finds the run failed, and the default is three. A handover (a deploy) spends a
+    redrive too unless the run moved since the last one (a committed activity or a new progress step), and a drive that
+    re-reads a CLI's lines records each progress event once, so a run hung on one tool call stops at the cap instead of
+    being redriven at every deploy. Each drive numbers its attempts after the ones earlier drives recorded
+    (`test/hung-redrive.test.ts`).
 
 Tests: `test/sagas.test.ts`: saga newest first and once, retry refused after it, a crash mid-saga continued at boot
 (the journaled undo is not re-run), cancel of a parked run compensates, the default `compensateOn` keeps failures

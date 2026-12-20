@@ -583,8 +583,21 @@ const makeEngine = (options: {
         // A handed-over process stops here too: the run stays `running`, the lease goes with this drive, the next server resumes it.
         Effect.suspend(() => (view().state === 'running' && !options.drivers.handingOver ? Effect.void : Effect.fail(new RunSuspended()))),
       )
+      // The attempts earlier drives made of each activity: a drive after a restart numbers its own after them.
+      const earlierStarts = new Map<string, number>()
+      const attemptOf = (idempotencyKey: string, attempt: number) =>
+        Effect.suspend(() => {
+          const known = earlierStarts.get(idempotencyKey)
+          if (known !== undefined) return Effect.succeed(known + attempt)
+          return Effect.map(journal.activityStarts({ runId, idempotencyKey }), starts => {
+            earlierStarts.set(idempotencyKey, starts)
+            return starts + attempt
+          })
+        })
       const activityEvent = (name: string, idempotencyKey: string, status: 'started' | 'failed', error: string | null, attempt: number) =>
-        journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt })
+        Effect.flatMap(attemptOf(idempotencyKey, attempt), numbered =>
+          journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt: numbered }),
+        )
       const stopRequested =
         mode !== 'forward'
           ? Effect.never
@@ -1164,8 +1177,8 @@ const makeEngine = (options: {
       else if (Option.isSome(drift)) yield* Effect.logInfo(`run ${runId} continues on this server's plugins: the generation it pinned is not loaded here`)
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
       // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
-      if (request.redrive === true && !handedOver) {
-        const redrives = yield* journal.countRedrive({ runId, epoch })
+      if (request.redrive === true) {
+        const redrives = yield* journal.countRedrive({ runId, epoch, handedOver })
         if (redrives > maxRedrives) {
           // A stranded run is `queued` or `running`; from `queued` the machine needs `start` before it can `fail`.
           if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })

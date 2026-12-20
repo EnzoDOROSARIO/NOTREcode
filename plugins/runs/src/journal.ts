@@ -338,6 +338,7 @@ const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
 const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number })))
+const decodeStarts = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ starts: Schema.Number })))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
@@ -462,8 +463,10 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         Effect.gen(function* () {
           const at = yield* now
           const text = yield* encodeBody(event)
+          // A drive that re-reads a CLI's lines reports the calls it already reported: the same event is recorded once.
           const rows =
-            yield* sql`INSERT INTO run_events (run_id, at, body) SELECT run_id, ${at}, ${text} FROM runs WHERE run_id = ${runId} AND epoch = ${epoch} AND state = 'running' RETURNING seq`
+            yield* sql`INSERT INTO run_events (run_id, at, body) SELECT run_id, ${at}, ${text} FROM runs WHERE run_id = ${runId} AND epoch = ${epoch} AND state = 'running'
+              AND NOT EXISTS (SELECT 1 FROM run_events e WHERE e.run_id = ${runId} AND e.body = ${text}) RETURNING seq`
           if (rows.length > 0) yield* options.onEvent
         }),
       ),
@@ -568,14 +571,17 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
     /**
      * Counts one restart recovery of this run and answers the new total, fenced on the claim epoch. The count is the
      * run's own row, so the process that redrives it next reads the number the crashed one wrote. A recovery that got
-     * past the point the last one died at (the run committed an activity since) starts the streak at 1 again.
+     * past the point the last one died at (the run committed an activity or reported a step since) starts the streak at
+     * 1 again, or at 0 after a handover. A handover that got nowhere counts like a crash: a run hung on one tool call is
+     * handed over at every deploy, and only this stops it (2026-12-19, run 6f515acc driven 24h).
      */
-    countRedrive: (options: { readonly runId: string; readonly epoch: number }) =>
+    countRedrive: (options: { readonly runId: string; readonly epoch: number; readonly handedOver: boolean }) =>
       query('countRedrive')(
         Effect.gen(function* () {
+          const point = sql`(SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId}) + (SELECT COUNT(*) FROM run_events WHERE run_id = ${options.runId} AND body LIKE '{"_tag":"Progress"%')`
           const rows = yield* sql`UPDATE runs SET
-              redrives = CASE WHEN (SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId}) > redrive_point THEN 1 ELSE redrives + 1 END,
-              redrive_point = (SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId})
+              redrives = CASE WHEN ${point} > redrive_point THEN ${options.handedOver ? 0 : 1} ELSE redrives + 1 END,
+              redrive_point = ${point}
               WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING redrives`
           const counted = yield* decodeRedrives(rows)
           yield* fenced(options.runId, options.epoch)(counted)
@@ -584,7 +590,20 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         }),
       ),
 
-    /** Remembers a handover: the process that takes this run over spends no redrive on it. */
+    /** How many times earlier drives started this activity: a drive after a restart goes on from that attempt. */
+    activityStarts: (options: { readonly runId: string; readonly idempotencyKey: string }) =>
+      query('activityStarts')(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT COUNT(*) AS starts FROM run_events WHERE run_id = ${options.runId} AND json_extract(body, '$._tag') = 'Activity'
+                AND json_extract(body, '$.status') = 'started' AND json_extract(body, '$.idempotencyKey') = ${options.idempotencyKey}`,
+            decodeStarts,
+          ),
+          rows => rows[0].starts,
+        ),
+      ),
+
+    /** Remembers a handover: the process that takes this run over spends no redrive on it unless it got nowhere. */
     markHandedOver: (options: { readonly runId: string }) =>
       query('markHandedOver')(sql`UPDATE runs SET handed_over = 1 WHERE run_id = ${options.runId} AND state = 'running'`),
 
