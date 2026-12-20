@@ -20,7 +20,7 @@ import {
   secretsUsed,
   type SecretUse,
   secretVariable,
-} from './secrets.ts'
+} from '@notrecode/runtime-contracts/secrets'
 
 /** A written reference: the alias is the whole string, so an empty or decorated one is not a reference at all. */
 const referenceAt = /^secret:([A-Za-z0-9_]+)$/

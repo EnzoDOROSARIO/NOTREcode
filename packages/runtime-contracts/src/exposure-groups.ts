@@ -1,5 +1,7 @@
 import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
-import { defaultExposure } from './config.ts'
+
+/** Stands for the built-in default list in `server.expose`, so a config can add to it without copying it. */
+export const defaultExposure = '@default'
 
 /**
  * Operations that change which code runs or reveal the installation: installing, enabling, configuring or reverting

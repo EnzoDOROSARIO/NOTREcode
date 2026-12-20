@@ -19,7 +19,7 @@ except by `node-import`.
 | `unbounded-queue`       | warn     | `Queue/PubSub/Mailbox/TxQueue.unbounded`                                                                                                                        | Performance 7                           |
 | `io-span`               | warn     | a file that uses `ChildProcess`/`HttpClient`/sockets/`fetch(` with no `withSpan`/`Effect.fn(`                                                                   | AGENTS writing plugins 3, Security 3    |
 | `unbounded-concurrency` | info     | `concurrency: 'unbounded'` (fine when the list is bounded where it is built)                                                                                    | Performance 7                           |
-| `unexposed-operation`   | info     | an operation no `exposeTools(...)` names and `packages/runtime/src/exposure.ts` does not list                                                                   | golden rule 3, Architecture 12          |
+| `unexposed-operation`   | info     | an operation no `exposeTools(...)` names and `packages/runtime-contracts/src/exposure-groups.ts` does not list                                                  | golden rule 3, Architecture 12          |
 
 ## Justified hits
 

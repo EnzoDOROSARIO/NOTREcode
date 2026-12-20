@@ -1654,9 +1654,6 @@ importers:
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
-      '@notrecode/fleet':
-        specifier: workspace:*
-        version: link:../../plugins/fleet
       '@notrecode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
@@ -1681,15 +1678,9 @@ importers:
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
-      '@notrecode/pairing':
-        specifier: workspace:*
-        version: link:../../plugins/pairing
       '@notrecode/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host
-      '@notrecode/portals':
-        specifier: workspace:*
-        version: link:../../plugins/portals
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
@@ -1708,18 +1699,12 @@ importers:
       '@notrecode/share-links':
         specifier: workspace:*
         version: link:../../plugins/share-links
-      '@notrecode/starters':
-        specifier: workspace:*
-        version: link:../../plugins/starters
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../storage
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
-      '@notrecode/team':
-        specifier: workspace:*
-        version: link:../../plugins/team
       '@notrecode/toolchain':
         specifier: workspace:*
         version: link:../../plugins/toolchain
@@ -1751,6 +1736,9 @@ importers:
       '@notrecode/compute':
         specifier: workspace:*
         version: link:../../plugins/compute
+      '@notrecode/fleet':
+        specifier: workspace:*
+        version: link:../../plugins/fleet
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../plugins/inbox
@@ -1763,6 +1751,12 @@ importers:
       '@notrecode/notification-routing':
         specifier: workspace:*
         version: link:../../plugins/notification-routing
+      '@notrecode/pairing':
+        specifier: workspace:*
+        version: link:../../plugins/pairing
+      '@notrecode/team':
+        specifier: workspace:*
+        version: link:../../plugins/team
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
@@ -8181,19 +8175,42 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+
+  plugins/secret-stores/test:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/secret-stores':
+        specifier: workspace:*
+        version: link:..
       '@notrecode/ui-scenes':
         specifier: workspace:*
-        version: link:../../packages/ui-scenes
+        version: link:../../../packages/ui-scenes
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -8814,6 +8831,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts

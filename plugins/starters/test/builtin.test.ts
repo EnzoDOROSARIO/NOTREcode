@@ -3,7 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { startersList } from '@notrecode/starters/contracts'
 import { Effect, Layer, Option } from 'effect'
-import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
+import { local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
 import { environment, platform, scratch } from './harness.ts'
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
@@ -11,7 +11,7 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
 
 /**
  * The starters built-in: three tasks for an empty thread, derived from the project the installation runs for. The plugin
- * package owns the derivation; the wiring lives in the runtime, which also exposes the read to MCP when that built-in is
+ * package owns the derivation and its entry, which also exposes the read to MCP when that built-in is
  * active.
  */
 describe('the starters built-in', () => {

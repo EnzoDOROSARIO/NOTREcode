@@ -24,12 +24,12 @@ const ThreadDiffRepo = Schema.Struct({ name: Schema.String, base: Schema.String 
  * file's change, and `viewed` is true while the mark was set on this same version. A later edit of the file is a new
  * fingerprint, so it reads as not viewed again (GitHub's Viewed checkbox; dshfiles `diff-viewed`).
  */
-export const ThreadDiffFile = Schema.Struct({
+const ThreadDiffFile = Schema.Struct({
   ...DiffFile.fields,
   fingerprint: Schema.String,
   viewed: Schema.Boolean,
 })
-export type ThreadDiffFile = typeof ThreadDiffFile.Type
+type ThreadDiffFile = typeof ThreadDiffFile.Type
 
 /** A thread's whole change set against the base its workspace branched from, grouped by file. */
 export const ThreadDiff = Schema.Struct({
@@ -68,8 +68,8 @@ export const reviewsThreadDiff = defineOperation({
 })
 
 /** One file's Viewed mark as stored: the version of its change it was set on. */
-export const ViewedMark = Schema.Struct({ path: Schema.String, fingerprint: Schema.String, viewed: Schema.Boolean })
-export type ViewedMark = typeof ViewedMark.Type
+const ViewedMark = Schema.Struct({ path: Schema.String, fingerprint: Schema.String, viewed: Schema.Boolean })
+type ViewedMark = typeof ViewedMark.Type
 
 export const reviewsMarkViewed = defineOperation({
   id: 'reviews.markViewed',

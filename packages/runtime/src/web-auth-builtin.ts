@@ -6,7 +6,7 @@ import { Effect, Option, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { notreCommandFor } from './config.ts'
-import { exposureOf, guestExposure } from './exposure.ts'
+import { exposureOf, guestExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { ownerAuthorityOf } from './owner-token.ts'
 import { loadPlugin } from './plugin-loader.ts'
 

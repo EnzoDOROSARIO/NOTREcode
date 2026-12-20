@@ -170,7 +170,6 @@
     "plugins/processes/src/supervisor-plugin.ts → @notrecode/leftovers",
     "plugins/processes/src/supervisor/daemon.ts → @notrecode/storage-sqlite",
     "plugins/project-checks/src/plugin.ts → @notrecode/agent-loop/seams",
-    "plugins/relay/bench/peer-exchange.ts → @notrecode/federation/node",
     "plugins/relay/src/carrier.ts → @notrecode/federation/identity",
     "plugins/relay/src/channel.ts → @notrecode/federation/identity",
     "plugins/relay/src/client.ts → @notrecode/federation/identity",

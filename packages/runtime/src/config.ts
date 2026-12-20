@@ -4,6 +4,7 @@ import { StorageSettings } from '@notrecode/storage/settings'
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { defaultExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Config, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
@@ -416,8 +417,6 @@ export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()('InvalidC
 export const invalidConfig = (options: { readonly file: string | null; readonly problem: string; readonly hint: string }) =>
   new InvalidConfig({ file: options.file, hint: options.hint, message: `${options.file ?? 'configuration'}: ${options.problem}. ${options.hint}` })
 
-/** Stands for the built-in default list in `server.expose`, so a config can add to it without copying it. */
-export const defaultExposure = '@default'
 const defaultPort = 7340
 
 /** The local-network settings with their defaults: off, and every IPv4 interface when on. */
