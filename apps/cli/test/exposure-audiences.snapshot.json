@@ -669,6 +669,7 @@
     "terminal.resize",
     "tests.run",
     "thread.pullRequest.open",
+    "threads.archiveMessages",
     "threads.import",
     "threads.purge",
     "toolchain.upgrade",
