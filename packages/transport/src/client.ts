@@ -228,8 +228,8 @@ export interface ConnectOptions {
   readonly streamWindow?: number
   /**
    * Notices a server that stopped answering while its socket stays open (a frozen or suspended process): after
-   * `interval` with no frame the client sends `Ping`, and after `timeout` more with none it drops the connection and
-   * reconnects, so `status` reads `reconnecting`. Default: off.
+   * `interval` with no frame the client sends `Ping`, and when `timeout` passes with nothing after it, it drops the
+   * connection and reconnects, so `status` reads `reconnecting`. Default: off.
    */
   readonly heartbeat?: { readonly interval: Duration.Input; readonly timeout: Duration.Input }
   /**
@@ -391,8 +391,9 @@ const frameTooLarge = (options: { readonly operation: string; readonly bytes: nu
   })
 
 /**
- * Pings a connection that went quiet for `interval`, and fails it with `Disconnected` once nothing arrived for `interval`
- * plus `timeout`: a frozen server keeps its socket open, so only silence tells it apart from an idle one.
+ * Pings a connection that went quiet for `interval`, and fails it with `Disconnected` once a ping went unanswered for
+ * `timeout`: a frozen server keeps its socket open, so only silence tells it apart from an idle one. Silence alone never
+ * drops it: a check that wakes late would otherwise drop a connection whose pong landed just after the previous check.
  */
 const watchdog = (
   heartbeat: NonNullable<ConnectOptions['heartbeat']>,
@@ -400,14 +401,21 @@ const watchdog = (
   lastHeard: () => number,
 ): Effect.Effect<never, Disconnected> => {
   const interval = Duration.toMillis(Duration.fromInputUnsafe(heartbeat.interval))
-  const limit = interval + Duration.toMillis(Duration.fromInputUnsafe(heartbeat.timeout))
+  const timeout = Duration.toMillis(Duration.fromInputUnsafe(heartbeat.timeout))
   let pings = 0
+  let pingedAt: number | undefined
   const check = Effect.gen(function* () {
-    const quiet = (yield* Clock.currentTimeMillis) - lastHeard()
-    if (quiet >= limit) return yield* dropped(`the server sent nothing for ${Math.round(quiet / 1000)}s; reconnecting`)
-    if (quiet >= interval) yield* send({ _tag: 'Ping', id: `ping${++pings}` })
+    const now = yield* Clock.currentTimeMillis
+    if (pingedAt !== undefined && lastHeard() >= pingedAt) pingedAt = undefined
+    if (pingedAt !== undefined) {
+      if (now - pingedAt < timeout) return
+      return yield* dropped(`the server left a ping unanswered for ${Math.round((now - pingedAt) / 1000)}s; reconnecting`)
+    }
+    if (now - lastHeard() < interval) return
+    pingedAt = now
+    yield* send({ _tag: 'Ping', id: `ping${++pings}` })
   })
-  return Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(Math.max(1, Math.min(interval, limit - interval)))), check))
+  return Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(Math.max(1, Math.min(interval, timeout)))), check))
 }
 
 const unexpectedHandshake = (frame: ServerFrame) => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag)
