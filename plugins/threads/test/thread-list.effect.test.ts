@@ -571,7 +571,7 @@ describe('the thread list project avatar', () => {
 })
 
 describe('the thread list row names its model and account', () => {
-  it.effect('scene: a row with a model shows its maker mark, model name and account; a row without one shows neither', () =>
+  it.effect('scene: a row with a routed model shows its route and maker marks, model name and account; a row without one shows neither', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 1), thread('b', 1)], { facts: 'pending' })
       s.subscription(
@@ -583,7 +583,8 @@ describe('the thread list row names its model and account', () => {
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toHaveText(/deepseek-v4\.1-flash/u)
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-account'))).toHaveText('opencode-go-mathias')
-      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'opencode'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-provider', 'opencode'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'deepseek'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'b'), Locator.attr('data-part', 'row-model'))).toBeAbsent()
     }),
   )
