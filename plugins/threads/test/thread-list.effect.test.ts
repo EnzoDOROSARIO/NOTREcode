@@ -235,6 +235,30 @@ describe('the thread list pages and searches', () => {
     }),
   )
 
+  it.effect('a background refresh of a full first page keeps the row new threads pushed below it, and drops the archived one', () =>
+    Effect.gen(function* () {
+      const row = (updatedAt: number) => thread(`r${updatedAt}`, updatedAt)
+      const firstPage = Array.from({ length: 30 }, (_, n) => row(100 - n))
+      const s = yield* loaded(firstPage, 'cursor-1')
+      s.send(ThreadListMessage.ReachedEnd())
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('z', 1)], next: null, append: true, empty: [] }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
+      const reread = [thread('n1', 200), thread('n2', 199), ...firstPage.filter(entry => entry.updatedAt > 71 && entry.updatedAt !== 90)]
+      s.send(ThreadListMessage.Refresh())
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: reread, next: 'cursor-1', append: false, empty: [], refresh: true }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 12_000 }))
+        .check(current =>
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            [...reread.map(entry => entry.id), 'r71', 'z'],
+            'r71 moved to the second page, archived r90 left',
+          ),
+        )
+    }),
+  )
+
   it.effect('replaces the first page, appends the next one without duplicates, and reads the clock after each', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2), thread('b', 1)], 'cursor-1')

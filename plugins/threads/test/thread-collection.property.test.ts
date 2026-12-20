@@ -217,4 +217,46 @@ describe('the thread list as one collection', () => {
       console.log(`traffic: ${sent.length} events, ${bytes} bytes`)
     }).pipe(Effect.scoped, withInvocation(alice), Effect.provide(database)),
   )
+
+  it.live('a refresh after new threads pushed rows onto a loaded page keeps every thread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin()])
+      yield* Effect.forEach(
+        Array.from({ length: 40 }, (_, n) => `t${n + 1}`),
+        title => createThread(kernel, { title }),
+        { discard: true },
+      )
+      const s = yield* Story.make(ThreadListNoDeps, {})
+      const pages = () => s.pending.filter(entry => entry.command.name === pageName).map(entry => pageArgs(entry.command.args))
+      const settleClock = () => {
+        while (s.pending.some(entry => entry.command.name === clockName || entry.command.name === slowName))
+          if (s.pending.some(entry => entry.command.name === clockName)) s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+          else s.resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: s.model.next ?? '' }))
+      }
+      const readAll = Effect.gen(function* () {
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- pages answer in order
+        while (s.model.next !== null || pages().length > 0) {
+          if (pages().length === 0) s.send(ThreadListMessage.ReachedEnd())
+          settleClock()
+          const [page] = pages()
+          if (page === undefined) break
+          s.resolve(LoadThreadsPage, yield* answer(kernel, page))
+          settleClock()
+        }
+      })
+      yield* readAll
+      assert.strictEqual(s.model.threads.length, 40)
+
+      // Made while the feed was away: they push the oldest rows of the first page onto the second, already loaded.
+      yield* Effect.forEach(['n1', 'n2', 'n3', 'n4', 'n5'], title => createThread(kernel, { title }), { discard: true })
+      s.send(ThreadListMessage.Refresh())
+      yield* readAll
+
+      const truth = yield* kernel.invoke(threadsList, { limit: 200, roots: true })
+      assert.deepStrictEqual(
+        s.model.threads.map(thread => thread.id),
+        truth.threads.map(thread => thread.id),
+      )
+    }).pipe(Effect.scoped, withInvocation(alice), Effect.provide(database)),
+  )
 })

@@ -712,13 +712,22 @@ const slowLoadMillis = 400
  * it, which the re-read did not cover. Replacing them all dropped those pages, so the end marker came back into view and
  * loaded them again, flashing "Loading…" at every refresh (owner 2026-12-12).
  */
-const refreshedRows = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>, firstPage: ReadonlyArray<string>): ReadonlyArray<Thread> => {
-  const fresh = new Set(page.map(thread => thread.id))
+const refreshedRows = (options: {
+  readonly current: ReadonlyArray<Thread>
+  readonly page: ReadonlyArray<Thread>
+  readonly firstPage: ReadonlyArray<string>
+  readonly full: boolean
+}): ReadonlyArray<Thread> => {
+  const fresh = new Set(options.page.map(thread => thread.id))
+  const last = options.page.at(-1)
+  // A full page re-read after new threads leaves its oldest rows to the next page: still listed, only below the re-read.
+  const pushedDown = (thread: Thread) =>
+    options.full && last !== undefined && (thread.updatedAt < last.updatedAt || (thread.updatedAt === last.updatedAt && thread.id < last.id))
   // The rows of the *old* first page are the ones the re-read answers: a thread archived since it was read left that page,
   // so a row of it is not a later page's, even when the list shifts up (an archived row at the top used to be kept, and
   // the sidebar showed the archived thread until the next reload).
-  const replaced = new Set(firstPage)
-  return [...page, ...current.filter(thread => !fresh.has(thread.id) && !replaced.has(thread.id))]
+  const replaced = new Set(options.firstPage)
+  return [...options.page, ...options.current.filter(thread => !fresh.has(thread.id) && (!replaced.has(thread.id) || pushedDown(thread)))]
 }
 
 /** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
@@ -2640,7 +2649,11 @@ const makeThreadList = (compact: boolean) =>
         // delivers nothing. Ask for it again, or the list stays at "Loading…" with its later pages never read.
         const cutMore = !append && $.model.loadingMore
         const landed = $.evolve({
-          threads: append ? mergePage($.model.threads, threads) : keeps ? refreshedRows($.model.threads, threads, $.model.firstPage ?? []) : threads,
+          threads: append
+            ? mergePage($.model.threads, threads)
+            : keeps
+              ? refreshedRows({ current: $.model.threads, page: threads, firstPage: $.model.firstPage ?? [], full: read.length >= pageSize })
+              : threads,
           firstPage: append ? ($.model.firstPage ?? []) : threads.map(thread => thread.id),
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
           empty: [...new Set([...keptEmpty, ...empty])],
