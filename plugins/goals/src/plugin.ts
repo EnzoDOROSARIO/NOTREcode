@@ -242,7 +242,10 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             { kind: input.phase, by: input.by, detail: `${input.reason.code}: ${input.reason.message}` },
             goal =>
               Effect.andThen(
-                input.phase === 'blocked' ? setTrigger(goal, false) : Effect.void,
+                // A blocked goal reads no wait until it reopens, and its plan would hold the thread's one plan slot.
+                input.phase === 'blocked'
+                  ? Effect.andThen(setTrigger(goal, false), releaseWaits(goal, `goal ${goal.id} blocked: ${input.reason.code}`))
+                  : Effect.void,
                 notify(goal, `Goal ${input.phase}: ${input.reason.code}`, `${goal.objective}\n\n${input.reason.message}\n\n${recovery}`),
               ),
           )
@@ -486,7 +489,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               Effect.mapError(error =>
                 refused(
                   `the goal's Approval and Event waits could not start their plan: ${ConditionProbes.describe(error)}`,
-                  'A thread runs one open plan: finish or cancel it (notre plans show), or keep doneWhen to Checks, Guard and Judge.',
+                  'A thread runs one open plan: the plan named above holds it. Finish it, or cancel it with `notre plans cancel <plan>`, then create the goal again; or keep doneWhen to Checks, Guard and Judge.',
                 ),
               ),
             )
@@ -698,12 +701,17 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       ) =>
         Effect.gen(function* () {
           const wasBlocked = stored.goal.phase === 'blocked'
+          // Blocking released the waits' plan, so reopening asks them again on a new one.
+          const planId = wasBlocked
+            ? yield* startWaits({ goalId: stored.goal.id, threadId: stored.goal.threadId, objective: stored.goal.objective, doneWhen: stored.goal.doneWhen })
+            : null
           const next = yield* commit(
             {
               ...stored,
               blockRound: null,
               goal: {
                 ...stored.goal,
+                ...(planId === null ? {} : { planId }),
                 phase: 'active',
                 reason: null,
                 idleRounds: 0,
