@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium } from '@playwright/test'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import {
   HealthEntries,
@@ -145,6 +145,72 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
         }).pipe(Effect.scoped),
       // The --hot server's first full web build, three rebuilds, and a second watch child's first build.
       720_000,
+    )
+
+    // Breaker W-B1 (round 5, Linux): a source directory deleted and recreated under the watch kept the deleted one's watch,
+    // so a save inside the new one built nothing, ever.
+    it.effect(
+      'a save inside a source directory deleted and recreated under --hot is built',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const view = yield* checkoutFile(threadListView)
+          const directory = `${threadListView.replace(/[^/]+$/u, '')}hot-recreated`
+          yield* Effect.addFinalizer(() => fs.remove(directory, { recursive: true, force: true }).pipe(Effect.orDie))
+          const served = yield* servedHome({ args: ['--hot'], ownWebBuild: true })
+          const builds = Effect.map(served.serve.stderr, text => text.split('hot: web build ready').length - 1)
+          /** Counts the builds so far: the effect it gives waits for one more. */
+          const nextBuild = (what: string) =>
+            Effect.map(builds, before =>
+              eventually(
+                Effect.map(builds, after => after > before),
+                '120 seconds',
+                served.failure(what),
+              ),
+            )
+          yield* eventually(
+            Effect.map(builds, count => count > 0),
+            '240 seconds',
+            served.failure('the first web build of --hot'),
+          )
+          const reported = Effect.map(served.call('health.list', { source: 'hot:web build' }), body => Schema.decodeUnknownSync(HealthEntries)(body).entries)
+          const nested = `${directory}/nested.ts`
+          const wired = `${view.original}\nimport { hotRecreated } from './hot-recreated/nested.ts'\nglobalThis.hotRecreated = hotRecreated\n`
+          const wire = Effect.gen(function* () {
+            yield* fs.makeDirectory(directory)
+            yield* fs.writeFileString(nested, "export const hotRecreated = 'built'\n")
+            yield* view.write(wired)
+          })
+          const brokenSaveIsReported = (what: string) =>
+            Effect.gen(function* () {
+              yield* fs.writeFileString(nested, "export const hotRecreated = 'built'\nconst = ;\n")
+              yield* eventually(
+                Effect.map(reported, entries => entries.some(entry => /nested\.ts:\d+:\d+/u.test(entry.problem))),
+                '120 seconds',
+                served.failure(what),
+              )
+              yield* fs.writeFileString(nested, "export const hotRecreated = 'built'\n")
+              yield* eventually(
+                Effect.map(reported, entries => entries.length === 0),
+                '120 seconds',
+                served.failure('the fixed file to answer the entry'),
+              )
+            })
+          const wiredBuild = yield* nextBuild('the build of the view importing the new directory')
+          yield* wire
+          yield* wiredBuild
+          yield* brokenSaveIsReported('a save inside a new directory to be built')
+          const unwiredBuild = yield* nextBuild('the build after the directory was deleted')
+          yield* view.write(view.original)
+          yield* fs.remove(directory, { recursive: true })
+          yield* unwiredBuild
+          const rewiredBuild = yield* nextBuild('the build of the view importing the recreated directory')
+          yield* wire
+          yield* rewiredBuild
+          yield* brokenSaveIsReported('a save inside the recreated directory to be built')
+        }).pipe(Effect.scoped),
+      // The --hot server's first full web build, then six rebuilds and possibly a fresh watch.
+      600_000,
     )
   })
 })

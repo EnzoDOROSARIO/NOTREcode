@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Queue, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'vite'
 import { BuildInputs, inputsFile } from './build-inputs.ts'
@@ -139,16 +139,30 @@ const watchWeb = (options: { readonly outDir: string }) =>
     const plugins = (config.plugins ?? []).map(plugin =>
       plugin !== null && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'yumcss:extract-css' ? TransformMemo.wrap(plugin) : plugin,
     )
-    /** A watch build up to the end of its first run, with the files that run read and that were saved after it started. */
-    const firstRun = Effect.gen(function* () {
+    const relative = (file: string) => path.relative(repositoryRoot, file)
+    /**
+     * One watcher, running until it has to be closed and started afresh; its answer is why. Rolldown watches a file only once
+     * its first run is done (breaker F1), so a first run that read a file saved since it started has missed that save. And it
+     * watches a directory by path once (breaker W-B1, Linux): one deleted and recreated is a new directory it never watches, so
+     * a build that read a file in a directory made since starts afresh. ext4 hands the new directory the old inode number, so
+     * a directory is its inode and its birth time.
+     */
+    const watchRun = Effect.gen(function* () {
       const startedAt = WallClock.currentTimeMillis()
-      const read = new Set<string>()
-      let firstEnd = () => {}
-      const ended = new Promise<void>(resolve => (firstEnd = resolve))
+      const parsed = new Set<string>()
+      const directoryIdentities = new Map<string, string>()
+      /** When each run ended. */
+      const ends = yield* Queue.unbounded<number>()
       const watcher = yield* Effect.promise(() =>
         build({
           ...config,
-          plugins: [...plugins, { name: 'notrecode:watch-inputs', moduleParsed: info => void read.add(info.id) }],
+          plugins: [
+            ...plugins,
+            {
+              name: 'notrecode:watch-inputs',
+              moduleParsed: info => void parsed.add(info.id),
+            },
+          ],
           // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.
           define: { ...config.define, [hotBuildDefine]: 'true' },
           build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: false, watch: {} },
@@ -170,7 +184,7 @@ const watchWeb = (options: { readonly outDir: string }) =>
         if (event.code === 'BUNDLE_END') return event.result.close()
         if (event.code === 'END') {
           if (!failed) console.log(`web build ready ${WallClock.currentTimeMillis() - started}`)
-          firstEnd()
+          Queue.offerUnsafe(ends, WallClock.currentTimeMillis())
         }
         if (event.code === 'ERROR') {
           failed = true
@@ -178,33 +192,61 @@ const watchWeb = (options: { readonly outDir: string }) =>
           return event.result.close()
         }
       })
-      yield* Effect.promise(() => ended)
-      const files = [...read].map(id => id.replace(/\?.*$/u, '')).filter(file => path.isAbsolute(file))
-      const savedSince = yield* Effect.filter(files, file =>
+      /** The files the build that just ended parsed, and then forgets them. */
+      const parsedFiles = () => {
+        const files = [...parsed].map(id => id.replace(/\?.*$/u, '')).filter(file => path.isAbsolute(file))
+        parsed.clear()
+        return files
+      }
+      /** The first directory of `files` that is not the one this watcher first saw at its path. */
+      const recreatedDirectory = (files: ReadonlyArray<string>) =>
+        Effect.map(
+          Effect.forEach(new Set(files.map(file => path.dirname(file))), directory =>
+            fs.stat(directory).pipe(
+              Effect.map(info => ({
+                directory,
+                identity: Option.isSome(info.ino) && Option.isSome(info.birthtime) ? `${info.ino.value}@${info.birthtime.value.getTime()}` : undefined,
+              })),
+              Effect.orElseSucceed(() => ({ directory, identity: undefined })),
+            ),
+          ),
+          found => {
+            const changed = found.find(entry => {
+              const seen = directoryIdentities.get(entry.directory)
+              return entry.identity !== undefined && seen !== undefined && seen !== entry.identity
+            })
+            for (const entry of found) if (entry.identity !== undefined) directoryIdentities.set(entry.directory, entry.identity)
+            return Option.fromUndefinedOr(changed?.directory)
+          },
+        )
+      const firstEnded = yield* Queue.take(ends)
+      const firstFiles = parsedFiles()
+      const [saved] = yield* Effect.filter(firstFiles, file =>
         fs.stat(file).pipe(
-          Effect.map(info => Option.exists(info.mtime, mtime => mtime.getTime() >= startedAt)),
+          // A save after the run ended is one this watcher sees.
+          Effect.map(info => Option.exists(info.mtime, mtime => mtime.getTime() >= startedAt && mtime.getTime() < firstEnded)),
           Effect.orElseSucceed(() => false),
         ),
       )
-
-      return { watcher, savedSince }
+      if (saved !== undefined) return `${relative(saved)} was saved during the first build`
+      yield* recreatedDirectory(firstFiles)
+      while (true) {
+        yield* Queue.take(ends)
+        const recreated = yield* recreatedDirectory(parsedFiles())
+        if (Option.isSome(recreated)) return `${relative(recreated.value)} was deleted and made again`
+      }
+    }).pipe(Effect.scoped)
+    const watching = Effect.gen(function* () {
+      while (true) console.log(`web build: ${yield* watchRun}, building again`)
     })
-    // Breaker F1 (round 5): Rolldown watches a file only once its first run is done, so a save during that run built nothing
-    // until a later save. A first run that read a file saved since it started is closed and run again.
-    while (true) {
-      const run = yield* firstRun
-      const [saved] = run.savedSince
-      if (saved === undefined) break
-      console.log(`web build: ${path.relative(repositoryRoot, saved)} was saved during the first build, building again`)
-      yield* Effect.promise(() => run.watcher.close())
-    }
     // `notre serve --hot` holds this process's stdin open: when it closes, the server is gone and so is the reason to watch.
-    return yield* Effect.callback<void>(resume => {
+    const serverGone = Effect.callback<void>(resume => {
       const stdin = globalThis.process.stdin
       stdin.on('end', () => resume(Effect.void))
       stdin.on('close', () => resume(Effect.void))
       stdin.resume()
     })
+    return yield* Effect.raceFirst(watching, serverGone)
   }).pipe(Effect.scoped)
 
 /**
