@@ -323,9 +323,9 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _active: { backgroundColor: 'bg-active' },
     _focusVisible: { outline: 'none', backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--notre-color-fg-muted)' } },
-    // Down to open in place, up to fold: a right arrow would promise a page.
+    // The `>` fold every folded row of the stack draws (owner 2026-12-19), turning down when open.
     '& > [data-part="chevron"]': { width: '14px', height: '14px', color: 'fg-subtle', transitionProperty: 'transform', transitionDuration: 'fast' },
-    '&[aria-expanded="true"] > [data-part="chevron"]': { transform: 'rotate(180deg)' },
+    '&[aria-expanded="true"] > [data-part="chevron"]': { transform: 'rotate(90deg)' },
     touch: { minHeight: '44px' },
     phone: { minHeight: '44px' },
   }),
@@ -1069,7 +1069,7 @@ export const TurnSubagentsNoDeps = Def.make({
             .attr('aria-label', TurnSubagentRows.summary(model.rows))
             .on('click', TurnSubagentsMessage.Toggled())
             .children(
-              h.span.class(iconMasks.chevronDown).attr('data-part', 'chevron').attr('aria-hidden', 'true'),
+              h.span.class(stackIcons.chevron).attr('data-part', 'chevron').attr('aria-hidden', 'true'),
               h.span
                 .class(styles.total)
                 .attr('data-part', 'count')
