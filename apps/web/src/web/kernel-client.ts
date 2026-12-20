@@ -1,4 +1,5 @@
 import { connect, ProtocolError, type TransportClient } from '@notrecode/transport/client'
+import { syncProbe } from '@notrecode/transport/sync-snapshot'
 import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followReads } from '@notrecode/web-plugin/followed-reads'
@@ -66,16 +67,20 @@ export const kernelClientLayer = (options: {
 }) =>
   Layer.effect(
     KernelClient,
-    connect(options.url, {
-      token: options.token,
-      ...(options.renewToken === undefined ? {} : { renewToken: options.renewToken }),
-      client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) },
-      // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
-      // 2026-12-04 #11).
-      heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
-      // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
-      catalogs: pageCatalogs,
-    }).pipe(
+    Effect.flatMap(syncProbe, probe =>
+      connect(options.url, {
+        token: options.token,
+        ...(options.renewToken === undefined ? {} : { renewToken: options.renewToken }),
+        client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) },
+        // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
+        // 2026-12-04 #11).
+        heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
+        // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
+        catalogs: pageCatalogs,
+        // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
+        probe,
+      }).pipe(Effect.map(client => ({ ...client, inspect: probe.inspect }))),
+    ).pipe(
       Effect.provide(makeConditionalReads({ revalidate: deviceKeptReads, store: cacheAnswerStore(options.url) }).layer),
       Effect.flatMap(client => followReads(holdingDriftedWatches(client))),
       Effect.tap(followSettingReads),
