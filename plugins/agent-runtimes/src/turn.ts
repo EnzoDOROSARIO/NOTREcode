@@ -1534,7 +1534,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               mcpGateway:
                 deps.mcpGateway === undefined
                   ? undefined
-                  : McpGatewayServers.forTurn(deps.mcpGateway, deps.warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId }),
+                  : yield* McpGatewayServers.reachFrom(
+                      deps.fileSystem,
+                      McpGatewayServers.forTurn(
+                        deps.mcpGateway,
+                        deps.warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId },
+                      ),
+                      { project: root.root, threadId: input.threadId },
+                    ),
               model: runModel,
               effort: input.reasoningEffort ?? null,
               instructions: input.instructions ?? null,
