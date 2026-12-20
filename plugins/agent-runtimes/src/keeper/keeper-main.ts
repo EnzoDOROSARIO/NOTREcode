@@ -58,7 +58,9 @@ import { makeBackgroundTasks } from './background-tasks.ts'
 class KeeperStartFailed extends Schema.TaggedError<KeeperStartFailed>()('KeeperStartFailed', { message: Schema.String, hint: Schema.String }) {}
 
 /** The stdout lines that move a warm session's background-task count: Claude Code's `task_started` and `task_notification`. */
-const decodeTaskLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ type: Schema.String, subtype: Schema.optionalKey(Schema.String) })))
+const decodeTaskLine = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ type: Schema.String, subtype: Schema.optionalKey(Schema.String), state: Schema.optionalKey(Schema.String) })),
+)
 
 /** stderr kept for the run's reason line, like a CLI the server runs itself. */
 const stderrLines = 20
@@ -190,7 +192,9 @@ const program = Effect.gen(function* () {
    */
   let answering = false
   const countTurn = (line: string) => {
-    const answered = answering && Option.exists(decodeTaskLine(line), each => each.type === 'result')
+    // A resumed CLI completes a message its session already held with no result (resume-same-uuid.ndjson, claude 2.1.332).
+    const answered =
+      answering && Option.exists(decodeTaskLine(line), each => each.type === 'result' || (each.type === 'command_lifecycle' && each.state === 'completed'))
     if (answered) answering = false
     return background.observe(line) || answered ? SubscriptionRef.set(pin, background.summary()) : Effect.void
   }
