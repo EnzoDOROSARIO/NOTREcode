@@ -5466,24 +5466,15 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
-      '@notrecode/decide':
-        specifier: workspace:*
-        version: link:../decide
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@notrecode/guards':
-        specifier: workspace:*
-        version: link:../guards
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
       '@notrecode/plans':
         specifier: workspace:*
         version: link:../plans
-      '@notrecode/project-checks':
-        specifier: workspace:*
-        version: link:../project-checks
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
