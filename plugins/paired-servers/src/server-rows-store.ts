@@ -40,6 +40,7 @@ export const makeServerRowsStore: Effect.Effect<ServerRowsStore> = Effect.gen(fu
   const found = yield* Effect.serviceOption(SqlClient.SqlClient)
   if (Option.isNone(found)) return memoryOnly
   const sql = found.value
+  // The ledger and the table keep the name they were created under, when this plugin was web-app's half.
   const ready = yield* migrate({ plugin: 'web-app', migrations }).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
     Effect.as(true),

@@ -149,7 +149,7 @@ export const serversAdd = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Pair a remote `notre serve`: redeem the one-time code its `notre web login` printed for a token, store the token through the secret store and record the server in `web-app.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `notre servers remove` reverses it. Runs only when the user asked.',
+    'Pair a remote `notre serve`: redeem the one-time code its `notre web login` printed for a token, store the token through the secret store and record the server in `paired-servers.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `notre servers remove` reverses it. Runs only when the user asked.',
   input: Schema.Struct({
     name: Bounded(80).annotate({ description: 'The name `--server <name>` and the Runs on menu use (letters, digits, dots, dashes, underscores).' }),
     url: ServerAddress,

@@ -6,7 +6,8 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { webAppPlugin, webServerInvoke, webServerStart } from '../src/index.ts'
+import { pairedServersPlugin } from '../src/plugin.ts'
+import { webServerInvoke, webServerStart } from '../src/contracts.ts'
 
 /**
  * `web.serverInvoke`/`web.serverStart`: the new-thread page's start bar on a paired server. The token is resolved here
@@ -70,7 +71,7 @@ const scenario = (title: string, body: (harness: { readonly kernel: KernelShape;
         const peer = yield* serving(routes)
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([
-            webAppPlugin({
+            pairedServersPlugin({
               servers: [{ name: 'worker-b', url: peer.url, token: alias }],
               resolveSecret: ref => (ref === alias ? Effect.succeed(token) : Effect.fail({ message: `no secret ${ref}` })),
             }),

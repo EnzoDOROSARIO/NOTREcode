@@ -8,7 +8,7 @@ import { serversAdd } from '../contracts.ts'
 /**
  * `notre servers`: pairing a remote `notre serve` into this installation's own setting. A one-time code minted on the server
  * (`notre web login`, or the link `notre serve` prints) becomes a token stored through the secret store and recorded in
- * `web-app.servers` — the same entries `web.servers` lists and `web.open` signs into, so a server paired here also shows
+ * `paired-servers.servers` — the same entries `web.servers` lists and `web.open` signs into, so a server paired here also shows
  * in the web UI. The setting and those operations are this plugin's, which is why the commands are too.
  */
 
@@ -34,7 +34,7 @@ const decodeServers = (value: Schema.Json | null | undefined): Effect.Effect<Rea
   return Schema.decodeUnknownEffect(ServerList)(value).pipe(Effect.mapError(error => malformed(error.message)))
 }
 
-/** The `web-app.servers` value as `config.get` reported it, an absent setting being none. */
+/** The `paired-servers.servers` value as `config.get` reported it, an absent setting being none. */
 const configured = (caller: CallerShape): Effect.Effect<ReadonlyArray<WebServer>, CliFailure> =>
   caller.invokeEncoded('config.get', { key: serversConfigKey }).pipe(
     Effect.flatMap(answer =>
@@ -54,7 +54,7 @@ const write = (caller: CallerShape, servers: ReadonlyArray<WebServer>): Effect.E
         })
         .pipe(Effect.asVoid)
 
-const add = Effect.fn('web-app add')(function* (options: {
+const add = Effect.fn('paired-servers add')(function* (options: {
   readonly name: string
   /** The address `notre serve` printed, or its whole `#login=` link. */
   readonly url: string
@@ -93,7 +93,7 @@ const sharedAddresses = (servers: ReadonlyArray<WebServer>): ReadonlyArray<{ rea
     .map(group => ({ address: group.address.replace(/\/+$/u, ''), names: [...group.names].sort((left, right) => left.localeCompare(right)) }))
 }
 
-const list = Effect.fn('web-app list')(function* () {
+const list = Effect.fn('paired-servers list')(function* () {
   const caller = yield* Caller
   const out = yield* Output
   const servers = yield* configured(caller)
@@ -124,7 +124,7 @@ const list = Effect.fn('web-app list')(function* () {
   )
 })
 
-const remove = Effect.fn('web-app remove')(function* (options: { readonly name: string; readonly yes: boolean }) {
+const remove = Effect.fn('paired-servers remove')(function* (options: { readonly name: string; readonly yes: boolean }) {
   const caller = yield* Caller
   const ask = yield* Confirm
   const out = yield* Output

@@ -10,7 +10,8 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, Exit, FileSystem, Path, Redacted, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { serversAdd, serversCheck, webAppPlugin } from '../src/index.ts'
+import { pairedServersPlugin } from '../src/plugin.ts'
+import { serversAdd, serversCheck } from '../src/contracts.ts'
 
 /**
  * `servers.check` and `servers.add` (owner round 21, Add a machine…): the web UI's guided pairing and `notre servers add`
@@ -96,7 +97,7 @@ const scenario = (
       const peer = yield* serving
       const state = installation()
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([state.plugin, webAppPlugin({})])
+        const kernel = yield* makeKernel([state.plugin, pairedServersPlugin({})])
         yield* body({ kernel, url: peer.url, seen: peer.seen, state })
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -130,7 +131,7 @@ describe('servers.check and servers.add: pairing a machine from the web UI or th
       assert.deepStrictEqual(paired, { name: 'box', url, reference: 'secret:SERVER_BOX' })
       assert.notInclude(JSON.stringify(paired), token)
       assert.strictEqual(state.secrets.get('SERVER_BOX'), token)
-      assert.deepStrictEqual(state.settings.get('web-app.servers'), [{ name: 'box', url, token: 'secret:SERVER_BOX' }])
+      assert.deepStrictEqual(state.settings.get('paired-servers.servers'), [{ name: 'box', url, token: 'secret:SERVER_BOX' }])
       const again = yield* kernel.invoke(serversAdd, { name: 'box', url, code }).pipe(Effect.flip)
       assert.strictEqual(again._tag, 'WebServerFailure')
       if (again._tag === 'WebServerFailure') assert.include(again.hint, '--replace')

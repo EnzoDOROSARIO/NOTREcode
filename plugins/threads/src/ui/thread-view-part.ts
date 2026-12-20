@@ -480,7 +480,7 @@ export const ThreadViewModel = Schema.Struct({
   hostMenuOpened: Schema.Number,
   /** What this page's person may do on the thread (`thread-rights.ts`); null offers every action. */
   rights: ThreadRights,
-  /** The link to the machine a paired server's thread lives on (`@notrecode/web-app/fleet-link`); null for a thread of this server. */
+  /** The link to the machine a paired server's thread lives on (`@notrecode/paired-servers/fleet-link`); null for a thread of this server. */
   fleetLink: Schema.NullOr(FleetLink),
   /**
    * Replay mode (`@notrecode/threads/web/thread-replay`): the thread as it was at a playhead, read-only, with the scrubber in the

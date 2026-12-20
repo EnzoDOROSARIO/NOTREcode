@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { webServerInvoke } from '../src/index.ts'
+import { webServerInvoke } from '../src/contracts.ts'
 
 /**
  * Settings › Secrets' machine picker reads a paired server's secrets list through `web.serverInvoke`. The list carries

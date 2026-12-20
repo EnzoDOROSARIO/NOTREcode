@@ -30,10 +30,11 @@ import { threadsFacts } from '@notrecode/threads/facts'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Clock, Effect, Exit, Fiber, FileSystem, Layer, Option, Queue, Schedule, Scope, Stream } from 'effect'
 import { webServerTurns } from '../src/contracts.ts'
-import { webAppPlugin, webServers } from '../src/index.ts'
+import { pairedServersPlugin } from '../src/plugin.ts'
+import { webServers } from '../src/contracts.ts'
 
 /**
- * Fleet threads (plugins/web-app/README.md): installation A pairs installation B, and A's thread list
+ * Fleet threads (plugins/paired-servers/README.md): installation A pairs installation B, and A's thread list
  * shows B's threads beside its own, read over B's real WebSocket transport with the token A keeps for it.
  */
 const token = 'paired-owner-token'
@@ -193,7 +194,7 @@ const scenario = (
           [
             threadsPlugin,
             aWork,
-            webAppPlugin({
+            pairedServersPlugin({
               servers: [{ name: 'b', url: bServer.url, token: alias }],
               resolveSecret: ref => (ref === alias ? Effect.succeed(token) : Effect.fail({ message: `no secret ${ref}` })),
               links: { openTimeout: '1 second', retryAfter: '0 millis', listBudget: '500 millis', redial: '100 millis' },
@@ -555,7 +556,7 @@ describe('fleet threads: a restart of this server while a paired one is off', ()
           return yield* makeKernelWithBus([
             threadsPlugin,
             aWork,
-            webAppPlugin({
+            pairedServersPlugin({
               servers: [{ name: 'b', url: bServer.url, token: alias }],
               resolveSecret: ref => (ref === alias ? Effect.succeed(token) : Effect.fail({ message: `no secret ${ref}` })),
               links: { openTimeout: '1 second', retryAfter: '0 millis', listBudget: '500 millis', redial: '100 millis' },

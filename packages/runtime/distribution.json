@@ -79,6 +79,7 @@
     "@notrecode/notification-os",
     "@notrecode/notification-routing",
     "@notrecode/observability",
+    "@notrecode/paired-servers",
     "@notrecode/pairing",
     "@notrecode/participants",
     "@notrecode/plans",

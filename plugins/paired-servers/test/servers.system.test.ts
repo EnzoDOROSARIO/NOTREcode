@@ -6,7 +6,8 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { webAppPlugin, webOpen, webServers } from '../src/index.ts'
+import { pairedServersPlugin } from '../src/plugin.ts'
+import { webOpen, webServers } from '../src/contracts.ts'
 
 /**
  * `web.servers`/`web.open` (QA remote #1): the servers this installation paired, by name, and the login link one of
@@ -60,7 +61,7 @@ const scenario = (title: string, options: Options, body: (harness: Harness) => E
         const peer = yield* serving({ status: options.status ?? 200, body: options.body ?? minted })
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([
-            webAppPlugin({
+            pairedServersPlugin({
               servers: [{ name: 'worker-a', url: peer.url, token: alias }],
               resolveSecret: options.resolve ?? (ref => (ref === alias ? Effect.succeed(token) : Effect.fail({ message: `no secret ${ref}` }))),
             }),

@@ -2,7 +2,7 @@ const prefix = 'server:'
 
 /**
  * `server:<name>/<id>`: a thread (or run) a paired server holds, as this server lists and routes it. The name is the
- * pairing's own (`web-app.servers`), so the id reads as where the thread lives and never collides with a local id.
+ * pairing's own (`paired-servers.servers`), so the id reads as where the thread lives and never collides with a local id.
  */
 export class ServerThreadIds {
   static readonly prefix = prefix

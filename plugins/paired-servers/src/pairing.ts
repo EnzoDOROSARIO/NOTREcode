@@ -7,7 +7,7 @@ import { WebServerFailure, type serversAdd, type serversCheck } from './contract
 
 /**
  * Pairing a remote `notre serve` (`servers.check`, `servers.add`): the one-time code minted on the server (`notre web login`,
- * or the link `notre serve` prints) becomes a token stored through the secret store and recorded in `web-app.servers`,
+ * or the link `notre serve` prints) becomes a token stored through the secret store and recorded in `paired-servers.servers`,
  * the entries `web.servers` lists and `--server` reads. `notre servers add` and the web UI's Add a machine both call these.
  */
 
@@ -123,7 +123,7 @@ const redeem = Effect.fn('server redeem')(function* (options: { readonly url: UR
   return Redacted.make(redeemed.token)
 })
 
-/** The `web-app.servers` value as `config.get` reported it, an absent setting being none. */
+/** The `paired-servers.servers` value as `config.get` reported it, an absent setting being none. */
 const configured = Effect.gen(function* () {
   const kernel = yield* Kernel
   const answer = yield* kernel

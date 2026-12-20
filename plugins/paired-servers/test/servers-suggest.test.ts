@@ -3,17 +3,18 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
-import { serversSuggest, webAppPlugin } from '../src/index.ts'
+import { pairedServersPlugin } from '../src/plugin.ts'
+import { serversSuggest } from '../src/contracts.ts'
 
 /**
- * `servers.suggest`: the machines Add a machine… offers before anything is typed. web-app owns the seam and answers
+ * `servers.suggest`: the machines Add a machine… offers before anything is typed. paired-servers owns the seam and answers
  * nothing on its own; a plugin that knows machines (tailscale) wraps it and appends its own, so the dialog never names
  * where they came from.
  */
 describe('servers.suggest', () => {
   it.effect('with no contributor, `servers.suggest` answers no machines and no notes', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([webAppPlugin()])
+      const kernel = yield* makeKernel([pairedServersPlugin()])
       assert.deepStrictEqual(yield* kernel.invoke(serversSuggest, {}), { machines: [], notes: [] })
     }),
   )
@@ -34,7 +35,7 @@ describe('servers.suggest', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([webAppPlugin(), contributor])
+      const kernel = yield* makeKernel([pairedServersPlugin(), contributor])
       const answer = yield* kernel.invoke(serversSuggest, {})
       assert.deepStrictEqual(
         answer.machines.map(machine => machine.url),

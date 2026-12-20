@@ -265,6 +265,9 @@
         "web-app": {
           "source": "notrecode:standard"
         },
+        "paired-servers": {
+          "source": "notrecode:standard"
+        },
         "web-auth": {
           "source": "notrecode:standard"
         },
