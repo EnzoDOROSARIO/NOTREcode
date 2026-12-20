@@ -6,16 +6,18 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 
 ## Operations
 
-| Operation        | Kind     | What it does                                                                                       |
-| ---------------- | -------- | -------------------------------------------------------------------------------------------------- |
-| `guards.create`  | mutation | Stores a guard at revision 1; refused when a read is not a loaded query operation.                 |
-| `guards.compile` | mutation | One model turn: a sentence to a guard over the named query operations, judged on its own fixtures. |
-| `guards.revise`  | mutation | Appends the next revision when `expectedRevision` is the latest; old revisions stay readable.      |
-| `guards.get`     | query    | One guard, latest or at `revision`.                                                                |
-| `guards.list`    | query    | Every guard at its latest revision.                                                                |
-| `guards.eval`    | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`.              |
-| `guards.review`  | query    | The clauses in words, open fields, the verdict, per-clause hits, two passing items, the boundary.  |
-| `guards.approve` | mutation | Owner only: approves the commands a revision runs, keyed by their argv.                            |
+| Operation        | Kind     | What it does                                                                                        |
+| ---------------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `guards.create`  | mutation | Stores a guard at revision 1; refused when a read is not a loaded query operation.                  |
+| `guards.compile` | mutation | One model turn: a sentence to a guard over the named query operations, judged on its own fixtures.  |
+| `guards.revise`  | mutation | Appends the next revision when `expectedRevision` is the latest; old revisions stay readable.       |
+| `guards.get`     | query    | One guard, latest or at `revision`.                                                                 |
+| `guards.list`    | query    | Every guard at its latest revision.                                                                 |
+| `guards.eval`    | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`.               |
+| `guards.review`  | query    | The clauses in words, open fields, the verdict, per-clause hits, two passing items, the boundary.   |
+| `guards.approve` | mutation | Owner only: approves the commands a revision runs, keyed by their argv.                             |
+| `guards.consult` | query    | For `decide.ask`: the verdict, whether the revision is trusted, and the judge's remembered answer.  |
+| `guards.observe` | mutation | For `decide.ask`: journals the judge's answer beside the verdict; returns the tally and a proposal. |
 
 ## Verdict
 
@@ -49,3 +51,13 @@ A stored compiled revision is **trusted** only when the fixtures hold a `positiv
 `empty` (the compiler says which) and an `incomplete` (unknown) world, each output decodes against the operation's real
 output contract, and the guard decides every one as the compiler expected. Otherwise `distrust` says why. Trust belongs
 to the compiled revision: `guards.revise` writes one with none, and `guards.review` shows it.
+
+## Shadow journal
+
+`decide.ask { guardId }` asks `guards.consult` first. A trusted (hand-written, or compiled and proven on its fixtures)
+`met` or `unmet` answers with no model. An `unknown` or untrusted verdict goes to the judge, and the judge's answer is
+journaled with `guards.observe` under the revision, the evaluator version, the `evidenceHash` and a hash of the
+question, criteria, evidence and model. The same question at the same evidence is then answered from the journal
+(`decidedBy: decide/guard-memo`) with no second turn. A judge `fail` beside `met`, or `pass` beside `unmet`, is a
+disagreement; at three, or when a read's output contract drifted, `guards.review` and `guards.observe` propose a
+revision. A person revises; nothing rewrites a guard on its own.

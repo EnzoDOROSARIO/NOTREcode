@@ -49,6 +49,8 @@ export const guardExposures: ReadonlyArray<Exposure> = [
         { each: 'passing', lines: ['passes: {.}'] },
         '[[boundary: {boundary}]]',
         '[[compiled by {compiled.model}: {compiled.trusted|yes:trusted}{compiled.trusted|no:not trusted}]]',
+        'judge beside it: {shadow.agree} agree, {shadow.disagree} disagree',
+        '[[propose: {proposal}]]',
       ],
     },
   },

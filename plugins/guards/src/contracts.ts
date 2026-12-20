@@ -293,6 +293,45 @@ export const guardsCompile = defineOperation({
   error: Schema.Union([GuardRefused, GuardStorageFailure]),
 })
 
+const JudgeVerdict = Schema.Literals(['pass', 'fail'])
+
+const Memo = Schema.Struct({ verdict: JudgeVerdict, reason: Schema.String })
+
+/** What a judge answered beside this revision: agreeing with a met or unmet verdict, or not. `unknown` counts neither. */
+const Tally = Schema.Struct({ agree: Schema.Int, disagree: Schema.Int })
+
+const questionHash = Schema.NonEmptyString.check(Schema.isMaxLength(200)).annotate({
+  description: 'A hash of what the judge is asked (question, criteria, evidence, model): the memo answers only the same question.',
+})
+
+export const guardsConsult = defineOperation({
+  id: 'guards.consult',
+  kind: 'query',
+  description:
+    "For a judge in front of a guard (plan 32 G7, G8): evaluate the guard, say whether it is trusted (written by hand, or compiled and its fixtures passed), and recall the judge's answer to the same question at the same evidence. No model.",
+  input: Schema.Struct({ id: guardId, questionHash }),
+  output: Schema.Struct({ verdict: GuardVerdict, trusted: Schema.Boolean, memo: Schema.NullOr(Memo) }),
+  error: Schema.Union([GuardNotFound, GuardStorageFailure]),
+})
+
+export const guardsObserve = defineOperation({
+  id: 'guards.observe',
+  kind: 'mutation',
+  description:
+    'Journal what a judge answered beside a guard verdict (plan 32 G7, G9): it becomes the memo for that evidence and question, and disagreements with a met or unmet verdict are counted. Returns the tally and a revision proposal once the guard looks wrong.',
+  input: Schema.Struct({
+    id: guardId,
+    revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+    evidenceHash: Schema.NonEmptyString,
+    questionHash,
+    status: GuardStatus,
+    judge: JudgeVerdict,
+    reason: Schema.String.check(Schema.isMaxLength(4000)),
+  }),
+  output: Schema.Struct({ ...Tally.fields, proposal: Schema.NullOr(Schema.String) }),
+  error: Schema.Union([GuardNotFound, GuardStorageFailure]),
+})
+
 const ClauseHits = Schema.Struct({
   clause: Schema.String.annotate({ description: 'A top-level clause, in words.' }),
   holds: Schema.Int,
@@ -323,6 +362,10 @@ export const guardsReview = defineOperation({
     boundary: Schema.NullOr(Schema.String),
     /** How this revision was compiled and whether it is trusted; null when it was written by hand or revised. */
     compiled: Schema.NullOr(Compiled),
+    /** What the judge answered beside this revision. */
+    shadow: Tally,
+    /** Why a person should revise this guard (its read contracts changed, or the judge disagreed often); null when none. */
+    proposal: Schema.NullOr(Schema.String),
   }),
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),
 })

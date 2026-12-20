@@ -25,16 +25,18 @@ import {
   type QueryRead,
   type GuardSpec,
   guardsApprove,
+  guardsConsult,
   guardsCompile,
   guardsCreate,
   guardsEval,
   guardsGet,
   guardsList,
+  guardsObserve,
   guardsReview,
   guardsRevise,
 } from './contracts.ts'
 import { Coverage, type OutputSchemas } from './coverage.ts'
-import { decide, itemReview, type ReadResult } from './evaluate.ts'
+import { decide, evaluatorVersion, itemReview, type ReadResult } from './evaluate.ts'
 import { guardExposures } from './exposures.ts'
 import { Review } from './review.ts'
 import { makeStore, migrations } from './store.ts'
@@ -402,12 +404,23 @@ const compilerModel = Effect.fn('guard compiler model')(function* (kernel: Kerne
   return recommendation.recommended
 })
 
+/** Three judge answers against a met or unmet verdict are a pattern, not noise. */
+const disagreementsToRevise = 3
+
+/** Why a person should revise this revision, or null: its read contracts drifted, or the judge disagreed often. */
+const proposalOf = (input: { readonly guard: Guard; readonly drift: ReadonlyArray<string>; readonly disagree: number }) => {
+  if (input.drift.length > 0) return `the read contracts changed since r${input.guard.revision}: ${input.drift.join('; ')}; revise the guard`
+  if (input.disagree >= disagreementsToRevise) return `${input.disagree} judge disagreements on r${input.guard.revision}: revise the guard or compile it again`
+
+  return null
+}
+
 /** Guards over SQLite (plan 32 §6.4 C2): stored by hand, revised as immutable revisions, evaluated without a model. */
 export const guardsPlugin = () =>
   definePlugin({
     id: 'guards',
     version: '0.1.0',
-    operations: [guardsCreate, guardsCompile, guardsRevise, guardsGet, guardsList, guardsEval, guardsReview, guardsApprove],
+    operations: [guardsCreate, guardsCompile, guardsRevise, guardsGet, guardsList, guardsEval, guardsReview, guardsApprove, guardsConsult, guardsObserve],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
@@ -444,7 +457,13 @@ export const guardsPlugin = () =>
         const drift = Coverage.problems({ spec: guard, schemas })
         const now = yield* Clock.currentTimeMillis
 
-        return { reads, schemas, verdict: decide({ guard, reads, drift, now }) }
+        return { reads, schemas, drift, verdict: decide({ guard, reads, drift, now }) }
+      })
+
+      const proposal = Effect.fn('guard proposal')(function* (guard: Guard, drift: ReadonlyArray<string>) {
+        const shadow = yield* store.tally({ id: guard.id, revision: guard.revision })
+
+        return { shadow, proposal: proposalOf({ guard, drift, disagree: shadow.disagree }) }
       })
 
       return [
@@ -503,6 +522,7 @@ export const guardsPlugin = () =>
               verdict: evaluated.verdict,
               ...itemReview({ guard, reads: evaluated.reads, now: evaluated.verdict.evaluatedAt, clauseWords }),
               compiled: yield* store.compiledOf({ id: guard.id, revision: guard.revision }),
+              ...(yield* proposal(guard, evaluated.drift)),
             }
           }),
         }),
@@ -544,6 +564,47 @@ export const guardsPlugin = () =>
             )
 
             return { guard, ...compiled }
+          }),
+        }),
+        contribute(guardsConsult).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: Effect.fn('guard consult')(function* (input) {
+            const guard = yield* found({ id: input.id })
+            const evaluated = yield* evaluate(guard)
+            const compiled = yield* store.compiledOf({ id: guard.id, revision: guard.revision })
+            const memo = yield* store.memo({
+              id: guard.id,
+              revision: guard.revision,
+              evaluator: evaluatorVersion,
+              evidenceHash: evaluated.verdict.evidenceHash,
+              questionHash: input.questionHash,
+            })
+
+            return { verdict: evaluated.verdict, trusted: compiled === null || compiled.trusted, memo }
+          }),
+        }),
+        contribute(guardsObserve).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: Effect.fn('guard observe')(function* (input) {
+            const guard = yield* found({ id: input.id, revision: input.revision })
+            yield* store.observe({
+              id: guard.id,
+              revision: guard.revision,
+              evaluator: evaluatorVersion,
+              evidenceHash: input.evidenceHash,
+              questionHash: input.questionHash,
+              status: input.status,
+              judge: input.judge,
+              reason: input.reason,
+              at: yield* Clock.currentTimeMillis,
+            })
+            const kernel = yield* Kernel
+            const drift = Coverage.problems({ spec: guard, schemas: yield* outputSchemas(kernel, guard.reads) })
+            const judged = yield* proposal(guard, drift)
+
+            return { ...judged.shadow, proposal: judged.proposal }
           }),
         }),
         contribute(guardsApprove).impl({
