@@ -494,15 +494,17 @@ RERUN_ALONE=${LAND_RERUN_ALONE:-}
 # A known flake costs no rerun (2026-12-13, owner cut 9): the flake log already recorded this exact test id failing in a
 # gate and passing alone, so a line that did not touch that test file meets the same test again without paying the 30-120 s
 # rerun inside its gate (82 rerun events in three days; 14 refusals carried flaky>0). It is still written to flakes.txt
-# again, naming today's line, so it keeps being fixed or quarantined; only an id whose file the LINE changed, or a row
-# older than LAND_FLAKE_DAYS (7), still reruns. LAND_KNOWN_FLAKES=off restores the rerun-always behaviour.
+# again, naming today's line, so it keeps being fixed or quarantined; only an id whose file the LINE changed, a tree guard
+# (the floor's guards read every file a line can change: agents-md's link check met lines dropping a linked README six times
+# in three days and was waved through as "known" each time), or a row older than LAND_FLAKE_DAYS (7), still reruns.
+# LAND_KNOWN_FLAKES=off restores the rerun-always behaviour.
 FLAKE_DAYS=${LAND_FLAKE_DAYS:-7}
 known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (inside the window, file untouched) to flaky
   local cut
   [ "${LAND_KNOWN_FLAKES:-1}" = off ] && return 0
   [ -f "$FLAKES" ] || return 0
   cut=$(date -v-"${FLAKE_DAYS}"d '+%F' 2>/dev/null || date -d "${FLAKE_DAYS} days ago" '+%F' 2>/dev/null) || return 0
-  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS
+  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS $(cat "$G/floor.files" 2>/dev/null)
 }
 
 # F1's decision, shadow only (2026-12-14): the gate's own vitest run and its rerun each leave vitest's JSON report beside
