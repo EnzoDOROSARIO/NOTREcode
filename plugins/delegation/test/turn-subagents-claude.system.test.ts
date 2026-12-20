@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { openSession, platform, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A recorded Claude Code turn whose subagent starts its own subagent, in the real app at 1280 and 390 px
@@ -10,7 +10,7 @@ import { openSession, platform, type Viewport } from '@notrecode/web-testing'
  * runs. The turn's subagent list shows the outer row with its live step; opened from the keyboard, the inner row one level
  * in; once released, the turn answers `inner` and both rows read finished.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/turn-subagents/claude-nested-{desktop,phone}-{running,finished}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/delegation/artifacts/turn-subagents/claude-nested-{desktop,phone}-{running,finished}.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -91,7 +91,7 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
           const project = path.join(scratch, 'project')
           const gate = path.join(scratch, 'gate')
           for (const directory of [shims, path.join(loginHome, '.claude'), project]) yield* fs.makeDirectory(directory, { recursive: true })
-          const fixtures = path.join(import.meta.dirname, '..', '..', '..', 'plugins', 'agent-runtimes', 'test', 'fixtures', 'claude-live')
+          const fixtures = path.join(import.meta.dirname, '..', '..', 'agent-runtimes', 'test', 'fixtures', 'claude-live')
           const replay = [
             `FAKE_CLAUDE_CAPTURE='${path.join(fixtures, 'real-nested-agent.ndjson')}'`,
             `FAKE_CLAUDE_HOLD_AFTER=${heldAfter},10000`,
@@ -115,6 +115,7 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
               // An external CLI turn is owner-only (`runs/granted-kind`): the page speaks as the installation owner.
               NOTRECODE_WEB_OWNER: '1',
             },
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
           const first = yield* open(viewports[0] ?? { name: 'desktop', width: 1280, height: 800 })
           const server = yield* meta(first, 'notrecode-server')

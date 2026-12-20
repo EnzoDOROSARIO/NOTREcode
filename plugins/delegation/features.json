@@ -55,8 +55,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-timeline-delegation-chain.png",
-          "phone": "apps/web/artifacts/phone-timeline-delegation-chain.png"
+          "desktop": "plugins/delegation/artifacts/desktop-timeline-delegation-chain.png",
+          "phone": "plugins/delegation/artifacts/phone-timeline-delegation-chain.png"
         }
       ]
     },
@@ -127,33 +127,33 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/turn-subagents/desktop-running.png",
-          "phone": "apps/web/artifacts/turn-subagents/phone-running.png"
+          "desktop": "plugins/delegation/artifacts/turn-subagents/desktop-running.png",
+          "phone": "plugins/delegation/artifacts/turn-subagents/phone-running.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/turn-subagents/desktop-finished.png",
-          "phone": "apps/web/artifacts/turn-subagents/phone-finished.png"
+          "desktop": "plugins/delegation/artifacts/turn-subagents/desktop-finished.png",
+          "phone": "plugins/delegation/artifacts/turn-subagents/phone-finished.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/turn-subagents/desktop-folded.png",
-          "phone": "apps/web/artifacts/turn-subagents/phone-folded.png"
+          "desktop": "plugins/delegation/artifacts/turn-subagents/desktop-folded.png",
+          "phone": "plugins/delegation/artifacts/turn-subagents/phone-folded.png"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/turn-subagents-claude.system.test.ts",
+          "file": "plugins/delegation/test/turn-subagents-claude.system.test.ts",
           "test": "the outer subagent's row runs live, opens to its own subagent one level in, and both settle with the turn's answer"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/turn-subagents/claude-nested-desktop-running.png",
-          "phone": "apps/web/artifacts/turn-subagents/claude-nested-phone-running.png"
+          "desktop": "plugins/delegation/artifacts/turn-subagents/claude-nested-desktop-running.png",
+          "phone": "plugins/delegation/artifacts/turn-subagents/claude-nested-phone-running.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/turn-subagents/claude-nested-desktop-finished.png",
-          "phone": "apps/web/artifacts/turn-subagents/claude-nested-phone-finished.png"
+          "desktop": "plugins/delegation/artifacts/turn-subagents/claude-nested-desktop-finished.png",
+          "phone": "plugins/delegation/artifacts/turn-subagents/claude-nested-phone-finished.png"
         }
       ]
     },
@@ -180,12 +180,12 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/row-subagents/desktop-01-running.png",
-          "phone": "apps/web/artifacts/row-subagents/phone-01-running.png"
+          "desktop": "plugins/delegation/artifacts/row-subagents/desktop-01-running.png",
+          "phone": "plugins/delegation/artifacts/row-subagents/phone-01-running.png"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/row-subagents.system.test.ts",
+          "file": "plugins/delegation/test/row-subagents.system.test.ts",
           "test": "the thread list draws the running turn's delegated child and CLI subagent under the row, and drops them once it ends"
         },
         {

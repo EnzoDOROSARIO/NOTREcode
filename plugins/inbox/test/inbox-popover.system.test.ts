@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSession, platform, press, pressKey, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { click, fill, openSession, platform, press, pressKey, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The notification center (owner round 11; Linear's and Notion's inbox popovers): the rail foot's bell opens the inbox in
@@ -18,7 +18,9 @@ describe('web: the notification center', () => {
       'the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents and count on the pill, Open in a tab opens the panel; a phone gets a sheet',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
+          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]), {
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           const page = yield* open(desktop)
           for (const [question, answer] of [
             ['Draft the release notes', 'First answer.'],

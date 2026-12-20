@@ -14,7 +14,7 @@ import { Configure, MermaidBlockNoDeps, MermaidMessage } from '../src/ui/mermaid
 /**
  * The diagrams plugin (additions A6): Mermaid left the Markdown renderer for a `markdown.code:mermaid` slot item, so
  * a mermaid fence is a diagram while this plugin is on and code when it is off (`apps/web/test/markdown-view.effect.test.ts`).
- * The page proof is `apps/web/test/markdown-mermaid.system.test.ts`.
+ * The page proof is `plugins/diagrams/test/markdown-mermaid.system.test.ts`.
  */
 
 /** The layout's place in a real kernel: it registers `ui.contributions`, and every plugin adds its entries to it. */

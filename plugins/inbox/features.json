@@ -55,8 +55,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/notifications-desktop-01-badge.png",
-          "phone": "apps/web/artifacts/notifications-phone-01-badge.png"
+          "desktop": "plugins/inbox/artifacts/notifications-desktop-01-badge.png",
+          "phone": "plugins/inbox/artifacts/notifications-phone-01-badge.png"
         }
       ]
     },
@@ -113,7 +113,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/inbox-act.txt"
+          "recording": "plugins/inbox/artifacts/inbox-act.txt"
         }
       ]
     },
@@ -141,8 +141,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/notifications-desktop-02-read.png",
-          "phone": "apps/web/artifacts/notifications-phone-02-read.png"
+          "desktop": "plugins/inbox/artifacts/notifications-desktop-02-read.png",
+          "phone": "plugins/inbox/artifacts/notifications-phone-02-read.png"
         }
       ]
     },
@@ -236,8 +236,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/notifications-desktop-03-push.png",
-          "phone": "apps/web/artifacts/notifications-phone-03-push.png"
+          "desktop": "plugins/inbox/artifacts/notifications-desktop-03-push.png",
+          "phone": "plugins/inbox/artifacts/notifications-phone-03-push.png"
         }
       ]
     },
@@ -270,13 +270,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/inbox-popover.system.test.ts",
+          "file": "plugins/inbox/test/inbox-popover.system.test.ts",
           "test": "the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents and count on the pill, Open in a tab opens the panel; a phone gets a sheet"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/chrome/inbox-01-popover-desktop.png",
-          "phone": "apps/web/artifacts/chrome/inbox-01-popover-phone.png"
+          "desktop": "plugins/inbox/artifacts/chrome/inbox-01-popover-desktop.png",
+          "phone": "plugins/inbox/artifacts/chrome/inbox-01-popover-phone.png"
         },
         {
           "kind": "system",

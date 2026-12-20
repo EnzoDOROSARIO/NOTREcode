@@ -22,6 +22,7 @@
     "apps/tui/src/app/update.ts": 15,
     "apps/web/src/dev.ts": 12,
     "apps/web/src/server/profile.ts": 5,
+    "apps/web/src/web/kernel-client.ts": 1,
     "apps/web/src/web/replay/player.ts": 1,
     "apps/web/src/web/shell-actions.ts": 1,
     "apps/web/src/web/shell/setting-pickers.ts": 2,

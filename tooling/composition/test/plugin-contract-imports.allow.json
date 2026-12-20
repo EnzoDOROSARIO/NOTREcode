@@ -100,6 +100,7 @@
     "plugins/decide/src/contracts.ts \u2192 @notrecode/models",
     "plugins/decide/src/plugin.ts \u2192 @notrecode/models",
     "plugins/delegation/src/child-settled.ts \u2192 @notrecode/runs",
+    "plugins/delegation/src/open-failures.ts \u2192 @notrecode/runs",
     "plugins/delegation/src/plugin.ts \u2192 @notrecode/runs",
     "plugins/federation-discovery/src/plugin.ts \u2192 @notrecode/federation",
     "plugins/federation-discovery/src/verify.ts \u2192 @notrecode/federation",

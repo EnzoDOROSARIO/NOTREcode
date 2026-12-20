@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, Schedule } from 'effect'
-import { fill, notreCli, openSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A working thread's subagents under its row in the thread list, in the real app at 1280 and 390 px (owner 2026-12-11,
  * dshfiles' list): the lead turn delegates a child and both hold on a gate file, the turn also carries a Claude Code style
  * `Agent` call, and the list draws both under the thread's row with their models; once the gates open the rows go.
  *
- * Screenshots under `apps/web/artifacts/row-subagents/` with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/delegation/artifacts/row-subagents/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const decodeRuns = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String }))))
@@ -45,7 +45,10 @@ describe('web: a working thread lists its subagents under its row', () => {
             ]),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'row-subagents'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { open, paths, pageErrors, home } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           const agents = [
             { id: 'default', tools: ['shell.run', 'agent.delegate'] },
             { id: 'worker', tools: ['shell.run'] },

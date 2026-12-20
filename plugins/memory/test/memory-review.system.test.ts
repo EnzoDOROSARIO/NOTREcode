@@ -2,13 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { openPanel, openSession, platform, seeGone, seeText, type Viewport } from '@notrecode/web-testing'
+import { openPanel, openSession, platform, seeGone, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner ask 2026-12-07 (r66): a memory clean-up never acts on its own. On the real app, Suggest clean-up stores a
  * proposal and changes no note; Review shows each change as a removed and an added line with its reason; Apply on one
  * item writes it, the rest wait; the dropped and replaced notes land in Archived, still findable, and Unarchive brings one
- * back. `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/r66-memory/*.png`.
+ * back. `NOTRECODE_SCREENSHOTS=1` writes `plugins/memory/artifacts/r66-memory/*.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -53,7 +53,7 @@ describe('Settings › Memory reviews every change before it happens (r66)', () 
       'Suggest clean-up proposes, Review applies one item, Archived keeps the dropped note and Unarchive brings it back',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/${dir}`, { recursive: true })
           for (const viewport of viewports) {

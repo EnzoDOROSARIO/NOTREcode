@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * Inspect (plugins/inspect) on the real page, shaped like the devtools' picker: with inspect mode on, hovering the
@@ -14,7 +14,7 @@ import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, 
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-const folder = 'poc-2026-12-05/inspect'
+const folder = 'inspect'
 
 const panel = '[data-part="inspect-panel"]'
 const popover = '[data-part="inspect-popover"]'
@@ -104,7 +104,7 @@ describe('inspect', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const session = yield* openSession('[]', { env: { NOTRECODE_WEB_ENABLE: 'inspect' } })
+        const session = yield* openSession('[]', { env: { NOTRECODE_WEB_ENABLE: 'inspect' }, artifacts: new URL('../artifacts', import.meta.url).pathname })
         yield* fs.makeDirectory(path.join(session.paths.artifacts, folder), { recursive: true })
         const shoot = (page: Page, name: string) => session.paths.shoot(page, `${folder}/${name}.png`)
 
@@ -238,7 +238,7 @@ describe('inspect', () => {
     'starts from an empty Inspect tab: the picker turns the mode on, and Alt+click pins into it',
     () =>
       Effect.gen(function* () {
-        const session = yield* openSession('[]')
+        const session = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
         const page = yield* session.open(desktop)
         yield* waitStep({ page, step: 'the Notifications button', locator: page.locator('#open-notifications'), state: 'visible' })
         // Enabled while the page is open, as Discover's Enable does: no reload.

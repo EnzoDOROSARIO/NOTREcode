@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, press, type Viewport } from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -24,6 +24,7 @@ describe('Mermaid fences and code block actions in the web app', () => {
             devArgs: ['--default-model', 'scripted/default', '--token', 'web-test-owner'],
             // Run in terminal opens the owner's shell: the page holds the owner's credential, as `notre serve` at this machine gives it.
             env: { NOTRECODE_WEB_OWNER: '1' },
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
           for (const viewport of viewports) {
             const page = yield* open(viewport)

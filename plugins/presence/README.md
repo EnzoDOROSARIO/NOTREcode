@@ -83,7 +83,7 @@ Both are left out when nothing could read them (no runs plugin, no `runs.get`, n
 
 Mutation checks run 2026-11-25 (each fails exactly its test): no expiry filter/delete, no `OperationDenied` mapping, table created at setup, no join notice; round 2: subscribers always queried, no subscription merge, hide without leave.
 
-Browser proof: [`apps/web/test/presence.system.test.ts`](../../apps/web/test/presence.system.test.ts) (two tabs of one person stay `alone`; an agent run waiting on an approval shows `2 watching` on both and clears after the run), screenshots [`presence-desktop-01-alone.png`](../../apps/web/artifacts/presence-desktop-01-alone.png), [`presence-desktop-02-watching.png`](../../apps/web/artifacts/presence-desktop-02-watching.png), [`presence-phone-01-alone.png`](../../apps/web/artifacts/presence-phone-01-alone.png), [`presence-phone-02-watching.png`](../../apps/web/artifacts/presence-phone-02-watching.png).
+Browser proof: [`plugins/presence/test/presence.system.test.ts`](../../plugins/presence/test/presence.system.test.ts) (two tabs of one person stay `alone`; an agent run waiting on an approval shows `2 watching` on both and clears after the run), screenshots [`presence-desktop-01-alone.png`](../../plugins/presence/artifacts/presence-desktop-01-alone.png), [`presence-desktop-02-watching.png`](../../plugins/presence/artifacts/presence-desktop-02-watching.png), [`presence-phone-01-alone.png`](../../plugins/presence/artifacts/presence-phone-01-alone.png), [`presence-phone-02-watching.png`](../../plugins/presence/artifacts/presence-phone-02-watching.png).
 
 ## Open items
 

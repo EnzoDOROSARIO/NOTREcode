@@ -41,12 +41,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/presence-session.txt"
+          "recording": "plugins/presence/artifacts/presence-session.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/presence-desktop-02-watching.png",
-          "phone": "apps/web/artifacts/presence-phone-02-watching.png"
+          "desktop": "plugins/presence/artifacts/presence-desktop-02-watching.png",
+          "phone": "plugins/presence/artifacts/presence-phone-02-watching.png"
         },
         {
           "kind": "cli",
@@ -85,8 +85,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/presence-desktop-01-alone.png",
-          "phone": "apps/web/artifacts/presence-phone-01-alone.png"
+          "desktop": "plugins/presence/artifacts/presence-desktop-01-alone.png",
+          "phone": "plugins/presence/artifacts/presence-phone-01-alone.png"
         }
       ]
     },

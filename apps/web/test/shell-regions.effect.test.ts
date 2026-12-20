@@ -473,7 +473,7 @@ describe('the shell’s regions as slots', () => {
     Effect.gen(function* () {
       const registry = shellRegistry()
       // The plugins' own command entries, registered the way the page registers what `ui.contributions` lists. The
-      // inbox's bell is an island with a popover of its own (`apps/web/test/inbox-popover.system.test.ts`).
+      // inbox's bell is an island with a popover of its own (`plugins/inbox/test/inbox-popover.system.test.ts`).
       const scene = yield* SceneKernel.make({ scene: 'rail-foot', fixtures: [] })
       PluginUi.registerContributions({
         registry,
