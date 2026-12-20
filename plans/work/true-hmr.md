@@ -34,14 +34,14 @@ sources to watch and pays nothing (rule 7, golden rule 10).
 
 ## Gaps
 
-| # | Gap | Slice |
-| --- | --- | --- |
-| G1 | No test holds the whole claim on a real server: hot edit + streaming run + open page + same pid + no reconnect | S1 | landed-ready: green on main, proof only (cachyos 62.8 s) | queued | `l-r93-hmr-1` |
-| G2 | Built-in plugin source never reloads in-process | S2 | ready: 3/3 green, 3/3 red with the implementation reverted | queued | `l-r93-hmr-2` |
-| G3 | A built-in edit that throws at setup/probe has no keep-and-report path (a lenient reload drops the plugin instead) | S2 | ready: 3/3 green, 3/3 red with the implementation reverted | queued | `l-r93-hmr-2` |
-| G4 | A served page never hears that the web build changed without a reconnect; nothing rebuilds the dist on save | S3 | ready: web view swap green, red with the page-side change reverted | queued | `l-r93-hmr-3` |
-| G5 | A view swapped from a new build may lose its island state (unverified ⚠) | S4 |
-| G6 | `--hot` cannot tell a kernel/runtime edit from a plugin edit; such an edit should take over automatically | S5 | ready: core edit takeover green, red with the core watcher reverted | — | `l-r93-hmr-5` |
+| # | Gap | Slice | State on main (2026-12-21) |
+| --- | --- | --- | --- |
+| G1 | No test holds the whole claim on a real server: hot edit + streaming run + open page + same pid + no reconnect | S1 | landed (`0e1e3af7`) |
+| G2 | Built-in plugin source never reloads in-process | S2 | landed (`0e1e3af7`) |
+| G3 | A built-in edit that throws at setup/probe has no keep-and-report path (a lenient reload drops the plugin instead) | S2 | landed (`0e1e3af7`); B8 hardening `e59f7345` |
+| G4 | A served page never hears that the web build changed without a reconnect; nothing rebuilds the dist on save | S3 | landed (`1d5e07d1`, `0e1e3af7`) |
+| G5 | A view swapped from a new build may lose its island state (unverified ⚠) | S4 | landed as P1 (`0e1e3af7`, guard `plugins/docklayout/test/model-carry.test.ts`) |
+| G6 | `--hot` cannot tell a kernel/runtime edit from a plugin edit; such an edit should take over automatically | S5 | landed (`0e1e3af7`) |
 
 ## Slices (each its own revision, failing-first system test on cachyos)
 
