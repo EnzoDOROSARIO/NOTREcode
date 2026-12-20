@@ -1885,9 +1885,10 @@ describe('the Subagents card counts', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const thread = yield* kernel.invoke(threadsCreate, { title: 'many children' })
+            const child = (index: number) => ({ task: 'Task: count apples', title: `child ${String(index)}`, agent: 'worker' })
             const delegated = yield* kernel.invoke(agentDelegate, {
               threadId: thread.id,
-              tasks: Array.from({ length: 28 }, (_, index) => ({ task: 'Task: count apples', title: `child ${String(index)}`, agent: 'worker' })),
+              tasks: [child(0), ...Array.from({ length: 27 }, (_, index) => child(index + 1))],
             })
             yield* Effect.forEach(
               delegated.children,
