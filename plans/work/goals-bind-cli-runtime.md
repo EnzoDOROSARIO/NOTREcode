@@ -62,6 +62,19 @@ and a burst of non-goal turn ends never moves `rounds` past the goal-started one
    names every item (`(k)`); the refusal lists the missing ones. A person still completes at once.
 3. The S2 brief prints the item count. Red tests: the parser, and a refused then accepted completion.
 
+## Status against `main` (2026-12-20, `main` = `f3db3b7c`)
+
+| Slice | Revision on `l-goals-bind`                                  | On `main` | Proof                                                                                   |
+| ----- | ----------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------- |
+| S1    | `fix(goals): count a CLI runtime's turns as goal turns`     | queued    | `external-turns.test.ts`, fleet unit green                                              |
+| S1b   | `fix(goals): only a turn the goal started uses a round`     | queued    | `external-turns.test.ts` joined-turn case, `rules.test.ts` `roundUsed`                  |
+| S2    | `feat(goals): open every CLI-runtime turn with the thread's goals` | queued    | `brief.test.ts`, `external.system.test.ts` "a claude-code turn opens with the thread's goals" |
+| S3    | `feat(goals): an agent cites every done-when item before it completes a goal` | queued    | `rules.test.ts` parser cases, `goals.test.ts` refused-then-accepted completion          |
+| S3.3  | `feat(goals): the brief counts the done-when items to cite` | queued    | `rules.test.ts` "counts the own goal's done-when items", red then green on the fleet    |
+
+Two `external.system.test.ts` cases time out at 20 s with and without S2 (a baseline, not this line). The goal row UI
+(`41aec47d`) landed on `main` with megaland pass 2, outside this line.
+
 ## Not now
 
 1. Structured done-when (checks, guards, judge) already exists; converting free text into it is a later step.
