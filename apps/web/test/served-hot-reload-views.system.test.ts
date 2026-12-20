@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium } from '@playwright/test'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
+import { ChildProcess } from 'effect/process'
 import {
   HealthEntries,
   checkoutFile,
@@ -75,9 +76,10 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
     )
 
     // Page-side finding P4 (plans/work/true-hmr.md): a web syntax error logged only "web build failed", with no file or
-    // line, and nothing reached the person outside the server's terminal.
+    // line, and nothing reached the person outside the server's terminal. Breaker W-A (round 5): a watch child the OOM
+    // killer took ended the stream with no line and no entry, and every later save built nothing.
     it.effect(
-      'a web view saved with a syntax error is reported with its file and line in health.list; the fix answers it',
+      'a web view saved with a syntax error is reported with its file and line in health.list; the fix answers it; a web watch that dies is said, restarted, and builds the next save',
       () =>
         Effect.gen(function* () {
           const view = yield* checkoutFile(threadListView)
@@ -102,9 +104,43 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
             '120 seconds',
             served.failure('the next good build to answer the entry'),
           )
+
+          // The watch child dies the way the OOM killer ends it.
+          const watchChild = Effect.gen(function* () {
+            const ps = yield* ChildProcess.make('ps', ['-A', '-o', 'pid=,ppid=,command='], { stdout: 'pipe', stderr: 'ignore' })
+            const rows = (yield* ps.stdout.pipe(Stream.decodeText, Stream.mkString)).split('\n').map(row => row.trim().split(/\s+/u))
+
+            return rows.find(([, ppid, ...command]) => Number(ppid) === served.serve.pid && command.join(' ').includes('build.ts --watch'))
+          }).pipe(Effect.scoped, Effect.orDie)
+          const dead = Number((yield* watchChild)?.[0])
+          assert.isAbove(dead, 0, 'the server runs a web watch child')
+          globalThis.process.kill(dead, 'SIGKILL')
+          yield* eventually(
+            Effect.map(reported, entries => entries.some(entry => entry.problem.includes('web watch'))),
+            '60 seconds',
+            served.failure('health.list to report the web watch that died'),
+          )
+          assert.match(yield* served.serve.stderr, /hot: the web watch exited/u, 'the server says the watch stopped')
+          yield* eventually(
+            Effect.map(watchChild, row => row !== undefined && Number(row[0]) !== dead),
+            '60 seconds',
+            served.failure('a new web watch child'),
+          )
+          yield* eventually(
+            Effect.map(reported, entries => entries.length === 0),
+            '240 seconds',
+            served.failure('the restarted watch to build and answer the entry'),
+          )
+          yield* view.write(`${view.original}\nconst = ;\n`)
+          yield* eventually(
+            Effect.map(reported, entries => entries.some(entry => /thread-list\.ts:\d+:\d+/u.test(entry.problem))),
+            '120 seconds',
+            served.failure('the restarted watch to build a save'),
+          )
+          yield* view.write(view.original)
         }).pipe(Effect.scoped),
-      // The --hot server's first full web build and two rebuilds.
-      420_000,
+      // The --hot server's first full web build, three rebuilds, and a second watch child's first build.
+      720_000,
     )
   })
 })
