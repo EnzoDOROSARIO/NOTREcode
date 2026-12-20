@@ -56,17 +56,57 @@ const entriesOf = (document: JsonObject): ReadonlyArray<readonly [string, JsonOb
   return entries
 }
 
-/** Built-in entries whose id changed, and the entry each one becomes under its current id. */
-const renamedEntries: ReadonlyMap<string, (entry: JsonObject) => readonly [string, JsonObject]> = new Map([
-  ['discovery', (entry: JsonObject) => ['federation-discovery', entry] as const],
+/** Fields with a value, so an absent legacy key does not become an explicit `undefined`. */
+const present = (fields: { readonly [key: string]: Json | undefined }): JsonObject => Record.filter(fields, (value): value is Json => value !== undefined)
+
+/**
+ * What an entry under a former id becomes: the entries it moves to (none drops it), or null to leave it where it is
+ * because moving it would change what the current entry already means.
+ */
+type Rename = (entry: JsonObject, builtin: JsonObject) => ReadonlyArray<readonly [string, JsonObject]> | null
+
+/**
+ * `compute-docker` (provider `docker`) as compute-microvm's docker engine on this machine. Without a `dockerPath` it
+ * never ran, so it is dropped rather than switching plain docker on. It stays put when compute-microvm already names
+ * hosts, engines or allowPlainDocker: merging would widen the plain-docker fallback for hosts that refuse it today.
+ */
+const dockerAsMicrovm: Rename = (entry, builtin) => {
+  const config = isObject(entry['config']) ? entry['config'] : {}
+  if (typeof config['dockerPath'] !== 'string') return []
+  const microvm = builtin['compute-microvm']
+  const microvmConfig = isObject(microvm) && isObject(microvm['config']) ? microvm['config'] : {}
+  if (['hosts', 'engines', 'allowPlainDocker'].some(key => key in microvmConfig)) return null
+  const host = present({
+    name: 'docker',
+    transport: 'local',
+    binaries: { docker: config['dockerPath'] },
+    image: config['image'],
+    engineArgs: config['runArgs'] === undefined ? undefined : { docker: config['runArgs'] },
+    hostAlias: config['hostAlias'],
+    costMicrosPerHour: config['costMicrosPerHour'],
+  })
+  const moved = present({
+    hosts: [host],
+    engines: ['docker'],
+    allowPlainDocker: true,
+    workerCommand: config['command'],
+    tools: config['tools'],
+    workerHome: config['workerHome'],
+  })
+  return [['compute-microvm', present({ enabled: entry['enabled'], config: moved })]]
+}
+
+/** Built-in entries whose id changed, and what each one becomes under its current id. */
+const renamedEntries: ReadonlyMap<string, Rename> = new Map<string, Rename>([
+  ['discovery', entry => [['federation-discovery', entry]]],
+  ['compute-docker', dockerAsMicrovm],
 ])
 
-/** The entries `builtin` still holds under a former id, each with what it becomes. */
-const renamedIn = (builtin: JsonObject) =>
-  [...renamedEntries].flatMap(([id, rename]) => {
-    const entry = builtin[id]
-    return isObject(entry) ? [{ id, entry: rename(entry) }] : []
-  })
+/** `merged` with `entry` at `id`, where a value already set there wins. */
+const mergeEntry = (merged: JsonObject, [id, entry]: readonly [string, JsonObject]): JsonObject => {
+  const current = merged[id]
+  return { ...merged, [id]: isObject(current) ? fillIn(current, entry) : entry }
+}
 
 /**
  * An installation document written before fleet, compute and federation became built-in entries (d01f656f): their
@@ -85,16 +125,20 @@ const migrate = (document: JsonObject): Migrated => {
   const plugins = isObject(kept['plugins']) ? kept['plugins'] : {}
   const builtin = isObject(plugins['builtin']) ? plugins['builtin'] : {}
   const legacy = ['fleet', 'federation'].filter(key => key in document)
-  const renamed = renamedIn(builtin)
+  const merged = entriesOf(document).reduce(mergeEntry, builtin)
+  const renamed = [...renamedEntries].flatMap(([id, rename]) => {
+    const entry = merged[id]
+    const entries = isObject(entry) ? rename(entry, merged) : null
+    return entries === null ? [] : [{ id, entries }]
+  })
   if (legacy.length === 0 && renamed.length === 0) return { document, moved: [] }
   const formerIds = renamed.map(each => each.id)
-  const next = [...entriesOf(document), ...renamed.map(each => each.entry)].reduce(
-    (merged: JsonObject, [id, entry]) => {
-      const current = merged[id]
-      return { ...merged, [id]: isObject(current) ? fillIn(current, entry) : entry }
-    },
-    Record.filter(builtin, (_, id) => !formerIds.includes(id)),
-  )
+  const next = renamed
+    .flatMap(each => each.entries)
+    .reduce(
+      mergeEntry,
+      Record.filter(merged, (_, id) => !formerIds.includes(id)),
+    )
   return { document: { ...kept, plugins: { ...plugins, builtin: next } }, moved: [...legacy, ...formerIds.map(id => `plugins.builtin.${id}`)] }
 }
 

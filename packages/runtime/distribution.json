@@ -37,7 +37,6 @@
     "@notrecode/comments",
     "@notrecode/compositions",
     "@notrecode/compute",
-    "@notrecode/compute-docker",
     "@notrecode/compute-hetzner",
     "@notrecode/compute-local",
     "@notrecode/compute-microvm",
@@ -322,10 +321,6 @@
             "enabled": false
           },
           "compute-ssh": {
-            "source": "notrecode:standard",
-            "enabled": false
-          },
-          "compute-docker": {
             "source": "notrecode:standard",
             "enabled": false
           },
