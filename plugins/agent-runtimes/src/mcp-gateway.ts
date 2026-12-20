@@ -124,6 +124,8 @@ export class McpGatewayServers {
     readonly host: Pick<HostShape, 'execPath' | 'script'>
     /** Also hand the CLI's own shell tool the `shell.guard` hook (`McpGatewayServer.shellHook`). */
     readonly shellHook?: boolean
+    /** Where a launch trusts that hook on its own (`McpGatewayServer.shellHookTrust`); every Codex home by default. */
+    readonly shellHookTrust?: 'allHomes' | 'notrecodeHomes'
     /** Hand a CLI that speaks Streamable HTTP the serve's own `/mcp` (`McpGatewayServer.overHttp`). */
     readonly overHttp?: boolean
   }): McpGatewayServer {
@@ -147,11 +149,15 @@ export class McpGatewayServers {
     // The same line for every turn of this installation: Codex trusts a hook by the hash of its command, so a thread or run
     // id in it would ask for trust again on each turn. The guard is installation-wide and needs neither.
     const script = shellHookScript({ home: options.home, fallback: [...notre, 'agent-runtimes', 'shell-hook'] })
-    return { ...server, shellHook: `/bin/sh -c ${shellQuote(script)}` }
+    const shellHook = `/bin/sh -c ${shellQuote(script)}`
+    return options.shellHookTrust === 'notrecodeHomes' ? { ...server, shellHook, shellHookTrust: options.shellHookTrust } : { ...server, shellHook }
   }
 
   /** `for` the CLI this process runs as. */
-  static of(home: string, options: { readonly shellHook?: boolean; readonly overHttp?: boolean } = {}): Effect.Effect<McpGatewayServer> {
+  static of(
+    home: string,
+    options: { readonly shellHook?: boolean; readonly shellHookTrust?: 'allHomes' | 'notrecodeHomes'; readonly overHttp?: boolean } = {},
+  ): Effect.Effect<McpGatewayServer> {
     return Effect.map(Host, host => McpGatewayServers.for({ home, host, ...options }))
   }
 

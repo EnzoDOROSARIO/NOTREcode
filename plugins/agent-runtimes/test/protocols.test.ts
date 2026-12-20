@@ -839,6 +839,12 @@ describe('the shell hook a CLI turn is handed', () => {
     assert.isTrue(hookCommand.endsWith('NOTRECODE_HOME="$h" /nix/node /repo/apps/cli/dist/main.mjs agent-runtimes shell-hook\''))
   })
 
+  it('carries where a launch trusts it: every Codex home unless the setting narrows it to the homes notrecode made', () => {
+    assert.isUndefined(gateway.shellHookTrust)
+    assert.strictEqual(McpGatewayServers.for({ ...installation, shellHookTrust: 'notrecodeHomes' }).shellHookTrust, 'notrecodeHomes')
+    assert.strictEqual(McpGatewayServers.for({ ...installation, shellHookTrust: 'notrecodeHomes' }).shellHook, hookCommand)
+  })
+
   it('goes in a per-launch Claude Code --settings: Bash checked before it runs, its slot given back after', () => {
     const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: gateway })
     const settings = JSON.parse(args[args.indexOf('--settings') + 1] ?? 'null')
