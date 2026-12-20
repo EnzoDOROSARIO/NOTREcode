@@ -190,6 +190,19 @@ export const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`,
     ),
   },
+  {
+    id: '015-cold-steps',
+    run: statements(
+      `CREATE TABLE run_cold_steps (
+        run_id TEXT PRIMARY KEY,
+        file TEXT NOT NULL,
+        rows INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        archived_at INTEGER NOT NULL
+      ) WITHOUT ROWID`,
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -1027,6 +1040,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
             sql`DELETE FROM run_events WHERE run_id = ${runId}`,
             sql`DELETE FROM run_waits WHERE run_id = ${runId}`,
             sql`DELETE FROM run_records WHERE run_id = ${runId}`,
+            sql`DELETE FROM run_cold_steps WHERE run_id = ${runId}`,
             sql`DELETE FROM runs WHERE run_id = ${runId}`,
           ],
           statement => statement,

@@ -87,6 +87,7 @@ import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
+import { runsArchiveSteps } from './storage-contracts.ts'
 import { elsewherePanel, elsewhereStatusItem, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
@@ -2302,6 +2303,36 @@ const makeEngine = (options: {
       return { pruned }
     }).pipe(Effect.withSpan('runs prune'))
 
+  /** Settled runs per pass: each one is read whole and written as its own segment, so a pass stays bounded. */
+  const freezeBatch = 1000
+
+  const archiveSteps = (input: typeof runsArchiveSteps.input.Type) =>
+    Effect.gen(function* () {
+      // An in-memory journal has no directory beside it: its step results stay where they are.
+      if (Option.isNone(options.archive)) return { runs: 0, steps: 0, bytes: 0, segmentBytes: 0 }
+      const archive = options.archive.value
+      const runIds = yield* archive.freezable({
+        kind: input.kind ?? 'agent.turn',
+        before: (yield* Clock.currentTimeMillis) - (input.olderThanDays ?? 7) * dayMillis,
+        limit: freezeBatch,
+      })
+      if (input.apply !== true) return { runs: runIds.length, ...(yield* archive.measureSteps(runIds)), segmentBytes: 0 }
+      if (runIds.length > 0 && options.requireBackup) {
+        const backup = yield* ensureRecentBackup({ maxAgeHours: 24 }).pipe(
+          Effect.mapError(refused => new JournalError({ operation: 'archiveSteps', message: refused.message, hint: refused.hint })),
+        )
+        yield* Effect.logInfo(`runs: moving the step results of ${runIds.length} run(s), backed up in ${backup.archive}${backup.taken ? ' (taken now)' : ''}`)
+      }
+      const frozen = (yield* Effect.forEach(runIds, runId => exclusive(runId, archive.freezeSteps(runId)))).filter(each => each !== null)
+
+      return {
+        runs: frozen.length,
+        steps: frozen.reduce((sum, each) => sum + each.steps, 0),
+        bytes: frozen.reduce((sum, each) => sum + each.bytes, 0),
+        segmentBytes: frozen.reduce((sum, each) => sum + each.segmentBytes, 0),
+      }
+    }).pipe(Effect.withSpan('runs archive steps'))
+
   /**
    * The one run kind a queue may reconcile by itself, and the service id that owns it: `integrations.batch`, started by
    * the integration queue's pump as `service:integrations`. A run of any other kind, thread or project is refused, so this
@@ -2370,6 +2401,7 @@ const makeEngine = (options: {
     replay,
     fork,
     prune,
+    archiveSteps,
   }
 }
 
@@ -2467,6 +2499,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsFork,
       runsForkInput,
       runsPrune,
+      runsArchiveSteps,
       runsStorage,
       runsSimulate,
       runsElsewhere,
@@ -2479,7 +2512,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'runs', migrations })
       const wake = yield* PubSub.sliding<void>(1)
-      const journal = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
+      const archive = yield* makeRunArchive()
+      const stored = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
+      // Every reader goes through this: a fork, replay or inspect of a run whose step results moved restores them first.
+      const journal = Option.match(archive, { onNone: () => stored, onSome: cold => cold.thawing(stored) })
       const timers = yield* PubSub.sliding<void>(1)
       const drivers = driversOf(yield* SqlClient.SqlClient)
       drivers.bootedAt ??= yield* Clock.currentTimeMillis
@@ -2637,7 +2673,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         records: options.records ?? true,
         recoversRuns,
         startRefusal,
-        archive: yield* makeRunArchive(),
+        archive,
         requireBackup: options.requireBackup ?? false,
       })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
@@ -2824,6 +2860,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsReplay).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.replay({ ...input, runId })) }),
         contribute(runsFork).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.fork({ ...input, runId })) }),
         contribute(runsPrune).impl({ name: 'journal', run: engine.prune }),
+        contribute(runsArchiveSteps).impl({ name: 'journal', run: engine.archiveSteps }),
         contribute(runsStorage).impl({
           name: 'journal',
           run: () => Effect.map(journal.size, size => ({ runs: size.runs, settled: size.settled, heldArtifacts: 0, heldBytes: 0 })),

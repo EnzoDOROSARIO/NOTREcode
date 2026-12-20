@@ -369,6 +369,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "reviews.threadDiff",
   "reviews.waiting",
   "runs.approve",
+  "runs.archiveSteps",
   "runs.cancel",
   "runs.children",
   "runs.compensate",
@@ -1284,6 +1285,7 @@ export interface ExposedOperations {
   readonly "reviews.threadDiff": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly revision?: string; readonly maxBytes?: number }; readonly output: { readonly threadId: string; readonly base: string; readonly source: "jj" | "none"; readonly files: ReadonlyArray<{ readonly path: string; readonly oldPath: string | null; readonly status: "added" | "modified" | "deleted" | "renamed"; readonly additions: number; readonly deletions: number; readonly binary: boolean; readonly hunks: ReadonlyArray<HunksItem>; readonly fingerprint: string; readonly viewed: boolean }>; readonly stats: { readonly files: number; readonly additions: number; readonly deletions: number; readonly binary: number }; readonly repos: ReadonlyArray<{ readonly name: string; readonly base: string }>; readonly truncated: boolean; readonly revision?: string; readonly note: string | null } }
   readonly "reviews.waiting": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly review: ReviewsListOutputItem | null } }
   readonly "runs.approve": { readonly kind: "mutation"; readonly input: { readonly runId?: string; readonly approval?: string; readonly request?: string; readonly remember?: "thread"; readonly idempotencyKey?: string }; readonly output: RunsApproveOutput }
+  readonly "runs.archiveSteps": { readonly kind: "mutation"; readonly input: { readonly olderThanDays?: number; readonly kind?: string; readonly apply?: boolean }; readonly output: { readonly runs: number; readonly steps: number; readonly bytes: number; readonly segmentBytes: number } }
   readonly "runs.cancel": { readonly kind: "mutation"; readonly input: AgentInterruptInput; readonly output: RunsCancelOutput }
   readonly "runs.children": { readonly kind: "query"; readonly input: { readonly runId: string }; readonly output: ReadonlyArray<{ readonly runId: string; readonly kind: string; readonly threadId: string | null; readonly state: "queued" | "running" | "waitingApproval" | "waiting" | "paused" | "completed" | "failed" | "cancelled"; readonly reason: string | null; readonly pendingApproval: PendingApproval | null; readonly pendingWait: PendingWait | null; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly updatedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly parentRunId?: string; readonly compensation?: Compensation; readonly timeoutMillis?: number | "Infinity" | "-Infinity" | "NaN"; readonly stoppedBy?: StoppedBy; readonly agent?: Agent; readonly host?: string; readonly depth: number | "Infinity" | "-Infinity" | "NaN" }> }
   readonly "runs.compensate": { readonly kind: "mutation"; readonly input: { readonly runId: string; readonly rePin?: boolean; readonly confirm: true }; readonly output: Run2 }

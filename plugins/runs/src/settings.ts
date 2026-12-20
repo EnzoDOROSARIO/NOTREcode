@@ -35,10 +35,11 @@ export const RunsConfig = Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),
       olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
       keepLatest: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+      archiveStepsAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     }),
   ).annotate({
     description:
-      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 100). Each pruned run is first written to a verified zstd segment under `<data>/archive/runs` and counted in `runs_daily`, and a prune deletes only behind a verified backup younger than a day, taking one when none is. On by default; `enabled: false` turns it off.',
+      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 100). First, the step results of settled `agent.turn` runs older than `archiveStepsAfterDays` (default 7) move to verified zstd segments under `<data>/archive/steps`, restored when a fork, replay or inspect reads them. Each pruned run is first written to a verified zstd segment under `<data>/archive/runs` and counted in `runs_daily`, and a prune deletes only behind a verified backup younger than a day, taking one when none is. On by default; `enabled: false` turns it off.',
   }),
   storageWarning: Schema.optionalKey(
     Schema.Struct({
@@ -66,7 +67,15 @@ const storageWarningOf = (warning: NonNullable<RunsConfig['storageWarning']>) =>
       }
 
 const retentionOf = (retention: NonNullable<RunsConfig['retention']>) =>
-  retention.enabled === false ? {} : { retention: { olderThanDays: retention.olderThanDays ?? 30, keepLatest: retention.keepLatest ?? 100 } }
+  retention.enabled === false
+    ? {}
+    : {
+        retention: {
+          olderThanDays: retention.olderThanDays ?? 30,
+          keepLatest: retention.keepLatest ?? 100,
+          archiveStepsAfterDays: retention.archiveStepsAfterDays ?? 7,
+        },
+      }
 
 /** The run engine's options from the stored settings: an unset field leaves the engine's own default in place. */
 export const runsOptionsOf = (config: RunsConfig) => ({
