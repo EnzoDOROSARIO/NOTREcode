@@ -209,54 +209,41 @@ const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDep
   return { entries: yield* entriesNow(deps), ...work }
 })
 
-const ThreadLinks = Schema.Struct({ nodes: Schema.Array(Schema.Struct({ id: Schema.String })) })
-const decodeThreadLinks = Schema.decodeUnknownOption(ThreadLinks)
+const decodeThreadLinks = Schema.decodeUnknownOption(WorkStamp.ThreadLinks)
 
 /** The ids the thread is linked to (`workstream.thread`, by id so the queue needs no workstream plugin); none without one. */
-const linkedWork = (thread: string | undefined) =>
-  thread === undefined
-    ? Effect.succeed<ReadonlyArray<string>>([])
-    : Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const answer = yield* kernel.invokeEncoded('workstream.thread', { threadId: thread })
+const linkedWork = (thread: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const answer = yield* kernel.invokeEncoded('workstream.thread', { threadId: thread })
 
-        return Option.match(decodeThreadLinks(answer), { onNone: () => [], onSome: links => links.nodes.map(node => node.id).filter(WorkStamp.isWorkId) })
-      }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    return WorkStamp.linkedIds(decodeThreadLinks(answer))
+  }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
-/**
- * WH25: what the lander stamps on this line. Revisions that name no work get the thread's linked ids, carried to the
- * lander by the file beside the ledger; a line every revision of which names its own work, or a thread with no link,
- * leaves no file. A line attributed to nothing at all still queues, with a warning that says how to link it.
- */
+/** WH25: what the lander stamps on this line (`WorkStamp.intake`), from the descriptions of `origin/main..id`. */
 const workOf = Effect.fn('fleet queue work stamp')(function* (
   deps: LandingDeps,
   input: { readonly repo: string; readonly directory: string; readonly id: string; readonly bookmark: string; readonly thread: string | undefined },
 ) {
-  const file = WorkStamp.file({ join: deps.path.join, directory: input.directory, branch: input.bookmark })
   const gitDir = yield* gitDirOf({ spawner: deps.spawner, repo: input.repo })
   const log = yield* run({
     spawner: deps.spawner,
     command: 'git',
     args: ['--git-dir', gitDir, 'log', '--format=%B%x00', `refs/remotes/origin/main..${input.id}`],
   }).pipe(Effect.orElseSucceed(() => ({ exitCode: 1, stdout: '', stderr: '' })))
-  const descriptions = log.stdout.split('\0').filter(text => text.trim() !== '')
-  const unnamed = descriptions.filter(text => !WorkStamp.names(text)).length
-  const linked = unnamed === 0 ? [] : yield* linkedWork(input.thread)
-  const clear = deps.fs.remove(file, { force: true }).pipe(Effect.ignore)
-  if (unnamed === 0 || linked.length === 0) {
-    yield* clear
-    if (unnamed === 0) return { workItems: [], warning: null }
-    const who = input.thread === undefined ? 'no thread queued it' : `thread ${input.thread} is linked to no work`
+  const file = WorkStamp.file({ join: deps.path.join, directory: input.directory, branch: input.bookmark })
 
-    return {
-      workItems: [],
-      warning: `${String(unnamed)} of ${String(descriptions.length)} revisions of ${input.bookmark} name no work and ${who}, so the recap will list them unattributed. Link the thread with \`workstream.link\` (threadId, nodes) and enqueue again, or add \`Work-Item: <id>\` to the description.`,
-    }
-  }
-  yield* deps.fs.makeDirectory(deps.path.dirname(file), { recursive: true }).pipe(Effect.ignore)
-  yield* deps.fs.writeFileString(file, WorkStamp.write(linked)).pipe(Effect.mapError(ioFailure(file)))
-
-  return { workItems: linked, warning: null }
+  return yield* WorkStamp.intake({
+    directory: input.directory,
+    branch: input.bookmark,
+    descriptions: log.stdout.split('\0').filter(text => text.trim() !== ''),
+    thread: input.thread,
+    linked: linkedWork,
+  }).pipe(
+    Effect.provideService(FileSystem.FileSystem, deps.fs),
+    Effect.provideService(Path.Path, deps.path),
+    Effect.mapError(ioFailure(file)),
+  )
 })
 
 /** Queues the line again under the owner who queued it last, so the thread that owns it stays its owner. */
