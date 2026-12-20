@@ -125,13 +125,41 @@ const MentionChip = Schema.Struct({
   ),
 })
 
+const PageCommandId = Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/))
+
+const RunControlWhen = Schema.Literals(['approval', 'running'])
+
+/** The `{run.*}` facts each `PageCommand.when` fills. */
+const runFacts = {
+  approval: ['id', 'intent', 'approval', 'request'],
+  running: ['id', 'intent'],
+} satisfies Record<typeof RunControlWhen.Type, ReadonlyArray<string>>
+
+/** Why a command's run names a `{run.*}` fact its `when` does not fill, or undefined when it names none it lacks. */
+const runFactsRefused = (command: {
+  readonly id: string
+  readonly when?: typeof RunControlWhen.Type
+  readonly run: typeof PageCommandRun.Type
+}): string | undefined => {
+  const template = command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input
+  const named = templateNames(template, /\{run\.([A-Za-z]+)\}/gu)
+  if (named.length === 0) return undefined
+  const when = command.when
+  if (when === undefined) return `${command.id} names {run.${named.join('}, {run.')}}: declare the run state it answers (when)`
+  const unknown = named.filter(name => !runFacts[when].includes(name))
+  return unknown.length === 0
+    ? undefined
+    : `${command.id} answers when: ${when}, which fills {run.${runFacts[when].join('}, {run.')}}, not {run.${unknown.join('}, {run.')}}`
+}
+
 /**
  * What a page command does: call an operation, open a panel, copy a text an operation answers (`Copy`: the query's
  * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does), or tell the page's own
  * islands (`PageEvent`: a `CustomEvent` named `event` on `document`, its `detail` the filled `input`; no server call, so
  * page-local state such as inspect mode flips at once even while the host is busy). A string value
- * `{threadId}` in `input` or `params` is the focused thread's id and `{input.<field>}` is that field of the command's own
- * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`.
+ * `{threadId}` in `input` or `params` is the focused thread's id, `{input.<field>}` is that field of the command's own
+ * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`, and `{run.<fact>}` is a
+ * fact of the focused thread's run (`PageCommand.when`).
  */
 const PageCommandRun = Schema.Union([
   Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
@@ -401,10 +429,10 @@ export const menuFacts = {
 export type MenuName = keyof typeof menuFacts
 
 /** The `{name}` templates in a JSON value's strings, at any depth. */
-const templateNames = (value: Schema.Json): ReadonlyArray<string> => {
-  if (typeof value === 'string') return [...value.matchAll(/\{([A-Za-z]+)\}/gu)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))
-  if (Array.isArray(value)) return value.flatMap(templateNames)
-  return value !== null && typeof value === 'object' ? Object.values(value).flatMap(templateNames) : []
+const templateNames = (value: Schema.Json, pattern: RegExp = /\{([A-Za-z]+)\}/gu): ReadonlyArray<string> => {
+  if (typeof value === 'string') return [...value.matchAll(pattern)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))
+  if (Array.isArray(value)) return value.flatMap(each => templateNames(each, pattern))
+  return value !== null && typeof value === 'object' ? Object.values(value).flatMap(each => templateNames(each, pattern)) : []
 }
 
 /**
@@ -1009,7 +1037,12 @@ export const UiContribution = Schema.Union([
   }),
   Schema.TaggedStruct('PageCommand', {
     plugin: Schema.NonEmptyString,
-    id: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)),
+    id: PageCommandId,
+    /**
+     * Ids that run it too, from before it moved into its plugin (`page.approval.approve`): keys, WebMCP tool names and
+     * links that name the old id keep working. An alias the page already answers is dropped.
+     */
+    aliases: Schema.optionalKey(Schema.Array(PageCommandId).check(Schema.isMaxLength(4))),
     title: Schema.NonEmptyString,
     description: Schema.NonEmptyString,
     /** The JSON Schema (draft 2020-12) of the command's input object. */
@@ -1019,6 +1052,13 @@ export const UiContribution = Schema.Union([
     destructive: Schema.optionalKey(Schema.Boolean),
     /** `true`: it acts on the focused thread; its rows are listed and it runs only while a thread tab is focused. */
     needsThread: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The state of the focused thread's run it answers: `approval` while the run waits on an approval, `running` while its
+     * turn runs. Its rows are listed and it runs only then, with `{run.id}` (the run) and `{run.intent}` (one id per
+     * command, run and approval, kept across presses) filled, and for `approval` `{run.approval}` (the approval's key) and
+     * `{run.request}` (the digest of the call the card shows, left out when it shows none). It acts on the focused thread.
+     */
+    when: Schema.optionalKey(RunControlWhen),
     /**
      * Default keys that run it with `{}` (opencode's `Command.bind`), in the shell's grammar: a chord holding `Mod` or
      * `Alt` (`Mod+Shift+D`, `Alt+1`), or a go-to sequence (`G B`: G, then B). The shell answers them after its own and
@@ -1038,6 +1078,7 @@ export const UiContribution = Schema.Union([
         ? undefined
         : `a page command of ${command.plugin} is named page.${pageCommandSegment(command.plugin)}.<name>`,
     ),
+    Schema.makeFilter(command => runFactsRefused(command)),
   ),
 ])
 export type UiContribution = typeof UiContribution.Type

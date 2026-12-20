@@ -34,7 +34,7 @@
     "packages/runtime-contracts/src/exposure-presentation.ts": 1236,
     "packages/runtime-contracts/src/exposure.ts": 1236,
     "packages/runtime-contracts/src/notifications.ts": 1118,
-    "packages/runtime-contracts/src/page-commands.ts": 1145,
+    "packages/runtime-contracts/src/page-commands.ts": 1033,
     "packages/runtime-contracts/src/render-formatter-output.ts": 994,
     "packages/runtime-contracts/src/secret-reference.ts": 1031,
     "packages/runtime-contracts/src/settings.ts": 1023,
