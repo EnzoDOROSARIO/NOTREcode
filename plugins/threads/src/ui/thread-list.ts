@@ -49,6 +49,7 @@ import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { ListUrl, type ListUrlState, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
+import { ThreadFeed, ThreadFeedState } from './thread-feed.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
@@ -330,6 +331,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     empty: Schema.Array(Schema.String),
     /** Answers a background re-read of the first page (`refreshRequest`). */
     refresh: Schema.optionalKey(Schema.Boolean),
+    /** The `threads.watch` cursor the page was read at: a change the feed applied after it wins over the page's row. */
+    since: Schema.optionalKey(Schema.String),
   },
   /** A next page still loading after `slowLoadMillis`: only then does the list say so. */
   SlowMore: { cursor: Schema.String },
@@ -590,7 +593,16 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         readonly refresh?: boolean
       }) =>
         client.invoke(threadsList, listInput({ cursor, includeArchived, project, projects })).pipe(
-          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append, empty: page.empty, refresh: refresh === true })),
+          Effect.map(page =>
+            ThreadListMessage.ReceivedPage({
+              threads: page.threads,
+              next: page.next,
+              append,
+              empty: page.empty,
+              refresh: refresh === true,
+              ...(page.since === undefined ? {} : { since: page.since }),
+            }),
+          ),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -2169,6 +2181,8 @@ const ThreadListDef = Html.component({
     lastPage: Schema.Array(Schema.String),
     /** Bumped when the feed adds or removes a row: the counts are read again, never because a next page landed. */
     listVersion: Schema.Number,
+    /** Where the rows stand in the `threads.watch` history: a duplicate or overtaken change or page row is dropped. */
+    feed: ThreadFeedState,
     /**
      * The rows on the page nothing was ever sent in (`threads.list`): DSH's Empty drafts group. The page carries it so
      * the row is drawn in its final group on its first draw instead of moving once `threads.facts` says it is empty.
@@ -2316,6 +2330,7 @@ const makeThreadList = (compact: boolean) =>
         next: null,
         lastPage: [],
         listVersion: 0,
+        feed: ThreadFeed.empty,
         empty: [],
         query: ListUrl.read().q,
         sort: ListUrl.read().sort,
@@ -2612,7 +2627,9 @@ const makeThreadList = (compact: boolean) =>
       },
       DismissedBatch: $ => $.evolve({ batch: null }),
       Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.layoutProjects))),
-      ReceivedPage: ($, { threads, next, append, empty, refresh }) => {
+      ReceivedPage: ($, { threads: read, next, append, empty, refresh, since }) => {
+        const page = ThreadFeed.page($.model.feed, { threads: read, since }, $.model.threads)
+        const threads = page.threads
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
         // A row this page re-read that now has messages leaves Empty drafts: keep the older rows' empties only.
@@ -2629,6 +2646,8 @@ const makeThreadList = (compact: boolean) =>
           empty: [...new Set([...keptEmpty, ...empty])],
           next: nextCursor,
           lastPage: keeps ? $.model.lastPage : threads.map(thread => thread.id),
+          // Only a page that replaces every row holds every change up to its cursor.
+          feed: append || keeps ? page.feed : ThreadFeed.relisted(page.feed, since),
           loadingMore: cutMore && nextCursor !== null,
           slowMore: false,
           error: '',
@@ -2875,12 +2894,17 @@ const makeThreadList = (compact: boolean) =>
           factsRead: true,
         }),
       Watched: ($, { event }) => {
-        // A feed restart re-sends the whole list for the server's default filter: read the page again as this view asks it.
-        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.layoutProjects)))
+        // A feed restart re-sends the whole list for the server's default filter: list again from the first page as this
+        // view asks it. A re-read of the first page alone would lose the rows that slid from it onto a page already loaded.
+        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)))
         // A Gone is always followed by the Snapshot that relists; a Bookmark only moves the resume cursor.
         if (event._tag === 'Gone' || event._tag === 'Bookmark') return $.evolve({})
+        const removed = event._tag === 'Removed'
+        const feed = ThreadFeed.accept($.model.feed, { thread: removed ? event.thread : event.thread.id, cursor: event.cursor, removed })
+        if (feed === undefined) return $.evolve({})
         if (event._tag === 'Removed')
           return $.evolve({
+            feed,
             listVersion: $.model.listVersion + 1,
             threads: $.model.threads.filter(thread => thread.id !== event.thread),
             hits: $.model.hits.filter(hit => hit.thread.id !== event.thread),
@@ -2891,14 +2915,15 @@ const makeThreadList = (compact: boolean) =>
         // A message or a rename counts nothing new; an archive or a restore moves the thread between All and Archived.
         if (loaded !== undefined)
           return $.evolve({
+            feed,
             threads: $.model.threads.map(row => (row.id === thread.id ? thread : row)),
             hits: $.model.hits.map(hit => (hit.thread.id === thread.id ? { ...hit, thread } : hit)),
             listVersion: loaded.archivedAt === thread.archivedAt ? $.model.listVersion : $.model.listVersion + 1,
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
-        if (!inListProject(thread, $.model.project, $.model.layoutProjects)) return $.evolve({})
-        if ($.model.filter === 'archived') return $.evolve({ listVersion: $.model.listVersion + 1 })
-        return $.evolve({ threads: [thread, ...$.model.threads], listVersion: $.model.listVersion + 1 })
+        if (!inListProject(thread, $.model.project, $.model.layoutProjects)) return $.evolve({ feed })
+        if ($.model.filter === 'archived') return $.evolve({ feed, listVersion: $.model.listVersion + 1 })
+        return $.evolve({ feed, threads: [thread, ...$.model.threads], listVersion: $.model.listVersion + 1 })
       },
       ChoseSort: ($, { sort }) => {
         ListUrl.write({ sort }, 'push')
