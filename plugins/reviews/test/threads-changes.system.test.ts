@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { Effect, Path, Schema, type Scope } from 'effect'
+import { runCliIn } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch } from '@notrecode/cli-plugin/testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -58,7 +60,9 @@ describe("notre threads changes: a thread's whole change set from the operation"
         assert.isTrue(help.success, help.output)
         assert.include(help.output, 'notre threads changes [flags] [<thread>]')
 
+        const path = yield* Path.Path
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'threads-changes',
           command: 'threads changes <thread>',
           text: text.stdout.replaceAll(uuid, '<id>'),

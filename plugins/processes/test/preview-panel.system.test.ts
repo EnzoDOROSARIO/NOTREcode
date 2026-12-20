@@ -2,9 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import type { Page } from '@playwright/test'
-import { Effect, Ref, Schedule, Schema } from 'effect'
+import { Effect, Path, Ref, Schedule, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { openSession, pairedTools, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSession, pairedTools, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The preview panel on the running app (owner r21 item 9): a dev server stand-in on loopback is opened in the focused
@@ -59,7 +59,10 @@ describe('the preview panel on the running app', () => {
         Effect.gen(function* () {
           const app = yield* serveApp
           const url = `${app.url}/`
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify(variants.flatMap(() => turns)))
+          const path = yield* Path.Path
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify(variants.flatMap(() => turns)), {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           for (const viewport of variants) {
             const page = yield* open(viewport)
             const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))

@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
+  checkout,
   openPhonePanel,
   openSession,
   pairedTools,
@@ -15,7 +16,7 @@ import {
   type Viewport,
   webmcpBrowser,
   writeScreenshotReported,
-} from '@notrecode/web-testing'
+} from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -30,7 +31,6 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 
 const runIn = (options: { readonly home: string; readonly args: ReadonlyArray<string>; readonly env: Readonly<Record<string, string>> }) =>
@@ -57,6 +57,7 @@ const Endpoints = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUr
 
 const startServe = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
+    const cliMain = (yield* checkout).cliMain
     const child = yield* runIn({ home: options.home, args: [cliMain, 'serve', '--no-hot', '--json', '--port', '0'], env: options.env })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(
@@ -74,6 +75,7 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
 /** One CLI call against the running server, as its owner; its output is drained and its exit awaited. */
 const call = (options: { readonly home: string; readonly url: string; readonly env: Readonly<Record<string, string>>; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
+    const cliMain = (yield* checkout).cliMain
     const child = yield* runIn({ home: options.home, args: [cliMain, ...options.args, '--remote-url', options.url], env: options.env })
     const [out, err] = yield* Effect.all([child.stdout.pipe(Stream.decodeText, Stream.mkString), child.stderr.pipe(Stream.decodeText, Stream.mkString)], {
       concurrency: 'unbounded',
@@ -85,7 +87,7 @@ const call = (options: { readonly home: string; readonly url: string; readonly e
 const shoot = (page: Page, name: string) =>
   Effect.gen(function* () {
     if (!screenshots) return
-    const directory = yield* Path.Path.pipe(Effect.map(path => path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'secret-sharing', 'artifacts')))
+    const directory = yield* Path.Path.pipe(Effect.map(path => path.resolve(import.meta.dirname, '..', 'artifacts')))
     const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
     yield* writeScreenshotReported({ file: `${directory}/${name}`, bytes })
   })

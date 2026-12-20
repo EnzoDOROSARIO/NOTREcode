@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
-import { Effect, Schedule, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-testing'
+import { Effect, Path, Schedule, Schema } from 'effect'
+import { fill, openSession, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * The terminal panel on the real dev app, at 1280 and 390 px: Open a terminal (palette) opens a login shell for the
@@ -11,7 +11,7 @@ import { fill, openSession, platform, pressKey, seeVisible, type Viewport, waitS
  * panel ends its shell (VS Code's Kill Terminal, iTerm's closed tab; a reload is tmux's detach), so opening another
  * leaves exactly one shell running instead of a pile of forgotten ones (owner r33 item 14).
  *
- * Screenshots under `apps/web/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/terminal/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -75,6 +75,7 @@ describe('Terminal panel', () => {
             devArgs: ['--token', 'web-test-owner'],
             // The terminal is the owner's: the page holds the owner's credential, as `notre serve` at this machine gives it.
             env: { NOTRECODE_WEB_OWNER: '1' },
+            artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
           })
 
           for (const viewport of viewports) {

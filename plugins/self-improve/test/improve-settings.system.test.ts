@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, Schema } from 'effect'
-import { openSession, platform, runPageCommand, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { Effect, Path, Schema } from 'effect'
+import { openSession, platform, runPageCommand, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Improve panel on the real dev process, desktop 1280 and phone 390: the open proposals the self-improve plugin
@@ -20,7 +20,7 @@ import { openSession, platform, runPageCommand, seeAttached, seeText, seeVisible
  * dismissed key comes back only on new evidence. Nothing here applies a proposal: `improve.apply` writes files, and that
  * path stays plans/17 debt.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/improve-settings-{desktop,phone}-01-proposals.png` and `-02-dismissed.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/self-improve/artifacts/improve-settings-{desktop,phone}-01-proposals.png` and `-02-dismissed.png`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -94,7 +94,7 @@ describe('web: the Improve panel', () => {
       'a recorded proposal is listed with its proof, and a dismissal through its question leaves the list at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts') })
           const first = yield* open(desktop)
           const server = yield* meta(first, 'notrecode-server')
           const token = yield* meta(first, 'notrecode-token')

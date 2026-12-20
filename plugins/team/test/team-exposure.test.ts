@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
+import { exposureOf } from '@notrecode/runtime/exposure'
 import { operations } from '@notrecode/team/contracts'
-import { expand } from './distributed-operations.ts'
 
 /**
  * Pins the group of every team operation (rule 11, own commit): a roster names teammates, their installation keys, their
@@ -10,6 +10,9 @@ import { expand } from './distributed-operations.ts'
  * Reading the family from the contracts means an operation added later fails here instead of landing ungrouped.
  */
 const family = operations.map(operation => operation.id)
+
+/** `server.expose` expanded as the server expands it: each group is the audience an operation declares on itself. */
+const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations })
 
 describe('team exposure', () => {
   it('serves every team operation to @admin, except the two peers reach through federation', () => {

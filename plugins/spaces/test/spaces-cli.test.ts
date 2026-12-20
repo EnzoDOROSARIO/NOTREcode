@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { Effect, Path, type Scope } from 'effect'
+import { runCliIn } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch } from '@notrecode/cli-plugin/testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -69,7 +71,9 @@ describe('spaces in the CLI', () => {
         assert.include(missing.failure?.hint ?? '', 'list the tree')
 
         const text = session.join('\n')
+        const path = yield* Path.Path
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'spaces-session',
           command:
             'notre spaces … (one session: enable the built-in, create a team space, create a page, append an agent edit, read the merged body, list its revisions)',

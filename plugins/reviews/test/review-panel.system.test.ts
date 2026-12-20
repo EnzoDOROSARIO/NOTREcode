@@ -3,13 +3,13 @@ import type { Page } from '@playwright/test'
 import { ThreadDiff } from '@notrecode/reviews/thread-diff'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
-import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, text, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Review island on the real app, on a real change set: a scratch JJ repository whose base holds the files a thread
  * workspace edits — one file with two hunks, one renamed file, one deleted file and one binary — so the panel draws the
  * totals `reviews.threadDiff` reports, the tree with its status letters, the hunks `n`/`N` walk, and the comment a line's
- * input posts back through `reviews.threadDiff`. Screenshots under `apps/web/artifacts/` (desktop 1280 and phone 390)
+ * input posts back through `reviews.threadDiff`. Screenshots under `plugins/reviews/artifacts/` (desktop 1280 and phone 390)
  * with `NOTRECODE_SCREENSHOTS=1`.
  *
  * The second run is the pane, not the window: the panel sits in a 360 px right dock of a 1280 px window and on a 390 px
@@ -25,6 +25,8 @@ const viewports: ReadonlyArray<Viewport> = [
 
 /** One scripted turn: the agent loop answers, and nothing in it touches the workspace's files. */
 const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
+const openProjectSession = (project: string) =>
+  Effect.flatMap(Path.Path, path => openSession(script, { devArgs: ['--project', project], artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') }))
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const titleOf = (viewport: Viewport) => `Review scratch thread (${viewport.name})`
 const phone = (viewport: Viewport) => viewport.width < 768
@@ -268,7 +270,7 @@ describe('web: review island', () => {
       () =>
         Effect.gen(function* () {
           const project = yield* makeProject
-          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { paths, open, pageErrors } = yield* openProjectSession(project)
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -450,7 +452,7 @@ describe('web: review island', () => {
       () =>
         Effect.gen(function* () {
           const project = yield* makeProject
-          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { paths, open, pageErrors } = yield* openProjectSession(project)
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -601,7 +603,7 @@ describe('web: review island', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* makeProject
-          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { paths, open, pageErrors } = yield* openProjectSession(project)
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)

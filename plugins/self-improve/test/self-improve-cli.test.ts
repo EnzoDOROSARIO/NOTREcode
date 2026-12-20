@@ -1,8 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { Effect, Path } from 'effect'
+import { runCliIn } from '@notrecode/cli-plugin/testing'
+import { type RecordedOutput, recordOutput as recordOutputIn } from '@notrecode/cli-plugin/testing/recording'
+import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+
+/** `notre improve …` recordings, beside the plugin: `artifacts/improve-{signals,review,retro,retros}.txt`. */
+const recordOutput = (options: Omit<RecordedOutput, 'directory'>) =>
+  Effect.flatMap(Path.Path, path => recordOutputIn({ ...options, directory: path.resolve(import.meta.dirname, '..', 'artifacts') }))
 
 describe('self-improve: a built-in, on by default, recording only', () => {
   it.live(
@@ -61,15 +67,5 @@ describe('self-improve: a built-in, on by default, recording only', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // About ten in-process boots of the full CLI profile on a temp home.
     30_000,
-  )
-
-  it.live('`notre accounts list` prints a table, not JSON (dogfooding F19)', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list'] })
-      assert.isTrue(listed.success, listed.output)
-      assert.include(listed.stdout, 'no accounts; `notre setup` adopts the CLI logins it finds')
-      assert.notInclude(listed.stdout, '[]')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

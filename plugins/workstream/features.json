@@ -10,7 +10,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -19,7 +19,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "system",
@@ -47,7 +47,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -56,7 +56,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "unit",
@@ -74,7 +74,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -83,7 +83,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "unit",
@@ -163,7 +163,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         },
         "tui": {
           "scenes": ["workstream-work-populated"],
@@ -179,7 +179,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "unit",
@@ -188,7 +188,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/board-output.test.ts",
+          "file": "plugins/workstream/test/board-output.test.ts",
           "test": "board puts what the person owes first, then one group per stage, with the command that does it"
         },
         {
@@ -212,7 +212,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -221,7 +221,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "unit",

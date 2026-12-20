@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
-import { Effect, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { Effect, Path, Schema } from 'effect'
+import { fill, openSession, platform, pressKey, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Spaces panel on the real dev app, at 1280 and 390 px: the palette opens the plugin-contributed kind, the panel
@@ -12,7 +12,7 @@ import { fill, openSession, platform, pressKey, seeVisible, text, type Viewport 
  * The fixtures are written through the app's own door (`spaces.create`, `spaces.page.create`, `spaces.page.write`), never
  * through clicks: what the panel reads is what the operations answered.
  *
- * Screenshots under `apps/web/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/spaces/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -143,6 +143,7 @@ describe('Spaces panel', () => {
           const { paths, open, pageErrors } = yield* openSession('[]', {
             // `spaces` is off by default and a page body lives in `drafts`: both are on for this session.
             env: { NOTRECODE_WEB_ENABLE: 'spaces,drafts' },
+            artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
           })
 
           const slug = yield* Effect.gen(function* () {
