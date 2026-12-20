@@ -1226,6 +1226,13 @@ export const makePortableThreadsPlugin = (
           map: (page, input) =>
             Effect.succeed(input.view === 'text' ? { ...page, messages: page.messages.flatMap(message => MessageViews.text(message) ?? []) } : page),
         }),
+        // A reader that says how many bytes it can hold gets a page that weighs that: a page of 500 messages of 20 kB
+        // answers 10 MB, and a caller that only wants a tail has no other way to bound what it receives.
+        contribute(messagesList).finalize({
+          name: 'byte-bound',
+          band: 'resilience',
+          map: (page, input) => Effect.succeed(input.maxBytes === undefined ? page : MessageViews.bounded(page, input.maxBytes)),
+        }),
         contribute(messagesWatch).impl({
           name: 'sqlite',
           strength: 'default',
