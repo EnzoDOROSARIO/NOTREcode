@@ -62,6 +62,7 @@ import {
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { type BuiltinPlugin, distributionBuiltins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
+import { distributedBuiltinIds } from './distribution-entries.ts'
 import { lastEntryPerId } from './surfaces.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import {
@@ -340,6 +341,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
       const catalog = lastEntryPerId(options.builtins === undefined ? distribution : options.builtins(distribution))
+      // Ids the distribution names that no entry of this build declares: a core-only build that left their package out.
+      const uncarried = distributedBuiltinIds.filter(id => !distribution.some(entry => entry.id === id))
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
       // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
       // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.
@@ -423,6 +426,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         builtin: builtins.ids,
         members: builtins.members,
         definitions: builtins.definitions,
+        notInstalled: [...builtins.notInstalled, ...uncarried],
         installed: load === 'off' ? [] : PluginSources.installedIds(activeSources),
         base: ownIds(),
         hosting: load !== 'off',
@@ -701,6 +705,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               builtin: resolved.ids,
               members: resolved.members,
               definitions: resolved.definitions,
+              notInstalled: [...resolved.notInstalled, ...uncarried],
               base: ownIds(),
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
