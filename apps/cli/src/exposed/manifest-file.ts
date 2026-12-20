@@ -1,3 +1,4 @@
+import { CompletionSource } from '@notrecode/runtime-contracts/exposure'
 import { CliNaming, RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { buildKey } from '../shared-server/build-id.ts'
@@ -22,8 +23,8 @@ export const ExposedOperation = Schema.Struct({
   brief: Schema.optionalKey(RenderSpec),
   /** The exposure's command-line spelling: path, aliases, flag names, positional arguments. */
   cli: Schema.optionalKey(CliNaming),
-  /** Input field → the exposed list (and rows path) that completes it. */
-  complete: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ list: Schema.String, rows: Schema.optionalKey(Schema.String) }))),
+  /** Input field → the exposed list whose rows complete it, as the exposure declares it (or a list tool's `completes`). */
+  complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
   /** The plugin that serves it (`plugins.list`); only built-in plugins may name commands outside their own group. */
   origin: Schema.optionalKey(Schema.Struct({ plugin: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) })),
   /**

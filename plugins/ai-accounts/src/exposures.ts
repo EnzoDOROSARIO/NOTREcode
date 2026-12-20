@@ -7,6 +7,12 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'accounts.list',
     // `accounts` is an everyday `notre --help` entry: ai-accounts says so here, on its own exposure.
     cli: { capabilities: ['ai-accounts'], featured: true },
+    completes: {
+      fields: ['account'],
+      value: 'account.id',
+      label: 'account.displayName',
+      mark: { kind: 'account.kind', provider: 'account.provider' },
+    },
     render: {
       _tag: 'Table',
       columns: [
