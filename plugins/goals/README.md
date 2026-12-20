@@ -63,7 +63,7 @@ notre goals block <id> --reason '…' | extend <id> --rounds 5 --justification '
    5. all `maxRounds` used: **blocked** (`round-limit`), notification with the `notre goals extend` command;
    6. otherwise the next `<goal_round>` prompt (objective, `Round: n/max`, the tool rules) is posted by the trigger and
       `agent.run` starts the turn with the agent and model of the thread's last turn. A refused `agent.run` pauses
-      (`budget`).
+      (`budget`); a round joined to a turn already running uses no round.
 3. A person's turn in between counts as engagement: it resets the idle counter and still continues the goal.
 4. `goals.create`, `goals.resume` and a reopening `goals.extend` start a round through `triggers.fire` on the goal's own
    trigger, so budgets, the trigger's history and its rate limit see it like any other round.

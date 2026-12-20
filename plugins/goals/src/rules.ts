@@ -148,9 +148,17 @@ const judgeKey = (input: { readonly criteria: string; readonly evidence: string;
 const nextAction = (input: { readonly verdict: ProbeStatus | null; readonly rounds: number; readonly maxRounds: number }) =>
   input.verdict === 'met' ? 'complete' : input.rounds >= input.maxRounds ? 'round-limit' : 'turn'
 
+/**
+ * Whether a turn the prompt started is the round's own: a run created at or after the round prompt. A CLI runtime's
+ * `agent.run` answers with the turn already running when the thread is busy, and that turn is no round — a lead must never
+ * reach its round limit for being busy; the turn end still refreshes the goal.
+ */
+const roundUsed = (input: { readonly runCreatedAt: number; readonly postedAt: number }) => input.runCreatedAt >= input.postedAt
+
 /** The goal state machine's pure decisions, in one place: the round prompt, what a round produced, the stall and block rules. */
 export class GoalRules {
   static readonly isTurnKind = isTurnKind
+  static readonly roundUsed = roundUsed
   static readonly agentMayComplete = agentMayComplete
   static readonly stallMessage = stallMessage
   static readonly roundPartKind = roundPartKind

@@ -460,6 +460,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               }
 
               const round = stored.goal.rounds + 1
+              const postedAt = yield* Clock.currentTimeMillis
               yield* kernel
                 .invoke(messagesSend, {
                   thread: stored.goal.threadId,
@@ -496,6 +497,19 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   by,
                 })
                 return outcome('paused', `round ${round} could not start (${detail.tag})`)
+              }
+              // A CLI runtime answers with the turn already running instead of starting one when the thread is busy: only a
+              // run that started at or after the round prompt is this round's, and a joined turn uses no round (its end
+              // still refreshed the goal above).
+              const runCreatedAt = Option.getOrNull(
+                Option.map(yield* Effect.option(kernel.invoke(runsGet, { runId: started.success.runId })), run => run.createdAt),
+              )
+              if (runCreatedAt !== null && !GoalRules.roundUsed({ runCreatedAt, postedAt })) {
+                stored = yield* commit(
+                  { ...stored, roundRunId: null },
+                  { kind: 'round', by, detail: `round ${round}/${stored.goal.maxRounds} joined running turn ${started.success.runId}; no round used` },
+                )
+                return outcome('round', `round ${round} joined the running turn ${started.success.runId}: no round used`, started.success.runId)
               }
               stored = yield* commit(
                 { ...stored, roundRunId: started.success.runId, goal: { ...stored.goal, rounds: round } },

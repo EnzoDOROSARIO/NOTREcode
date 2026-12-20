@@ -2,10 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runKind, runsStart, runsWatch } from '@notrecode/runs'
+import { agentRun } from '@notrecode/agent-loop'
+import { contribute } from '@notrecode/kernel/contribution'
+import { runKind, runsList, runsStart, runsWatch, RunStates } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Schema, type Scope, Stream } from 'effect'
-import { type Goal, GoalRules, goalsComplete, goalsContinue, goalsCreate, goalsGet, goalsWatch } from '../src/index.ts'
+import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Ref, Schema, type Scope, Stream } from 'effect'
+import { type Goal, GoalRules, goalsComplete, goalsContinue, goalsCreate, goalsGet } from '../src/index.ts'
 import { goalWhere, session, supervise } from './harness.ts'
 
 /**
@@ -53,6 +55,43 @@ const runWhere = (kernel: KernelShape, runId: string, state: string) =>
 
 /** The goal of `threadId` once it counted a round, as the goal's own change feed reports it. */
 const countedRound = (kernel: KernelShape, threadId: string) => goalWhere(kernel, threadId, (goal: Goal) => goal.rounds >= 1)
+
+/**
+ * A CLI runtime's `agent.run` as `agent-runtimes` registers it: a thread that already runs a turn answers with that run
+ * instead of starting one (`started: false`), and every turn it really starts is counted in `started`.
+ */
+const joiningRuntime = (input: { readonly started: Ref.Ref<number>; readonly gate?: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'goals-test-cli-joins',
+    version: '0.0.0',
+    setup: Effect.succeed([
+      ...runKind({
+        kind: 'agent.external.test',
+        description: 'A fixture CLI turn, held open while `gate` is unanswered.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({}),
+        startOperation: null,
+        run: () => (input.gate === undefined ? Effect.succeed({}) : Deferred.await(input.gate).pipe(Effect.as({}))),
+      }),
+      contribute(agentRun).impl({
+        name: 'cli',
+        strength: 'normal',
+        match: { keys: ['default'] },
+        run: request =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const runs = yield* kernel.invoke(runsList, { threadId: request.threadId, limit: 20 }).pipe(Effect.orDie)
+            const running = runs.find(run => GoalRules.isTurnKind(run.kind) && !RunStates.isTerminal(run.state))
+            if (running !== undefined) return { runId: running.runId, started: false, state: running.state }
+            const count = yield* Ref.getAndUpdate(input.started, started => started + 1)
+            const runId = `goal-round-${count + 1}`
+            yield* kernel.invoke(runsStart, { kind: 'agent.external.test', input: {}, threadId: request.threadId, runId }).pipe(Effect.orDie)
+
+            return { runId, started: true, state: 'completed' as const }
+          }),
+      }),
+    ]),
+  })
 
 describe('a CLI runtime’s turn is a goal turn', () => {
   it.live(
@@ -171,5 +210,65 @@ describe('a CLI runtime’s turn is a goal turn', () => {
         }),
       ),
     30_000,
+  )
+})
+
+/**
+ * S1b of the same plan: a CLI runtime's `agent.run` answers with the turn already running instead of starting one, so a
+ * busy lead would spend a round on every turn end of its thread and reach its round limit while working. Only a turn the
+ * goal started uses a round; every turn end still refreshes the goal (idle reset, done-when probe).
+ */
+describe('a round joined to a turn already running', () => {
+  it.live(
+    'uses no round, and non-goal turn ends never move the goal past the turns agent.run started',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const gate = yield* Deferred.make<void>()
+          const started = yield* Ref.make(0)
+          yield* session({
+            home,
+            script: () => ({ text: ['worked'] }),
+            plugins: [joiningRuntime({ started, gate })],
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'busy lead' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Ship the CLI runtime.', start: false })
+
+              // The lead is busy: the turn that ends (and so fires the goal) is the turn `agent.run` answers with.
+              const held = yield* Effect.forkScoped(
+                kernel.invoke(runsStart, { kind: 'agent.external.test', input: {}, threadId: thread.id, runId: 'cli-turn' }),
+              )
+              yield* runWhere(kernel, 'cli-turn', 'running')
+
+              const joined = yield* kernel.invoke(goalsContinue, { goalId: goal.id, runId: 'cli-turn', state: 'completed' })
+              assert.strictEqual(joined.action, 'round', 'the goal still answers with a round')
+              assert.include(joined.note, 'joined', 'and says the round joined a turn already running')
+              const { goal: afterJoin, events } = yield* kernel.invoke(goalsGet, { id: goal.id })
+              assert.strictEqual(afterJoin?.rounds, 0, 'a turn already running is no round the goal spent')
+              assert.strictEqual(yield* Ref.get(started), 0, 'agent.run started no turn for it')
+              assert.include(events.find(event => event.kind === 'round')?.detail ?? '', 'no round used')
+              assert.include(events.find(event => event.kind === 'round')?.detail ?? '', 'cli-turn')
+
+              yield* Deferred.succeed(gate, undefined)
+              assert.isTrue(Exit.isSuccess(yield* Fiber.await(held)), 'the held turn completes once it is released')
+
+              // Three turns of the thread that are not the goal's own end one after another: each continues the goal, and
+              // the goal spends one round per turn `agent.run` really started, never more.
+              for (const turn of ['mail-turn', 'wake-turn', 'sweep-turn']) {
+                yield* kernel.invoke(runsStart, { kind: 'agent.external.test', input: {}, threadId: thread.id, runId: turn })
+                yield* kernel.invoke(goalsContinue, { goalId: goal.id, runId: turn, state: 'completed' })
+                const rounds = (yield* kernel.invoke(goalsGet, { id: goal.id })).goal?.rounds ?? 0
+                assert.isAtMost(rounds, yield* Ref.get(started), `rounds stay within the turns agent.run started (after ${turn})`)
+              }
+              assert.strictEqual((yield* kernel.invoke(goalsGet, { id: goal.id })).goal?.rounds ?? 0, yield* Ref.get(started))
+
+              yield* kernel.invoke(goalsComplete, { id: goal.id, evidence: 'the CLI turns ended and the goal counted only its own rounds' })
+            }),
+          })
+        }),
+      ),
+    60_000,
   )
 })
