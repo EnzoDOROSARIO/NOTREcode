@@ -47,6 +47,7 @@ import {
   delegationThreadBackgroundJobs,
   delegationSettled,
   delegationTurnChildren,
+  delegationPageTurnChildren,
   operations,
   type TurnChild,
 } from './contracts.ts'
@@ -1604,6 +1605,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             }).pipe(Effect.mapError(failure("reading the thread's background commands"))),
         }),
         contribute(delegationTurnChildren).impl({ name: 'threads', run: turnChildren }),
+        contribute(delegationPageTurnChildren).impl({
+          name: 'threads',
+          run: input =>
+            Effect.forEach(input.runIds, runId => turnChildren({ threadId: input.threadId, runId }), { concurrency: 4 }).pipe(
+              Effect.map(turns => turns.flat()),
+              Effect.withSpan('page turn subagents list', { attributes: { thread: input.threadId, turns: input.runIds.length } }),
+            ),
+        }),
         DecisionCallers.declare({
           plugin: 'delegation',
           callers: [
