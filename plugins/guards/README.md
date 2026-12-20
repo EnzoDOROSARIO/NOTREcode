@@ -6,15 +6,16 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 
 ## Operations
 
-| Operation        | Kind     | What it does                                                                                      |
-| ---------------- | -------- | ------------------------------------------------------------------------------------------------- |
-| `guards.create`  | mutation | Stores a guard at revision 1; refused when a read is not a loaded query operation.                |
-| `guards.revise`  | mutation | Appends the next revision when `expectedRevision` is the latest; old revisions stay readable.     |
-| `guards.get`     | query    | One guard, latest or at `revision`.                                                               |
-| `guards.list`    | query    | Every guard at its latest revision.                                                               |
-| `guards.eval`    | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`.             |
-| `guards.review`  | query    | The clauses in words, open fields, the verdict, per-clause hits, two passing items, the boundary. |
-| `guards.approve` | mutation | Owner only: approves the commands a revision runs, keyed by their argv.                           |
+| Operation        | Kind     | What it does                                                                                       |
+| ---------------- | -------- | -------------------------------------------------------------------------------------------------- |
+| `guards.create`  | mutation | Stores a guard at revision 1; refused when a read is not a loaded query operation.                 |
+| `guards.compile` | mutation | One model turn: a sentence to a guard over the named query operations, judged on its own fixtures. |
+| `guards.revise`  | mutation | Appends the next revision when `expectedRevision` is the latest; old revisions stay readable.      |
+| `guards.get`     | query    | One guard, latest or at `revision`.                                                                |
+| `guards.list`    | query    | Every guard at its latest revision.                                                                |
+| `guards.eval`    | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`.              |
+| `guards.review`  | query    | The clauses in words, open fields, the verdict, per-clause hits, two passing items, the boundary.  |
+| `guards.approve` | mutation | Owner only: approves the commands a revision runs, keyed by their argv.                            |
 
 ## Verdict
 
@@ -36,3 +37,15 @@ names every field a clause tests by value that the read's contract leaves open (
 declare — only the clause decides those, no enum coverage can — and evaluates the guard now: per clause, how many items
 it holds, fails or cannot decide on; two items the guard accepts; and the first item whose outcome alone flips the
 verdict. A guard whose boundary item looks wrong is a guard whose clauses are wrong.
+
+## Compile
+
+`guards.compile { objective, operations, model? }` spends one model turn. The compiler sees each named operation's input
+and output JSON Schema and the `GuardSpec` schema, and answers a spec, its weakenings (where the guard answers a
+narrower question than the objective) and fixtures: worlds the guard must decide, each giving every read's output. The
+spec is refused exactly as `guards.create` refuses one, and then nothing is stored.
+
+A stored compiled revision is **trusted** only when the fixtures hold a `positive` (met), a `negative` (unmet), an
+`empty` (the compiler says which) and an `incomplete` (unknown) world, each output decodes against the operation's real
+output contract, and the guard decides every one as the compiler expected. Otherwise `distrust` says why. Trust belongs
+to the compiled revision: `guards.revise` writes one with none, and `guards.review` shows it.

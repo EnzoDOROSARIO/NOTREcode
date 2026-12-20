@@ -1,7 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { Guard, GuardSpec, GuardStorageFailure } from './contracts.ts'
+import { Compiled, Guard, GuardSpec, GuardStorageFailure } from './contracts.ts'
 
 /** One row per guard revision: a revision is never rewritten, so a verdict names exactly what it held. */
 export const migrations: ReadonlyArray<Migration> = [
@@ -35,7 +35,24 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-guards-compiled',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE guards_compiled (
+          id TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          compiled TEXT NOT NULL,
+          PRIMARY KEY (id, revision)
+        )`,
+      ),
+    ),
+  },
 ]
+
+const CompiledJson = Schema.fromJsonString(Compiled)
+const encodeCompiled = Schema.encodeEffect(CompiledJson)
+const decodeCompiledRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ compiled: CompiledJson })))
 
 const Row = Schema.Struct({ id: Schema.String, revision: Schema.Number, spec: Schema.String, created_at: Schema.Number })
 type Row = typeof Row.Type
@@ -108,5 +125,19 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  return { append, get, list, approve, approved }
+  /** A compile record belongs to the revision it compiled: a revision written after it has none. */
+  const recordCompiled = (input: { readonly id: string; readonly revision: number; readonly compiled: Compiled }) =>
+    Effect.gen(function* () {
+      const compiled = yield* encodeCompiled(input.compiled)
+      yield* sql`INSERT INTO guards_compiled (id, revision, compiled) VALUES (${input.id}, ${input.revision}, ${compiled})`
+    }).pipe(Effect.mapError(storageFailure))
+
+  const compiledOf = (input: { readonly id: string; readonly revision: number }) =>
+    sql`SELECT compiled FROM guards_compiled WHERE id = ${input.id} AND revision = ${input.revision}`.pipe(
+      Effect.flatMap(decodeCompiledRows),
+      Effect.map(rows => rows[0]?.compiled ?? null),
+      Effect.mapError(storageFailure),
+    )
+
+  return { append, get, list, approve, approved, recordCompiled, compiledOf }
 }
