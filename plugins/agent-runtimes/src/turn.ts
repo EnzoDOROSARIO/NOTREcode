@@ -1190,8 +1190,33 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const releaseReportDirs = () => Effect.forEach([...reportDirs], dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })), { discard: true })
     /** A directory for one attempt's CLI report. The CLI writes it there itself; none is asked for when the protocol
      * reports everything on its stream. */
-    const withReportDir = <A, E, R>(use: (dir: string | null) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ExternalAgentFailure, R> => {
+    const withReportDir = <A, E, R>(local: boolean, use: (dir: string | null) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ExternalAgentFailure, R> => {
       if (report === undefined) return use(null)
+      // Under a keeper the CLI may outlive this server: its report goes beside the keeper's record, where the server that
+      // re-attaches reads it. It stays while the keeper runs; the settled turn's `KeeperClient.finish` removes it.
+      const home = deps.keeperHome
+      if (home !== null && keptLocally(local)) {
+        const dir = KeeperClient.reportOf({ path: deps.path, home, runId })
+        return Effect.acquireUseRelease(
+          deps.fileSystem.makeDirectory(dir, { recursive: true }).pipe(
+            Effect.as(dir),
+            Effect.mapError(
+              error =>
+                new ExternalAgentFailure({
+                  message: `could not create a directory for the CLI's report: ${error.message}`,
+                  hint: 'Check that the installation home is writable, then retry agent.run.',
+                }),
+            ),
+          ),
+          use,
+          () =>
+            KeeperClient.find({ home, runId }).pipe(
+              withPlatform,
+              Effect.flatMap(keeper => (Option.isSome(keeper) ? Effect.void : deps.fileSystem.remove(dir, { recursive: true }))),
+              Effect.ignore,
+            ),
+        )
+      }
       return Effect.acquireUseRelease(
         deps.fileSystem.makeTempDirectory({ prefix: 'notrecode-agent-runtimes-' }).pipe(
           Effect.mapError(
@@ -1285,11 +1310,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const runsOnAppServer = (options: { readonly local: boolean }) =>
       deps.protocol.promptOnSession === true || (deps.protocol.id === codexProtocolId && askPermission !== undefined && options.local)
 
+    /** Whether a local attempt's CLI runs under a keeper, so it outlives this server across a handover. */
+    const keptLocally = (local: boolean) => local && !runsOnAppServer({ local })
+
     /**
      * The keeper a local CLI turn runs under (plans/03-harness.md, zero-downtime restart): its CLI then outlives this
-     * server when the server hands its port over. Not for a CLI that writes a report file (the file is read from a
-     * directory this attempt owns) or one that runs on an app-server (`runsOnAppServer`). A CLI that asks before a call
-     * runs under it too: each answer is written to its stdin through the keeper.
+     * server when the server hands its port over. Not for one that runs on an app-server (`runsOnAppServer`). A CLI that
+     * writes a report file writes it beside the keeper's record (`withReportDir`), and a CLI that asks before a call runs
+     * under it too: each answer is written to its stdin through the keeper.
      */
     /**
      * Whether the thread's live session, running on `account` while this turn leased another, takes the turn: only an
@@ -1313,7 +1341,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       /** Prefixes the continuation brief a fresh session reads first; the warm session's first line carries it. */
       readonly withContinuation: (text: string) => string
     }): KeeperOptions | undefined => {
-      if (deps.keeperHome === null || !options.local || report !== undefined || runsOnAppServer(options)) return undefined
+      if (deps.keeperHome === null || !keptLocally(options.local)) return undefined
       const cleanup = [
         ...(options.images.length === 0 ? [] : [deps.path.join(root.root, '.tmp', 'notrecode-images', runId)]),
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
@@ -1436,6 +1464,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           authorize: authorizeLaunch,
         },
       }).pipe(withPlatform)
+      // The report the CLI wrote for the server that launched it (incident 2026-12-20: Vibe turns lost across a handover).
+      if (report !== undefined) yield* readReport(KeeperClient.reportOf({ path: deps.path, home: deps.keeperHome, runId }), report, result.signal !== null)
 
       return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
@@ -1785,7 +1815,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
             return outcome
           })
-        const ran = yield* withReportDir(exportDir =>
+        const ran = yield* withReportDir(local, exportDir =>
           withInstructionScope(local, (instructions, instructionsDirectory) =>
             withImages(local, images => attempt(exportDir, instructions, instructionsDirectory, images)),
           ),
