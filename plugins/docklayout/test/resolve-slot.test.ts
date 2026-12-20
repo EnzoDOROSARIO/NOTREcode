@@ -5,7 +5,7 @@ import { describe, expect, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { UiContribution } from '@notrecode/runtime-contracts/ui'
-import { resolveSlot, type SlotDiagnostic, type SlotOrderable } from '../src/order.ts'
+import { resolveSlot, type SlotDiagnostic, type SlotOrderable } from '@notrecode/runtime-contracts/slot-order'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
 import { emptyDocument, labelBody, layoutHost } from './ui-host.ts'
 

@@ -4327,9 +4327,6 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../docklayout
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -4345,6 +4342,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads

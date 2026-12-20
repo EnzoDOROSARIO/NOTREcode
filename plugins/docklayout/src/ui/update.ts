@@ -2,11 +2,20 @@ import { Command, Subscription } from '@effect/ui'
 import { Duration, Effect, Layer, Match, Queue, Record, Schema, Stream } from 'effect'
 import { stepGesture } from '../gesture.ts'
 import { type GestureState, idleGesture, type PanelSource } from '../gesture-schema.ts'
-import { documentVersion, LayoutDocument } from '../layout/document.ts'
-import { Layouts } from '../layout/ops.ts'
-import { Rail } from '../layout/rail.ts'
-import { Rails } from '../layout/rail-ops.ts'
-import { type DockSide, type DropTarget, emptyLayout, type Layout, minimumFraction, type Panel, type SplitNode } from '../layout/schema.ts'
+import {
+  documentVersion,
+  LayoutDocument,
+  Layouts,
+  Rail,
+  Rails,
+  type DockSide,
+  type DropTarget,
+  emptyLayout,
+  type Layout,
+  minimumFraction,
+  type Panel,
+  type SplitNode,
+} from '@notrecode/runtime-contracts/layout'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { Bodies, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'

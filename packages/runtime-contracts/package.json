@@ -61,7 +61,10 @@
     "./which": "./src/which.ts",
     "./http-streams": "./src/http-streams.ts",
     "./recent-backup": "./src/recent-backup.ts",
-    "./wall-clock": "./src/wall-clock.ts"
+    "./wall-clock": "./src/wall-clock.ts",
+    "./layout": "./src/layout/index.ts",
+    "./layout-operations": "./src/layout-operations.ts",
+    "./slot-order": "./src/slot-order.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
