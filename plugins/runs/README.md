@@ -188,6 +188,12 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     re-reads a CLI's lines records each progress event once, so a run hung on one tool call stops at the cap instead of
     being redriven at every deploy. Each drive numbers its attempts after the ones earlier drives recorded
     (`test/hung-redrive.test.ts`).
+19. **A hung tool call stops its run.** A running run whose tool call (a `started` progress) got no result while it
+    reported nothing else for `hungCallMinutes` (default 30, 0 is off; `runsPlugin({ hungCallAfterMillis })`) is failed
+    as stalled, with the call in its reason, so the coordinator waiting on it reads which call hung. A call started in
+    the background never counts, and one with its own time limit (`timeoutMillis`: a `timeout` field or a coreutils
+    `timeout 3500 …` command, read by agent-runtimes) counts only once that limit passed
+    (`test/hung-call-watchdog.test.ts`).
 
 Tests: `test/sagas.test.ts`: saga newest first and once, retry refused after it, a crash mid-saga continued at boot
 (the journaled undo is not re-run), cancel of a parked run compensates, the default `compensateOn` keeps failures

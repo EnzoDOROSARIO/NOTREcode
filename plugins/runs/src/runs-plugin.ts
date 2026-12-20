@@ -266,6 +266,10 @@ const pluginsGoneReason = (input: { readonly runId: string; readonly removed: Re
 const stalledReason = (runId: string, millis: number) =>
   `stalled: no heartbeat or progress for ${Math.round(millis / 60_000)} min while it stayed running, so its exclusive slot was freed; read it with \`notre runs show ${runId}\` and run it again with \`notre runs retry ${runId}\``
 
+/** What the hung-call watchdog records on a run whose tool call never answered: the coordinator reads it as the child's reason. */
+const hungCallReason = (input: { readonly runId: string; readonly key: string; readonly label: string | null; readonly millis: number }) =>
+  `stalled: its ${input.label ?? 'tool'} call ${input.key} got no result for ${Math.round(input.millis / 60_000)} min and nothing else moved, so the run was stopped; read it with \`notre runs show ${input.runId}\` and run it again with \`notre runs retry ${input.runId}\``
+
 type LifecycleEvent = Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>
 
 /** A run's lifecycle as its journal event; a cancelled or paused one also says who stopped it, an answered one who answered. */
@@ -421,6 +425,8 @@ const makeEngine = (options: {
   readonly maxRedrives: number
   /** How long a running run may go without an update or progress event before the watchdog fails it as stalled; null is off. */
   readonly stallAfterMillis: number | null
+  /** How long a tool call may go without a result, while the run reports nothing else, before its run fails as stalled; null is off. */
+  readonly hungCallAfterMillis: number | null
   /** Run records (`runs.record`): the plugin set at start and what each step recorded. */
   readonly records: boolean
   /**
@@ -438,7 +444,8 @@ const makeEngine = (options: {
   /** A prune deletes only behind a verified backup younger than a day (`installation.recentBackup`), else refuses. */
   readonly requireBackup: boolean
 }) => {
-  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives, stallAfterMillis } = options
+  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives, stallAfterMillis, hungCallAfterMillis } =
+    options
   const { locks, owner } = options.drivers
   const releasePin = (runId: string) =>
     Effect.suspend(() => {
@@ -624,7 +631,13 @@ const makeEngine = (options: {
         progress: event => {
           if (mode !== 'forward' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(event.key)) return Effect.void
           const label = event.label !== null && /^[A-Za-z0-9_.:-]{1,128}$/.test(event.label) ? event.label : null
-          return Effect.catch(journal.appendProgress(runId, epoch, { _tag: 'Progress', key: event.key, label, phase: event.phase }), error => {
+          const bound = {
+            ...(event.phase === 'started' && event.background === true ? { background: true } : {}),
+            ...(event.phase === 'started' && event.timeoutMillis !== undefined && Number.isSafeInteger(event.timeoutMillis) && event.timeoutMillis > 0
+              ? { timeoutMillis: event.timeoutMillis }
+              : {}),
+          }
+          return Effect.catch(journal.appendProgress(runId, epoch, { _tag: 'Progress', key: event.key, label, phase: event.phase, ...bound }), error => {
             if (progressFailed) return Effect.void
             progressFailed = true
             return Effect.logWarning(`run ${runId} could not record progress`, error)
@@ -2068,7 +2081,7 @@ const makeEngine = (options: {
    * The stall watchdog: claims a running run nothing heard of past its lease (its drive is hung, not gone), ends an
    * in-process drive, and fails the run as stalled so its exclusive slot is free for the next pass.
    */
-  const settleStalled = (runId: string) =>
+  const settleStalled = (runId: string, reason: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: false })
@@ -2080,8 +2093,7 @@ const makeEngine = (options: {
       const row = yield* load(runId)
       const cursor = makeCursor(row, epoch, kernel)
       yield* cursor.drain
-      if (cursor.view().state === 'running' && stallAfterMillis !== null)
-        yield* cursor.transition({ type: 'fail', reason: stalledReason(runId, stallAfterMillis) })
+      if (cursor.view().state === 'running') yield* cursor.transition({ type: 'fail', reason })
       const settled = yield* load(runId)
       yield* afterSettled(settled, epoch, pinOf(row))
       yield* settlePin(settled)
@@ -2177,10 +2189,27 @@ const makeEngine = (options: {
         yield* Effect.forEach(
           stalled,
           ({ run_id: runId }) =>
-            settleStalled(runId).pipe(
+            settleStalled(runId, stalledReason(runId, stallAfterMillis)).pipe(
               Effect.withSpan('run stall settle', { attributes: { runId } }),
               Effect.catchCause(cause =>
                 Effect.logWarning(`run ${runId} looks stalled but could not be settled; cancel it with \`notre runs cancel ${runId}\``, cause),
+              ),
+            ),
+          { concurrency: 8, discard: true },
+        )
+      }
+      if (hungCallAfterMillis !== null) {
+        const hung = yield* journal.hungCalls({ before: now - hungCallAfterMillis, now, limit: 100 })
+        yield* Effect.forEach(
+          hung,
+          call =>
+            settleStalled(call.run_id, hungCallReason({ runId: call.run_id, key: call.key, label: call.label, millis: hungCallAfterMillis })).pipe(
+              Effect.withSpan('run hung call settle', { attributes: { runId: call.run_id, key: call.key } }),
+              Effect.catchCause(cause =>
+                Effect.logWarning(
+                  `run ${call.run_id} has a hung call ${call.key} but could not be settled; cancel it with \`notre runs cancel ${call.run_id} --force\``,
+                  cause,
+                ),
               ),
             ),
           { concurrency: 8, discard: true },
@@ -2446,6 +2475,11 @@ export interface RunsOptions {
    */
   readonly stallAfterMillis?: number
   /**
+   * Hung-call watchdog (milliseconds, default 30 min, 0 is off): a running run whose tool call got no result while it
+   * reported nothing else for this long is failed as stalled, with the call in its reason, so its coordinator learns.
+   */
+  readonly hungCallAfterMillis?: number
+  /**
    * Run records (default on): the plugin set when a run starts and what each step records (`StepRecords.record`), read
    * with `runs.record` and `runs.diffRecords` and checked by `runs.replay`. Measured +0.5 ms per step (337 → 836 µs,
    * `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call; off stores nothing.
@@ -2686,6 +2720,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         heartbeatMillis: options.heartbeat ?? 5_000,
         maxRedrives: options.maxRedrives ?? defaultMaxRedrives,
         stallAfterMillis: options.stallAfterMillis ?? null,
+        hungCallAfterMillis: options.hungCallAfterMillis === 0 ? null : (options.hungCallAfterMillis ?? 30 * 60_000),
         records: options.records ?? true,
         recoversRuns,
         startRefusal,

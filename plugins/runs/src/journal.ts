@@ -364,6 +364,9 @@ const decodeRecords = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.fromJsonString(Schema.Json) })),
 )
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
+const decodeHungCalls = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })),
+)
 const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String })))
 const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
 const decodeLegacyRuns = Schema.decodeUnknownEffect(Schema.Array(LegacyRunRow))
@@ -618,6 +621,29 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
               AND COALESCE((SELECT MAX(e.at) FROM run_events e WHERE e.run_id = r.run_id), 0) <= ${options.before}
               ORDER BY r.updated_at LIMIT ${options.limit}`,
           decodeRunIds,
+        ),
+      ),
+
+    /**
+     * Running runs with a tool call that got no result while nothing moved since `before`: the call's `started` progress
+     * has no `succeeded` or `failed` after it, and the run's last progress is at or before `before`. A call started in
+     * the background never counts, and one with its own time limit counts only once that limit passed by `now`. One row
+     * per run, its oldest open call.
+     */
+    hungCalls: (options: { readonly before: number; readonly now: number; readonly limit: number }) =>
+      query('hungCalls')(
+        Effect.flatMap(
+          sql`SELECT r.run_id, MIN(s.seq) AS first, json_extract(s.body, '$.key') AS key, json_extract(s.body, '$.label') AS label
+              FROM runs r JOIN run_events s ON s.run_id = r.run_id
+              WHERE r.state = 'running'
+                AND (SELECT MAX(p.at) FROM run_events p WHERE p.run_id = r.run_id AND p.body LIKE '{"_tag":"Progress"%') <= ${options.before}
+                AND s.body LIKE '{"_tag":"Progress"%' AND json_extract(s.body, '$.phase') = 'started'
+                AND COALESCE(json_extract(s.body, '$.background'), 0) = 0
+                AND s.at + COALESCE(json_extract(s.body, '$.timeoutMillis'), 0) <= ${options.now}
+                AND NOT EXISTS (SELECT 1 FROM run_events t WHERE t.run_id = r.run_id AND t.seq > s.seq AND t.body LIKE '{"_tag":"Progress"%'
+                  AND json_extract(t.body, '$.key') = json_extract(s.body, '$.key') AND json_extract(t.body, '$.phase') IN ('succeeded', 'failed'))
+              GROUP BY r.run_id ORDER BY r.run_id LIMIT ${options.limit}`,
+          decodeHungCalls,
         ),
       ),
 

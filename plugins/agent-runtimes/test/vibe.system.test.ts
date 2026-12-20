@@ -103,7 +103,7 @@ describe.concurrent('vibe -p --output streaming', () => {
             const policy = [...journal]
               .flatMap(event => (event.event._tag === 'Progress' ? [event.event] : []))
               .flatMap((event, index) => (event.key === 'external-approval-policy' ? [[index, event.label, event.phase] as const] : []))
-            assert.deepStrictEqual(policy, [[0, 'read-only', 'started']], 'one policy entry, first in the journal')
+            assert.deepStrictEqual(policy, [[0, 'read-only', 'succeeded']], 'one policy entry, first in the journal')
             assert.strictEqual((yield* detailOf(started.runId)).kind, 'agent.external.vibe')
 
             const messages = yield* messagesOf(threadId)
@@ -291,7 +291,7 @@ describe.concurrent('vibe -p --output streaming', () => {
               events.map(event => event.event),
               [
                 // The restricted thread's policy, journaled before the CLI starts (1c4c75f52).
-                { _tag: 'Progress', key: 'external-approval-policy', label: 'read-only', phase: 'started' },
+                { _tag: 'Progress', key: 'external-approval-policy', label: 'read-only', phase: 'succeeded' },
                 { _tag: 'Progress', key: 'call-1', label: 'bash', phase: 'started' },
                 { _tag: 'Progress', key: 'call-1', label: null, phase: 'succeeded' },
               ],

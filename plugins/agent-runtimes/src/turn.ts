@@ -58,6 +58,7 @@ import {
   reportStep,
   warmStep,
 } from './external-receipt.ts'
+import { callBound } from './call-bound.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
@@ -450,9 +451,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * The policy this turn starts its CLI under, journaled once before the process exists, under a key a reader can find:
      * a subscription turn cannot park a guarded action, so the mode that asks runs read-only, and `auto-edit` writes inside
      * the workspace only and refuses the rest. It is a `Progress` entry rather than a warning because a person never reads
-     * the server log (quality-web-real finding 3).
+     * the server log (quality-web-real finding 3). It is recorded settled: a fact, not a call the hung-call watchdog waits on.
      */
-    if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel(mode), phase: 'started' })
+    if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel(mode), phase: 'succeeded' })
     /**
      * A CLI that can ask mid-turn (the Codex app-server) asks the person on this run's own approval card, live: its process
      * waits for the answer, which is journaled under the call and its digest, so a replay of the same call never asks
@@ -992,7 +993,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           // The step the message posted below will carry, so the web drops its streamed preview once that message lands.
           const base = { runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 }
           if (event._tag === 'ToolCall') {
-            yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started' }))
+            yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started', ...callBound(event.input) }))
             yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
           }
           if (event._tag === 'ToolResult') {
