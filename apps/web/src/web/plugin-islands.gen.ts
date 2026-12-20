@@ -8,6 +8,7 @@ export const pluginIslands = {
   '@notrecode/agent-loop/ui/running-tool': () => import('@notrecode/agent-loop/ui/running-tool'),
   '@notrecode/agent-loop/ui/tool-meta': () => import('@notrecode/agent-loop/ui/tool-meta'),
   '@notrecode/agent-loop/ui/turn-footer': () => import('@notrecode/agent-loop/ui/turn-footer'),
+  '@notrecode/agent-mail/ui/mail-card': () => import('@notrecode/agent-mail/ui/mail-card'),
   '@notrecode/agent-mail/ui/messages': () => import('@notrecode/agent-mail/ui/messages'),
   '@notrecode/agent-plan/ui/plan': () => import('@notrecode/agent-plan/ui/plan'),
   '@notrecode/agent-plan/ui/plan-card': () => import('@notrecode/agent-plan/ui/plan-card'),
