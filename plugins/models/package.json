@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./contracts/serving": "./src/serving-contracts.ts",
     "./routes-contracts": "./src/routes-contracts.ts",
     "./providers-contracts": "./src/providers-contracts.ts",
     "./scripted-file": "./src/scripted-file.ts",

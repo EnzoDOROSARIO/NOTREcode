@@ -9725,6 +9725,9 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
