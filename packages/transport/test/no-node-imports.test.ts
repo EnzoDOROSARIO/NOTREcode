@@ -7,6 +7,9 @@ import { Effect, FileSystem, Path } from 'effect'
  * decision: prefer an Effect platform service.
  */
 const adapters = [
+  // The probe the heap-cap test writes stands in for the web watch child and prints the heap limit V8 gave it: a plain
+  // child script with no Effect runtime, and no Effect service reads V8's heap statistics.
+  "apps/cli/test/hot-web-heap.test.ts: from 'node:v8",
   // The rollback proof's preload: a CJS file the test writes and every `notre serve` of the scratch home loads, which kills
   // the successor once the lock or the record names it. `require('fs')` is that child's import, not this file's.
   "apps/cli/test/serve-takeover.system.test.ts: require('fs",
