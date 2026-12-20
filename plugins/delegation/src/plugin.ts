@@ -326,7 +326,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const maxTasksPerCall = options.maxTasksPerCall ?? 8
       const stagger = yield* makeStagger(options.stagger)
       const injectSettled = options.injectSettled ?? false
-      const handbackAdvice = options.handbackAdvice ?? 'off'
+      const handbackAdvice = options.handbackAdvice ?? 'decide'
       const stalledMillis = (options.stalledMinutes ?? 30) * 60_000
       const limitResume = options.limitResume ?? {}
       const limitResumeAfterMillis = (limitResume.afterMinutes ?? 30) * 60_000
