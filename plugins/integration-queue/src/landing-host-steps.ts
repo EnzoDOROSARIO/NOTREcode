@@ -5,7 +5,7 @@ import { FleetVersionRules } from './fleet-versions.ts'
 import { choosePass, DownRules, SpareRules } from './landing-choose.ts'
 import type { QueueConfig, QueueHost } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
-import { backgroundHook, readWithin } from './landing-detach.ts'
+import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { type LanderHost, makeLandingHosts } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
@@ -549,7 +549,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   const afterRecord = (lander: string, gateOutput: string) =>
     Effect.gen(function* () {
       const pushed = gateOutput.includes(' PUSHED ')
-      if (pushed && Option.isSome(config.mainCheck)) yield* background(`bash ${quoted(config.mainCheck.value)}`, 'main-check.log')
+      if (pushed && Option.isSome(config.mainCheck)) yield* background(HookRules.command(config.mainCheck.value), 'main-check.log')
       if (pushed && Option.isSome(config.retakeMain)) yield* background(config.retakeMain.value, 'retake-main.log')
       yield* scp(rpath(lander, yield* henv(lander, 'LANDER_KNOWN_REDS')), path.join(config.fleet, 'known-reds.txt'))
       yield* scp(rpath(lander, yield* henv(lander, 'LANDER_FLAKES')), path.join(config.fleet, 'flakes.txt'))
@@ -764,7 +764,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       const now = yield* seconds
       if (MainCheckRules.due(yield* Ref.get(lastMainCheck), now, config.limits.mainCheckEvery)) {
         yield* Ref.set(lastMainCheck, now)
-        yield* background(`bash ${quoted(config.mainCheck.value)}`, 'main-check.log')
+        yield* background(HookRules.command(config.mainCheck.value), 'main-check.log')
       }
     }
     yield* systemBaseline
