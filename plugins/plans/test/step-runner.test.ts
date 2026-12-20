@@ -244,6 +244,28 @@ describe('the step engine', () => {
   )
 
   scenario(
+    'plans.get and plans.cancel find a plan whose first round is still running',
+    (kernel, agent) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a plan mid-round')
+        const plan: PlanDefinition = {
+          title: 'Work while someone looks',
+          steps: [{ key: 'work', title: 'Do the work', do: 'Do the work.', condition: { _tag: 'Checks', checks: ['red'] } }],
+        }
+        yield* Effect.forkScoped(kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice)))
+        yield* Queue.take(agent?.holding ?? (yield* Queue.unbounded<string>()))
+
+        const found = yield* kernel.invoke(plansGet, { threadId: thread.id }).pipe(withInvocation(alice))
+        assert.strictEqual(found.plan?.run.state, 'running', 'plans.get reads the plan while its first round runs')
+        const cancelled = yield* kernel.invoke(plansCancel, { threadId: thread.id, reason: 'not now' }).pipe(withInvocation(alice))
+        const stopped = yield* untilState(cancelled.runId, 'cancelled').pipe(Effect.timeoutOption('5 seconds'))
+        assert.isTrue(Option.isSome(stopped), 'plans.cancel stopped the plan mid-round')
+      }),
+    [{ id: 'red', command: 'false' }],
+    { holding: true },
+  )
+
+  scenario(
     'a round whose turn was cancelled parks the step instead of starting another round',
     (kernel, agent) =>
       Effect.gen(function* () {
