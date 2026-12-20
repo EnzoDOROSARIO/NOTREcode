@@ -254,6 +254,70 @@ describe('wake', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect("a CLI's own wake on the thread it serves, naming no agent or model, runs on that CLI", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code child' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const cli = agent('claude-code', { scope: { thread: thread.id } })
+          // Incident 2026-12-20: refused here, the child named `anthropic/…` as the hint asked, and every fire ran the native loop with no account.
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(cli))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'fixture' })
+          assert.notProperty(woken.trigger.action, 'model')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("a CLI's own wake naming a bare model runs that model on the CLI that serves the thread", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code child' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const cli = agent('claude-code', { scope: { thread: thread.id } })
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.', model: 'claude-opus-5-5' })
+            .pipe(withInvocation(cli))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', model: 'fixture/claude-opus-5-5' })
+          assert.notProperty(woken.trigger.action, 'agent')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("a CLI's own wake naming a native provider's model runs that model on the CLI that serves the thread", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code child' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const cli = agent('claude-code', { scope: { thread: thread.id } })
+          // Incident 2026-12-20 (trg_f93f3598, third time): the child copied `anthropic/…` from its earlier wakes, and the fire failed with no anthropic account.
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.', model: 'anthropic/claude-opus-5-5' })
+            .pipe(withInvocation(cli))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', model: 'fixture/claude-opus-5-5' })
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect("a person's wake on a thread with no route fills it from Use for new threads", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
