@@ -380,16 +380,30 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           })
         })
 
+      // A source config observes the same operations every time it is described: each one costs one `triggers.check`.
+      const observedBy = new Map<string, ReadonlyArray<string>>()
+      const observedKey = (source: Trigger['source']) => JSON.stringify([source.type, source.config])
+      const observedOf = (source: Trigger['source']) =>
+        Effect.gen(function* () {
+          const key = observedKey(source)
+          const known = observedBy.get(key)
+          if (known !== undefined) return { key, operations: known }
+          const described = yield* Effect.option(check(source))
+          if (Option.isNone(described)) return { key, operations: [] }
+          observedBy.set(key, described.value.operations)
+
+          return { key, operations: described.value.operations }
+        })
+
       /**
        * Taps exactly the operations the enabled triggers observe, refreshing the kernel in the background only when that set
        * changed: a disabled trigger taps nothing, so a project file holding one costs no rebuild at boot.
        */
       const rewatch = Effect.gen(function* () {
-        const wanted = new Set<string>()
-        for (const stored of yield* store.list({ enabled: true })) {
-          const described = yield* Effect.option(check(stored.trigger.source))
-          if (Option.isSome(described)) for (const id of described.value.operations) wanted.add(id)
-        }
+        const observed = yield* Effect.forEach(yield* store.list({ enabled: true }), stored => observedOf(stored.trigger.source))
+        const wanted = new Set(observed.flatMap(entry => entry.operations))
+        const current = new Set(observed.map(entry => entry.key))
+        for (const key of observedBy.keys()) if (!current.has(key)) observedBy.delete(key)
         if (wanted.size === watchedOperations.size && [...wanted].every(id => watchedOperations.has(id))) return
         watchedOperations.clear()
         for (const id of wanted) watchedOperations.add(id)
@@ -406,6 +420,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const save = (input: typeof triggersCreate.input.Type, origin: { readonly origin: 'api' | 'file'; readonly file: string | null }) =>
         Effect.gen(function* () {
           const described = yield* check(input.source)
+          observedBy.set(observedKey(input.source), described.operations)
           yield* validateTemplates(input, described.eventData)
           const action = yield* validateRest(input)
           const invocation = yield* CurrentInvocation
