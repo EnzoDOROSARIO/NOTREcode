@@ -718,7 +718,7 @@ host_retry() { # host_retry <step> → 0 when the retried step passes; writes <s
   echo $(( $(cat "$G/$n.secs" 2>/dev/null || echo 0) + prev )) >"$G/$n.secs"
   lander host-verdict "$n" "$why" "$G"
 }
-# M3's shadow (refusal-drop, `lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): for each red static step, what the
+# M3's shadow (refusal-drop, `research/lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): for each red static step, what the
 # comparison decides beside the gate's own verdict. A pass excuses the step in gates(); rc 3 (unknown) keeps today's
 # behaviour, exactly as the module documents, and the note says pass, refuse or unknown with its counts, so the day's
 # refusals can be measured for flips. The base is origin/main's sha, whose diagnostics main-check wrote; the candidate is
