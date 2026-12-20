@@ -273,6 +273,17 @@ export const makeStore = Effect.gen(function* () {
     setEnabled: (id: string, enabled: boolean) =>
       query('setEnabled')(Effect.flatMap(now, at => sql`UPDATE triggers SET enabled = ${enabled ? 1 : 0}, updated_at = ${at} WHERE id = ${id}`)),
 
+    /** Disables the trigger only while it is still the version the caller judged; false when it changed or is gone. */
+    disableIfUnchanged: (input: { readonly id: string; readonly updatedAt: number }) =>
+      query('disableIfUnchanged')(
+        Effect.flatMap(now, at =>
+          Effect.map(
+            sql`UPDATE triggers SET enabled = 0, updated_at = ${at} WHERE id = ${input.id} AND updated_at = ${input.updatedAt} RETURNING id`,
+            rows => rows.length > 0,
+          ),
+        ),
+      ),
+
     remove: (id: string) => query('remove')(sql`DELETE FROM triggers WHERE id = ${id}`),
 
     saveCursor: (id: string, cursor: Json) =>

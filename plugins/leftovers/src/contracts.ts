@@ -384,7 +384,7 @@ export const leftoversRelease = defineOperation({
   id: 'leftovers.release',
   kind: 'mutation',
   description:
-    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is forgotten, a merged remote branch deleted, a trigger disabled (a one-shot wake of its own thread deleted), a notification archived. Runs only when the user asked.',
+    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is forgotten, a merged remote branch deleted, a trigger disabled (never deleted), a notification archived. Runs only when the user asked.',
   seam: true,
   input: Schema.Struct({ record: OwnedRecord }),
   output: Schema.Struct({ released: Schema.Boolean, message: Schema.String }),
