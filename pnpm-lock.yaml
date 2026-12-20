@@ -6121,6 +6121,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@notrecode/leftovers':
+        specifier: workspace:*
+        version: link:../../leftovers
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../../mcp
