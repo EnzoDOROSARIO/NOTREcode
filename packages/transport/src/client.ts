@@ -300,6 +300,11 @@ interface Shared {
 const shareHistory = 128
 /** Elements a lingering stream holds for the view mounted again; past it the view opens its own. */
 const lingerBacklog = 4096
+/**
+ * How long a read its last caller gave up stays in flight: a view drawn again cancels its read and asks the same at once,
+ * so the new read joins it instead of a Cancel and a new Invoke (live capture 2026-12-20: 96 of 128 `threads.get`).
+ */
+const abandonedReadGrace = '2 seconds'
 /** Answers kept for `remembered`: enough for every view of a page, never the whole session. */
 const rememberedAnswers = 128
 
@@ -861,7 +866,9 @@ export const connect = Effect.fn('client connect')(function* (
       const written = () => (catalogIn === undefined ? writes : namingWrites)
       const writesBefore = written()
       const received = Option.getOrNull(
-        yield* Stream.runHead(join({ requests: queries, key, source: Stream.fromEffect(options.run), replay: true, rendezvous: false })),
+        yield* Stream.runHead(
+          join({ requests: queries, key, source: Stream.fromEffect(options.run), replay: true, rendezvous: false, linger: abandonedReadGrace }),
+        ),
       )
       // The wire carries JSON and a shared read decodes after this, so the answer is one already (`frame.output` above).
       // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;

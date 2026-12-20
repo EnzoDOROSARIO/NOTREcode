@@ -305,6 +305,20 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    // A view drawn again cancels its read and asks the same at once (live capture 2026-12-20: 96 of 128 threads.get).
+    it.effect('a read its only caller gave up is joined by the same read asked right after: one server call', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const first = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* Fiber.interrupt(first)
+        const again = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Deferred.succeed(t.release, undefined)
+        assert.strictEqual(yield* Fiber.join(again), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'the read asked again joined the one still in flight')
+      }),
+    )
+
     it.effect('a late subscriber to a change feed gets no earlier event: it opens its own stream', () =>
       Effect.gen(function* () {
         const t = yield* start
