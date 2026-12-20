@@ -60,6 +60,7 @@ import {
   workspaceRepos,
 } from './contracts.ts'
 import { JjBase } from './base.ts'
+import { workspaceLeftovers } from './leftovers.ts'
 import { checkout } from './checkout.ts'
 import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './conflict-repair.ts'
 import type { Git } from './git.ts'
@@ -868,8 +869,13 @@ export const workspaceContributions = ({
       return true
     })
 
+  const unlandedCount = (workspace: Workspace) =>
+    pendingRevisions(workspace).pipe(Effect.map(repos => repos.reduce((total, entry) => total + entry.revisions.length, 0)))
+
   return [
     unlandedHold,
+    // Its leftover kinds count unlanded work as auto-archive does: contributed only when the leftovers plugin is loaded too.
+    ...workspaceLeftovers({ jj, fs, path, unlanded: unlandedCount }),
     // Opt-in: a thread that has no workspace gets one before its first turn runs, so `threads.create` stays instant and a
     // failure surfaces in the thread instead of archiving it.
     ...(autoWorkspace === undefined
