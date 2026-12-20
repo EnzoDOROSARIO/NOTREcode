@@ -21,7 +21,7 @@ export const usage = [
   '--state <f>    write the partial result (reds of finished shards, missing shards) and resume only the missing ones',
   '--durations <f>  recorded per-file times for `--shards auto` (a vitest results.json or path<TAB>ms lines)',
   '--yield-lane <f>  pause a worker while a lander lane file names that host as busy',
-  '--allow-local  run a unit batch or typecheck on this machine when no worker answers (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
+  '--allow-local  run the batch on this machine when no worker answers, or when every worker stays busy (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
   'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a shard rewrites come back into this workspace',
   'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows the system run rewrites come back the same way',
   "preflight    every static landing check at once (node --run preflight) on one worker, plus the gate's test plan",
@@ -47,7 +47,7 @@ export interface TestRequest {
   readonly durations?: string | undefined
   /** `--yield-lane <file>`: pause a worker whose host a lander lane file marks busy. */
   readonly yieldLane?: string | undefined
-  /** `--allow-local`: run a unit batch or typecheck on this machine when no worker answers. */
+  /** `--allow-local`: run the batch on this machine when no worker answers or every worker stays busy. */
   readonly allowLocal?: boolean | undefined
 }
 
@@ -163,7 +163,7 @@ export const allowLocalFrom = (input: { readonly flag?: boolean | undefined; rea
   input.flag === true || ['1', 'true', 'yes', 'on'].includes((input.env ?? '').trim().toLowerCase())
 
 const retryHint = 'Fix the worker connection, then rerun the same `node --run test:remote` command.'
-const localOptInHint = 'To run a unit batch or typecheck on this machine instead, pass `--allow-local` or set `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`.'
+const localOptInHint = 'To run it on this machine instead, pass `--allow-local` or set `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`.'
 
 export const routeWithoutWorkers = (input: {
   readonly request: TestRequest
@@ -184,12 +184,16 @@ export const routeWithoutWorkers = (input: {
       message: `${prefix}; the preflight (every static landing check at once) never runs on this machine`,
       hint: baseHint,
     }
-  if (input.request.project === 'system' || input.request.project === 'acceptance')
+  if (input.request.project === 'system' || input.request.project === 'acceptance') {
+    // Heavy by default: a system run drives browsers and served processes, so it stays on the fleet unless the person
+    // explicitly allowed this machine (`--allow-local`), which is what the refusal hint promises (2026-12-20).
+    if (input.allowLocal === true) return { _tag: 'Local', note: `[remote] ${prefix}: running here instead (local fallback explicitly allowed)` }
     return {
       _tag: 'Refuse',
       message: `${prefix}; ${input.request.project} tests never run on this machine`,
-      hint: baseHint,
+      hint: `${baseHint}\n${localOptInHint}`,
     }
+  }
   if (input.allowLocal === true) return { _tag: 'Local', note: `[remote] ${prefix}: running here instead (local fallback explicitly allowed)` }
 
   return {
