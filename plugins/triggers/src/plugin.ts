@@ -61,6 +61,7 @@ import {
   runTriggerCommand,
   threadAutomationsEntries,
   triggerCodeChip,
+  triggerFireCard,
   triggerIdChip,
   triggersPanel,
 } from './ui-metadata.ts'
@@ -867,6 +868,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             triggersPanel,
             triggerIdChip,
             triggerCodeChip,
+            triggerFireCard,
           ],
         }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.

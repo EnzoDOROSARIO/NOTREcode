@@ -2472,6 +2472,7 @@ export const Timeline = TimelineDef.make({
               messageId: item.messageId,
               at: String(item.at),
               data: JSON.stringify(item.data),
+              text: item.text,
               ...(item.parts === undefined
                 ? {}
                 : { parts: JSON.stringify(item.parts.map(part => ({ messageId: part.messageId, at: part.at, data: JSON.stringify(part.data) }))) }),

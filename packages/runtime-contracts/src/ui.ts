@@ -140,7 +140,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['threadId', 'callId', 'tool', 'at', 'status', 'place'],
     what: "That tool's rows' meta, beside its title, in place of `timeline.tool.meta`; `place` is `line` inside a group's line.",
   },
-  { name: 'timeline.part:<kind>', params: ['threadId', 'messageId', 'at', 'data'], what: "A message's Extension part of that kind, in place of its text." },
+  {
+    name: 'timeline.part:<kind>',
+    params: ['threadId', 'messageId', 'at', 'data', 'text'],
+    what: "A message's Extension part of that kind, in place of its text; `text` is that text.",
+  },
   {
     name: 'context.card:<card>',
     params: ['threadId', 'card'],
