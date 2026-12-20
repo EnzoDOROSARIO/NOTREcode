@@ -5,6 +5,7 @@ import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effec
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type LandingFleet,
+  type LandingHistoryRow,
   LandingNotFound,
   landingDrop,
   landingEnqueue,
@@ -19,7 +20,7 @@ import {
   LandingQueueUnavailable,
   LandingWriteFailed,
 } from './contracts.ts'
-import { LandingQueueFiles } from './landing-fleet.ts'
+import { type FleetEvent, LandingQueueFiles } from './landing-fleet.ts'
 import { unpushedBranches } from './landing-host-steps.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
@@ -346,45 +347,102 @@ const setupEnv = Effect.gen(function* () {
   return env
 })
 
-export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribution> => [
-  contribute(landingQueue).impl({ name: 'fleet-files', run: () => entriesNow(deps) }),
-  contribute(landingHistory).impl({
-    name: 'fleet-ledger',
-    run: input =>
-      Effect.gen(function* () {
-        const fleet = yield* fleetOf(deps)
+interface HistoryAnswer {
+  readonly rows: ReadonlyArray<LandingHistoryRow>
+  readonly total: number
+  readonly landed: ReadonlyArray<string>
+}
+
+const versionOf = (info: FileSystem.File.Info): string =>
+  `${String(
+    Option.getOrElse(
+      Option.map(info.mtime, date => date.getTime()),
+      () => 0,
+    ),
+  )}:${String(info.size)}:${String(Option.getOrElse(info.ino, () => 0n))}`
+
+/**
+ * Every `landing` trigger polls `landing.history` for its own bookmark, so dozens of them read, parsed and ran git over
+ * the same unchanged ledger every few seconds, blocking the event loop the other reads wait on. One parse and one answer
+ * per ledger version (mtime, size, inode) serve them all; the next append is a new version.
+ */
+const makeHistoryReader = (deps: LandingDeps) => {
+  let current: { readonly version: string; readonly events: ReadonlyArray<FleetEvent>; readonly answers: Map<string, HistoryAnswer> } | undefined
+
+  return (input: { readonly limit?: number | undefined; readonly bookmark?: string | undefined }) =>
+    Effect.gen(function* () {
+      const fleet = yield* fleetOf(deps)
+      const version = yield* deps.fs.stat(fleet.ledger).pipe(
+        Effect.map(versionOf),
+        Effect.orElseSucceed(() => undefined),
+      )
+      if (version === undefined) {
+        current = undefined
         const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
-        const page = LandingQueueFiles.historyRows({ ledger, limit: input.limit ?? 20, bookmark: input.bookmark })
-        const landed = fleet.repo === undefined ? [] : yield* landedElsewhere({ spawner: deps.spawner, repo: fleet.repo, rows: page.rows })
 
-        return { rows: page.rows, total: page.total, landed }
-      }),
-  }),
-  contribute(landingEntry).impl({
-    name: 'fleet-ledger',
-    run: input =>
-      Effect.gen(function* () {
-        const fleet = yield* fleetOf(deps)
+        return yield* historyAnswer({ deps, fleet, events: LandingQueueFiles.parseLedger(ledger), input })
+      }
+      if (current?.version !== version) {
         const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+        current = { version, events: LandingQueueFiles.parseLedger(ledger), answers: new Map() }
+      }
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: a concurrent read may swap `current` for a newer version while this answer is computed
+      const cache = current
+      const key = `${String(input.limit ?? 20)}\t${input.bookmark ?? ''}`
+      const known = cache.answers.get(key)
+      if (known !== undefined) return known
+      const answer = yield* historyAnswer({ deps, fleet, events: cache.events, input })
+      cache.answers.set(key, answer)
 
-        return LandingQueueFiles.entryOf({ ledger, n: input.n })
-      }),
-  }),
-  contribute(landingEnqueue).impl({ name: 'ledger', run: input => enqueueLine(deps, input) }),
-  contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => reorderLine(deps, input) }),
-  contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input.bookmark) }),
-  contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
-  contribute(landingFleetSetup).impl({
-    name: 'detect',
-    run: () => setupEnv.pipe(Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env[name] }))),
-  }),
-  contribute(landingLog).impl({
-    name: 'fleet-log',
-    run: input =>
-      Effect.gen(function* () {
-        const fleet = yield* fleetOf(deps)
+      return answer
+    })
+}
 
-        return yield* readFleetLog({ fs: deps.fs, path: deps.path, fleet, bookmark: input.bookmark, gate: input.gate })
-      }),
-  }),
-]
+const historyAnswer = Effect.fn(function* (options: {
+  readonly deps: LandingDeps
+  readonly fleet: LandingFleet
+  readonly events: ReadonlyArray<FleetEvent>
+  readonly input: { readonly limit?: number | undefined; readonly bookmark?: string | undefined }
+}) {
+  const page = LandingQueueFiles.historyRows({ events: options.events, limit: options.input.limit ?? 20, bookmark: options.input.bookmark })
+  const landed = options.fleet.repo === undefined ? [] : yield* landedElsewhere({ spawner: options.deps.spawner, repo: options.fleet.repo, rows: page.rows })
+  const answer: HistoryAnswer = { rows: page.rows, total: page.total, landed }
+
+  return answer
+})
+
+export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribution> => {
+  const readHistory = makeHistoryReader(deps)
+
+  return [
+    contribute(landingQueue).impl({ name: 'fleet-files', run: () => entriesNow(deps) }),
+    contribute(landingHistory).impl({ name: 'fleet-ledger', run: input => readHistory(input) }),
+    contribute(landingEntry).impl({
+      name: 'fleet-ledger',
+      run: input =>
+        Effect.gen(function* () {
+          const fleet = yield* fleetOf(deps)
+          const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+
+          return LandingQueueFiles.entryOf({ ledger, n: input.n })
+        }),
+    }),
+    contribute(landingEnqueue).impl({ name: 'ledger', run: input => enqueueLine(deps, input) }),
+    contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => reorderLine(deps, input) }),
+    contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input.bookmark) }),
+    contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
+    contribute(landingFleetSetup).impl({
+      name: 'detect',
+      run: () => setupEnv.pipe(Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env[name] }))),
+    }),
+    contribute(landingLog).impl({
+      name: 'fleet-log',
+      run: input =>
+        Effect.gen(function* () {
+          const fleet = yield* fleetOf(deps)
+
+          return yield* readFleetLog({ fs: deps.fs, path: deps.path, fleet, bookmark: input.bookmark, gate: input.gate })
+        }),
+    }),
+  ]
+}
