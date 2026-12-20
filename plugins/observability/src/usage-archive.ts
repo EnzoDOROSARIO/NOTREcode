@@ -5,8 +5,8 @@ import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segme
 
 /**
  * Growth control for `usage_entries`: old calls are summed into `usage_daily`, written to verified zstd segments under
- * the archive directory, and recorded in `usage_archive_segments`, so `restoreUsage` can put any month back. Nothing
- * here deletes a call; the window has no default until the owner picks one.
+ * the archive directory, and recorded in `usage_archive_segments`, so `restoreUsage` can put any month back.
+ * `pruneArchivedUsage` then deletes the calls a verified segment holds; reports read a pruned day from its rollup.
  */
 export const usageArchiveMigrations: ReadonlyArray<Migration> = [
   {
@@ -103,6 +103,7 @@ class UsageArchiveMoved extends Schema.TaggedError<UsageArchiveMoved>()('UsageAr
 
 const dayMs = 86_400_000
 const restoreBatch = 500
+const pruneBatch = 500
 
 /** The start of the UTC day `olderThanDays` before `now`: calls before it are old, so a day is archived whole. */
 const cutoffOf = (options: { readonly olderThanDays: number; readonly now: number }) => {
@@ -225,6 +226,7 @@ export const restoreUsage = Effect.fn('usage restore')(function* (options: { rea
   const segments = yield* decodeSegments(
     yield* sql`SELECT file, rows, sha256 FROM usage_archive_segments WHERE day >= ${`${options.month}-01`} AND day <= ${`${options.month}-31`} ORDER BY day, first_id`,
   )
+  const restoredAt = yield* Clock.currentTimeMillis
   let rows = 0
   let restored = 0
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one segment at a time bounds memory
@@ -242,7 +244,35 @@ export const restoreUsage = Effect.fn('usage restore')(function* (options: { rea
         ),
       )
     }
+    yield* sql`UPDATE usage_archive_segments SET restored_at = ${restoredAt} WHERE file = ${segment.file}`
   }
 
   return { segments: segments.length, rows, restored }
+})
+
+/**
+ * Deletes the calls each archived, not yet pruned, not restored segment holds, after reading the segment back and
+ * verifying it: in transactions of {@link pruneBatch} ids, so a prune never holds the write lock long. Then the ledger
+ * marks the segment pruned, and reports read its day from `usage_daily`.
+ */
+export const pruneArchivedUsage = Effect.fn('usage prune')(function* (options: { readonly directory: string }) {
+  const sql = yield* SqlClient.SqlClient
+  const path = yield* Path.Path
+  const segments = yield* decodeSegments(
+    yield* sql`SELECT file, rows, sha256 FROM usage_archive_segments WHERE pruned_at IS NULL AND restored_at IS NULL ORDER BY day, first_id`,
+  )
+  let deleted = 0
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one verified segment at a time bounds memory
+  for (const segment of segments) {
+    const lines = yield* readColdSegment({ ...segment, file: path.join(options.directory, segment.file) })
+    const ids = (yield* Effect.forEach(lines, line => decodeLine(line))).map(entry => entry.id)
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- short transactions, one after the other, so a prune never holds the write lock long
+    for (let index = 0; index < ids.length; index += pruneBatch) {
+      const removed = yield* transaction(sql`DELETE FROM usage_entries WHERE ${sql.in('id', ids.slice(index, index + pruneBatch))} RETURNING 1`)
+      deleted += removed.length
+    }
+    yield* sql`UPDATE usage_archive_segments SET pruned_at = ${yield* Clock.currentTimeMillis} WHERE file = ${segment.file}`
+  }
+
+  return { segments: segments.length, deleted }
 })

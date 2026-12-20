@@ -153,7 +153,7 @@ export const entries: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        '[[{dryRun|map:true=dry run · }}]]{rows} call(s) on {olderThanDays}+ day old UTC days → {rollupRows} rollup row(s) · {directory}',
+        '[[{dryRun|map:true=dry run · }}]]{rows} call(s) on {olderThanDays}+ day old UTC days → {rollupRows} rollup row(s) · {deleted} deleted · {directory}',
         { each: 'days', lines: ['{day}  {rows} call(s) → {rollupRows} row(s)'], empty: 'nothing to archive.' },
       ],
     },

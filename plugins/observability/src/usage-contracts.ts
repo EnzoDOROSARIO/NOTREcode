@@ -343,10 +343,14 @@ export const usageArchive = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): sums them per day into the usage rollup and copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true. Calls stay in place; `usage.restore` puts an archived month back. Runs only when the user asked.',
+    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): sums them per day into the usage rollup and copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true, which then deletes the archived calls once their segment verifies; reports keep their totals from the rollup, per-thread history keeps the window. `usage.restore` puts an archived month back. Runs only when the user asked.',
   input: Schema.Struct({
     olderThanDays: Schema.optionalKey(ArchiveWindow.annotate({ description: 'Calls from UTC days older than this many days are archived.' })),
-    apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the rollup and segments; without it, only report what would be archived.' })),
+    apply: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Write the rollup and segments, then delete the archived calls; without it, only report what would be archived.',
+      }),
+    ),
   }),
   output: Schema.Struct({
     dryRun: Schema.Boolean,
@@ -356,6 +360,8 @@ export const usageArchive = defineOperation({
     days: Schema.Array(Schema.Struct({ day: Schema.String, rows: Count, rollupRows: Count })),
     rows: Count,
     rollupRows: Count,
+    /** Archived calls deleted from the usage table: 0 on a dry run. */
+    deleted: Count,
     directory: Schema.String,
   }),
   error: UsageArchiveFailure,

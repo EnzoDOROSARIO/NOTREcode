@@ -22,7 +22,7 @@ import {
   usageThreadTiming,
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
-import { archiveUsage, planUsageArchive, restoreUsage } from './usage-archive.ts'
+import { archiveUsage, planUsageArchive, pruneArchivedUsage, restoreUsage } from './usage-archive.ts'
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
@@ -507,9 +507,10 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
               Effect.gen(function* () {
                 const plan = yield* planUsageArchive({ olderThanDays, now })
                 if (!dryRun) yield* archiveUsage({ olderThanDays, now, directory })
-                yield* Effect.annotateCurrentSpan({ 'usage.archive.rows': plan.rows, 'usage.archive.dryRun': dryRun })
+                const deleted = dryRun ? 0 : (yield* pruneArchivedUsage({ directory })).deleted
+                yield* Effect.annotateCurrentSpan({ 'usage.archive.rows': plan.rows, 'usage.archive.deleted': deleted, 'usage.archive.dryRun': dryRun })
 
-                return { dryRun, olderThanDays, cutoff: plan.cutoff, days: plan.days, rows: plan.rows, rollupRows: plan.rollupRows, directory }
+                return { dryRun, olderThanDays, cutoff: plan.cutoff, days: plan.days, rows: plan.rows, rollupRows: plan.rollupRows, deleted, directory }
               }).pipe(Effect.mapError(failed('the usage archive stopped'))),
             )
           }),

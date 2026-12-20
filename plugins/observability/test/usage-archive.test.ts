@@ -7,7 +7,8 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { archiveUsage, planUsageArchive, restoreUsage } from '../src/usage-archive.ts'
+import { archiveUsage, planUsageArchive, pruneArchivedUsage, restoreUsage } from '../src/usage-archive.ts'
+import { UsageStore } from '../src/usage-store.ts'
 import { usageArchive } from '../src/usage-contracts.ts'
 import { makeUsagePlugin, memoryUsageStore, sqlUsageStore, usagePlugin } from '../src/index.ts'
 
@@ -146,6 +147,81 @@ describe('usage archive', () => {
   )
 })
 
+describe('usage prune', () => {
+  const report = (query: { readonly groupBy: 'model' | 'account' | 'provider'; readonly from?: number; readonly to?: number }) =>
+    Effect.flatMap(UsageStore, store => Effect.map(store.report(query), read => read.groups))
+
+  it.effect('deletes only archived calls, and reports keep their totals until a restore puts the calls back', () =>
+    Effect.gen(function* () {
+      const { directory } = yield* seeded
+      const queries = [
+        { groupBy: 'model' },
+        { groupBy: 'account' },
+        { groupBy: 'provider', from: Date.UTC(2026, 10, 1) },
+        { groupBy: 'model', to: Date.UTC(2026, 9, 6) },
+      ] as const
+      const before = yield* Effect.forEach(queries, report)
+      yield* archiveUsage({ ...window, directory })
+      assert.deepStrictEqual(yield* pruneArchivedUsage({ directory }), { segments: 2, deleted: 4 })
+      assert.lengthOf(yield* rows, 2)
+      assert.deepStrictEqual(yield* Effect.forEach(queries, report), before)
+
+      yield* restoreUsage({ month: '2026-10', directory })
+      assert.lengthOf(yield* rows, 5)
+      assert.deepStrictEqual(yield* Effect.forEach(queries, report), before)
+      assert.deepStrictEqual(yield* pruneArchivedUsage({ directory }), { segments: 0, deleted: 0 })
+      assert.lengthOf(yield* rows, 5)
+    }).pipe(Effect.provide([database, NodeServices.layer])),
+  )
+
+  it.effect('deletes nothing when a segment does not verify', () =>
+    Effect.gen(function* () {
+      const { fs, directory } = yield* seeded
+      yield* archiveUsage({ ...window, directory })
+      const [month] = yield* fs.readDirectory(directory)
+      const [file] = yield* fs.readDirectory(`${directory}/${month}`)
+      yield* fs.writeFile(`${directory}/${month}/${file}`, new TextEncoder().encode('not zstd'))
+      const failure = yield* Effect.flip(pruneArchivedUsage({ directory }))
+      assert.strictEqual(failure._tag, 'ColdSegmentInvalid')
+      assert.lengthOf(yield* rows, 6)
+    }).pipe(Effect.provide([database, NodeServices.layer])),
+  )
+
+  it.effect('an import takes no call before the last pruned day ends, so a re-import never counts one twice', () =>
+    Effect.gen(function* () {
+      const { directory } = yield* seeded
+      const store = yield* UsageStore
+      const call = (at: number) => ({
+        sourceId: `s-${at}`,
+        entry: {
+          provider: 'anthropic',
+          model: 'opus',
+          participant: 'agent:a',
+          account: null,
+          project: null,
+          inputTokens: 1,
+          outputTokens: 1,
+          cachedTokens: 0,
+          cacheWriteTokens: 0,
+          reasoningTokens: 0,
+          costMicros: 1,
+          measured: true,
+          purpose: null,
+          outcome: 'succeeded' as const,
+          durationMs: null,
+          ttftMs: null,
+          reason: null,
+          at,
+        },
+      })
+      yield* archiveUsage({ ...window, directory })
+      yield* pruneArchivedUsage({ directory })
+      const entries = [call(Date.UTC(2026, 9, 5, 12)), call(Date.UTC(2026, 9, 20)), call(Date.UTC(2026, 11, 1))]
+      assert.deepStrictEqual(yield* store.importEntries({ source: 'dsh', entries }), { imported: 1, skipped: 2 })
+    }).pipe(Effect.provide([database, NodeServices.layer])),
+  )
+})
+
 describe('usage.archive', () => {
   it.effect('only reports unless asked to apply, over 30 days unless configured otherwise', () =>
     Effect.gen(function* () {
@@ -160,12 +236,12 @@ describe('usage.archive', () => {
         assert.deepInclude(yield* configured.invoke(usageArchive, {}).pipe(withInvocation(human('local'))), { olderThanDays: 3650, rows: 0 })
         const defaults = yield* makeKernel([usagePlugin])
         const dry = yield* defaults.invoke(usageArchive, {}).pipe(withInvocation(human('local')))
-        assert.deepInclude(dry, { dryRun: true, olderThanDays: 30, rows: 4, rollupRows: 3, directory })
+        assert.deepInclude(dry, { dryRun: true, olderThanDays: 30, rows: 4, rollupRows: 3, deleted: 0, directory })
         assert.isFalse(yield* fs.exists(directory))
         assert.deepStrictEqual(yield* daily, [])
 
         const applied = yield* defaults.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local')))
-        assert.deepInclude(applied, { dryRun: false, olderThanDays: 30, rows: 4 })
+        assert.deepInclude(applied, { dryRun: false, olderThanDays: 30, rows: 4, deleted: 4 })
         assert.lengthOf(yield* daily, 3)
         assert.lengthOf(yield* fs.readDirectory(directory), 2)
         assert.deepInclude(yield* defaults.invoke(usageArchive, {}).pipe(withInvocation(human('local'))), { dryRun: true, rows: 0 })
