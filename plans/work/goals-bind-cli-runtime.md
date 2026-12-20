@@ -37,6 +37,14 @@ round 0/30, 0/30 and 1/60 for 16–28 hours while their threads ran 61–203 tur
 
 Effect once deployed: the catch-up fires each live goal on its thread's newest ended turn, so all three resume.
 
+S1b, owner 2026-12-20: **only a turn the goal started consumes a round.** Every turn end (mail, wake, sweep, a
+person's, the goal's) still refreshes the goal: done-when probe, idle reset, staleness. A lead never reaches the round
+limit because it is busy. Today `goals.continue` counts a round as soon as `agent.run` answers, even when it answers
+with a turn that was already running (`ce909f2a` round 1 was the turn that created the goal). The rule: a round is
+used only when `agent.run` started a new run for the round (`createdAt` at or after the round prompt); a joined turn
+leaves `rounds` unchanged and is journaled as joined. Test: a goal whose round joins a running turn keeps `rounds`,
+and a burst of non-goal turn ends never moves `rounds` past the goal-started ones.
+
 ### S2 — every CLI turn opens with its goals
 
 1. `goals.brief { threadId } → { text | null }` (internal query): the thread's open goal and the open goals of the
@@ -57,5 +65,13 @@ Effect once deployed: the catch-up fires each live goal on its thread's newest e
 ## Not now
 
 1. Structured done-when (checks, guards, judge) already exists; converting free text into it is a later step.
-2. A round on every turn end burns `maxRounds` fast on a busy lead (each wake or mail is a turn). The round limit
-   then blocks the goal and notifies; `goals.extend` reopens. Revisit if the owner finds it noisy.
+2. A staleness sweep outside the agent loop that wakes an idle lead (both megacook seats proposed it): the S2 brief
+   reaches the coordinator on its own turns, which covers it for now.
+3. Counting only rounds that produced an artifact (seat B) and "goal-blind turn" metrics (seat A).
+
+## Megacook round 1 (`.tmp/megacook/2026-12-20/`)
+
+Seats: Copilot (seat A), Vibe DeepSeek Flash (seat B); Astra unavailable to child routing. Both named Kubernetes
+controllers and Temporal; seat A added Linear project updates and SLO burn budgets, seat B GitHub required checks and
+OKR check-ins. Both converge on S2 (inject the goal block in code on every turn, whatever woke it), S1/S1b (the harness
+counts rounds, not the agent) and S3 (no close while a condition lacks evidence).
