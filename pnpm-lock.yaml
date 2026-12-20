@@ -659,9 +659,6 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@notrecode/discovery':
-        specifier: workspace:*
-        version: link:../../plugins/discovery
       '@notrecode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
@@ -671,6 +668,9 @@ importers:
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
+      '@notrecode/federation-discovery':
+        specifier: workspace:*
+        version: link:../../plugins/federation-discovery
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../../plugins/fleet
@@ -1630,9 +1630,6 @@ importers:
       '@notrecode/compositions':
         specifier: workspace:*
         version: link:../../plugins/compositions
-      '@notrecode/discovery':
-        specifier: workspace:*
-        version: link:../../plugins/discovery
       '@notrecode/docklayout':
         specifier: workspace:*
         version: link:../../plugins/docklayout
@@ -4722,45 +4719,6 @@ importers:
         specifier: 'catalog:'
         version: 21.0.4
 
-  plugins/discovery:
-    dependencies:
-      '@notrecode/cli-plugin':
-        specifier: workspace:*
-        version: link:../../packages/cli-plugin
-      '@notrecode/federation':
-        specifier: workspace:*
-        version: link:../federation
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../../packages/runtime-contracts
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-
-  plugins/discovery/test:
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
-      '@notrecode/discovery':
-        specifier: workspace:*
-        version: link:..
-      '@notrecode/federation':
-        specifier: workspace:*
-        version: link:../../federation
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../storage-sqlite
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-
   plugins/disk:
     dependencies:
       '@effect/ui':
@@ -5215,6 +5173,45 @@ importers:
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/federation-discovery:
+    dependencies:
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../federation
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/federation-discovery/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../../federation
+      '@notrecode/federation-discovery':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       effect:
         specifier: 'catalog:'
         version: 4.1.7

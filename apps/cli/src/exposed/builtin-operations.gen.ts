@@ -787,7 +787,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"secret-sharing","enabled":false,"conditional":false,"operations":["secrets.grants.*","secrets.share.*","secrets.audit","secrets.machines","secrets.run"]},
   {"id":"pr-steward","enabled":false,"conditional":false,"operations":["prSteward.*"]},
   {"id":"pools","enabled":false,"conditional":false,"operations":["pools.*"]},
-  {"id":"discovery","enabled":false,"conditional":false,"operations":["discovery.*"]},
+  {"id":"federation-discovery","enabled":false,"conditional":false,"operations":["discovery.*"]},
   {"id":"presence","enabled":false,"conditional":false,"operations":["presence.watch","presence.list","presence.leave","presence.changed","presence.visibility","presence.setVisibility","presence.whereabouts"]},
   {"id":"participants","enabled":true,"conditional":false,"operations":["participants.get","participants.resolve","participants.set","participants.setFor","participants.nickname","participants.list","participants.avatar","participants.announce"]},
   {"id":"server-clients","enabled":true,"conditional":false,"operations":["server.*","clients.*"]},

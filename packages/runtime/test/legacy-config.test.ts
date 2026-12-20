@@ -29,4 +29,28 @@ describe('a config written before fleet, compute and federation became built-in 
       assert.include(yield* fs.readFileString(`${dirs.installationFile}.before-builtin-entries.bak`), '"fleet"')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.effect('moves an entry stored under a built-in former id to its current one, where a value already set wins', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: {
+          builtin: {
+            discovery: { enabled: true, config: { publish: ['agent'], peers: ['http://127.0.0.1:7341'] } },
+            'federation-discovery': { config: { peers: ['http://10.0.0.2:7341'] } },
+          },
+        },
+      })
+      const config = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.deepInclude(config.plugins.builtin['federation-discovery'], {
+        enabled: true,
+        config: { peers: ['http://10.0.0.2:7341'], publish: ['agent'] },
+      })
+      assert.notProperty(config.plugins.builtin, 'discovery')
+      const written = JSON.parse(yield* fs.readFileString(dirs.installationFile))
+      assert.notProperty(written.plugins.builtin, 'discovery')
+      assert.include(yield* fs.readFileString(`${dirs.installationFile}.before-builtin-entries.bak`), '"discovery"')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 })

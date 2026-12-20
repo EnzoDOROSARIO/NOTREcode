@@ -56,31 +56,49 @@ const entriesOf = (document: JsonObject): ReadonlyArray<readonly [string, JsonOb
   return entries
 }
 
+/** Built-in entries whose id changed, and the entry each one becomes under its current id. */
+const renamedEntries: ReadonlyMap<string, (entry: JsonObject) => readonly [string, JsonObject]> = new Map([
+  ['discovery', (entry: JsonObject) => ['federation-discovery', entry] as const],
+])
+
+/** The entries `builtin` still holds under a former id, each with what it becomes. */
+const renamedIn = (builtin: JsonObject) =>
+  [...renamedEntries].flatMap(([id, rename]) => {
+    const entry = builtin[id]
+    return isObject(entry) ? [{ id, entry: rename(entry) }] : []
+  })
+
 /**
  * An installation document written before fleet, compute and federation became built-in entries (d01f656f): their
- * top-level sections move into `plugins.builtin.<id>`, each value kept, so the server still starts on it. A value already
- * set at the new place wins. Unchanged when the document has none of them.
+ * top-level sections move into `plugins.builtin.<id>`, each value kept, so the server still starts on it. An entry stored
+ * under a built-in's former id moves to its current one the same way. A value already set at the new place wins.
+ * Unchanged when the document has none of them.
  */
 interface Migrated {
   readonly document: JsonObject
-  /** The legacy top-level keys that were moved; empty when the document had none. */
+  /** The legacy keys that were moved (`fleet`, `plugins.builtin.discovery`); empty when the document had none. */
   readonly moved: ReadonlyArray<string>
 }
 
 const migrate = (document: JsonObject): Migrated => {
-  const moved = ['fleet', 'federation'].filter(key => key in document)
-  if (moved.length === 0) return { document, moved }
   const { fleet: _fleet, federation: _federation, ...kept } = document
   const plugins = isObject(kept['plugins']) ? kept['plugins'] : {}
   const builtin = isObject(plugins['builtin']) ? plugins['builtin'] : {}
-  const next = entriesOf(document).reduce((merged: JsonObject, [id, entry]) => {
-    const current = merged[id]
-    return { ...merged, [id]: isObject(current) ? fillIn(current, entry) : entry }
-  }, builtin)
-  return { document: { ...kept, plugins: { ...plugins, builtin: next } }, moved }
+  const legacy = ['fleet', 'federation'].filter(key => key in document)
+  const renamed = renamedIn(builtin)
+  if (legacy.length === 0 && renamed.length === 0) return { document, moved: [] }
+  const formerIds = renamed.map(each => each.id)
+  const next = [...entriesOf(document), ...renamed.map(each => each.entry)].reduce(
+    (merged: JsonObject, [id, entry]) => {
+      const current = merged[id]
+      return { ...merged, [id]: isObject(current) ? fillIn(current, entry) : entry }
+    },
+    Record.filter(builtin, (_, id) => !formerIds.includes(id)),
+  )
+  return { document: { ...kept, plugins: { ...plugins, builtin: next } }, moved: [...legacy, ...formerIds.map(id => `plugins.builtin.${id}`)] }
 }
 
-/** Settings written before fleet, compute and federation became built-in entries, read the way they are kept now. */
+/** Settings written under a retired layout or a built-in's former id, read the way they are kept now. */
 export class LegacyConfig {
   static readonly migrate = migrate
 }

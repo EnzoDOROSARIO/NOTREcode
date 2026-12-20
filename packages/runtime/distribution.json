@@ -46,7 +46,6 @@
     "@notrecode/decide",
     "@notrecode/delegation",
     "@notrecode/diagrams",
-    "@notrecode/discovery",
     "@notrecode/disk",
     "@notrecode/docklayout",
     "@notrecode/drafts",
@@ -56,6 +55,7 @@
     "@notrecode/events-bus",
     "@notrecode/external-hooks",
     "@notrecode/federation",
+    "@notrecode/federation-discovery",
     "@notrecode/fleet",
     "@notrecode/fork-sync",
     "@notrecode/goals",
@@ -401,7 +401,7 @@
           "pools": {
             "source": "notrecode:standard"
           },
-          "discovery": {
+          "federation-discovery": {
             "source": "notrecode:standard"
           },
           "drafts": {
