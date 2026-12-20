@@ -11,7 +11,7 @@ import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesList, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { messagesList, threadsArchive, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
@@ -514,6 +514,25 @@ describe('a question asked without waiting times out on the server', () => {
         yield* eventually(Ref.get(wakes), seen => seen.some(wake => wake.threadId === thread.id))
         const unanswered = yield* kernel.invoke(questionsGet, { id: open.questionId }).pipe(withInvocation(alice))
         assert.strictEqual(unanswered.status, 'open', 'no recommended option: the person still decides')
+      }),
+    ),
+  )
+})
+
+// Owner 2026-12-20: six of the eight open questions waited in archived threads, where no agent would read the answer.
+describe('a question nobody can use any more', () => {
+  it.live('is withdrawn with a reason once its asking thread is archived, and kept', () =>
+    withQuestions({ pollMillis: 10, sweepMillis: 20 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel, 'Spike')
+        const asked = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Keep the spike branch?', options: [{ label: 'Yes' }, { label: 'No' }] }], wait: false })
+          .pipe(withInvocation(agentIn(thread.id, 'run-spike')))
+        yield* eventually(questionRows(kernel), found => found.length === 1)
+        yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
+        const withdrawn = yield* eventually(kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)), found => found.status !== 'open')
+        assert.deepNestedInclude(withdrawn, { status: 'withdrawn', withdrawnReason: 'the asking thread was archived' })
+        yield* eventually(questionRows(kernel), found => found.length === 0)
       }),
     ),
   )

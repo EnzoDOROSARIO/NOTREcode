@@ -1000,7 +1000,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         return yield* new QuestionRefused({
           message: `no thread ${input.threadId} here, so nobody could read or answer the question`,
           hint:
-            bare !== input.threadId && (yield* threadPresence(bare)) === 'present'
+            bare !== input.threadId && (yield* threadPresence(bare)) !== 'missing'
               ? `Pass threadId ${bare}: thread-${bare} is its workspace folder, not its id.`
               : 'Leave threadId out to ask in your own thread, or pick an id from `notre threads list`.',
         })
@@ -1119,7 +1119,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
     }).pipe(Effect.catchCause(cause => Effect.logWarning(`question ${question.id}: the late answer is stored, but the asking thread was not told`, cause)))
 
   /**
-   * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): one past its
+   * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): one whose
+   * asking thread was archived or is gone is withdrawn, since nobody reads its answer there. One past its
    * timeout takes its recommended option, posted to the asking thread when no call will return it; a `wait: false` one
    * without a recommended option stays with the person. A hold whose window passed goes one level up. A waiting call
    * keeps its own timers.
@@ -1129,7 +1130,19 @@ export const questionContributions = Effect.fn('question contributions')(functio
     const open = (yield* rows(
       sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'open' ORDER BY created_at ASC, rowid ASC`,
     )).filter(question => !pending.has(question.id))
-    const timedOut = open.filter(question => now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0))
+    const presence = new Map(
+      yield* Effect.forEach(new Set(open.flatMap(question => (question.threadId === null ? [] : [question.threadId]))), thread =>
+        Effect.map(threadPresence(thread), state => [thread, state] as const),
+      ),
+    )
+    const abandoned = open.filter(question => question.threadId !== null && ['archived', 'missing'].includes(presence.get(question.threadId) ?? 'unknown'))
+    yield* Effect.forEach(
+      abandoned,
+      question => withdrawOpen(question, presence.get(question.threadId ?? '') === 'archived' ? 'the asking thread was archived' : 'the asking thread is gone'),
+      { discard: true },
+    )
+    const live = open.filter(question => !abandoned.includes(question))
+    const timedOut = live.filter(question => now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0))
     yield* Effect.forEach(
       timedOut,
       question =>
@@ -1142,7 +1155,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       { discard: true },
     )
     const overdue = new Map<string, Array<Question>>()
-    for (const question of open)
+    for (const question of live)
       if (!timedOut.includes(question) && question.heldBy !== undefined && now >= question.heldBy.until)
         overdue.set(batchIdOf(question), [...(overdue.get(batchIdOf(question)) ?? []), question])
     yield* Effect.forEach(overdue.values(), held => passUp(held, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' }), {
@@ -1206,7 +1219,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const loaded = yield* kernel.operations
       if (!loaded.some(operation => operation.id === threadsGet.id)) return 'unknown' as const
       return yield* kernel.invoke(threadsGet, { thread }).pipe(
-        Effect.as('present' as const),
+        Effect.map(found => (found.archivedAt === null ? ('present' as const) : ('archived' as const))),
         Effect.catchTag('ThreadNotFound', () => Effect.succeed('missing' as const)),
         Effect.orElseSucceed(() => 'unknown' as const),
       )

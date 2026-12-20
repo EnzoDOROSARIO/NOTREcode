@@ -645,8 +645,8 @@ export const QuestionsOptions = Schema.Struct({
   /** Let the person still answer a question that expired: the asking thread gets the answer as a message and its agent a turn. Default on. */
   lateAnswers: Schema.optionalKey(Schema.Boolean),
   /**
-   * How often the server looks at open questions no call waits on: it times a question out and passes a hold whose
-   * window passed one level up. Default 15000 ms.
+   * How often the server looks at open questions no call waits on: it withdraws one whose asking thread was archived
+   * or is gone, times one out, and passes a hold whose window passed one level up. Default 15000 ms.
    */
   sweepMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
 })
