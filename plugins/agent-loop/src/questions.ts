@@ -960,16 +960,17 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return []
     })
 
-  /** A question nobody answered in time: its recommended choice is the answer when it has one, else it expires. */
+  /**
+   * A question nobody answered in time: its recommended choice is the answer when it has one, else it expires. The
+   * settled question, or null when it settled meanwhile.
+   */
   const expire = (question: Question, at: number) => {
     const recommended = recommendedLabels(question)
-    return recommended.length === 0
-      ? settle({ ...question, status: 'expired' })
-      : settle({
-          ...question,
-          status: 'answered',
-          answer: { selected: recommended, custom: null, by: 'agent-loop', at, via: 'recommended' },
-        })
+    const next: Question =
+      recommended.length === 0
+        ? { ...question, status: 'expired' }
+        : { ...question, status: 'answered', answer: { selected: recommended, custom: null, by: 'agent-loop', at, via: 'recommended' } }
+    return Effect.map(settle(next), settled => (settled ? next : null))
   }
 
   /** What a `wait: false` ask answers at once: every question still open, and where its answer will arrive. */
@@ -1102,9 +1103,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
           {
             _tag: 'Text',
             text:
-              question.detached === true
-                ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”): ${said}.`
-                : `[late answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) expired before the user answered: ${said}.`,
+              question.answer?.via === 'recommended'
+                ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) timed out without an answer, so its recommended option applies: ${said}.`
+                : question.detached === true
+                  ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”): ${said}.`
+                  : `[late answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) expired before the user answered: ${said}.`,
           },
         ],
       })
@@ -1116,17 +1119,31 @@ export const questionContributions = Effect.fn('question contributions')(functio
     }).pipe(Effect.catchCause(cause => Effect.logWarning(`question ${question.id}: the late answer is stored, but the asking thread was not told`, cause)))
 
   /**
-   * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): a hold whose
-   * window passed goes one level up. A waiting call keeps its own timers.
+   * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): one past its
+   * timeout takes its recommended option, posted to the asking thread when no call will return it; a `wait: false` one
+   * without a recommended option stays with the person. A hold whose window passed goes one level up. A waiting call
+   * keeps its own timers.
    */
   const sweep = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const open = (yield* rows(
       sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'open' ORDER BY created_at ASC, rowid ASC`,
     )).filter(question => !pending.has(question.id))
+    const timedOut = open.filter(question => now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0))
+    yield* Effect.forEach(
+      timedOut,
+      question =>
+        Effect.gen(function* () {
+          const settled = yield* expire(question, now)
+          if (settled === null) return
+          yield* closeRelay([settled], outcomeOf([settled]))
+          if (settled.status === 'answered' && settled.detached === true) yield* deliverLate(settled)
+        }),
+      { discard: true },
+    )
     const overdue = new Map<string, Array<Question>>()
     for (const question of open)
-      if (question.heldBy !== undefined && now >= question.heldBy.until)
+      if (!timedOut.includes(question) && question.heldBy !== undefined && now >= question.heldBy.until)
         overdue.set(batchIdOf(question), [...(overdue.get(batchIdOf(question)) ?? []), question])
     yield* Effect.forEach(overdue.values(), held => passUp(held, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' }), {
       discard: true,

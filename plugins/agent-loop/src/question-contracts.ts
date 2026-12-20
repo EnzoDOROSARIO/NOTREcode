@@ -248,12 +248,13 @@ export const questionsAsk = defineOperation({
     questions: Schema.Array(AskQuestion).check(Schema.isMinLength(1), Schema.isMaxLength(maxQuestions)),
     threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
     timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))).annotate({
-      description: 'How long to wait; default from config (30 minutes). An unanswered question takes its recommended option, or expires without one.',
+      description:
+        'How long until the question times out; default from config (30 minutes). It then takes its recommended option; without one, a waiting call returns `expired` and a `wait: false` question stays with the user.',
     }),
     wait: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'false: store the questions for the person and return at once with status `open`; the answer is posted to this thread as a message later and wakes its agent, and nothing expires it. Default true.',
+          'false: store the questions for the person and return at once with status `open`; the answer is posted to this thread as a message later and wakes its agent, as is the recommended option applied on timeout. Default true.',
       }),
     ),
   }),
@@ -644,8 +645,8 @@ export const QuestionsOptions = Schema.Struct({
   /** Let the person still answer a question that expired: the asking thread gets the answer as a message and its agent a turn. Default on. */
   lateAnswers: Schema.optionalKey(Schema.Boolean),
   /**
-   * How often the server looks at open questions no call waits on: it passes a hold whose window passed one level up.
-   * Default 15000 ms.
+   * How often the server looks at open questions no call waits on: it times a question out and passes a hold whose
+   * window passed one level up. Default 15000 ms.
    */
   sweepMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
 })

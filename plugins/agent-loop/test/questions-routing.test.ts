@@ -11,7 +11,7 @@ import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { messagesList, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
@@ -482,6 +482,38 @@ describe('a question climbs the delegation chain one agent at a time', () => {
         )
         yield* eventually(kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)), found => found.heldBy === undefined)
         yield* eventually(questionRows(kernel), found => found.length === 1 && found[0]?.thread === top.id)
+      }),
+    ),
+  )
+})
+
+// Owner 2026-12-20: questions asked without waiting stayed open for days. Nothing timed them out: only a waiting call did.
+describe('a question asked without waiting times out on the server', () => {
+  it.live('takes its recommended option and tells the asking thread; without one it stays with the person', () =>
+    withQuestions({ pollMillis: 10, sweepMillis: 20 }, (kernel, wakes) =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel, 'Defaults')
+        const ask = (question: string, options: ReadonlyArray<{ readonly label: string; readonly recommended?: boolean }>) =>
+          kernel
+            .invoke(questionsAsk, { questions: [{ question, options }], timeoutSeconds: 1, wait: false })
+            .pipe(withInvocation(agentIn(thread.id, `run-${question}`)))
+        const recommended = yield* ask('Which cache?', [{ label: 'Redis' }, { label: 'None', recommended: true }])
+        const open = yield* ask('Which region?', [{ label: 'eu-west' }, { label: 'us-east' }])
+        const answered = yield* eventually(
+          kernel.invoke(questionsGet, { id: recommended.questionId }).pipe(withInvocation(alice)),
+          found => found.status !== 'open',
+        )
+        assert.deepNestedInclude(answered, { status: 'answered', 'answer.via': 'recommended', 'answer.by': 'agent-loop' })
+        const told = yield* eventually(kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(alice)), page =>
+          page.messages.some(message => message.parts.some(part => part._tag === 'Text' && part.text.includes('timed out'))),
+        )
+        assert.include(
+          told.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n'),
+          `[answer] Question ${recommended.questionId} (“Which cache?”) timed out without an answer, so its recommended option applies: None.`,
+        )
+        yield* eventually(Ref.get(wakes), seen => seen.some(wake => wake.threadId === thread.id))
+        const unanswered = yield* kernel.invoke(questionsGet, { id: open.questionId }).pipe(withInvocation(alice))
+        assert.strictEqual(unanswered.status, 'open', 'no recommended option: the person still decides')
       }),
     ),
   )
