@@ -80,6 +80,10 @@ row is never listed, whichever owner scanned it), the grace period does not appl
 gone is listed blocked. The ledger kinds `bookmark`, `remote-branch`, `trigger` and `notification` are recorded (a ref
 with the `revision` it pointed at) and released through the plugin that owns the kind: `leftovers.releaseCheck` says
 in the preview what it would do or why not, `leftovers.release` does it. With no such plugin the row stays blocked.
+This package releases the two ref kinds itself, as a default another plugin may replace: a ref declared with its
+repository as `path` (`<branch>` for a bookmark, `<remote>/<branch>` for a remote branch) is deleted only while it still
+points at its `revision` and every commit of it is on `main` by patch-id or an empty interdiff (`git cherry`, then
+`git merge-tree`). A remote branch is read fresh with `ls-remote` and deleted with `--force-with-lease` on the revision.
 A `tmp` folder with a marker is released like a scratch home.
 
 Safety rules:

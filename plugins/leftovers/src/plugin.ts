@@ -41,6 +41,7 @@ import {
 } from './contracts.ts'
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
+import { branchReleaser } from './branch-release.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { ownerOf } from './owner.ts'
 import { makeOwners, type Owners } from './owners.ts'
@@ -71,6 +72,8 @@ export interface LeftoversOptions {
    * `$HOME/.notrecode`, the same rule `packages/runtime` and the processes supervisor resolve.
    */
   readonly home?: string
+  /** The trunk a declared bookmark or remote branch must be on before its release deletes it. Default `main`. */
+  readonly trunk?: string
 }
 
 /** One kind's scan result: its report plus what it listed. */
@@ -94,11 +97,14 @@ const dayMillis = 86_400_000
 /**
  * Why a thread's declaration may not carry removal proof: a pid or a folder an agent names would let a later removal
  * signal a process group or delete a tree nobody allocated. A declared process is listed but blocked (a person stops it);
- * a declared folder is a `tmp` folder below a `.tmp/` segment, with its marker directly inside it.
+ * a declared folder is a `tmp` folder below a `.tmp/` segment, with its marker directly inside it. A ref's `path` is
+ * only the repository it lives in: its release deletes nothing but that ref, and only once it is proven on the trunk.
  */
 const declarationRefusal = (path: Path.Path, input: typeof leftoversDeclare.input.Type): string | undefined => {
   if (input.pid != null || input.command != null || input.processGroup != null) return 'a declaration cannot carry a pid, command or process group'
   if (input.path == null && input.marker == null) return undefined
+  if (input.kind === 'bookmark' || input.kind === 'remote-branch')
+    return input.marker == null ? undefined : `a ${input.kind} takes its repository as path, and no marker`
   if (input.kind !== 'tmp') return `only a tmp folder can be declared with a path, not a ${input.kind}`
   if (input.path == null || input.marker == null) return 'a tmp folder needs both its path and its marker file'
   const root = path.resolve(input.path)
@@ -659,7 +665,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           if (refusal !== undefined)
             return yield* new LeftoverFailure({
               message: `leftovers.declare refused ${input.kind} ${input.key}: ${refusal}`,
-              hint: 'Declare a process by name only (a person stops it), and a folder only as a tmp folder below .tmp/, with its marker file directly inside it.',
+              hint: 'Declare a process by name only (a person stops it), a ref with its repository as path, and a folder only as a tmp folder below .tmp/, with its marker file directly inside it.',
             })
           const owner = ownerOf({ invocation, test: false, at: yield* Clock.currentTimeMillis })
           const ledger = yield* owners
@@ -692,6 +698,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         })
 
       const ownedDeps = (ledger: Owners) => ({ owners: ledger, home: home ?? '', host, spawner, fs, path })
+      const branches = branchReleaser({ spawner, trunk: options.trunk ?? 'main' })
 
       return [
         contribute(leftoversList).impl({ name: 'fan-out', strength: 'default', run: list }),
@@ -705,6 +712,18 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         contribute(leftoversDeclare).impl({ name: 'ledger', strength: 'default', run: declare }),
         contribute(leftoversDisown).impl({ name: 'ledger', strength: 'default', run: disown }),
         contribute(leftoversOwnerGone).impl({ name: 'pid owners', match: { keys: ['pid'] }, run: ownerGone }),
+        contribute(leftoversReleaseCheck).impl({
+          name: 'git refs',
+          strength: 'default',
+          match: { keys: ['bookmark', 'remote-branch'] },
+          run: input => branches.check(input.record),
+        }),
+        contribute(leftoversRelease).impl({
+          name: 'git refs',
+          strength: 'default',
+          match: { keys: ['bookmark', 'remote-branch'] },
+          run: input => branches.release(input.record),
+        }),
         contribute(leftoversScan).impl({
           name: 'ledger',
           match: { keys: ['owned'] },
