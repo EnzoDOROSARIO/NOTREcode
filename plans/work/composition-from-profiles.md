@@ -487,7 +487,7 @@ of the capability list goes with D6.
 | #   | Item | From | Status |
 | --- | --- | --- | --- |
 | A5  | A distribution names its storage drivers in code (`runtimeProfile({ storageDrivers })`), not as data, so the CLI cannot select libSQL; becomes a manifest/profile field with wave 0.M | composition chunk 5 | `DEFERRED` ([31-deferred](../31-deferred.md#composition-manifests-and-the-loader-tables)) |
-| A6  | libSQL driver options: a remote database (`libsql://`, token as `secret:ALIAS`) needs a `storage.libsql` section | composition chunk 5 | `OPEN` |
+| A6  | libSQL driver options: a remote database (`libsql://`, token as `secret:ALIAS`) needs a `storage.libsql` section. Landed: `storage.libsql.{url,authToken}` in `StorageSettings` (a literal token is refused at decode), `openStorage({ resolveSecret })` fed by the runtime's Secrets before the kernel boots, the driver opening the remote URL or, unset, the installation file as before; `plugins/storage-libsql/test/libsql.test.ts` covers the combinations | composition chunk 5 | `DONE` 2026-12-20 (`comp-a6`, change `rtxpukrr`) |
 | A7  | Verification debt CF2: another engine family running the plugins' SQL (libSQL speaks SQLite) | composition chunk 5 | `DEFERRED` |
 | A8  | Rest of C1: MCP, web and TUI boot with only the bootstrap set; a generated command of a missing plugin names the install, not `plugins enable`; `plugins list` shows "not installed", not "settings only"; the bootstrap alone still carries 18 packages | CLI core split C1 | `OPEN` |
 | A9  | C7: migrate `distribution.json` so `core`/`bootstrap`/`offline` and the default profile are one profile document per surface (folds into D6 and §2.2 step 6) | CLI core split C7 | `OPEN` |

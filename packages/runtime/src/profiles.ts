@@ -478,10 +478,26 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         ),
       }
 
+      const envSecrets = layerEnvSecrets({
+        mapping: Effect.map(currentConfig, each => each.secrets),
+        homeSecrets: `${paths.home}/secrets`,
+        lookup: backendSecretsLookup({ kernel: Ref.get(kernelRef), mapping: Effect.map(currentConfig, each => each.secrets) }),
+        // A caller never waits on, nor fails because of, the last-used time: without the secrets plugin it is not kept.
+        onResolved: alias =>
+          Effect.flatMap(Ref.get(kernelRef), kernel =>
+            Option.match(kernel, { onNone: () => Effect.void, onSome: shape => Effect.ignore(shape.invoke(secretsUsed, { alias })) }),
+          ),
+      })
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
       const storage = BootTrace.layer(
         'DB open/migrate',
-        yield* openStorage({ drivers: [sqliteDriver, ...(options.storageDrivers ?? [])], filename: config.sqlite, settings: config.storage }),
+        yield* openStorage({
+          drivers: [sqliteDriver, ...(options.storageDrivers ?? [])],
+          filename: config.sqlite,
+          settings: config.storage,
+          // Before the kernel boots, so a storage token resolves from the environment or the home's secrets directory.
+          resolveSecret: ref => Effect.flatMap(Effect.service(Secrets), each => each.resolve(ref)).pipe(Effect.provide(envSecrets)),
+        }),
       )
       // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
       // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.
@@ -493,16 +509,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(RuntimeConfig, config),
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
-        layerEnvSecrets({
-          mapping: Effect.map(currentConfig, each => each.secrets),
-          homeSecrets: `${paths.home}/secrets`,
-          lookup: backendSecretsLookup({ kernel: Ref.get(kernelRef), mapping: Effect.map(currentConfig, each => each.secrets) }),
-          // A caller never waits on, nor fails because of, the last-used time: without the secrets plugin it is not kept.
-          onResolved: alias =>
-            Effect.flatMap(Ref.get(kernelRef), kernel =>
-              Option.match(kernel, { onNone: () => Effect.void, onSome: shape => Effect.ignore(shape.invoke(secretsUsed, { alias })) }),
-            ),
-        }),
+        envSecrets,
         // Persisted, so `decisions.recent` (and `notre decisions`) also lists what another process recorded.
         sqlDecisionRing(),
         sqlUsageStore,
