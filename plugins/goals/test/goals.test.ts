@@ -323,6 +323,56 @@ describe('goals', () => {
   )
 
   it.live(
+    'a goal whose objective lists its done-when items in prose refuses an agent that cites only some of them, and a person completes it uncited',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const objective =
+            'Land the sync engine. Done when ALL hold, each proven by a command you ran: (1) an idle goal advances one round, (2) a CLI turn counts as a round, (3) the panel shows the new round.'
+          yield* session({
+            home,
+            script: () => ({ text: ['working'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'prose done-when' })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective, start: false })
+
+              const partial = yield* Effect.flip(
+                kernel
+                  .invoke(goalsComplete, { threadId: thread.id, evidence: '(1) an idle goal advanced one round, see its history' })
+                  .pipe(withInvocation(agentIn(thread.id))),
+              )
+              assert.strictEqual(partial._tag, 'GoalsRefused')
+              assert.strictEqual(partial.message, 'the evidence does not address done-when items (2), (3)')
+              assert.strictEqual(
+                partial.hint,
+                'Give the evidence for each numbered done-when item, citing it as (k), then call goals_complete again.',
+              )
+
+              const complete = yield* kernel
+                .invoke(goalsComplete, {
+                  threadId: thread.id,
+                  evidence: '(1) the idle goal advanced one round; (2) the CLI turn counted as a round; (3) the panel shows round 2',
+                })
+                .pipe(withInvocation(agentIn(thread.id)))
+              assert.strictEqual(complete.phase, 'complete', 'every item cited: the agent completes')
+
+              const personThread = yield* kernel.invoke(threadsCreate, { title: 'person done-when' })
+              yield* kernel.invoke(goalsCreate, { threadId: personThread.id, objective, start: false })
+              const byPerson = yield* kernel.invoke(goalsComplete, {
+                threadId: personThread.id,
+                evidence: 'I watched the sync engine land myself and it is done',
+              })
+              assert.strictEqual(byPerson.phase, 'complete', 'a person completes at once, citing nothing')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'a paused goal starts no round when a turn ends; resuming it starts one',
     () =>
       live(

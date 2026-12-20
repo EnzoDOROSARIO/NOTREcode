@@ -179,6 +179,38 @@ describe('done-when rules', () => {
     })
   })
 
+  it('reads the numbered done-when items of an objective, from (1) and only after "done when"', () => {
+    assert.deepStrictEqual(GoalRules.doneWhenItems('Ship the release notes.'), [], 'no list at all')
+    assert.deepStrictEqual(
+      GoalRules.doneWhenItems('Land the sync engine. Done when ALL hold: (1) the queue drains, (2) the panel shows it, (3) the log is clean.'),
+      [1, 2, 3],
+    )
+    assert.deepStrictEqual(
+      GoalRules.doneWhenItems('Done when: (1) it builds, (3) it runs.'),
+      [1],
+      'a gap stops the list: (3) alone does not make it three items',
+    )
+    assert.deepStrictEqual(
+      GoalRules.doneWhenItems('(1) something I already did. Done when ALL hold: (1) it builds, (2) it runs.'),
+      [1, 2],
+      'a marker before "done when" is not part of the list',
+    )
+    assert.deepStrictEqual(GoalRules.doneWhenItems('DONE WHEN: (1) a, (2) b'), [1, 2], 'case-insensitive')
+    assert.deepStrictEqual(
+      GoalRules.doneWhenItems('Done when (2) the second step, (1) the first step'),
+      [1],
+      'the list runs (1), (2), … in order, so (2) before (1) leaves it out',
+    )
+  })
+
+  it('names the done-when items an evidence does not cite', () => {
+    const items = [1, 2, 3]
+    assert.deepStrictEqual(GoalRules.missingItems({ items, evidence: '(1) the queue drained, see the drain log' }), [2, 3])
+    assert.deepStrictEqual(GoalRules.missingItems({ items, evidence: '(1) drained; (3) the log is clean' }), [2])
+    assert.deepStrictEqual(GoalRules.missingItems({ items, evidence: '(1) a, (2) b, (3) c' }), [])
+    assert.deepStrictEqual(GoalRules.missingItems({ items: [], evidence: 'nothing cited' }), [], 'no list, nothing to cite')
+  })
+
   it('the round prompt carries what is still failing', () => {
     const prompt = roundPrompt({
       objective: 'Ship it.',

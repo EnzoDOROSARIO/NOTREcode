@@ -155,6 +155,32 @@ const nextAction = (input: { readonly verdict: ProbeStatus | null; readonly roun
  */
 const roundUsed = (input: { readonly runCreatedAt: number; readonly postedAt: number }) => input.runCreatedAt >= input.postedAt
 
+/** The words that open a free-text done-when list; `Done when`, `DONE WHEN` and `done when` all open one. */
+const doneWhenMarker = 'done when'
+
+/**
+ * The numbered items an objective lists after "done when", in prose: `(1)`, `(2)`, … consecutive from 1, a gap ending
+ * the list, and a marker before "done when" belonging to something else. Empty when the objective lists none.
+ */
+const doneWhenItems = (objective: string): ReadonlyArray<number> => {
+  const lower = objective.toLowerCase()
+  const open = lower.indexOf(doneWhenMarker)
+  if (open < 0) return []
+  const items: Array<number> = []
+  let cursor = open + doneWhenMarker.length
+  for (;;) {
+    const marker = `(${items.length + 1})`
+    const at = lower.indexOf(marker, cursor)
+    if (at < 0) return items
+    items.push(items.length + 1)
+    cursor = at + marker.length
+  }
+}
+
+/** The done-when items an evidence does not address: item `k` counts only when the evidence names it as `(k)`. */
+const missingItems = (input: { readonly items: ReadonlyArray<number>; readonly evidence: string }) =>
+  input.items.filter(item => !input.evidence.includes(`(${item})`))
+
 /** The goal state machine's pure decisions, in one place: the round prompt, what a round produced, the stall and block rules. */
 export class GoalRules {
   static readonly isTurnKind = isTurnKind
@@ -171,4 +197,6 @@ export class GoalRules {
   static readonly combineProbe = combineProbe
   static readonly judgeKey = judgeKey
   static readonly nextAction = nextAction
+  static readonly doneWhenItems = doneWhenItems
+  static readonly missingItems = missingItems
 }

@@ -820,6 +820,16 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 `goal ${stored.goal.id} is ${stored.goal.phase} (${stored.goal.reason?.code ?? 'user'}): a person decides what happens to it`,
                 'Tell the user what you verified and ask them to complete or resume the goal (notre goals complete / resume).',
               )
+            // No structured conditions, but the objective may still list them in prose: an agent then cites every one.
+            if (!isPerson(invocation.participant) && stored.goal.doneWhen === undefined) {
+              const items = GoalRules.doneWhenItems(stored.goal.objective)
+              const missing = GoalRules.missingItems({ items, evidence: input.evidence })
+              if (missing.length > 0)
+                return yield* refused(
+                  `the evidence does not address done-when items ${missing.map(item => `(${item})`).join(', ')}`,
+                  'Give the evidence for each numbered done-when item, citing it as (k), then call goals_complete again.',
+                )
+            }
             if (isPerson(invocation.participant) || stored.goal.doneWhen === undefined) {
               const finished = yield* finish(stored, { evidence: input.evidence, by: invocation.participant.id })
               yield* releaseWaits(finished.goal, `goal ${finished.goal.id} was completed by ${invocation.participant.id}`)
