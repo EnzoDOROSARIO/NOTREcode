@@ -295,15 +295,21 @@ export const threadsSearch = defineOperation({
  */
 const revisionCursor = Schema.optionalKey(Schema.String)
 
+/**
+ * The `since` that resumes this watch when it differs from `cursor`: a list merged from several histories (a paired
+ * server's beside this one's) resumes each of them, so a change from another scope moves it too.
+ */
+const resumeCursor = Schema.optionalKey(Schema.String)
+
 export const ThreadsEvent = Schema.Union([
-  Schema.TaggedStruct('Snapshot', { threads: Schema.Array(Thread), cursor: revisionCursor }),
-  Schema.TaggedStruct('Upserted', { thread: Thread, cursor: revisionCursor }),
+  Schema.TaggedStruct('Snapshot', { threads: Schema.Array(Thread), cursor: revisionCursor, resumeCursor }),
+  Schema.TaggedStruct('Upserted', { thread: Thread, cursor: revisionCursor, resumeCursor }),
   /** The thread left the watched set (archived while `includeArchived` is false). */
-  Schema.TaggedStruct('Removed', { thread: Schema.String, cursor: revisionCursor }),
+  Schema.TaggedStruct('Removed', { thread: Schema.String, cursor: revisionCursor, resumeCursor }),
   /** `since` is older than the history the server keeps: what the client holds is stale, and a fresh `Snapshot` follows. */
   Schema.TaggedStruct('Gone', {}),
   /** Changes outside the watched set moved the history on: the cursor to resume from, so a quiet scope never falls out of it. */
-  Schema.TaggedStruct('Bookmark', { cursor: Schema.String }),
+  Schema.TaggedStruct('Bookmark', { cursor: Schema.String, resumeCursor }),
 ])
 export type ThreadsEvent = typeof ThreadsEvent.Type
 
@@ -323,7 +329,7 @@ export const threadsWatch = defineOperation({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
     }),
     since: Schema.optionalKey(Schema.String).annotate({
-      description: 'The last `cursor` this client applied: the changes after it, without a snapshot.',
+      description: 'The last `resumeCursor`, else `cursor`, this client applied: the changes after it, without a snapshot.',
     }),
   }),
   output: ThreadsEvent,
@@ -332,7 +338,7 @@ export const threadsWatch = defineOperation({
   onGenerationChange: 'restart',
   // A reconnect sends the last applied cursor back: the changes missed while away, not the list again.
   resume: {
-    cursor: event => (event._tag === 'Gone' ? undefined : event.cursor),
+    cursor: event => (event._tag === 'Gone' ? undefined : (event.resumeCursor ?? event.cursor)),
     from: (input, cursor) => ({ ...input, since: cursor }),
   },
 })
