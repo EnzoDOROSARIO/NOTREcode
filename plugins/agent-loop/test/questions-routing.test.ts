@@ -293,7 +293,7 @@ describe("a subagent's question goes to its parent agent first", () => {
           kernel.invoke(questionsGet, { id: question?.id ?? '' }).pipe(withInvocation(alice)),
           found => found.heldBy === undefined,
         )
-        assert.deepNestedInclude(raised, { 'escalation.by': 'agent-loop', 'escalation.reason': 'the parent agent did not answer in time' })
+        assert.deepNestedInclude(raised, { 'escalation.by': 'agent-loop', 'escalation.reason': 'the agent holding it did not answer in time' })
         yield* eventually(questionRows(kernel), found => found.length === 1)
       }),
     ),
@@ -312,7 +312,7 @@ describe("a subagent's question goes to its parent agent first", () => {
           kernel.invoke(questionsGet, { id: question?.id ?? '' }).pipe(withInvocation(alice)),
           found => found.heldBy === undefined,
         )
-        assert.strictEqual(raised.escalation?.reason, 'the parent agent could not be reached')
+        assert.strictEqual(raised.escalation?.reason, 'the agent above could not be reached')
       }),
     ),
   )
@@ -412,5 +412,77 @@ describe('answering a question asked without waiting', () => {
       assert.strictEqual((yield* kernel.invoke(questionsGet, { id: parked.questionId }).pipe(withInvocation(alice))).onRunCard, true)
       assert.strictEqual((yield* kernel.invoke(questionsGet, { id: plain.questionId }).pipe(withInvocation(alice))).onRunCard, undefined)
     }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+// Owner 2026-12-20: questions asked deep in an orchestrator's tree never reached it. A question climbs one agent at a
+// time, even when no call waits on it, and only the top of the chain hands it to the person.
+describe('a question climbs the delegation chain one agent at a time', () => {
+  it.live('a question asked without waiting goes to the parent, then the grandparent, and only the top passes it to the person', () =>
+    withQuestions({ pollMillis: 10 }, (kernel, wakes) =>
+      Effect.gen(function* () {
+        const top = yield* createThread(kernel, 'Orchestrate')
+        const middle = yield* delegated(kernel, top.id, 'Ship the release')
+        const leaf = yield* delegated(kernel, middle.id, 'Write the notes')
+        const asked = yield* kernel
+          .invoke(questionsAsk, {
+            questions: [{ question: 'Mention the breaking change?', options: [{ label: 'Yes', recommended: true }, { label: 'No' }] }],
+            wait: false,
+          })
+          .pipe(withInvocation(agentIn(leaf.id, 'run-leaf', 'agent:writer')))
+        const stored = yield* kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice))
+        assert.strictEqual(stored.heldBy?.threadId, middle.id, 'the agent that delegated the asking thread holds it first')
+        assert.strictEqual(stored.relayThreadId, top.id)
+        const [first] = yield* eventually(Ref.get(wakes), seen => seen.length === 1)
+        assert.strictEqual(first?.threadId, middle.id)
+
+        const climbed = yield* kernel
+          .invoke(questionsEscalate, { id: asked.questionId, reason: 'release notes are the lead’s call' })
+          .pipe(withInvocation(agentIn(middle.id, 'run-middle', 'agent:release')))
+        assert.strictEqual(climbed[0]?.heldBy?.threadId, top.id, 'passed one level up, not to the person')
+        const [, second] = yield* eventually(Ref.get(wakes), seen => seen.length === 2)
+        assert.strictEqual(second?.threadId, top.id)
+        assert.include(second?.text ?? '', 'passed up: release notes are the lead’s call')
+        assert.deepStrictEqual(yield* questionRows(kernel), [], 'the person is not asked while an agent above holds it')
+        const skipped = yield* kernel
+          .invoke(questionsAnswerSubagent, { id: asked.questionId, selected: ['No'] })
+          .pipe(withInvocation(agentIn(middle.id, 'run-middle', 'agent:release')), Effect.flip)
+        assert.strictEqual(skipped._tag, 'QuestionRefused', 'the agent that passed it up no longer answers it')
+
+        const raised = yield* kernel.invoke(questionsEscalate, { id: asked.questionId }).pipe(withInvocation(agentIn(top.id, 'run-top', 'agent:lead')))
+        assert.isUndefined(raised[0]?.heldBy, 'the top of the chain passes it to the person')
+        const form = yield* kernel.invoke(questionsPending, { threadId: top.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          form.map(question => question.id),
+          [asked.questionId],
+          "it shows in the top thread's form",
+        )
+        yield* eventually(questionRows(kernel), found => found.length === 1 && found[0]?.thread === top.id)
+      }),
+    ),
+  )
+
+  it.live('an agent that lets its window pass hands a question asked without waiting one level up', () =>
+    withQuestions({ pollMillis: 10, parentWindowSeconds: 1, sweepMillis: 20 }, (kernel, wakes) =>
+      Effect.gen(function* () {
+        const top = yield* createThread(kernel, 'Orchestrate')
+        const middle = yield* delegated(kernel, top.id, 'Benchmark')
+        const leaf = yield* delegated(kernel, middle.id, 'Run on the M1')
+        const asked = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Use the warm cache?', options: [{ label: 'Yes' }, { label: 'No' }] }], wait: false })
+          .pipe(withInvocation(agentIn(leaf.id, 'run-leaf', 'agent:bench')))
+        const climbed = yield* eventually(
+          kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)),
+          found => found.heldBy?.threadId === top.id,
+        )
+        assert.deepNestedInclude(climbed, { 'escalation.by': 'agent-loop', 'escalation.reason': 'the agent holding it did not answer in time' })
+        assert.deepStrictEqual(
+          (yield* Ref.get(wakes)).map(wake => wake.threadId),
+          [middle.id, top.id],
+        )
+        yield* eventually(kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)), found => found.heldBy === undefined)
+        yield* eventually(questionRows(kernel), found => found.length === 1 && found[0]?.thread === top.id)
+      }),
+    ),
   )
 })
