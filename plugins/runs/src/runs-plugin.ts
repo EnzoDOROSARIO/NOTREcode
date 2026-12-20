@@ -76,6 +76,7 @@ import { elsewhereChecked } from './elsewhere.ts'
 import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
+import { makeDatabaseVacuum, makeVacuumOperations } from './database-vacuum.ts'
 import { makeRunArchive, type RunArchive } from './run-archive.ts'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { buildTimeline } from './timeline.ts'
@@ -87,7 +88,7 @@ import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
-import { runsArchiveSteps } from './storage-contracts.ts'
+import { runsArchiveSteps, runsCompactDatabase, runsReclaimSpace } from './storage-contracts.ts'
 import { elsewherePanel, elsewhereStatusItem, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
@@ -2500,6 +2501,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsForkInput,
       runsPrune,
       runsArchiveSteps,
+      runsCompactDatabase,
+      runsReclaimSpace,
       runsStorage,
       runsSimulate,
       runsElsewhere,
@@ -2676,6 +2679,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         archive,
         requireBackup: options.requireBackup ?? false,
       })
+      const vacuum = yield* makeDatabaseVacuum()
+      const vacuumOperations = yield* makeVacuumOperations({ vacuum, requireBackup: options.requireBackup ?? false })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
       const handle = yield* KernelHandle
       yield* Effect.forkScoped(
@@ -2861,6 +2866,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsFork).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.fork({ ...input, runId })) }),
         contribute(runsPrune).impl({ name: 'journal', run: engine.prune }),
         contribute(runsArchiveSteps).impl({ name: 'journal', run: engine.archiveSteps }),
+        contribute(runsCompactDatabase).impl({ name: 'database', run: vacuumOperations.compact }),
+        contribute(runsReclaimSpace).impl({ name: 'database', run: vacuumOperations.reclaimSpace }),
         contribute(runsStorage).impl({
           name: 'journal',
           run: () => Effect.map(journal.size, size => ({ runs: size.runs, settled: size.settled, heldArtifacts: 0, heldBytes: 0 })),

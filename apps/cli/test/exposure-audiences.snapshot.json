@@ -611,6 +611,8 @@
     "relay.pair",
     "relay.status",
     "releases.verify",
+    "runs.compactDatabase",
+    "runs.reclaimSpace",
     "secrets.audit",
     "secrets.backends",
     "secrets.grants.approve",
