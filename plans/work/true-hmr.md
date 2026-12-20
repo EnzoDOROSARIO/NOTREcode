@@ -213,6 +213,9 @@ OOM-suspect until it repeats on an idle host).
 | W-B | web watch child memory over 30 saves | **risk**: 747 MB after the first build, plateau 1.9–2.5 GB, so it is the OOM killer's first pick and feeds W-A |
 | W-S2b | `@import` of a missing CSS file | **break (silent)**: "web build ready", the import dropped, no warning: `hot-web.ts` drains the child's stderr |
 | W-S3 | a style constant through a barrel (`export {x} from`) | **break (silent)**: never extracted, even cold (yumcss 0.2.2 `exportedLiterals` skips re-exports); direct imports and the memo are fine |
+| W-B1 | a source directory deleted and recreated while the watch runs (`rm -rf plugins/agents/src/ui/r5`, then recreate it) | **break (silent)**: the new directory gets no inotify watch (534 stays 534), saves inside it never build, a later rebuild of other files keeps the stale value; suspect: Rolldown watches the directory inode (second r5-b, `~/dev/breaker-r5-b/.tmp/r5/s3f.mjs`) |
+| W-B2 | web watch child over 20 CSS saves (second r5-b) | **leak?** RSS+swap 1.49 → 3.26 GB, about 90 MB a save, no plateau by save 20 (the first r5-b saw a 1.9–2.5 GB plateau over 30) |
+| W-B3 | delete a view | minor: the failure hint names `plugin-islands.gen.ts`, not the deleted file |
 | W-S1, S2, S4, S5, S7 | CSS bursts, CSS syntax error, view/CSS rename-saves and deletes, a save during a build, ETags after a swap | pass, loads 0 |
 | W-T | save to screen under load 10–31 | CSS 3.6–10 s, view 6.5–14 s (build alone 3.8–5.6 s, first watch build 54–104 s); the M4 table below is the idle-host figure |
 
@@ -224,6 +227,15 @@ Follow-ups (not breaks yet): a same-bytes save still reloads; one unexplained mt
 over ~38 reloads with a second hot server on the same saves (plan says 0.2 MB); deleting `ui-metadata.ts` gives no `hot:`
 line or health entry and its restore reloaded twice with the same stamp; `run/web/assets` only grows (733 → 2791 files, 163 MB) and the gzip
 cache grows with it; build-swap drops every modulepreload hint, even on a CSS-only swap.
+
+## Type errors under `--hot` (owner, 2026-12-20)
+
+Owner rule: block a swap on type errors only if the check is scoped, incremental, cheap, and under 2 s on the M4 under load.
+Measured (M4, load 19–24, the agents plugin's graph, one edit to `agents.ts`): `node --run typecheck -- agents` (tsrs,
+persisted incremental) 2.1–3.9 s; a warm `tsc -w` (TS 7.0.2) on the same scope 1.6–2.7 s, 10 s to start, ~1.0 GB held for
+one package. Neither meets the rule, so a type error is **reported, not blocking**: after a hot save a scoped tsrs check
+of the saved package runs in the background, its errors become a `hot:` line and a health entry, a clean save clears it.
+Revisit with a tsrs watch/server mode or a module-HMR graph that checks its own modules.
 
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
 
