@@ -155,6 +155,32 @@ describe.concurrent('leftovers kind workspace', () => {
   )
 
   it.live(
+    'a copy whose only commit a pushed bookmark keeps holds nothing unlanded, so its removal goes through and the commit stays',
+    () =>
+      Effect.gen(function* () {
+        const repo = yield* initRepo
+        yield* publishOrigin(repo)
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+
+        const archived = yield* archivedWorkspace(kernel, repo.root, 'pushed work')
+        yield* fs.writeFileString(`${archived.workspace.path}/work.txt`, 'work\n')
+        yield* pushOnly(repo.jj, archived.workspace.path, 'pushed-work')
+
+        const id = `workspace:${archived.thread.id}`
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0, refresh: true })
+        assert.deepStrictEqual(
+          listed.items.map(item => [item.id, item.commits]),
+          [[id, 0]],
+        )
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true, olderThanDays: 0 })
+        assert.deepStrictEqual(removed.outcomes, [{ id, removed: true, message: 'Workspace forgotten and its folder deleted.' }])
+        assert.strictEqual(yield* repo.jj.text(['log', '--no-graph', '-r', 'pushed-work@origin', '-T', 'description'], { cwd: repo.root }), 'pushed work')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'lists a record whose checkout is gone at any age, under its thread title, and forgets it',
     () =>
       Effect.gen(function* () {
