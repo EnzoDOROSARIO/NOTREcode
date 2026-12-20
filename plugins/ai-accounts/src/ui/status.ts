@@ -1238,7 +1238,8 @@ export const AccountStatusNoDeps = StatusDef.make({
     // A change while a read runs waits for its answer, then reads once: live, the list took 15 to 40 s to answer while a
     // quota reading moved every few seconds, so each restart cancelled the read before it answered (owner 2026-12-19:
     // 24 of 27 accounts.list cancelled in 5 min, each one still read in full by the server).
-    Refreshed: $ => ($.model.listing === 'idle' ? $.evolve({ listing: 'reading' }).run(LoadAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ listing: 'again' })),
+    Refreshed: $ =>
+      $.model.listing === 'idle' ? $.evolve({ listing: 'reading' }).run(LoadAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ listing: 'again' }),
     Ticked: ($, { now }) =>
       $.model.dueAt !== null && now >= $.model.dueAt ? $.evolve({ now }).run(RefreshAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ now }),
     WorkingChanged: $ => $.run(LoadWorking.make()),
