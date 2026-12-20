@@ -376,6 +376,24 @@ const plainChatDirectory = Effect.fn('plain chat directory')(function* (deps: Tu
   return directory
 })
 
+/** What this turn's prompt opens with when the goals plugin is loaded; null leaves the prompt as it was. */
+const GoalsBrief = Schema.Struct({ text: Schema.NullOr(Schema.String) })
+const decodeGoalsBrief = Schema.decodeUnknownOption(GoalsBrief)
+
+/**
+ * `goals.brief` by operation id: the thread's open goal and its delegated threads' goals as one block. A runtime
+ * depends on no goals plugin, so a kernel without it (or a read that fails, or an answer this version cannot read)
+ * leaves the prompt alone: a turn never fails because its goals could not be read.
+ */
+const goalsBrief = (threadId: string, as: Invocation) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (Option.isNone(yield* Effect.option(kernel.operation('goals.brief')))) return null
+    const answer = yield* kernel.invokeEncoded('goals.brief', { threadId }).pipe(withInvocation(as))
+
+    return Option.getOrNull(Option.flatMap(decodeGoalsBrief(answer), brief => Option.fromNullishOr(brief.text)))
+  }).pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug(`thread ${threadId}: goals.brief failed; the prompt carries no goals`, cause), null)))
+
 /**
  * One `agent.external` run: spawn the CLI in the thread's workspace on the pending messages, journal the turn as one
  * activity, post its text/tool messages as the external agent, record reported usage, and store its session id.
@@ -417,7 +435,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // there per turn grew the serve by hundreds of MB.
     const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after })
     const range = { after: input.after, through: input.through, agent: input.agent }
-    const prompt = ExternalThreadHistory.promptOf(history, range)
+    let prompt = ExternalThreadHistory.promptOf(history, range)
     /** The pictures this CLI receives itself; a text-only CLI is told about each one in the prompt instead. */
     const pictures = deps.protocol.images === true ? ExternalThreadHistory.imagesOf(history, range) : []
     if (prompt.trim() === '')
@@ -425,6 +443,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `no pending messages for ${input.agent} on thread ${input.threadId}`,
         hint: 'Post a message with messages.send, then call agent.run.',
       })
+    /**
+     * A CLI gets no agent-loop context injection, and a goal only reached the native loop's turns: the brief opens every
+     * turn, so a mail, a wake, a sweep or a person's message all carry the goal the thread is meant to be working on.
+     */
+    const goals = yield* goalsBrief(input.threadId, as)
+    if (goals !== null) prompt = `${goals}\n\n${prompt}`
     // As the agent, in the thread: a per-thread workspace plugin resolves this thread's directory, not the project's. A
     // plain chat has no folder, and its workspace refuses to name one; its CLI runs in the chat's own empty directory.
     const chatDirectory = yield* plainChatDirectory(deps, input.threadId, as)

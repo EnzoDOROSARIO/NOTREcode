@@ -28,6 +28,7 @@ import {
   type GoalReason,
   type GoalVerdict,
   goalsBlock,
+  goalsBrief,
   goalsComplete,
   goalsContinue,
   goalsCreate,
@@ -60,6 +61,8 @@ export const GoalsOptions = Schema.Struct({
   blockedAfterRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
   /** Consecutive rounds without new messages, evidence or diff that pause a goal as stalled. Default 3 (goal-stall-guard). */
   stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))),
+  /** Minutes a goal may take no round before a turn's `goals.brief` calls it `stalled`. Default 120. */
+  staleAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))),
   /** Rounds per hour one goal's trigger may start; a fire over it is recorded as `rateLimited`. Default 120. */
   roundsPerHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
   /**
@@ -86,6 +89,9 @@ const triggerPrefix = 'goal-'
 
 const AgentRunOutput = Schema.Struct({ runId: Schema.String })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
+
+/** `agent.children`'s answer, of which the brief needs only the threads: this plugin decodes the part it reads. */
+const decodeChildren = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ threadId: Schema.String })))
 
 const ErrorDetail = Schema.Struct({
   _tag: Schema.String,
@@ -138,6 +144,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const settings = yield* Schema.decodeUnknownEffect(GoalsOptions)(options)
       const blockedAfter = settings.blockedAfterRounds ?? 3
       const stallRounds = settings.stallRounds ?? 3
+      const staleAfter = settings.staleAfterMinutes ?? 120
       const stallAdvice = settings.stallAdvice ?? 'off'
       const probeSettings = { retries: settings.checkRetries ?? 1, retryFailed: settings.retryFailedChecks ?? false }
       const sql = yield* SqlClient.SqlClient
@@ -947,6 +954,42 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           return GoalRules.roundOutput(round)
         })
 
+      /**
+       * The threads this one delegated to (`agent.children` by operation id: the goals plugin depends on no delegation
+       * plugin). None when it is not loaded, and none when it cannot answer — a brief is never worth failing a turn over.
+       */
+      const childThreads = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation('agent.children')))) return []
+          const listed = decodeChildren(yield* kernel.invokeEncoded('agent.children', { threadId, limit: 500 }))
+
+          return Option.match(listed, { onNone: () => [], onSome: rows => rows.map(row => row.threadId) })
+        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug(`thread ${threadId}: agent.children failed; the brief lists only its own goal`, cause), [])))
+
+      /**
+       * The `<goals>` block a turn opens with: the thread's open goal and the open goals of the threads it delegated to,
+       * each with its round, how long it stood still and what still fails. Null when nothing is open.
+       */
+      const brief = (input: typeof goalsBrief.input.Type) =>
+        Effect.gen(function* () {
+          const threads = [...new Set([input.threadId, ...(yield* childThreads(input.threadId))])]
+          const open = yield* store.open(threads)
+          const lastRounds = yield* store.lastRound(open.map(goal => goal.id))
+          const goals = open.map(goal => ({
+            threadId: goal.threadId,
+            objective: goal.objective,
+            rounds: goal.rounds,
+            maxRounds: goal.maxRounds,
+            phase: goal.phase,
+            lastRoundAt: lastRounds.get(goal.id) ?? null,
+            residual: goal.verdict !== undefined && goal.verdict.status !== 'met' ? goal.verdict.residual : null,
+            own: goal.threadId === input.threadId,
+          }))
+
+          return { text: GoalRules.brief({ now: yield* Clock.currentTimeMillis, afterMinutes: staleAfter, goals }) }
+        })
+
       const watch = (input: typeof goalsWatch.input.Type) =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -1006,6 +1049,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         contribute(goalsWatch).impl({ name: 'pubsub', strength: 'default', run: watch }),
         contribute(goalsContinue).impl({ name: 'sqlite', strength: 'default', run: continueGoal }),
         contribute(goalsProgress).impl({ name: 'messages', strength: 'default', run: progress }),
+        contribute(goalsBrief).impl({ name: 'sqlite', strength: 'default', run: brief }),
         // A goal not yet complete is unfinished work: auto-archive would hide it from its owner.
         whenLoaded(
           contribute(threadsArchiveHolds).finalize({

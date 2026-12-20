@@ -402,6 +402,22 @@ export const goalsProgress = defineOperation({
   error: GoalsError,
 })
 
+/**
+ * Internal: the `<goals>` block a turn of this thread opens with. A CLI runtime gets no agent-loop context injection, so
+ * this is how an open goal — and a goal nothing moved for `staleAfterMinutes` — reaches a turn that runs on one. It reads
+ * the thread's open goal and the open goals of the threads it delegated to (`agent.children` by id, when that plugin is
+ * loaded), and answers `text: null` when it has none.
+ */
+export const goalsBrief = defineOperation({
+  id: 'goals.brief',
+  kind: 'query',
+  description:
+    'Internal: the `<goals>` block a turn of this thread opens with (its open goal, then its delegated threads’), or null when none is open. Read-only.',
+  input: Schema.Struct({ threadId: Schema.NonEmptyString }),
+  output: Schema.Struct({ text: Schema.NullOr(Schema.String) }),
+  error: GoalsError,
+})
+
 export const operations = [
   goalsCreate,
   goalsGet,
@@ -415,4 +431,5 @@ export const operations = [
   goalsWatch,
   goalsContinue,
   goalsProgress,
+  goalsBrief,
 ]

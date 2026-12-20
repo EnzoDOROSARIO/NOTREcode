@@ -181,6 +181,87 @@ const doneWhenItems = (objective: string): ReadonlyArray<number> => {
 const missingItems = (input: { readonly items: ReadonlyArray<number>; readonly evidence: string }) =>
   input.items.filter(item => !input.evidence.includes(`(${item})`))
 
+/** A goal as the brief prints it: plain data, so the block is rendered and tested with no store and no clock. */
+export interface BriefGoal {
+  readonly threadId: string
+  readonly objective: string
+  readonly rounds: number
+  readonly maxRounds: number
+  readonly phase: string
+  /** The newest event that marked a round (`created`, `round`, `resumed`, `extended`); null when the store has none. */
+  readonly lastRoundAt: number | null
+  /** What the last probe of the goal's done-when left in the way; null when it is met or was never probed. */
+  readonly residual: string | null
+  /** The goal of the thread the turn runs on; a thread it delegated to comes after it. */
+  readonly own: boolean
+}
+
+/** Goals one block names: the thread's own, then its children's. A longer wall of them is noise in a prompt. */
+const briefGoalCount = 6
+/** A turn's own objective is quoted whole; a child's is one line of context. */
+const ownObjectiveChars = 600
+const childObjectiveChars = 200
+const briefResidualChars = 300
+
+/**
+ * A goal whose last round is `afterMinutes` old stalled: nothing moved it, whatever its phase says. The threshold belongs
+ * to the block — exactly at it is stale, a minute before is not — so the same number a person reads is the one enforced.
+ */
+const stale = (input: { readonly lastRoundAt: number | null; readonly now: number; readonly afterMinutes: number }) =>
+  input.lastRoundAt !== null && input.now - input.lastRoundAt >= input.afterMinutes * 60_000
+
+/** How long ago a goal last took a step, in a round's own words: `45m`, `16h`. */
+const roundAge = (minutes: number) => (minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`)
+
+/**
+ * What a goal's line adds after `round n/max`: its phase when it is not active (a paused goal is news; an active one is
+ * the norm), how long since its last round, and the word that says nothing moved it.
+ */
+const briefFacts = (goal: BriefGoal, input: { readonly now: number; readonly afterMinutes: number }) => {
+  const parts: Array<string> = []
+  if (goal.phase !== 'active') parts.push(goal.phase)
+  if (goal.lastRoundAt !== null) parts.push(`last round ${roundAge(Math.floor((input.now - goal.lastRoundAt) / 60_000))} ago`)
+  if (stale({ lastRoundAt: goal.lastRoundAt, now: input.now, afterMinutes: input.afterMinutes })) parts.push('stalled')
+
+  return parts.map(part => `, ${part}`).join('')
+}
+
+/** The residual line under a goal whose conditions are not met, indented under a child's line. */
+const briefResidual = (goal: BriefGoal) =>
+  goal.residual === null || goal.residual.trim() === ''
+    ? []
+    : [`${goal.own ? '' : '  '}Done-when still failing: ${goal.residual.trim().slice(0, briefResidualChars)}`]
+
+/**
+ * The block a turn opens with (`goals.brief`): the thread's own open goal, then the open goals of the threads it
+ * delegated to, each with its round, how long it stood still and what still fails. A CLI runtime gets no agent-loop
+ * injection, so this is the whole of what a turn on one learns about its goals — null when nothing is open.
+ */
+const brief = (input: { readonly now: number; readonly afterMinutes: number; readonly goals: ReadonlyArray<BriefGoal> }): string | null => {
+  const goals = [...input.goals.filter(goal => goal.own), ...input.goals.filter(goal => !goal.own)].slice(0, briefGoalCount)
+  if (goals.length === 0) return null
+  const lines = ['<goals>']
+  for (const goal of goals.filter(goal => goal.own))
+    lines.push(
+      `Your goal, round ${goal.rounds}/${goal.maxRounds}${briefFacts(goal, input)}: ${goal.objective.slice(0, ownObjectiveChars)}`,
+      ...briefResidual(goal),
+    )
+  const children = goals.filter(goal => !goal.own)
+  if (children.length > 0) {
+    lines.push('Goals of threads you delegated to:')
+    for (const goal of children)
+      lines.push(
+        `- thread:${goal.threadId} round ${goal.rounds}/${goal.maxRounds}${briefFacts(goal, input)}: ${goal.objective.slice(0, childObjectiveChars)}`,
+        ...briefResidual(goal),
+      )
+  }
+  if (goals.some(goal => stale({ lastRoundAt: goal.lastRoundAt, now: input.now, afterMinutes: input.afterMinutes })))
+    lines.push('A stalled goal needs a step this turn, or goals_pause with the reason.')
+  lines.push('</goals>')
+
+  return lines.join('\n')
+}
+
 /** The goal state machine's pure decisions, in one place: the round prompt, what a round produced, the stall and block rules. */
 export class GoalRules {
   static readonly isTurnKind = isTurnKind
@@ -199,4 +280,6 @@ export class GoalRules {
   static readonly nextAction = nextAction
   static readonly doneWhenItems = doneWhenItems
   static readonly missingItems = missingItems
+  static readonly stale = stale
+  static readonly brief = brief
 }

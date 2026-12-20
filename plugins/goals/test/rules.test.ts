@@ -222,3 +222,71 @@ describe('done-when rules', () => {
     assert.include(prompt, 'Still failing: check test failed')
   })
 })
+
+describe('brief rules', () => {
+  const minutes = (count: number) => count * 60_000
+  const now = 100 * 60 * 60_000
+
+  it('a goal is stalled at exactly its threshold, and not a minute before', () => {
+    assert.isTrue(GoalRules.stale({ lastRoundAt: now - minutes(120), now, afterMinutes: 120 }))
+    assert.isFalse(GoalRules.stale({ lastRoundAt: now - minutes(119), now, afterMinutes: 120 }))
+    assert.isFalse(GoalRules.stale({ lastRoundAt: now, now, afterMinutes: 120 }))
+    assert.isFalse(GoalRules.stale({ lastRoundAt: null, now, afterMinutes: 120 }), 'a goal with no recorded round is not called stale')
+  })
+
+  it('renders the thread’s own goal, then its children’s, with what still fails and which stalled', () => {
+    const text = GoalRules.brief({
+      now,
+      afterMinutes: 120,
+      goals: [
+        {
+          threadId: 'mine',
+          objective: 'Ship the release notes.',
+          rounds: 3,
+          maxRounds: 30,
+          phase: 'active',
+          lastRoundAt: now - minutes(120),
+          residual: 'check test failed',
+          own: true,
+        },
+        {
+          threadId: 'child-1',
+          objective: 'Land the migration.',
+          rounds: 1,
+          maxRounds: 60,
+          phase: 'paused',
+          lastRoundAt: now - minutes(16 * 60),
+          residual: null,
+          own: false,
+        },
+      ],
+    })
+    assert.strictEqual(
+      text,
+      [
+        '<goals>',
+        'Your goal, round 3/30, last round 2h ago, stalled: Ship the release notes.',
+        'Done-when still failing: check test failed',
+        'Goals of threads you delegated to:',
+        '- thread:child-1 round 1/60, paused, last round 16h ago, stalled: Land the migration.',
+        'A stalled goal needs a step this turn, or goals_pause with the reason.',
+        '</goals>',
+      ].join('\n'),
+    )
+  })
+
+  it('prints nothing when no thread it saw has an open goal, and never more than six', () => {
+    assert.isNull(GoalRules.brief({ now, afterMinutes: 120, goals: [] }))
+    const many = Array.from({ length: 8 }, (_, index) => ({
+      threadId: `child-${index}`,
+      objective: `Task ${index}.`,
+      rounds: 0,
+      maxRounds: 30,
+      phase: 'active',
+      lastRoundAt: now,
+      residual: null,
+      own: index === 0,
+    }))
+    assert.strictEqual(GoalRules.brief({ now, afterMinutes: 120, goals: many })?.split('\n').filter(line => line.includes('round 0/30')).length, 6)
+  })
+})

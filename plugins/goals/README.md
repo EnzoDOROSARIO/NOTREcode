@@ -20,7 +20,7 @@ line: [`apps/tui/test/__screens__/thread-goal-100x30.txt`](../../apps/tui/test/_
 
 ## Operations
 
-Every operation but the two internal ones is exposed (`exposeTools`): an agent tool (`goals_get`, `goals_complete`, …),
+Every operation but the three internal ones is exposed (`exposeTools`): an agent tool (`goals_get`, `goals_complete`, …),
 an MCP tool, a `notre goals …` command with a render spec, and a web palette action. `goals.get/list/watch/pause/resume`
 are in the runtime's `@default` client exposure (the goal row above the composer, `goals.row`).
 
@@ -38,6 +38,7 @@ are in the runtime's `@default` client exposure (the goal row above the composer
 | `goals.watch`    | subscription | The thread's goal, then the goal again on each change (the goal row above the composer, `goals.row`).                                                                                                                                                                                                                              |
 | `goals.continue` | mutation     | Internal (the goal trigger's action): account the turn that ended, then start the next round or stop.                                                                                                                                                                                                                              |
 | `goals.progress` | query        | Internal seam: `{ fingerprint, signals }` of what a round produced; the default reads the round's agent messages. Another plugin adds a diff or a test run with a `finalize`.                                                                                                                                                      |
+| `goals.brief`    | query        | Internal: `{ threadId }` → `{ text \| null }`, the `<goals>` block a turn opens with (its open goal, then its delegated threads') or `null` when none is open. `agent-runtimes` prepends it to every CLI turn's prompt.                                                                                                            |
 
 ```sh
 notre goals create <thread> --objective 'Ship the release notes.' --max-rounds 10
@@ -86,7 +87,8 @@ they are not loaded (once per thread: loaded tools stay loaded). An agent with i
 
 `plugins.builtin.goals.config` (built-in `goals`, on by default: two tables are migrated at boot, nothing runs until a
 goal exists): `defaultMaxRounds` (20), `blockedAfterRounds` (3, DSH `blockedAfterConsecutiveRounds`), `stallRounds` (3,
-goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate limit), `stallAdvice` (`off`).
+goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate limit), `staleAfterMinutes` (120, how long
+a goal may take no round before `goals.brief` calls it `stalled` in a turn's prompt), `stallAdvice` (`off`).
 
 `stallAdvice: 'decide'` asks `decide.ask` — by operation id, so nothing here depends on the decide plugin — whether
 meaningful progress occurred, on the round that first reaches the stall threshold and at most once per stall episode (a
