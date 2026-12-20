@@ -410,7 +410,10 @@ export class QueueConfigRules {
       selfUpdate: on('LANDQ_SELF_UPDATE', true),
       retakeMain: value('LANDQ_RETAKE_MAIN', 'retake_main'),
       statsCommand: value('LANDQ_STATS_CMD', 'stats_cmd'),
-      deployLander: Option.getOrElse(value('LANDQ_DEPLOY_LANDER'), () => `${fleet.value}/lead-tools/deploy-lander.ts`),
+      deployLander: Option.getOrElse(
+        value('LANDQ_DEPLOY_LANDER'),
+        () => `${import.meta.dirname.split('/').slice(0, -3).join('/')}/tooling/land-queue/deploy-lander.ts`,
+      ),
       deployRepo: Option.getOrElse(value('LANDQ_DEPLOY_REPO'), () => repo),
       landers,
       never: words(Option.getOrElse(value('LANDQ_LANDERS_NEVER', 'never'), () => '')),
