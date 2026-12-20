@@ -194,8 +194,7 @@ describe('thread cleanup: release hardening', () => {
     Effect.gen(function* () {
       const { kernel, home, path } = yield* fixture
       const inside = path.join(path.dirname(home), 'work')
-      const refused = (input: typeof leftoversDeclare.input.Type) =>
-        kernel.invoke(leftoversDeclare, input).pipe(agentIn(archived), Effect.flip)
+      const refused = (input: typeof leftoversDeclare.input.Type) => kernel.invoke(leftoversDeclare, input).pipe(agentIn(archived), Effect.flip)
 
       const pid = yield* refused({ kind: 'server', key: 'dev', title: 'dev', detail: 'dev server', pid: 1, command: 'node dev.js' })
       const scratch = yield* refused({ kind: 'scratch', key: 's', title: 's', detail: 's', path: inside, marker: path.join(inside, '.owner') })

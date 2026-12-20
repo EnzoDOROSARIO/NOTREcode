@@ -10,7 +10,21 @@ import { threadsArchive } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { inboxArchive, inboxGet } from '../src/contracts.ts'
 import { makeInboxPlugin } from '../src/index.ts'
-import { alice, aliceRef, bob, bobRef, createThread, database, fixtureKinds, listInbox, notify, startRun, takeUntil, upsertedByKind, watchInbox } from './harness.ts'
+import {
+  alice,
+  aliceRef,
+  bob,
+  bobRef,
+  createThread,
+  database,
+  fixtureKinds,
+  listInbox,
+  notify,
+  startRun,
+  takeUntil,
+  upsertedByKind,
+  watchInbox,
+} from './harness.ts'
 
 /**
  * Thread cleanup, slice 2c: a notification a thread declared is released through the inbox, by archiving it (never
@@ -23,7 +37,13 @@ describe('thread cleanup: inbox release', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-inbox-release-' })
-      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), fixtureKinds(), makeInboxPlugin({}), leftoversPlugin({ home: path.join(home, 'home'), kinds: ['owned'] })])
+      const kernel = yield* makeKernelWithBus([
+        threadsPlugin,
+        runsPlugin(),
+        fixtureKinds(),
+        makeInboxPlugin({}),
+        leftoversPlugin({ home: path.join(home, 'home'), kinds: ['owned'] }),
+      ])
       const thread = (yield* createThread(kernel)).id
       const other = (yield* createThread(kernel, { title: 'Other' })).id
       const inbox = yield* watchInbox(kernel)
@@ -40,7 +60,9 @@ describe('thread cleanup: inbox release', () => {
 
       const agentIn = withInvocation({ participant: { id: 'agent:claude', kind: 'agent' }, scope: { thread }, correlationId: 'release-test' })
       const keys = [own.id, archivedAlready.id, otherThread.id, bobs.id, failed, 'missing-item']
-      const rows = yield* Effect.forEach(keys, key => kernel.invoke(leftoversDeclare, { kind: 'notification', key, title: `notification ${key}`, detail: 'a notice' }).pipe(agentIn))
+      const rows = yield* Effect.forEach(keys, key =>
+        kernel.invoke(leftoversDeclare, { kind: 'notification', key, title: `notification ${key}`, detail: 'a notice' }).pipe(agentIn),
+      )
       const ids = rows.map(row => row.id)
 
       const listed = yield* kernel.invoke(leftoversList, { thread, refresh: true }).pipe(withInvocation(alice))

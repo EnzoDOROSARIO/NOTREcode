@@ -327,7 +327,10 @@ describe('fleet host roster', () => {
 
           assert.deepEqual(warnings, [])
           const reloaded = yield* HostRoster.make({ file })
-          assert.sameMembers((yield* reloaded.list).map(host => host.id), ids)
+          assert.sameMembers(
+            (yield* reloaded.list).map(host => host.id),
+            ids,
+          )
           assert.deepEqual(yield* fs.readDirectory(path.dirname(file)), ['hosts.json'])
         }),
       ),

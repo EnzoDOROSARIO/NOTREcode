@@ -148,8 +148,7 @@ const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 
 type LoadedScene = Effect.Success<ReturnType<typeof loadedScene>>
 
 /** The key the Active section's subagent read holds now, if any: the ids it asks `threads.get` for. */
-const activeSubagentKey = (s: LoadedScene): string | undefined =>
-  s.subscriptions.find(key => key === 'active-subagents' || key.startsWith('active-subagents:'))
+const activeSubagentKey = (s: LoadedScene): string | undefined => s.subscriptions.find(key => key === 'active-subagents' || key.startsWith('active-subagents:'))
 
 /**
  * Picks a row-menu entry as a person does: the row's `⋯` opens the menu for that row, and the menu (ui-kit's, a child a

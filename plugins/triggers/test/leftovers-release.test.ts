@@ -61,7 +61,16 @@ const setup = Effect.gen(function* () {
     yield* store.put(trigger({ id: 'other-wake', action: { _tag: 'Wake', threadId: 'thread-other' } }))
     yield* store.put(trigger({ id: 'file-wake', action: { _tag: 'Wake', threadId: archived }, origin: 'file' }))
     yield* store.put(
-      trigger({ id: 'steps-wake', action: { _tag: 'Steps', steps: [{ _tag: 'Wake', threadId: archived }, { _tag: 'Invoke', operation: 'x', input: {} }] } }),
+      trigger({
+        id: 'steps-wake',
+        action: {
+          _tag: 'Steps',
+          steps: [
+            { _tag: 'Wake', threadId: archived },
+            { _tag: 'Invoke', operation: 'x', input: {} },
+          ],
+        },
+      }),
     )
   }).pipe(Effect.provide(sqlite))
   const services = yield* Layer.build(

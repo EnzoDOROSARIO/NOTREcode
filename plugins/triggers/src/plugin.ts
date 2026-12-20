@@ -468,9 +468,14 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           if (Option.isNone(found)) return { stored: undefined, blocker: null, action: `trigger ${record.key} is already gone` }
           const current = found.value.trigger
           const action = current.enabled ? `disable trigger ${current.name}` : `trigger ${current.name} is already disabled`
-          if (current.origin !== 'api') return { stored: current, blocker: `trigger ${current.name} comes from a file; edit ${current.file ?? 'it'} instead.`, action }
+          if (current.origin !== 'api')
+            return { stored: current, blocker: `trigger ${current.name} comes from a file; edit ${current.file ?? 'it'} instead.`, action }
           if (current.action._tag !== 'Wake' || current.action.threadId !== record.owner.thread)
-            return { stored: current, blocker: `trigger ${current.name} does more than wake thread ${record.owner.thread}; disable it with triggers.disable if it should stop.`, action }
+            return {
+              stored: current,
+              blocker: `trigger ${current.name} does more than wake thread ${record.owner.thread}; disable it with triggers.disable if it should stop.`,
+              action,
+            }
 
           return { stored: current, blocker: null, action }
         })

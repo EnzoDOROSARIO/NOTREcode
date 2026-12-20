@@ -79,10 +79,10 @@ instead of enumerate — a per-thread ref namespace and process group, so releas
 The release-port design was reviewed by three blind seats (GPT sol, Opus, DeepSeek flash) over an unlabelled snapshot.
 Every claim below was checked against the code before it changed anything.
 
-| Round | Sol | Opus | Flash | Consensus |
-| ----- | --- | ---- | ----- | --------- |
-| 1 (design v1) | 4/10 | 5/10 | 3/10 | A declaration is only a claim; the ledger has no write lock; the token is optional and does not bind the action; `remove` runs the mutating reaper on skipped ids |
-| 2 (design v2) | 4/10 | 5/10 | 4/10 | v2 fixes the orchestration; declared `pid`/`path`/`marker` still authorise a kill or a recursive delete; ref provenance does not exist in the queue ledger; trigger delete lacks creator proof |
+| Round         | Sol  | Opus | Flash | Consensus                                                                                                                                                                                      |
+| ------------- | ---- | ---- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 (design v1) | 4/10 | 5/10 | 3/10  | A declaration is only a claim; the ledger has no write lock; the token is optional and does not bind the action; `remove` runs the mutating reaper on skipped ids                              |
+| 2 (design v2) | 4/10 | 5/10 | 4/10  | v2 fixes the orchestration; declared `pid`/`path`/`marker` still authorise a kill or a recursive delete; ref provenance does not exist in the queue ledger; trigger delete lacks creator proof |
 
 Verified and acted on (slice 2a):
 
