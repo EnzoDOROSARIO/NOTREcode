@@ -181,11 +181,11 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   })
   const runtimes: Array<Plugin<RuntimeServices>> = []
   const hangs = options.mode === 'hang' || options.mode === 'hang-with-codex'
+  const kept = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
   if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
     const binary = options.claudeBinary === undefined ? fake(hangs ? ['--fake-hang'] : []) : { binary: options.claudeBinary, args: [] }
     const base = { ...binary, ...options.runtimeOptions }
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
-    const kept = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
     const services = options.mcpGateway === undefined ? kept : Layer.merge(kept, Layer.succeed(McpGateway, options.mcpGateway))
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), services))
   }
@@ -222,7 +222,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
         ...(options.mode === 'vibe-api-key' ? ['--fake-api-key-login'] : []),
       ],
     }
-    runtimes.push(withSpawner(vibeRuntime({ ...vibe, ...options.runtimeOptions, auth: options.vibeAuth ?? 'cli' }), NodeServices.layer))
+    runtimes.push(withSpawner(vibeRuntime({ ...vibe, ...options.runtimeOptions, auth: options.vibeAuth ?? 'cli' }), kept))
   }
   if (options.mode === 'pi' || options.mode === 'pi-hang') {
     const pi = { binary: process.execPath, args: [options.fakePi, ...(options.mode === 'pi-hang' ? ['--fake-hang'] : [])] }
