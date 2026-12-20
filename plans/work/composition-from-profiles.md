@@ -383,10 +383,10 @@ Every row is `OPEN` until the owner answers; the recommended pick is what the wa
 | D2  | `apps/tui` → `plugins/tui`? | **Keep `apps/tui` as a shell**; its CLI rows come from its manifest | `DECIDED` (lead pick, owner did not object, 2026-12-13) |
 | D3  | REPL/chat/headless home | **One plugin per surface**: `plugins/cli-repl`, `plugins/cli-chat`, `plugins/cli-headless`, each requiring agent-loop/threads/runs; shared turn code stays in agent-loop | `DECIDED` (owner, 2026-12-13) |
 | D4  | Replay | **New `plugins/replay`** owning web player, TUI recorder, CLI command; `packages/replay` stays the library | `DECIDED` (owner, 2026-12-13) |
-| D5  | Discover home | **Discover moves into plugin-manager**; `plugins/discovery` (federation public discovery) is renamed `federation-discovery` (an explicit name, not `directory`); `packages/discover-ui` folds in | `DECIDED` (owner, 2026-12-13) |
+| D5  | Discover home | **Discover moves into plugin-manager**; `plugins/discovery` (federation public discovery) is renamed `federation-discovery` (an explicit name, not `directory`); `packages/discover-ui` folds in | `DONE` 2026-12-20 (427037e0: `plugins/discovery` renamed `federation-discovery`, carries its built-in entry; G3 67→66, G7 28→27 / 35→34) |
 | D6  | `capability-builtins` | **Delete `packages/capability-builtins`**; per-surface sets become profile documents | `DECIDED` (owner, 2026-12-13) |
 | D7  | Web island delivery | **One island resolver** from the distribution chunk map; installed plugins prebuilt | `DECIDED` (lead pick, owner did not object, 2026-12-13) |
-| D8  | compute-docker vs compute-microvm `docker` engine | **Merge compute-docker into compute-microvm**, delete compute-docker | `DECIDED` (owner, 2026-12-13) |
+| D8  | compute-docker vs compute-microvm `docker` engine | **Merge compute-docker into compute-microvm**, delete compute-docker | `DONE` 2026-12-20 (3b3dc071: compute-docker folded into the compute-microvm `docker` engine; G4 211→209) |
 | D9  | web-app's paired-servers half | **New `plugins/paired-servers`** (explicit name): servers.\*, add-machine, fleet-link, start-bar host | `DECIDED` (owner, 2026-12-13) |
 | D10 | Exposure per operation (security surface, ~728 ids) | **Yes, wave 6, set-equality snapshot first**, each move reviewed; deny by default | `DECIDED` (owner, 2026-12-13) |
 | D11 | observability | **Split into usage, decisions, tracing, health plugins** in wave 1c | `DECIDED` (owner, 2026-12-13) |
