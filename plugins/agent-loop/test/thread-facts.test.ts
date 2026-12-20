@@ -336,8 +336,8 @@ describe('threads.facts', () => {
           })
           yield* settled('fixture-cli-failed')
           const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
-          const { facts: placed } = yield* kernel.invoke(threadsPlacementFacts, { threads: [thread.id] })
-          assert.deepStrictEqual([facts[0]?.state, placed[0]?.state], ['failed', 'failed'])
+          const { facts: placed } = yield* kernel.invoke(threadsPlacementFacts, {})
+          assert.deepStrictEqual([facts[0]?.state, placed.find(each => each.thread === thread.id)?.state], ['failed', 'failed'])
         }),
       )
     }),
