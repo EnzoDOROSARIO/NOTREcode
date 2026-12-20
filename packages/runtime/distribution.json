@@ -141,6 +141,7 @@
     "default": "profiles/standard.json",
     "core": "profiles/core.json",
     "bootstrap": "profiles/bootstrap.json",
-    "offline": "profiles/offline.json"
+    "offline": "profiles/offline.json",
+    "minimal-distribution": "profiles/minimal-distribution.json"
   }
 }

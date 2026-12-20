@@ -627,7 +627,9 @@ so a broken script never affects `notre ops`.
 ## Build and packaging
 
 `node apps/cli/build.ts` (or `pnpm exec node apps/cli/build.ts`) builds the following; `--out-dir <dir>` writes elsewhere
-(the acceptance tests own their bundle while this package's system test rebuilds `dist/`), `--no-binaries` skips Bun:
+(the acceptance tests own their bundle while this package's system test rebuilds `dist/`), `--no-binaries` skips Bun,
+`--profile <surface>` builds only one surface of `packages/runtime/distribution.json` (with `--no-binaries`; see
+[tooling/composition](../../tooling/composition/README.md)):
 
 1. `dist/notre.mjs` — a minified, tree-shaken rolldown ESM bundle for Node with code-split chunks (dynamic imports stay
    lazy). Its entry is a few hundred bytes that imports `start` lazily, so a build whose modules fail to load still

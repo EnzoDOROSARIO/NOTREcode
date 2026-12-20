@@ -66,6 +66,11 @@ A distribution is not a new format. It is two things, and the file keeps them se
       profile already treats that record's keys as the built-in ids it switches), each entry keeping its own default.
    2. `core`, `bootstrap`, `offline`: the plugin packages the `notre` core names by hand, the ones that boot and install
       the rest (S1), and what the binary carries beyond them (S15), each under the document's `packages`.
+   3. `minimal-distribution`: core ∪ bootstrap, the smallest set that boots every surface. `node apps/cli/build.ts
+      --no-binaries --profile <surface> --out-dir <dir>` builds any slim surface: its built-in entries and plugin index name
+      only that surface's packages, and every other plugin package stays out of the bundle (`slimDistribution` in
+      `distribution-entries.ts`). `test/slim-distribution.system.test.ts` boots each one beside the full build and fails
+      when it is slower or heavier than the noise band allows.
 
 `packages/runtime/src/builtins.ts` declares the runtime's own entries and reads that profile; the entries a plugin
 package carries (`./builtin`) come from the plugin index (`packages/runtime/src/distribution-entries.ts`): a source run

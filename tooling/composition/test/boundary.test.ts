@@ -429,6 +429,11 @@ describe('one profile document per surface', () => {
         assert.deepStrictEqual(distribution.core, packagesOf(inlineSets.core))
         assert.deepStrictEqual(distribution.bootstrap, packagesOf(inlineSets.bootstrap))
         assert.deepStrictEqual(distribution.offline, packagesOf(inlineSets.offline))
+        assert.deepStrictEqual(
+          distribution.surfaces.get('minimal-distribution'),
+          [...new Set([...distribution.core, ...distribution.bootstrap])].sort(),
+          'minimal-distribution is core ∪ bootstrap',
+        )
         const profile = yield* Schema.decodeUnknownEffect(UserProfileFile)(distribution.profile)
         const builtins = Object.entries(profile.config?.plugins?.builtin ?? {})
         assert.strictEqual(builtins.map(([id, entry]) => (entry.enabled === false ? `${id}:off` : id)).join(' '), inlineDefaultBuiltins)

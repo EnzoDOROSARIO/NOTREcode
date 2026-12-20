@@ -11,8 +11,12 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 const distributionFile = 'packages/runtime/distribution.json'
 
 /** The surfaces a distribution points at, each one profile document (`packages/runtime/profiles/<name>.json`). */
-export const surfaceNames = ['default', 'core', 'bootstrap', 'offline'] as const
+export const surfaceNames = ['default', 'core', 'bootstrap', 'offline', 'minimal-distribution'] as const
 type SurfaceName = (typeof surfaceNames)[number]
+
+/** The surfaces that name their plugin packages: each one a slim build can ship alone (`apps/cli/build.ts --profile`). */
+type SlimSurface = Exclude<SurfaceName, 'default'>
+const slimSurfaces = surfaceNames.filter((name): name is SlimSurface => name !== 'default')
 
 /**
  * A distribution is an envelope, not a format of its own: the plugin packages the build ships, and where each surface's
@@ -30,6 +34,8 @@ const DistributionFile = Schema.Struct({
     bootstrap: Schema.optionalKey(Schema.String),
     /** S15: what the release binary carries beyond the bootstrap, so a first turn works offline with no pack. */
     offline: Schema.optionalKey(Schema.String),
+    /** The smallest distribution that boots every surface: core ∪ bootstrap (composition A23). */
+    'minimal-distribution': Schema.optionalKey(Schema.String),
   }),
 })
 
@@ -58,6 +64,8 @@ export interface Distribution {
   readonly bootstrap: ReadonlyArray<string>
   /** The offline set the binary carries beyond the bootstrap (S15). */
   readonly offline: ReadonlyArray<string>
+  /** Every surface that names its packages, by name; a surface the distribution does not point at is absent. */
+  readonly surfaces: ReadonlyMap<SlimSurface, ReadonlyArray<string>>
 }
 
 /** Read `root`'s distribution (`packages/runtime/distribution.json`) and the profile document of each surface it points at. */
@@ -95,17 +103,22 @@ export const readDistribution = Effect.fn('distribution read')(function* (option
       ),
     )
   })
-  const packagesOf = Effect.fn('distribution surface packages')(function* (name: Exclude<SurfaceName, 'default'>) {
-    const file = document.profiles[name]
-    if (file === undefined) return []
-    return (yield* surface(name, file)).document.packages ?? []
-  })
+  const surfaces = new Map(
+    yield* Effect.forEach(slimSurfaces, name =>
+      Effect.gen(function* () {
+        const file = document.profiles[name]
+        if (file === undefined) return []
+        return [[name, (yield* surface(name, file)).document.packages ?? []] as const]
+      }),
+    ).pipe(Effect.map(rows => rows.flat())),
+  )
 
   return {
     packages: new Set(document.packages),
     profile: (yield* surface('default', document.profiles.default)).json,
-    core: yield* packagesOf('core'),
-    bootstrap: yield* packagesOf('bootstrap'),
-    offline: yield* packagesOf('offline'),
+    core: surfaces.get('core') ?? [],
+    bootstrap: surfaces.get('bootstrap') ?? [],
+    offline: surfaces.get('offline') ?? [],
+    surfaces,
   }
 })
