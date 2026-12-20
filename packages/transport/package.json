@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
+    "./conditional-reads": "./src/conditional-reads.ts",
     "./contracts": "./src/contracts.ts",
     "./http-mount": "./src/http-mount.ts",
     "./server": "./src/server-entry.ts",
