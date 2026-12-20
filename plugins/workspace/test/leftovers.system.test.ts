@@ -617,6 +617,58 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
     30_000,
   )
 
+  // Owner, 2026-12-20: cards-share restarts this list as soon as it finished, so a settled home paid ~250 `jj` processes
+  // per read, over and over. A repository whose operation heads did not move holds the same work: the second read starts
+  // no process, and a command that records something moves the heads and makes it read again.
+  it.live(
+    'answers a settled workspace again without starting a process, and reads it once a command records something',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // A `jj` that records each start: what a read costs, counted the way the plugin spawns it.
+        const countingDir = yield* fs.makeTempDirectory()
+        const starts = path.join(countingDir, 'jj-starts.log')
+        const counting = path.join(countingDir, 'jj-counting.sh')
+        yield* fs.writeFileString(counting, `#!/bin/sh\necho start >> ${starts}\nexec ${yield* executable('jj')} "$@"\n`)
+        yield* fs.chmod(counting, 0o755)
+        const spawned = Effect.map(
+          fs.readFileString(starts).pipe(Effect.orElseSucceed(() => '')),
+          log => log.split('\n').filter(line => line.length > 0).length,
+        )
+        const kernel = yield* kernelWith({ jj: counting, kinds: ['unlanded-thread'], settleAfter: '0 millis' })
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'holds work', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+        yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'work\n')
+        yield* jj.text(['describe', '-m', 'thread work'], { cwd: workspace.path })
+
+        const first = yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })
+        assert.isAtLeast(yield* spawned, 1, 'the first read asks every repository')
+        assert.deepStrictEqual(
+          first.items.map(item => [item.id, item.commits]),
+          [[`unlanded-thread:${thread.id}`, 1]],
+        )
+
+        const before = yield* spawned
+        const second = yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })
+        assert.strictEqual(yield* spawned, before, 'no head moved, so no process starts and the last count stands')
+        assert.deepStrictEqual(second.items, first.items, 'and the row is the same one')
+
+        // A command that records work moves the heads: the count is read again rather than answered stale.
+        yield* fs.writeFileString(path.join(workspace.path, 'more.txt'), 'more\n')
+        yield* jj.text(['describe', '-m', 'more work'], { cwd: workspace.path })
+        const third = yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })
+        assert.isAbove(yield* spawned, before, 'the recorded command moved the heads')
+        assert.deepStrictEqual(
+          third.items.map(item => item.commits),
+          [1],
+          'and the same revision is still the one above the base',
+        )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
   // Owner 2026-12-15 (council, option a): an idle thread is a settled one, `threads.settleAfterHours` (24 h by default).
   it.live(
     'waits for the thread to settle before listing it, whatever the grace period',

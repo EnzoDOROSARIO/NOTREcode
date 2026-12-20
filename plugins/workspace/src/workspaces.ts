@@ -875,13 +875,30 @@ export const workspaceContributions = ({
     })
 
   /**
-   * The leftovers list's count. It reads the repositories as they are recorded, without a snapshot: that snapshot is the
-   * whole cost of the list (3.5–7.8 s per workspace on the owner's 74 workspaces, 0.07–0.27 s skipped, same revisions).
-   * An edit no command recorded yet is not counted until one does; `workspaces.remove` reads the workspace again with the
-   * snapshot before it deletes anything, so a stale count never costs work.
+   * What the leftovers list counts: the revisions above its base, as the repositories recorded them.
+   *
+   * Two rules keep that listing cheap, because cards-share re-runs it as soon as the last run finished. No read snapshots
+   * the working copy (3.5–7.8 s per workspace on the owner's 74 workspaces, 0.07–0.27 s skipped, for the same revisions),
+   * and a workspace whose repositories did not move answers from the last read: the heads are files under
+   * `.jj/repo/op_heads`, so a hit starts no process. Every recorded change moves them, a snapshot included, so a count is
+   * never stale past the next command. `workspaces.remove` reads the workspace again, snapshot and all, before it deletes.
    */
+  const lastUnlanded = new Map<string, { readonly key: string; readonly commits: number }>()
   const unlandedCount = (workspace: Workspace) =>
-    pendingRevisions(workspace, { ignoreWorkingCopy: true }).pipe(Effect.map(repos => repos.reduce((total, entry) => total + entry.revisions.length, 0)))
+    Effect.gen(function* () {
+      const repos = workspaceRepos(workspace).filter(repo => repo.role !== 'submodule')
+      const heads = yield* Effect.forEach(repos, repo => Effect.map(operationHead(repo), head => `${repo.path}:${Option.getOrElse(head, () => '?')}`))
+      // A head this cannot read (`?`: a git repository among them) is read in full every time, never answered stale.
+      const key = heads.join('|')
+      const known = key.includes('?') ? undefined : lastUnlanded.get(workspace.thread)
+      if (known !== undefined && known.key === key) return known.commits
+      const commits = yield* pendingRevisions(workspace, { ignoreWorkingCopy: true }).pipe(
+        Effect.map(entries => entries.reduce((total, entry) => total + entry.revisions.length, 0)),
+      )
+      if (!key.includes('?')) lastUnlanded.set(workspace.thread, { key, commits })
+
+      return commits
+    })
 
   return [
     unlandedHold,
