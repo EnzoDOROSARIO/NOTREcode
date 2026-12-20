@@ -27,6 +27,8 @@ const adapters = [
   "packages/host/src/node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
   "packages/host/src/process-name.ts: from 'node:fs",
+  // Cold segments are zstd files: the Web `CompressionStream` has no zstd format and no Effect service compresses.
+  "packages/storage/src/cold-segments.ts: from 'node:zlib",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",
   // The warm-session system test writes a heap snapshot of its own process to prove a running turn keeps no spool: no
