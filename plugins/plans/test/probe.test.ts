@@ -8,7 +8,7 @@ import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type PlanDefinition, plansGet, plansStart } from '../src/index.ts'
-import { alice, session, turnCounter } from './harness.ts'
+import { alice, session, turnCounter, turnTokens } from './harness.ts'
 
 /**
  * Slice 1 of the HarnessMM-style probe (plans/32-plans-as-steps.md §5): a `Checks` step asked for `probe: "first"`
@@ -81,6 +81,11 @@ describe('a probe asks the guard before it spends a round', () => {
         )
         assert.isString(read.plan?.steps[0]?.receiptId ?? null, 'the step keeps the receipt that proved it')
         assert.strictEqual(yield* calls, 0, 'a guard that already holds costs no model call')
+        assert.deepStrictEqual(
+          read.plan?.steps.map(entry => [entry.decidedBy, entry.roundTokens]),
+          [['probe', 0]],
+          'the meter says the probe decided the step and no round spent a token',
+        )
       }),
     [{ id: 'green', command: 'echo', args: ['ok'] }],
   )
@@ -93,6 +98,12 @@ describe('a probe asks the guard before it spends a round', () => {
         const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: fixStep({ checks: 'green' }) }).pipe(withInvocation(alice))
         assert.strictEqual(started.state, 'completed')
         assert.strictEqual(yield* calls, 1, 'the default is the round first, as before the field existed')
+        const read = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          read.plan?.steps.map(entry => [entry.decidedBy, entry.roundTokens]),
+          [['rounds', turnTokens.inputTokens + turnTokens.outputTokens]],
+          'the meter reads the round’s own turn tokens, by its run id',
+        )
       }),
     [{ id: 'green', command: 'echo', args: ['ok'] }],
   )

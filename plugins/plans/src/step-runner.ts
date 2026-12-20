@@ -59,10 +59,10 @@ export interface PlanSettings {
  * step, derives another. Flattened because both end up in a CLI argument and a URL, and neither may carry the `/` and `:`
  * the journal key is written with.
  */
-const roundIdentityOf = (idempotencyKey: string) => {
-  const flat = idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')
-  return { correlationId: `${flat}-instruction`, runId: `${flat}-turn` }
-}
+const roundIdentityOf = (idempotencyKey: string) => ({
+  correlationId: `${idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')}-instruction`,
+  runId: PlanKeys.turnRunIdOf(idempotencyKey),
+})
 
 /**
  * The instruction, posted once per round. Its correlation is the round's own durable key, so a retry after a crash between
@@ -348,6 +348,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           Effect.succeed({ via: 'probe', actions: 0, turnRunId: null, turnState: null, error: null } satisfies RoundOutput),
           { output: RoundOutput },
         )
+        yield* activity(PlanKeys.heldActivityOf(input.step.key, round), Effect.succeed(null), { output: Schema.Null })
         return yield* proved({ plan: input.plan, step: input.step, round, outcome: probe })
       }
     }

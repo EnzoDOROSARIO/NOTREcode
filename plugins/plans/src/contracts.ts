@@ -202,6 +202,10 @@ export const PlanStepView = Schema.Struct({
   receiptId: Schema.NullOr(Schema.String),
   /** What undoes the step, or why nothing can; null when the step declared neither. */
   rollback: Schema.NullOr(StepRollback),
+  /** `probe` when the step's own check proved it before any turn, `rounds` once a round ran; null before either. */
+  decidedBy: Schema.NullOr(Schema.Literals(['probe', 'rounds'])),
+  /** Tokens (input + output) the step's round turns metered, read by each turn's run id; null when usage is not loaded. */
+  roundTokens: Schema.NullOr(Count),
 })
 export type PlanStepView = typeof PlanStepView.Type
 
@@ -533,7 +537,7 @@ const stepOfApprovalKey = (key: string): string | null => {
 /**
  * The journal names a plan derives. A step is its own namespace: `step:<key>:round-<n>` is one attempt (the change it
  * makes), `:check-<n>` what its condition said, `:probe-<n>` the check asked before that round, `:receipt-<id>` the checks
- * receipt it produced, `:rejected-<n>` a person's
+ * receipt it produced, `:held-<n>` that the probe proved the step with no turn, `:rejected-<n>` a person's
  * refusal, `:after` the work that ran once its condition held.
  */
 const roundActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:round-${round}`
@@ -543,6 +547,12 @@ const receiptActivityOf = (stepKey: string, round: number, receiptId: string) =>
 const rejectedActivityOf = (stepKey: string, attempt: number) => `${stepActivityOf(stepKey)}:rejected-${attempt}`
 const parkedActivityOf = (stepKey: string, park: number) => `${stepActivityOf(stepKey)}:parked-${park}`
 const afterActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:after`
+const heldActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:held-${round}`
+/** The agent turn a round starts is named after the round's own journal key, so a retry finds the same turn. */
+const turnRunIdOf = (idempotencyKey: string) => `${idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')}-turn`
+/** The turn run a round of a plan run started: the run id its usage is metered under. */
+const roundTurnOf = (input: { readonly runId: string; readonly stepKey: string; readonly round: number }) =>
+  turnRunIdOf(`${input.runId}/${roundActivityOf(input.stepKey, input.round)}`)
 
 /** The journal keys a plan derives: a step's activity, its round's names, and the approval wait a gate parks on. */
 export class PlanKeys {
@@ -556,6 +566,9 @@ export class PlanKeys {
   static readonly rejectedActivityOf = rejectedActivityOf
   static readonly parkedActivityOf = parkedActivityOf
   static readonly afterActivityOf = afterActivityOf
+  static readonly heldActivityOf = heldActivityOf
+  static readonly turnRunIdOf = turnRunIdOf
+  static readonly roundTurnOf = roundTurnOf
 }
 
 export const PlanRunInput = Schema.Struct({ planId: Schema.String, threadId: Schema.String, definition: PlanDefinition, runId: Schema.String })
