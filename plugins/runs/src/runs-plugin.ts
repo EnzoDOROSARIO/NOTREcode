@@ -15,7 +15,7 @@ import {
   type BatchDecision,
   ApprovalChanged,
   ChildRunFailed,
-  type JournalError,
+  JournalError,
   type RecoveryReport,
   RunNotFound,
   type StaleEpoch,
@@ -76,6 +76,8 @@ import { elsewhereChecked } from './elsewhere.ts'
 import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
+import { makeRunArchive, type RunArchive } from './run-archive.ts'
+import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
@@ -429,6 +431,10 @@ const makeEngine = (options: {
    * outside `runs.start` (`runs.fork`) and when a body starts a child, so neither is a way around the gate.
    */
   readonly startRefusal: (kind: string) => Effect.Effect<StartRefusal | undefined, never, Kernel>
+  /** Where a prune writes each run's journal before deleting it; `None` for a database with no file beside it. */
+  readonly archive: Option.Option<RunArchive>
+  /** A prune deletes only behind a verified backup younger than a day (`installation.recentBackup`), else refuses. */
+  readonly requireBackup: boolean
 }) => {
   const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives, stallAfterMillis } = options
   const { locks, owner } = options.drivers
@@ -2236,6 +2242,16 @@ const makeEngine = (options: {
 
   const dayMillis = 86_400_000
 
+  /** The run and every run under it. */
+  const treeOf = (runId: string): Effect.Effect<ReadonlyArray<string>, JournalError> =>
+    Effect.map(
+      Effect.flatMap(journal.children(runId), children => Effect.forEach(children, child => treeOf(child.run_id))),
+      below => [runId, ...below.flat()],
+    )
+
+  /** Top-level runs per archive segment: an agent turn's journal runs to megabytes, so a batch stays bounded in memory. */
+  const archiveBatch = 50
+
   /** The run and its child runs, children first, each deleted under its lock. */
   const deleteTree = (runId: string): Effect.Effect<ReadonlyArray<string>, JournalError | StaleEpoch> =>
     Effect.gen(function* () {
@@ -2265,7 +2281,23 @@ const makeEngine = (options: {
             `run ${row.run_id} is ${state}${row.compensation === null ? '' : ` (saga ${row.compensation})`}; cancel it or let its saga finish before pruning it`,
           )
       }
-      const pruned = (yield* Effect.forEach(rows, row => deleteTree(row.run_id))).flat()
+      if (rows.length > 0 && options.requireBackup) {
+        const backup = yield* ensureRecentBackup({ maxAgeHours: 24 }).pipe(
+          Effect.mapError(refused => new JournalError({ operation: 'prune', message: refused.message, hint: refused.hint })),
+        )
+        yield* Effect.logInfo(`runs prune: deleting ${rows.length} run(s), backed up in ${backup.archive}${backup.taken ? ' (taken now)' : ''}`)
+      }
+      const pruned: Array<string> = []
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one archived batch at a time bounds memory and each segment
+      for (let index = 0; index < rows.length; index += archiveBatch) {
+        const batch = rows.slice(index, index + archiveBatch)
+        const ids = (yield* Effect.forEach(batch, row => treeOf(row.run_id))).flat()
+        const archived = Option.isSome(options.archive) ? yield* options.archive.value.archive(ids) : null
+        if (archived !== null) yield* Effect.logInfo(`runs prune: archived ${ids.length} run(s) to ${archived.file}`)
+        const removed = new Set((yield* Effect.forEach(batch, row => deleteTree(row.run_id))).flat())
+        pruned.push(...removed)
+        if (archived !== null && Option.isSome(options.archive)) yield* options.archive.value.rollup(archived.runs.filter(run => removed.has(run.run_id)))
+      }
 
       return { pruned }
     }).pipe(Effect.withSpan('runs prune'))
@@ -2378,6 +2410,11 @@ export interface RunsOptions {
    * unless asked, and no fiber runs.
    */
   readonly retention?: RunsRetention
+  /**
+   * A prune deletes only behind a verified backup younger than a day (`installation.recentBackup`), reused or taken
+   * first, and refuses without one. Default false; an installation turns it on.
+   */
+  readonly requireBackup?: boolean
   /**
    * Measure the run journal daily and warn in the inbox (through `health.report`, once per `warnEvery`) when it passes
    * a threshold. On by default; `false` turns it off.
@@ -2600,6 +2637,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         records: options.records ?? true,
         recoversRuns,
         startRefusal,
+        archive: yield* makeRunArchive(),
+        requireBackup: options.requireBackup ?? false,
       })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
       const handle = yield* KernelHandle

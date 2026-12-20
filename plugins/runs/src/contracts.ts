@@ -960,7 +960,7 @@ export const runsPrune = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago except the `keepLatest` most recent settled ones. What they held (a recorded system prompt) is released and deleted once nothing else holds it. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago except the `keepLatest` most recent settled ones. What they held (a recorded system prompt) is released and deleted once nothing else holds it. Where the journal is a file, the rows of each run are first written to a verified zstd segment under `archive/runs` beside it and counted in `runs_daily`; the runs leave every list and read either way. Cannot be undone from here: requires `confirm: true` and runs only when the user asked.',
   input: Schema.Struct({
     runIds: Schema.optionalKey(Schema.Array(Schema.String)),
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),

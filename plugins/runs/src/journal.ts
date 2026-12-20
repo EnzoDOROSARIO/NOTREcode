@@ -168,6 +168,28 @@ export const migrations: ReadonlyArray<Migration> = [
       )`,
     ),
   },
+  {
+    // What a prune archived before deleting (`run-archive.ts`), and how many runs of each kind settled each day, so the
+    // history outlives the rows.
+    id: '014-run-archive',
+    run: statements(
+      `CREATE TABLE run_archive_segments (
+        file TEXT PRIMARY KEY,
+        run_ids TEXT NOT NULL,
+        rows INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        archived_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE runs_daily (
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        state TEXT NOT NULL,
+        runs INTEGER NOT NULL,
+        PRIMARY KEY (day, kind, state)
+      ) WITHOUT ROWID`,
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({

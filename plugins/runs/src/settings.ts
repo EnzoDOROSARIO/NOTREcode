@@ -32,12 +32,13 @@ export const RunsConfig = Schema.Struct({
   }),
   retention: Schema.optionalKey(
     Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
       olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
       keepLatest: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     }),
   ).annotate({
     description:
-      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 0). Unset by default: no run is deleted unless asked, and no fiber runs.',
+      'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 100). Each pruned run is first written to a verified zstd segment under `<data>/archive/runs` and counted in `runs_daily`, and a prune deletes only behind a verified backup younger than a day, taking one when none is. On by default; `enabled: false` turns it off.',
   }),
   storageWarning: Schema.optionalKey(
     Schema.Struct({
@@ -64,6 +65,9 @@ const storageWarningOf = (warning: NonNullable<RunsConfig['storageWarning']>) =>
         ...(warning.warnEveryDays === undefined ? {} : { warnEvery: `${warning.warnEveryDays} days` as const }),
       }
 
+const retentionOf = (retention: NonNullable<RunsConfig['retention']>) =>
+  retention.enabled === false ? {} : { retention: { olderThanDays: retention.olderThanDays ?? 30, keepLatest: retention.keepLatest ?? 100 } }
+
 /** The run engine's options from the stored settings: an unset field leaves the engine's own default in place. */
 export const runsOptionsOf = (config: RunsConfig) => ({
   ...(config.pollIntervalMillis === undefined ? {} : { pollInterval: config.pollIntervalMillis }),
@@ -71,7 +75,8 @@ export const runsOptionsOf = (config: RunsConfig) => ({
   ...(config.leaseMillis === undefined ? {} : { lease: config.leaseMillis }),
   ...(config.heartbeatMillis === undefined ? {} : { heartbeat: config.heartbeatMillis }),
   ...(config.records === undefined ? {} : { records: config.records }),
-  ...(config.retention === undefined ? {} : { retention: config.retention }),
+  ...retentionOf(config.retention ?? {}),
+  requireBackup: true,
   ...(config.storageWarning === undefined ? {} : { storageWarning: storageWarningOf(config.storageWarning) }),
   ...(config.maxRedrives === undefined ? {} : { maxRedrives: config.maxRedrives }),
   ...(config.stallWatchdog === undefined ? {} : { stallAfterMillis: (config.stallWatchdog.afterMinutes ?? 30) * 60_000 }),

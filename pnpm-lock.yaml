@@ -7809,6 +7809,9 @@ importers:
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../../activity
+      '@notrecode/backup':
+        specifier: workspace:*
+        version: link:../../backup
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin

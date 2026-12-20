@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@notrecode/activity": "workspace:*",
+    "@notrecode/backup": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
