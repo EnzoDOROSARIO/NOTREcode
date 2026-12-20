@@ -10302,6 +10302,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/ui-control':
         specifier: workspace:*
         version: link:../../packages/ui-control
