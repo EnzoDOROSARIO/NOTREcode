@@ -931,18 +931,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               if (running !== null) return { _tag: 'Joined' as const, ...running, posted }
               const resumes = definition.resume !== false
               // A fresh session with nothing pending resends the latest input, which may sit anywhere back: that rare ask
-              // reads the whole thread. Otherwise the newest messages settle the frontier, the session and its spend.
+              // reads the whole thread. Otherwise the newest messages settle the frontier; the session and its spend are
+              // found by their markers, which on a long thread can sit thousands of messages back or not at all.
               const messages =
                 input.freshSession === true || input.retry === true
                   ? yield* ExternalThreadHistory.messages(thread.id)
                   : yield* ExternalThreadHistory.newest({
                       threadId: thread.id,
-                      enough: read => {
-                        if (!ExternalThreadHistory.reachesFrontier(read, { agent: definition.id })) return false
-                        if (!resumes) return true
-                        const session = ExternalThreadHistory.session(read, definition.id)
-                        return session !== null && ExternalThreadHistory.spent(read, definition.id, session.sessionId) !== null
-                      },
+                      enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
                     })
               const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const pendingThrough = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
@@ -980,7 +976,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort })))
                   : (route.effort ?? undefined)
 
-              const stored = !resumes || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
+              const stored =
+                !resumes || input.freshSession === true
+                  ? null
+                  : yield* ExternalThreadHistory.latestSession({ threadId: thread.id, read: messages, agent: definition.id })
               // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
               // with: a different requested model starts a fresh session instead of running the previous model unasked.
               const asked = route?.model ?? input.model ?? selectedModel
@@ -991,10 +990,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 asked: input.freshSession === true,
                 dropped: stored !== null && session === null,
               })
+              const sessionSpent =
+                session === null
+                  ? null
+                  : yield* ExternalThreadHistory.latestSpent({ threadId: thread.id, read: messages, agent: definition.id, sessionId: session.sessionId })
               const runId = input.runId ?? WallClock.randomId()
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
               claims.set(thread.id, { runId, execution: input.execution })
+
               return {
                 _tag: 'Claimed' as const,
                 runId,
@@ -1006,7 +1010,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 selectedModel,
                 route,
                 effort,
-                spent: session === null ? null : ExternalThreadHistory.spent(messages, definition.id, session.sessionId),
+                spent: sessionSpent,
               }
             }),
           )
