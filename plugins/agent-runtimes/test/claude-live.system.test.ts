@@ -1758,6 +1758,58 @@ describe('a wake run across a server stop', () => {
       assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: dirs.home, runId: record.runId })), 'the settled wake cleaned its keeper spool')
     }),
   )
+
+  // Owner 2026-12-20: keepers die (restarts, reaps, OOM). A task that ended while no server watched, its keeper gone
+  // before the next server re-armed the wake, left its answer in the spool and no wake run ever posted it.
+  live('a wake re-armed after its keeper died posts the task end the spool holds, once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const threadId = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake after its keeper died' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          const keepers = (yield* Path.Path).join(dirs.home, 'agent-runtimes', 'keepers')
+          yield* fs
+            .readDirectory(keepers)
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.some(name => name.endsWith('.wake.json')) }),
+              Effect.timeout('10 seconds'),
+            )
+          KeeperTurns.handOver()
+
+          return thread.id
+        }),
+      )
+      const record = yield* sessionKeeper(dirs.home)
+      // The task ends while no server runs; then keeper and CLI die before the next server boots.
+      yield* fs.writeFileString(files.tasks, '')
+      yield* KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(
+        Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('noted the background result')))),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: done => done }),
+        Effect.timeout('15 seconds'),
+      )
+      yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+      const text = yield* session(
+        options,
+        messagesOf(threadId).pipe(
+          Effect.map(messages => textOf(messages)),
+          Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: posted => posted.includes('noted the background result') }),
+          Effect.timeout('20 seconds'),
+        ),
+      )
+      assert.strictEqual(text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
+    }),
+  )
 })
 
 /**
