@@ -6,7 +6,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
 import { rowSubagentsItem } from '../src/ui-metadata.ts'
-import { LoadRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
+import { LoadRowSubagents, RecallRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
 
 /**
  * A working thread's running subagents under its opened row in the thread list (owner 2026-12-11, dshfiles' list),
@@ -38,6 +38,7 @@ const rows: ReadonlyArray<TurnChild> = [
 const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray<TurnChild>; readonly now?: number }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
+    s.expectHas(RecallRowSubagents.make()).resolve(RecallRowSubagents, RowSubagentsMessage.Missed())
 
     s.expectHas(LoadRowSubagents.make()).resolve(
       LoadRowSubagents,

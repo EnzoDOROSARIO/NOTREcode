@@ -11,6 +11,7 @@ import turnSubagentsIsland, {
   AskStopTurnSubagent,
   CopyFailure,
   LoadTurnSubagents,
+  RecallTurnSubagents,
   RetryTurnSubagent,
   StopTurnSubagent,
   TurnSubagentRows,
@@ -79,6 +80,7 @@ const part = (id: string, value: string) => Locator.inside(row(id), Locator.attr
 const loaded = (rows: ReadonlyArray<TurnChild>, ended = false) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
+    s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
 
     s.expectHas(LoadTurnSubagents.make()).resolve(
       LoadTurnSubagents,

@@ -15,10 +15,11 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
-import { Clock, Effect, Layer, Schema, Stream } from 'effect'
-import { delegationPageTurnChildren, delegationThreadSubagents, TurnChild } from '../contracts.ts'
+import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { delegationPageTurnChildren, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
 import { threadChanges } from './thread-changes.ts'
+import { ThreadSubagentsSource } from './thread-subagents-source.ts'
 
 /**
  * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), each one line as dshfiles' Live work dock draws it
@@ -37,13 +38,18 @@ import { threadChanges } from './thread-changes.ts'
  * Also under a running turn's Working line (`timeline.turn.live`), where a Claude Code turn waits on its `Agent` calls,
  * while one still runs or failed; once all succeeded the line drops it, and the footer starts folded to its summary.
  * Every value is `delegation.turnChildren` for the slot's thread and run, read with the rest of its page through
- * `delegation.pageTurnChildren` (with `delegation.threadSubagents`' running
- * ones on the banner), read at mount, on each new message of the thread, and every 3 s while one runs.
+ * `delegation.pageTurnChildren` (with the running ones of the page's one subagents source on the banner,
+ * `thread-subagents-source.ts`), read at mount, on each new message of the thread, and every 30 s while one runs; a list
+ * mounted again draws what it drew last until its read answers.
  */
 
 export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   /** `ended`: the turn that started them is over (its footer), so a child still running outlived it. */
   Loaded: { threadId: Schema.String, runId: Schema.String, rows: Schema.Array(TurnChild), now: Schema.Number, ended: Schema.Boolean },
+  /** What this turn's list or the thread's subagents source last drew, at mount: drawn until the read answers. */
+  Recalled: { threadId: Schema.String, runId: Schema.String, rows: Schema.Array(TurnChild), now: Schema.Number, ended: Schema.Boolean },
+  /** Nothing kept for it yet. */
+  Missed: {},
   Failed: { message: Schema.String },
   Refresh: {},
   Ticked: { now: Schema.Number },
@@ -110,7 +116,8 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
       const readTurn = turnRowsOf(client)
       const turnRows = runId === '' ? Effect.succeed([]) : readTurn({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
       const threadRunning = banner
-        ? client.invoke(delegationThreadSubagents, { threadId }).pipe(
+        ? ThreadSubagentsSource.read(threadId).pipe(
+            Effect.provideService(KernelClient, client),
             Effect.map(answer => answer.rows),
             Effect.orElseSucceed(() => []),
           )
@@ -120,11 +127,67 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
           ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, ended }))
           : Effect.all([turnRows, threadRunning, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
               Effect.match({
-                onSuccess: ([turn, thread, now]) =>
-                  TurnSubagentsMessage.Loaded({ threadId, runId, rows: TurnSubagentRows.withRunning({ turn, thread }), now, ended }),
+                onSuccess: ([turn, thread, now]) => {
+                  const rows = TurnSubagentRows.withRunning({ turn, thread })
+                  keep(keyOf({ threadId, runId, banner }), rows)
+                  return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, ended })
+                },
                 onFailure: error => TurnSubagentsMessage.Failed({ message: `This turn's subagents could not be read: ${describeError(error)}` }),
               }),
             )
+    }),
+  )
+}
+
+/** The lists this page drew, by thread, turn and whether they are the banner: a list mounted again draws its last rows at once. */
+const keptLists = 64
+const keptRows = new Map<string, ReadonlyArray<TurnChild>>()
+const keyOf = (input: { readonly threadId: string; readonly runId: string; readonly banner: boolean }) =>
+  `${input.threadId}\u0000${input.runId}\u0000${String(input.banner)}`
+const keep = (key: string, rows: ReadonlyArray<TurnChild>) => {
+  keptRows.delete(key)
+  keptRows.set(key, rows)
+  const oldest = keptRows.keys().next()
+  if (keptRows.size > keptLists && oldest.done !== true) keptRows.delete(oldest.value)
+}
+
+/**
+ * What the list drew before it mounted again (owner 2026-12-20: the folded banner blinked out at each turn's end, as the
+ * running turn's line gave way to its footer): its own last rows, else, for the banner, the thread's running subagents
+ * the page's one source already holds (`thread-subagents-source.ts`, the rows the Subagents card draws).
+ */
+export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()('turn-subagents/Recall', { args: {}, success: TurnSubagentsMessage }) {
+  /** What a list mounted with these params draws first. */
+  static readonly recall = (input: {
+    readonly threadId: string
+    readonly runId: string
+    readonly ended: boolean
+    readonly banner: boolean
+    readonly now: number
+  }): typeof TurnSubagentsMessage.Type => {
+    if (input.threadId === '') return TurnSubagentsMessage.Missed()
+    const own = keptRows.get(keyOf(input))
+    const rows =
+      own !== undefined
+        ? Option.some(own)
+        : input.banner
+          ? Option.map(ThreadSubagentsSource.kept(input.threadId), answer => TurnSubagentRows.withRunning({ turn: [], thread: answer.rows }))
+          : Option.none()
+    return Option.match(rows, {
+      onNone: () => TurnSubagentsMessage.Missed(),
+      onSome: recalled => TurnSubagentsMessage.Recalled({ threadId: input.threadId, runId: input.runId, rows: recalled, now: input.now, ended: input.ended }),
+    })
+  }
+
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+      const threadId = params.threadId ?? ''
+      const runId = params['runId'] ?? ''
+      const ended = params['turn'] !== 'running'
+      const banner = !ended || params['latest'] === 'true'
+
+      return () => Effect.map(Clock.currentTimeMillis, now => RecallTurnSubagents.recall({ threadId, runId, ended, banner, now }))
     }),
   )
 }
@@ -987,9 +1050,12 @@ export const TurnSubagentsNoDeps = Def.make({
       retrying: [],
       reading: true,
       stale: false,
-    }).run(LoadTurnSubagents.make()),
+    }).run(RecallTurnSubagents.make(), LoadTurnSubagents.make()),
   update: {
     Loaded: ($, { threadId, runId, rows, now, ended }) => settled($, { ...$.model, threadId, runId, rows, ended, now: Math.max($.model.now, now), error: '' }),
+    // A read that answered first is newer than anything recalled.
+    Recalled: ($, { threadId, runId, rows, now, ended }) => ($.model.threadId === '' ? $.evolve({ threadId, runId, rows, now, ended }) : $),
+    Missed: $ => $,
     Failed: ($, { message }) => settled($, { ...$.model, error: message }),
     Refresh: $ => read($, $.model),
     Ticked: ($, { now }) => $.evolve({ now }),
@@ -1095,6 +1161,7 @@ export const TurnSubagents = TurnSubagentsNoDeps.pipe(
   Component.provide(
     [
       LoadTurnSubagents.layer,
+      RecallTurnSubagents.layer,
       StopTurnSubagent.layer,
       RetryTurnSubagent.layer,
       CopyFailure.layer,
