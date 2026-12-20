@@ -2269,7 +2269,9 @@ const makeThreadList = (compact: boolean) =>
       // cancelled 12 of 14 reads on :7340 (owner 2026-12-19), each asking for more rows than the last.
       Subscription.make(
         'facts',
-        $.model.factsReading === null ? ([wantedFacts($.model), $.model.factsVersion] as const) : ([$.model.factsReading.wanted, $.model.factsReading.version] as const),
+        $.model.factsReading === null
+          ? ([wantedFacts($.model), $.model.factsVersion] as const)
+          : ([$.model.factsReading.wanted, $.model.factsReading.version] as const),
         readFacts,
       ),
       Subscription.make(
