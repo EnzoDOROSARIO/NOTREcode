@@ -147,6 +147,10 @@ const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 
 
 type LoadedScene = Effect.Success<ReturnType<typeof loadedScene>>
 
+/** The key the Active section's subagent read holds now, if any: the ids it asks `threads.get` for. */
+const activeSubagentKey = (s: LoadedScene): string | undefined =>
+  s.subscriptions.find(key => key === 'active-subagents' || key.startsWith('active-subagents:'))
+
 /**
  * Picks a row-menu entry as a person does: the row's `⋯` opens the menu for that row, and the menu (ui-kit's, a child a
  * scene does not run) reports the pick. What the menu draws and its keys are the browser tests' (`thread-list-archived`).
@@ -1598,12 +1602,70 @@ describe('the thread list empty drafts', () => {
             { ...thread('grand', 1), title: 'Grand task' },
             { ...thread('mid', 1), title: 'Mid step' },
           ],
+          gone: [],
         }),
       )
       s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'grand'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'grand'), Locator.text('Lead plan › Mid step'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'mid'))).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-21: usage › Tools counted `threads.get` in the hundreds an hour with no one clicking a row. The Active
+  // section keys its read on the ids `threads.counts` names, so every counts push that named one more id closed that key
+  // and restarted the read, cancelling every `threads.get` it had sent before any answered.
+  it.effect('scene: a counts read naming one more active subagent keeps the read in flight, then asks only what is missing', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
+      s.subscription(
+        Subscription.keyOf('counts', ['', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents: [{ thread: 'mid', ancestors: ['lead'] }] }) }),
+      )
+      assert.strictEqual(activeSubagentKey(s), Subscription.keyOf('active-subagents', 'mid'))
+      s.subscription(Subscription.keyOf('active-subagents', 'mid'), ThreadListMessage.ReadingActiveSubagents({ ids: 'mid' }))
+      // A turn starts a grandchild while that read runs: its key holds, so nothing it sent is cancelled.
+      s.subscription(
+        Subscription.keyOf('counts', ['', '']),
+        ThreadListMessage.LoadedCounts({
+          counts: counts({
+            all: 4,
+            sections: { idle: 1 },
+            activeSubagents: [
+              { thread: 'mid', ancestors: ['lead'] },
+              { thread: 'grand', ancestors: ['lead', 'mid'] },
+            ],
+          }),
+        }),
+      )
+      assert.strictEqual(activeSubagentKey(s), Subscription.keyOf('active-subagents', 'mid'), 'the read in flight holds its key')
+      s.subscription(
+        Subscription.keyOf('active-subagents', 'mid'),
+        ThreadListMessage.LoadedActiveSubagents({ threads: [{ ...thread('mid', 1), title: 'Mid step' }], gone: [] }),
+      )
+      assert.strictEqual(activeSubagentKey(s), Subscription.keyOf('active-subagents', 'grand'), 'then only the id still missing')
+    }),
+  )
+
+  // A thread purged while its subagent ran stayed in the key: every later counts push asked `threads.get` for it again, and
+  // every answer was the same not found.
+  it.effect('scene: an active subagent the server says is gone is not asked again by a later counts read', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 2)])
+      const activeSubagents = [{ thread: 'purged', ancestors: ['lead'] }]
+      s.subscription(
+        Subscription.keyOf('counts', ['', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents }) }),
+      )
+      assert.strictEqual(activeSubagentKey(s), Subscription.keyOf('active-subagents', 'purged'))
+      s.subscription(Subscription.keyOf('active-subagents', 'purged'), ThreadListMessage.ReadingActiveSubagents({ ids: 'purged' }))
+      s.subscription(Subscription.keyOf('active-subagents', 'purged'), ThreadListMessage.LoadedActiveSubagents({ threads: [], gone: ['purged'] }))
+      assert.isUndefined(activeSubagentKey(s), 'the list asks nothing for a thread the server no longer has')
+      s.subscription(
+        Subscription.keyOf('counts', ['', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents }) }),
+      )
+      assert.isUndefined(activeSubagentKey(s), 'a later counts read naming it again asks nothing')
     }),
   )
 

@@ -360,8 +360,13 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     facts: Schema.optionalKey(Schema.Array(Facts)),
   },
   ChildrenFailed: { parent: Schema.String, message: Schema.String },
-  /** The active subagents and their ancestors no page held, read for the Active section. */
-  LoadedActiveSubagents: { threads: Schema.Array(Thread) },
+  /** The active subagents and their ancestors read for the Active section: this read holds the key until it answers. */
+  ReadingActiveSubagents: { ids: Schema.String },
+  /**
+   * The active subagents and their ancestors no page held, and the ids the server answered not found for: those are
+   * asked once, never again while the list is open.
+   */
+  LoadedActiveSubagents: { threads: Schema.Array(Thread), gone: Schema.Array(Schema.String) },
   SubagentWindow: { shown: Schema.Number, more: Schema.Number },
   /** A group's Archive all (orphaned subagents, empty drafts): the batch archive, with its Undo. */
   ArchiveGroup: { threadIds: Schema.Array(Schema.String) },
@@ -687,13 +692,34 @@ const readChildPage = (input: { readonly parent: string; readonly limit: number;
 
 /**
  * The threads `threads.counts` names as active subagents, or as their ancestors, that no page loaded: read one by one,
- * a thread gone since is left out.
+ * a thread gone since is left out and its id is not asked for again. The read holds the key (`ReadingActiveSubagents`)
+ * until it answers, so a counts change during it neither cancels it nor asks the same ids twice.
  */
 const readActiveSubagents = (ids: string) =>
-  Stream.fromEffect(
-    KernelClient.use(client => Effect.forEach(ids.split(','), thread => client.invoke(threadsGet, { thread }).pipe(Effect.option), { concurrency: 4 })).pipe(
-      Effect.map(read => ThreadListMessage.LoadedActiveSubagents({ threads: read.flatMap(thread => Option.toArray(thread)) })),
-      Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+  Stream.concat(
+    Stream.succeed(ThreadListMessage.ReadingActiveSubagents({ ids })),
+    Stream.fromEffect(
+      KernelClient.use(client =>
+        Effect.forEach(
+          ids.split(','),
+          thread =>
+            client.invoke(threadsGet, { thread }).pipe(
+              Effect.map(found => ({ id: thread, found: Option.some(found), gone: false })),
+              Effect.catchTag('ThreadNotFound', () => Effect.succeed({ id: thread, found: Option.none(), gone: true })),
+              Effect.catch(() => Effect.succeed({ id: thread, found: Option.none(), gone: false })),
+            ),
+          { concurrency: 4 },
+        ),
+      ).pipe(
+        Effect.map(read =>
+          ThreadListMessage.LoadedActiveSubagents({
+            threads: read.flatMap(entry => Option.toArray(entry.found)),
+            gone: read.filter(entry => entry.gone).map(entry => entry.id),
+          }),
+        ),
+        // A read nobody asked a person for draws the section without it, as the facts read answers instead.
+        Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedActiveSubagents({ threads: [], gone: [] }))),
+      ),
     ),
   )
 
@@ -1439,6 +1465,10 @@ type ActiveInput = {
   readonly threads: ReadonlyArray<Thread>
   readonly childPages: Readonly<Record<string, { readonly threads: ReadonlyArray<Thread> }>>
   readonly activeThreads: ReadonlyArray<Thread>
+  /** The active subagent ids the server answered not found for: read once, never asked again while the list is open. */
+  readonly activeGone: ReadonlyArray<string>
+  /** The ids the active subagents read in flight serves; `null` when none runs. */
+  readonly activeReading: string | null
 } & ChildFolds
 
 /** Every thread the list holds: its pages, the opened rows' subagent pages and the active subagents read for Active. */
@@ -1467,14 +1497,23 @@ const activeSubagentRows = (model: ActiveInput): ReadonlyArray<{ readonly thread
 }
 
 /** The active subagents and their ancestors the list holds no thread of yet, sorted: what the Active section reads. */
-const missingActive = (model: Pick<ActiveInput, 'counts' | 'threads' | 'childPages' | 'activeThreads'>): string => {
+const missingActive = (model: Pick<ActiveInput, 'counts' | 'threads' | 'childPages' | 'activeThreads' | 'activeGone'>): string => {
   const known = new Set(knownThreads(model).map(thread => thread.id))
+  const gone = new Set(model.activeGone)
   const wanted = (model.counts?.activeSubagents ?? []).flatMap(entry => [entry.thread, ...entry.ancestors])
   return [...new Set(wanted)]
-    .filter(id => !known.has(id))
+    .filter(id => !known.has(id) && !gone.has(id))
     .sort()
     .join(',')
 }
+
+/**
+ * The ids the Active section asks for now: a read that runs holds the key, as the facts read beside it does, so a counts
+ * push while it runs neither cancels it nor asks its ids again (each restart cancelled every `threads.get` of the last
+ * one before it answered), and an id the server says is gone is not asked for again.
+ */
+const activeKey = (model: Pick<ActiveInput, 'counts' | 'threads' | 'childPages' | 'activeThreads' | 'activeGone' | 'activeReading'>): string =>
+  model.activeReading ?? missingActive(model)
 
 /** What decides which loaded rows the list draws: its presets, grouping, folds, opened rows and search. */
 type DrawnInput = SettleInput &
@@ -2793,6 +2832,10 @@ const ThreadListDef = Html.component({
     childPages: Schema.Record(Schema.String, ChildPage),
     /** The active subagents and their ancestors read for the Active section (`threads.counts`' `activeSubagents`). */
     activeThreads: Schema.Array(Thread),
+    /** The ids the active subagents read in flight serves; `null` when none runs. */
+    activeReading: Schema.NullOr(Schema.String),
+    /** The active subagent ids the server answered not found for: read once, never asked again while the list is open. */
+    activeGone: Schema.Array(Schema.String),
     /** The opened rows that draw their finished subagents too; folding the row hides them again. */
     finishedShown: Schema.Array(Schema.String),
     subagentsShown: Schema.Number,
@@ -2945,6 +2988,8 @@ const makeThreadList = (compact: boolean) =>
         foldedParents: readListFolds().foldedParents,
         childPages: {},
         activeThreads: [],
+        activeReading: null,
+        activeGone: [],
         finishedShown: [],
         subagentsShown: defaultSubagentsShown,
         subagentsMore: defaultSubagentsMore,
@@ -3001,7 +3046,10 @@ const makeThreadList = (compact: boolean) =>
           const limit = childPageLimit($.model, parent)
           return Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit })))
         }),
-      ...(missingActive($.model) === '' ? [] : [Subscription.make('active-subagents', missingActive($.model), readActiveSubagents)]),
+      // A read that runs holds this key, so a counts push during it neither cancels it nor asks its ids again: each
+      // restart cancelled every `threads.get` it had sent before any answered. An id the server says is gone leaves the
+      // key for good (`activeGone`), so a later counts push that still names it asks nothing.
+      ...(activeKey($.model) === '' ? [] : [Subscription.make('active-subagents', activeKey($.model), readActiveSubagents)]),
       // The server counts after each burst and pushes: a read per turn step cost 30 reads in 5 idle minutes (scratch
       // 2026-12-20), each the same input, and a restart on every step cancelled them (owner 2026-12-19, :7340).
       Subscription.make('counts', [soleProject($.model.project), openThreads($.model).join(',')] as const, watchCounts),
@@ -3521,9 +3569,14 @@ const makeThreadList = (compact: boolean) =>
           factsAt: { ...$.model.factsAt, ...Object.fromEntries(fresh.map(fact => [fact.thread, $.model.factsVersion])) },
         })
       },
-      LoadedActiveSubagents: ($, { threads }) => {
+      ReadingActiveSubagents: ($, { ids }) => $.evolve({ activeReading: ids }),
+      LoadedActiveSubagents: ($, { threads, gone }) => {
         const read = new Set(threads.map(thread => thread.id))
-        return $.evolve({ activeThreads: [...$.model.activeThreads.filter(thread => !read.has(thread.id)), ...threads] })
+        return $.evolve({
+          activeThreads: [...$.model.activeThreads.filter(thread => !read.has(thread.id)), ...threads],
+          activeGone: [...new Set([...$.model.activeGone, ...gone])],
+          activeReading: null,
+        })
       },
       ChildrenFailed: ($, { parent, message }) => {
         if (!opensChildren($.model, parent)) return $.evolve({})
