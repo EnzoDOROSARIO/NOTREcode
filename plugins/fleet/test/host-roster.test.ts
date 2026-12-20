@@ -40,6 +40,31 @@ const machinePicker = definePlugin({
   setup: Effect.succeed([contribute(secretsMachines).impl({ name: 'none', strength: 'default', run: () => Effect.succeed([]) })]),
 })
 
+/** The landing queue's read, as integration-queue declares it: the fleet reads its running rows by id, without depending on it. */
+const landingQueue = defineOperation({
+  id: 'landing.queue',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ bookmark: Schema.String, state: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) })),
+})
+const landingFixture = definePlugin({
+  id: 'landing-queue-fixture',
+  version: '1.0.0',
+  operations: [landingQueue],
+  setup: Effect.succeed([
+    contribute(landingQueue).impl({
+      name: 'ledger',
+      strength: 'default',
+      run: () =>
+        Effect.succeed([
+          { bookmark: 'l-port-claim', state: 'running', lane: 2, lander: 'old-mac' },
+          { bookmark: 'l-queued', state: 'queued', lane: null, lander: null },
+          { bookmark: 'l-elsewhere', state: 'running', lane: 1, lander: 'not-in-the-fleet' },
+        ]),
+    }),
+  ]),
+})
+
 describe('fleet host roster', () => {
   it('a pause holds until its end or until resumed, and a weight of 4 is never below 1', () => {
     const now = 1_000_000
@@ -157,6 +182,22 @@ describe('fleet host roster', () => {
           const gone = hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1')
           assert.deepInclude(gone, { connected: false, status: 'offline', threads: [] })
           assert.isAbove(gone.lastSeenAt, 0)
+        }),
+      ),
+    20_000,
+  )
+
+  // 20 s: one in-process worker on a real coordinator beside a landing queue that runs a lane on a host with no worker.
+  it.live(
+    'a host with no worker lists the landing lane it runs',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1, plugins: [landingFixture] })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'old-mac', note: 'lands over ssh' })
+          const hosts = yield* cluster.kernel.invoke(fleetHosts, {})
+          assert.deepInclude(hostOf(hosts, 'old-mac'), { connected: false, status: 'offline', landing: [{ lane: 2, bookmark: 'l-port-claim' }] })
+          assert.deepStrictEqual(hostOf(hosts, 'worker-1').landing, [])
         }),
       ),
     20_000,

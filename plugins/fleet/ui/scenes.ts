@@ -31,6 +31,7 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
   pausedUntil: null,
   note: '',
   denied: null,
+  landing: [],
   ...over,
 })
 

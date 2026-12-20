@@ -235,8 +235,26 @@ const hostOf = (
     pausedUntil: paused ? pausedUntil : null,
     note: record.note,
     denied: worker === undefined && denied !== undefined ? { reason: denied.reason, at: denied.at } : null,
+    landing: [],
   }
 }
+
+/** The landing queue's running rows (integration-queue's `landing.queue`), read by id so the fleet needs no dependency on it. */
+const decodeLandingRows = Schema.decodeUnknownOption(
+  Schema.Array(Schema.Struct({ bookmark: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) })),
+)
+
+/** Each lane the landing queue runs now, by the lander it names; none when no landing queue is installed or it fails. */
+const landingLanes = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('landing.queue')))) return []
+  const rows = Option.flatMap(yield* Effect.option(kernel.invokeEncoded('landing.queue', {})), decodeLandingRows)
+
+  return Option.match(rows, {
+    onNone: () => [],
+    onSome: each => each.flatMap(row => (row.lane === null || row.lander === null ? [] : [{ lander: row.lander, lane: row.lane, bookmark: row.bookmark }])),
+  })
+})
 
 /** A byte count as a placement refusal reads it: whole GB with one decimal, which is what a person compares to a floor. */
 const gigabytes = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
@@ -1086,7 +1104,24 @@ export const fleetPlugin = (options: FleetOptions) =>
           strength: 'default',
           run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
         }),
-        contribute(fleetHosts).impl({ name: 'coordinator', strength: 'default', run: () => Effect.map(hostList, hosts => ({ hosts })) }),
+        contribute(fleetHosts).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const hosts = yield* hostList
+              const lanes = yield* landingLanes
+
+              return {
+                hosts: hosts.map(host => ({
+                  ...host,
+                  landing: lanes
+                    .filter(lane => lane.lander === host.id || lane.lander === host.name)
+                    .map(lane => ({ lane: lane.lane, bookmark: lane.bookmark })),
+                })),
+              }
+            }),
+        }),
         contribute(fleetWatch).impl({ name: 'coordinator', strength: 'default', run: () => hostChanges }),
         contribute(fleetReadHost).impl({
           name: 'coordinator',
