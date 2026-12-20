@@ -233,7 +233,8 @@ const customRange = (h: Html.H<UsageMsg>, model: UsageModel) => {
             .attr('step', '1')
             .attr('aria-label', 'How many')
             .class(styles.date, styles.amount)
-            .value(String(span.amount))
+            .value(model.spanAmount ?? String(span.amount))
+            .on('input', ({ value }) => UsageMessage.TypedSpanAmount({ text: value }))
             .on('change', ({ value }) => UsageMessage.ChoseSpan({ amount: Number(value), unit: span.unit })),
           SelectField(h, {
             key: 'span-unit',

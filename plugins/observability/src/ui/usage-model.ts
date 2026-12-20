@@ -379,6 +379,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseCustomKind: { kind: Schema.Literals(['last', 'dates']) },
   /** Custom's two days at once: the window on screen when Dates was picked. */
   ChoseDays: { from: Schema.String, to: Schema.String },
+  /** Custom's amount as typed, before the edit is committed. */
+  TypedSpanAmount: { text: Schema.String },
   ChoseSpan: { amount: Schema.Number, unit: SpanUnit },
   ChoseGrain: { grain: UsageFilters.fields.grain },
   ChoseGroup: { group: UsageDimension },
@@ -715,6 +717,8 @@ export const UsageShape = Schema.Struct({
   scope: Schema.String,
   tab: UsageTab,
   filters: UsageFilters,
+  /** Custom's amount as typed until the edit is committed; `null` shows the span's own. */
+  spanAmount: Schema.NullOr(Schema.String),
   requestFilters: RequestFilters,
   /** Each table's order, kept per panel like every other choice: the column it sorts on, and the way. */
   requestsSort: TableSort,

@@ -69,6 +69,7 @@ const loadsOf = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters,
 const pending = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters) => ({
   tab,
   filters,
+  spanAmount: null,
   requestFilters: requests,
   dashboardKey: UsageUrl.dashboardKey(filters),
   dashboardLoading: tab === 'overview' || tab === 'quota',
@@ -320,9 +321,10 @@ export const UsageNoDeps = UsageDef.make({
       const change = refilter({ model: $.model, filters: { ...$.model.filters, last: '', [edge]: value }, requests: $.model.requestFilters })
       return $.evolve(change.fields).run(...change.loads)
     },
+    TypedSpanAmount: ($, { text }) => $.evolve({ spanAmount: text }),
     ChoseSpan: ($, { amount, unit }) => {
       const whole = Math.trunc(amount)
-      if (!Number.isFinite(whole) || whole < 1 || whole > 9999) return $
+      if (!Number.isFinite(whole) || whole < 1 || whole > 9999) return $.evolve({ spanAmount: null })
       const change = refilter({ model: $.model, filters: { ...$.model.filters, last: `${whole}${unit}` }, requests: $.model.requestFilters })
       return $.evolve(change.fields).run(...change.loads)
     },

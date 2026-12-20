@@ -265,6 +265,32 @@ describe('Usage overview over the real store', () => {
     }),
   )
 
+  it.effect('keeps the amount a reader types in Custom’s span until the edit is committed', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=tools&p.usage.range=custom&p.usage.last=24h')
+      const scene = yield* HtmlScene.make(UsageNoDeps, {})
+      const amount = Locator.attr('id', 'usage-span-amount')
+      scene
+        .resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadTools, UsageMessage.FailedLoad({ part: 'tools', key: 'settled', message: '' }))
+        .type(amount, '4')
+        .expect(amount)
+        .toHaveValue('4')
+        .type(amount, '48')
+        .expect(amount)
+        .toHaveValue('48')
+        .change(amount, '48')
+        .expect(amount)
+        .toHaveValue('48')
+        .resolve(usageUrl.writing, undefined)
+        .resolve(LoadTools, UsageMessage.FailedLoad({ part: 'tools', key: 'settled', message: '' }))
+      // The span keeps 48 once the edit lands: a value it cannot take goes back to it.
+      scene.type(amount, '0').change(amount, '0').expect(amount).toHaveValue('48')
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
   it.effect('a custom span back from now opens from its link, writes its choice back, and Dates reads the clock', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=tools&p.usage.range=custom&p.usage.last=10m')
