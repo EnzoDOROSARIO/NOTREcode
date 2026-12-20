@@ -246,6 +246,11 @@ const readKnownProjects = (_version: number) =>
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
   )
 
+/** The rows a `threads.facts` read asks for (sorted ids, comma-joined) and the facts version it serves. */
+const FactsRead = Schema.Struct({ wanted: Schema.String, version: Schema.Number })
+/** A row whose turn moved since its facts were asked for: the answer of a read already running does not cover it. */
+const factsStale = -1
+
 /** The most rows one `threads.facts` call takes (its input's max length). */
 const factsBatch = 100
 
@@ -256,17 +261,20 @@ const factsBatch = 100
  * coalesces the restarts a burst of changes causes: a restart closes the previous wait before it sends anything.
  */
 const readFacts = (input: readonly [string, number]) =>
-  Stream.fromEffect(
-    Effect.gen(function* () {
-      yield* Effect.sleep(burstDebounce)
-      if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
-      const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
-      const found = yield* Effect.forEach(Array.chunksOf(input[0].split(','), factsBatch), threads =>
-        KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads })),
-      )
+  Stream.concat(
+    Stream.succeed(ThreadListMessage.ReadingFacts({ wanted: input[0], version: input[1] })),
+    Stream.fromEffect(
+      Effect.gen(function* () {
+        yield* Effect.sleep(burstDebounce)
+        if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
+        const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+        const found = yield* Effect.forEach(Array.chunksOf(input[0].split(','), factsBatch), threads =>
+          KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads })),
+        )
 
-      return ThreadListMessage.LoadedFacts({ facts: found.flatMap(batch => batch.facts) })
-    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedFacts({ facts: [] })))),
+        return ThreadListMessage.LoadedFacts({ facts: found.flatMap(batch => batch.facts) })
+      }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedFacts({ facts: [] })))),
+    ),
   )
 
 /** What a row can be doing right now: a turn works on it, or a turn parked on an approval waits for the person. */
@@ -374,6 +382,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   RemotePinned: { threadId: Schema.String, pinned: Schema.Boolean },
   CopyLink: { threadId: Schema.String },
   CopiedLink: { copied: Schema.Boolean },
+  /** A `threads.facts` read started for these rows at this facts version: a later change waits for its answer. */
+  ReadingFacts: FactsRead.fields,
   /** `threads.facts` answered for the rows on the page: their state, activity, notices, jobs, subagents and marks. */
   LoadedFacts: { facts: Schema.Array(Facts) },
   /** The server's thread feed: a row created, changed or gone anywhere is applied in place, never a re-read per message. */
@@ -2111,6 +2121,8 @@ const ThreadListDef = Html.component({
     factsVersion: Schema.Number,
     /** The facts version each row's facts were last read at: a row is asked about once per version. */
     factsAt: Schema.Record(Schema.String, Schema.Number),
+    /** The rows and version the `threads.facts` read in flight serves; `null` when none runs. */
+    factsReading: Schema.NullOr(FactsRead),
     /**
      * `threads.facts` answered once (or failed): until then a row's state is unknown, and the state sections wait rather
      * than draw a run waiting on the person under Idle.
@@ -2208,6 +2220,7 @@ const makeThreadList = (compact: boolean) =>
         pendingMarks: {},
         factsVersion: 0,
         factsAt: {},
+        factsReading: null,
         factsRead: false,
         hits: [],
         searching: ListUrl.read().q !== '',
@@ -2252,7 +2265,13 @@ const makeThreadList = (compact: boolean) =>
         readCounts,
       ),
       // Sorted ids: a message moves a thread to the top of the list, and the facts of the same rows are the same facts.
-      Subscription.make('facts', [wantedFacts($.model), $.model.factsVersion] as const, readFacts),
+      // A change while a read runs waits for its answer, then reads what is still wanted: a restart on every turn step
+      // cancelled 12 of 14 reads on :7340 (owner 2026-12-19), each asking for more rows than the last.
+      Subscription.make(
+        'facts',
+        $.model.factsReading === null ? ([wantedFacts($.model), $.model.factsVersion] as const) : ([$.model.factsReading.wanted, $.model.factsReading.version] as const),
+        readFacts,
+      ),
       Subscription.make(
         'thread-pin-marks',
         threadPinMarks.changes.pipe(Stream.map(mark => ThreadListMessage.RemotePinned({ threadId: mark.threadId, pinned: mark.pinned }))),
@@ -2667,13 +2686,26 @@ const makeThreadList = (compact: boolean) =>
         const toasted = startToast($.model.toastSeq, { message: copied ? 'Link copied' : 'Could not copy the link: the browser refused the clipboard.' })
         return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id }))
       },
+      ReadingFacts: ($, read) =>
+        $.evolve({
+          factsReading: read,
+          factsAt: Record.filter($.model.factsAt, (at, thread) => at !== factsStale || !read.wanted.split(',').includes(thread)),
+        }),
       LoadedFacts: ($, { facts }) =>
         $.evolve({
           facts: {
             ...$.model.facts,
             ...Object.fromEntries(facts.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])),
           },
-          factsAt: { ...$.model.factsAt, ...Object.fromEntries(facts.map(fact => [fact.thread, $.model.factsVersion])) },
+          factsAt: {
+            ...$.model.factsAt,
+            ...Object.fromEntries(
+              facts
+                .filter(fact => $.model.factsAt[fact.thread] !== factsStale)
+                .map(fact => [fact.thread, $.model.factsReading?.version ?? $.model.factsVersion]),
+            ),
+          },
+          factsReading: null,
           factsRead: true,
         }),
       Watched: ($, { event }) => {
@@ -2733,7 +2765,7 @@ const makeThreadList = (compact: boolean) =>
         // own facts are read again (the other rows did not move), and the counts, whose Active and Needs you it moves.
         return $.evolve({
           activity: withRunState($.model.activity, step.threadId, step.state),
-          factsAt: changed ? Record.remove($.model.factsAt, step.threadId) : $.model.factsAt,
+          factsAt: changed ? { ...$.model.factsAt, [step.threadId]: factsStale } : $.model.factsAt,
           listVersion: changed ? $.model.listVersion + 1 : $.model.listVersion,
           empty: $.model.empty.includes(step.threadId) ? $.model.empty.filter(id => id !== step.threadId) : $.model.empty,
         })

@@ -807,6 +807,27 @@ describe('the thread list empty drafts', () => {
 
   // Owner 2026-12-19: Idle held rows days old. `settled` is as of the facts' read, so a row that aged past the settle
   // delay while the list stayed open, or a paired server's row its older server answered no facts for, stayed under Idle.
+  // Owner 2026-12-19, :7340: each turn step and each new row restarted the facts read, so 12 of 14 threads.facts calls were
+  // cancelled before they answered, each asking for more rows than the last.
+  it.effect('a change while threads.facts is being read waits for its answer, then reads what is still wanted', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3), thread('b', 2)])
+      const factsKey = () => s.subscriptions.find(key => key.startsWith('facts:')) ?? ''
+      const reading = factsKey()
+      assert.strictEqual(reading, Subscription.keyOf('facts', ['a,b', 0]))
+      s.subscription(reading, ThreadListMessage.ReadingFacts({ wanted: 'a,b', version: 0 }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 50) } }))
+      assert.strictEqual(factsKey(), reading, 'the read in flight keeps running')
+      s.subscription(reading, ThreadListMessage.LoadedFacts({ facts: [fact('a', false), fact('b', false)] }))
+      const again = Subscription.keyOf('facts', ['b,new', 0])
+      assert.strictEqual(factsKey(), again, 'the row whose turn moved and the new row are read once more')
+      s.subscription(again, ThreadListMessage.ReadingFacts({ wanted: 'b,new', version: 0 }))
+      s.subscription(again, ThreadListMessage.LoadedFacts({ facts: [fact('b', false), fact('new', false)] }))
+      assert.strictEqual(factsKey(), Subscription.keyOf('facts', ['', 0]), 'an answer for every wanted row reads nothing more')
+    }),
+  )
+
   it.effect('scene: a row that ages past the settle delay while the list is open leaves Idle for Done and reads its facts again once Done unfolds', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('quiet', 6_000)])
