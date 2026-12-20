@@ -511,12 +511,14 @@ triggers.webhook
 trust.grant
 trust.revoke
 trust.status
+usage.archive
 usage.dashboard
 usage.import
 usage.quotaRises
 usage.record
 usage.report
 usage.requests
+usage.restore
 usage.thread
 usage.threadRoutes
 usage.threadTiming

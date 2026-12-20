@@ -24,6 +24,7 @@ import { doctorBuiltin } from './doctor-builtin.ts'
 import { secretsBuiltin } from './secrets-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
 import { RelayPortals } from '@notrecode/relay/config'
+import { UsageSettings } from '@notrecode/observability/settings'
 import { portalsBuiltin } from './portals-builtin.ts'
 import { shareLinksBuiltin } from './share-links-builtin.ts'
 import { teamBuiltin } from './team-builtin.ts'
@@ -145,8 +146,6 @@ import { settingUnitKey } from './settings.ts'
 import { carriedBuiltins, distributedBuiltinIds } from './distribution-entries.ts'
 import { loadPlugin } from './plugin-loader.ts'
 
-const NoConfig = Schema.Struct({})
-
 const DecisionsConfig = Schema.Struct({
   /** Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row. */
   allowed: Schema.optionalKey(
@@ -170,13 +169,13 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     description: 'usage.record and usage.report over SQLite.',
     enabledByDefault: true,
     manifest: { tags: ['observability'], area: 'data' },
-    config: NoConfig,
+    config: UsageSettings,
     // Imported lazily: a boot never evaluates the observability store's module.
-    load: async () => {
-      const { usagePlugin } = await loadPlugin('@notrecode/observability')
+    load: async config => {
+      const { makeUsagePlugin } = await loadPlugin('@notrecode/observability')
       const { entries } = await import('@notrecode/observability/usage-exposures')
 
-      return [ObservabilityCatalog.withRows('usage', entries, usagePlugin)]
+      return [ObservabilityCatalog.withRows('usage', entries, makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays }))]
     },
   }),
   builtin({

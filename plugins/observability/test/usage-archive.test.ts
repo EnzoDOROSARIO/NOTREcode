@@ -1,10 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
 import { archiveUsage, planUsageArchive, restoreUsage } from '../src/usage-archive.ts'
-import { sqlUsageStore } from '../src/index.ts'
+import { usageArchive } from '../src/usage-contracts.ts'
+import { makeUsagePlugin, memoryUsageStore, sqlUsageStore, usagePlugin } from '../src/index.ts'
 
 const now = Date.UTC(2026, 11, 20, 12)
 const window = { olderThanDays: 30, now }
@@ -138,5 +143,45 @@ describe('usage archive', () => {
       assert.strictEqual(failure._tag, 'ColdSegmentInvalid')
       assert.lengthOf(yield* rows, 3)
     }).pipe(Effect.provide([database, NodeServices.layer])),
+  )
+})
+
+describe('usage.archive', () => {
+  it.effect('only reports unless asked to apply, over 30 days unless configured otherwise', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const directory = path.join(root, 'archive', 'usage')
+      yield* Effect.gen(function* () {
+        yield* seeded
+        yield* TestClock.setTime(now)
+        const configured = yield* makeKernel([makeUsagePlugin({ archiveOlderThanDays: 3650 })])
+        assert.deepInclude(yield* configured.invoke(usageArchive, {}).pipe(withInvocation(human('local'))), { olderThanDays: 3650, rows: 0 })
+        const defaults = yield* makeKernel([usagePlugin])
+        const dry = yield* defaults.invoke(usageArchive, {}).pipe(withInvocation(human('local')))
+        assert.deepInclude(dry, { dryRun: true, olderThanDays: 30, rows: 4, rollupRows: 3, directory })
+        assert.isFalse(yield* fs.exists(directory))
+        assert.deepStrictEqual(yield* daily, [])
+
+        const applied = yield* defaults.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local')))
+        assert.deepInclude(applied, { dryRun: false, olderThanDays: 30, rows: 4 })
+        assert.lengthOf(yield* daily, 3)
+        assert.lengthOf(yield* fs.readDirectory(directory), 2)
+        assert.deepInclude(yield* defaults.invoke(usageArchive, {}).pipe(withInvocation(human('local'))), { dryRun: true, rows: 0 })
+      }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, SqliteClient.layer({ filename: path.join(root, 'notre.db') }))))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a store with no database file refuses instead of archiving somewhere else', () =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flatMap(makeKernel([usagePlugin]), kernel =>
+        Effect.flip(kernel.invoke(usageArchive, { olderThanDays: 30 }).pipe(withInvocation(human('local')))),
+      ).pipe(Effect.provide(database))
+      assert.deepInclude(refused, { message: 'an in-memory database has no directory to archive beside' })
+      const memory = yield* makeKernel([usagePlugin]).pipe(Effect.provide(memoryUsageStore))
+      const none = yield* Effect.flip(memory.invoke(usageArchive, { olderThanDays: 30 }).pipe(withInvocation(human('local'))))
+      assert.deepInclude(none, { message: 'this usage store has no SQLite table to archive' })
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
