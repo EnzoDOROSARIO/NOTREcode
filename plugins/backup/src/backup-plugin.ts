@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Effect, type FileSystem, Layer, Option, type Path } from 'effect'
+import { Deferred, Effect, type FileSystem, Layer, Option, type Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import * as Digest from 'effect/crypto/Digest'
@@ -102,6 +102,21 @@ export const backupPlugin = (options: BackupOptions) =>
           Effect.provideContext(digest),
           Effect.provideContext(services),
         )
+      const take = (maxAgeMillis: number) =>
+        archive(backup => backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis, spawner }))
+      // One gate backup per process: a pass that asks while another's backup runs waits for it instead of racing it.
+      // The backup runs in the plugin's scope, so a caller interrupted mid-wait leaves it to finish for the others.
+      const scope = yield* Effect.scope
+      let running: Deferred.Deferred<Effect.Success<ReturnType<typeof take>>, Effect.Error<ReturnType<typeof take>>> | undefined
+      const recent = (maxAgeMillis: number) =>
+        Effect.suspend(() => {
+          if (running !== undefined) return Deferred.await(running)
+          const done = Deferred.makeUnsafe<Effect.Success<ReturnType<typeof take>>, Effect.Error<ReturnType<typeof take>>>()
+          running = done
+          const settled = take(maxAgeMillis).pipe(Effect.ensuring(Effect.sync(() => (running = undefined))))
+
+          return Effect.andThen(Effect.forkIn(Deferred.into(settled, done), scope), Deferred.await(done))
+        })
       const contributions = [
         contribute(installationBackup).impl({
           name: 'archive',
@@ -117,10 +132,7 @@ export const backupPlugin = (options: BackupOptions) =>
         }),
         contribute(installationRecentBackup).impl({
           name: 'archive',
-          run: input =>
-            archive(backup =>
-              backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis: input.maxAgeHours * 3_600_000, spawner }),
-            ),
+          run: input => recent(input.maxAgeHours * 3_600_000),
         }),
         contributeUi({ plugin: 'backup', entries: [backupSection] }),
       ]

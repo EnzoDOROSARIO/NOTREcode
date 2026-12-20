@@ -1,9 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
+import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Fiber, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { backupPlugin } from '../src/index.ts'
 import { installationBackup, installationRecentBackup } from '../src/backup-contracts.ts'
@@ -75,5 +77,43 @@ describe('installation.recentBackup', () => {
       }).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
     // Five real backups: a VACUUM INTO, a tar.gz written and read back each time.
     60_000,
+  )
+
+  it.effect('two calls at once take one backup: the second waits for the first instead of starting its own', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-recent-backup-' })
+      const dataDir = path.join(home, 'data')
+      const sqlite = path.join(dataDir, 'notrecode.sqlite')
+      yield* fs.makeDirectory(dataDir, { recursive: true })
+      const gateDir = path.join(home, 'backups', 'gate')
+      yield* Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse('2026-12-01T00:00:00Z'))
+        const kernel = yield* makeKernel([backupPlugin({ home, dataDir, sqlite, expose: false })])
+        const recent = kernel.invoke(installationRecentBackup, { maxAgeHours: 24 }).pipe(local)
+        const first = yield* Effect.forkChild(recent)
+        // The gate directory appears once the first call has read the clock: a second backup now gets another name.
+        yield* fs.exists(gateDir).pipe(Effect.repeat({ until: Boolean }))
+        yield* TestClock.adjust('1 second')
+        const second = yield* recent
+        assert.deepStrictEqual(second, yield* Fiber.join(first))
+        const archives = (yield* fs.readDirectory(gateDir)).filter(name => name.endsWith('.tar.gz'))
+        assert.lengthOf(archives, 1)
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite })))
+    }).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  )
+
+  it.effect('a refused gate names why the backup could not be taken', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-recent-backup-' })
+      const dataDir = path.join(home, 'data')
+      const sqlite = path.join(dataDir, 'missing.sqlite')
+      const kernel = yield* makeKernel([backupPlugin({ home, dataDir, sqlite, expose: false })])
+      const refused = yield* ensureRecentBackup({ maxAgeHours: 24 }).pipe(Effect.provideService(Kernel, kernel), local, Effect.flip)
+      assert.include(refused.message, `could not read ${sqlite}`)
+    }).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, SqlitePlatform.node({ filename: ':memory:' })))),
   )
 })

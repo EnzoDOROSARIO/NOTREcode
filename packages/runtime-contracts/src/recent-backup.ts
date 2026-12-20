@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 
 /** A deleting pass refused: no verified backup younger than the limit, and none could be taken. */
 class BackupGateRefused extends Schema.TaggedError<BackupGateRefused>()('BackupGateRefused', {
@@ -10,6 +10,12 @@ class BackupGateRefused extends Schema.TaggedError<BackupGateRefused>()('BackupG
 const RecentBackup = Schema.Struct({ archive: Schema.String, createdAt: Schema.Int, taken: Schema.Boolean })
 
 const decodeRecentBackup = Schema.decodeUnknownEffect(RecentBackup)
+
+const decodeCause = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.NonEmptyString }))
+
+// An `OperationFailed` carries no message of its own: the backup's own error, with the reason, sits in `error`.
+const causeOf = (error: { readonly _tag: string; readonly message: string; readonly error?: unknown }) =>
+  Option.getOrElse(decodeCause(error._tag === 'OperationFailed' ? error.error : error), () => ({ message: error.message || error._tag })).message
 
 /**
  * Before a pass deletes rows for good: a verified backup younger than `maxAgeHours`, reused or taken now
@@ -23,7 +29,7 @@ export const ensureRecentBackup = Effect.fn('recent backup ensure')(function* (o
     Effect.mapError(
       error =>
         new BackupGateRefused({
-          message: `no verified backup younger than ${options.maxAgeHours} h, and none could be taken: ${error.message}`,
+          message: `no verified backup younger than ${options.maxAgeHours} h, and none could be taken: ${causeOf(error)}`,
           hint: 'Run `notre backup create`, check it with `notre backup preview <archive>`, then retry.',
         }),
     ),
