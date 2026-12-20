@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, pressKey, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, press, pressKey, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+
+const artifacts = new URL('../artifacts', import.meta.url).pathname
 
 /**
  * The thread header's model chip (owner round 11, r11-img2): it names the account, the model and the effort, and a press
@@ -18,6 +20,7 @@ describe("web: the thread header's model chip", () => {
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession(
             JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }, { text: ['Third answer.'] }]),
+            { artifacts },
           )
           const page = yield* open(desktop)
           for (const [question, answer] of [
@@ -47,7 +50,7 @@ describe("web: the thread header's model chip", () => {
           const before = yield* Effect.promise(() => page.locator('[data-route-list] [data-route-row="1"]').innerText())
           assert.match(before, /default/u)
           assert.match(before, /Turns 1–2/u, 'the earlier model names its turns by range')
-          yield* paths.shoot(page, 'chrome/route-chip-01-list-desktop.png')
+          yield* paths.shoot(page, 'route-chip/01-list-desktop.png')
           // The list is a menu: the keyboard reaches its rows and Escape closes it, focus back on the chip.
           yield* pressKey(page, 'Escape')
           yield* Effect.promise(() => page.locator('[data-route-list]').waitFor({ state: 'hidden', timeout: 5_000 }))
@@ -65,7 +68,7 @@ describe("web: the thread header's model chip", () => {
           assert.strictEqual(Math.round(sheet?.width ?? 0), 390, 'the sheet spans the phone')
           const rowBox = yield* Effect.promise(() => small.locator('[data-route-sheet-row="0"]').boundingBox())
           assert.isAtLeast(rowBox?.height ?? 0, 44, 'a row is a 44 px target')
-          yield* paths.shoot(small, 'chrome/route-chip-01-list-phone.png')
+          yield* paths.shoot(small, 'route-chip/01-list-phone.png')
           yield* pressKey(small, 'Escape')
           yield* Effect.promise(() => small.locator('[data-route-sheet]').waitFor({ state: 'detached', timeout: 5_000 }))
           assert.deepStrictEqual(pageErrors, [])

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Path } from 'effect'
 import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
@@ -8,7 +8,7 @@ import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type
  * 30 s · attempt 1 of 2"); Retry now tries at once; the second refusal fails the turn with the provider's reason
  * (owner 2026-12-17: a run nobody can pay for fails fast instead of waiting with no deadline); Retry answers.
  *
- * Screenshots under `apps/web/artifacts/r52-timeline/` with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/agent-loop/artifacts/rate-limit-wait/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -30,7 +30,8 @@ describe('web: a rate limit waits with a countdown instead of failing the turn',
       "counts down with Retry now and Stop, fails with the provider's reason after its attempts, and answers on Retry",
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors, home } = yield* openSession(script)
+          const path = yield* Path.Path
+          const { open, paths, pageErrors, home } = yield* openSession(script, { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
           for (const args of [
             ['config', 'set', 'models.retry', JSON.stringify({ retries: 0 })],
             ['config', 'set', 'agent-loop.modelRetry', JSON.stringify({ maxAttempts: 2, baseDelaySeconds: 90 })],
@@ -38,7 +39,7 @@ describe('web: a rate limit waits with a countdown instead of failing the turn',
             yield* notreCli(home, args)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            const shoot = (when: string) => paths.shoot(page, `r52-timeline/ratelimit-${when}-${viewport.width}.png`)
+            const shoot = (when: string) => paths.shoot(page, `rate-limit-wait/${when}-${viewport.width}.png`)
             yield* fill(page, '#message-draft', `Summarize on ${viewport.name}`)
             yield* press(page, '#message-draft', 'Enter')
 

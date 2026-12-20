@@ -9,7 +9,7 @@ import { composerValue, fill, notreCli, openSession, platform, press, seeText, t
  * own width — accent text with an icon: a thread's title, `/` and a skill's name, `@` and an agent's name in its colour, a
  * file's name — while the draft keeps the tokens the agent reads, and each kind has its own hover card and click.
  * Backspace takes a reference whole and Undo puts it back, the references come back with the draft after a reload, and
- * the sent message draws them the same way. `NOTRECODE_SCREENSHOTS=1` writes `artifacts/chips-r13/*-{desktop,phone}.png`
+ * the sent message draws them the same way. `NOTRECODE_SCREENSHOTS=1` writes `plugins/agent-loop/artifacts/mention-chips/*-{desktop,phone}.png`
  * next to DSH's (`00-dsh-reference.webp`).
  */
 
@@ -72,7 +72,10 @@ describe('web: picked @ references are chips', () => {
                 yield* fs.makeDirectory(path.join(project, 'apps', 'web', 'src', 'web', 'views'), { recursive: true })
                 yield* fs.writeFileString(path.join(project, 'apps', 'web', 'src', 'web', 'views', 'mention-chips.ts'), 'export {}\n')
                 yield* fs.writeFileString(path.join(project, 'README.md'), '# chips\n')
-                const { open, home, paths, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+                const { open, home, paths, pageErrors } = yield* openSession(script, {
+                  devArgs: ['--project', project],
+                  artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+                })
                 const skill = path.join(home, 'skills', 'release-notes')
                 yield* fs.makeDirectory(skill, { recursive: true })
                 yield* fs.writeFileString(
@@ -91,7 +94,7 @@ describe('web: picked @ references are chips', () => {
                 yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${mine.id}`))
                 yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 15_000 }))
                 yield* Effect.promise(() => page.locator(field).waitFor({ timeout: 15_000 }))
-                const shoot = (name: string) => paths.shoot(page, `chips-r13/${name}-${viewport.name}.png`)
+                const shoot = (name: string) => paths.shoot(page, `mention-chips/${name}-${viewport.name}.png`)
 
                 yield* fill(page, field, 'compare ')
                 yield* pick(page, { query: '@t:login', kind: 'thread', label: 'Fix the login flow' })
@@ -128,7 +131,7 @@ describe('web: picked @ references are chips', () => {
                 )
                 assert.isBelow(threadWidth, 280, 'the thread reads as its title cut at 240 px, not as its 44-character token')
                 yield* shoot('01-composer')
-                yield* paths.shoot(page, `follow-ups/01-thread-chip-${viewport.name}.png`)
+                yield* paths.shoot(page, `mention-chips/thread-chip-${viewport.name}.png`)
 
                 // The composer's references have their cards too: a pointer (or a tap) on the skill shows its description.
                 const skillInField = page.locator(`${field} [data-mention-chip="skill"]`)
@@ -203,7 +206,7 @@ describe('web: picked @ references are chips', () => {
                 yield* shoot('02-sent')
                 yield* Effect.promise(() => page.locator(updated).click())
                 yield* Effect.promise(() => page.locator('#messages [data-part="context-updated-body"]:not([hidden])').waitFor({ timeout: 10_000 }))
-                yield* paths.shoot(page, `follow-ups/02-context-updated-${viewport.name}.png`)
+                yield* paths.shoot(page, `mention-chips/context-updated-${viewport.name}.png`)
 
                 // Each kind's card: a pointer on the skill shows its description; a tap pins it (a phone has no hover).
                 const card = '[data-part="mention-card"]'

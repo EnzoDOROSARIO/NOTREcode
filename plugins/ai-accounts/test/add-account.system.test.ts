@@ -1,14 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+
+const artifacts = new URL('../artifacts', import.meta.url).pathname
 
 /**
  * DSH's add-account flow (owner round 12, r12-img11 / r12-img13): the AI accounts panel lists only real accounts; its
  * Add account and the status bar's + open one dialog, "Add account · Choose a provider", then "Connect <provider> ·
  * Added only after verification" with the subscription and API-key modes. Cancel removes the disabled account the
  * subscription mode prepared. A phone draws the dialog as a full-height sheet. Screenshots under
- * `apps/web/artifacts/ai-accounts-add/` with `NOTRECODE_SCREENSHOTS=1`.
+ * `plugins/ai-accounts/artifacts/ai-accounts-add/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1440, height: 900, colorScheme: 'light' }
@@ -66,7 +68,7 @@ describe("web: DSH's add-account flow", () => {
       'the panel lists only real accounts; Add account and the status bar + open the provider grid, then the connect form in both modes, and Cancel adds nothing',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]))
+          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })])
           yield* notreCli(home, [
             'ops',

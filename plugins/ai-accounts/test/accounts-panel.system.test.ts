@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Clock, Effect, FileSystem } from 'effect'
-import { fill, notreCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+
+const artifacts = new URL('../artifacts', import.meta.url).pathname
 
 /**
  * DSH's AI accounts panel (owner round 7, r7-img3): the accounts on the left, the selected one's header and its Models,
@@ -64,7 +66,7 @@ describe("web: DSH's AI accounts panel", () => {
       "the thread header's route chip opens the panel on the thread's account, with its Models, Settings and Usage tabs",
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]))
+          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
           yield* addAccounts(home)
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'First')
@@ -108,7 +110,7 @@ describe("web: DSH's AI accounts panel", () => {
       'Check again says Checking… at once, shifts nothing, and a Copilot sign-in the CLI recorded reads Connected',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession('[]')
+          const { open, home, paths, pageErrors } = yield* openSession('[]', { artifacts })
           const added = yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-r13', kind: 'copilot', displayName: 'Copilot' })])
           const profileDir = /"profileDir":\s*"([^"]+)"/u.exec(added)?.[1] ?? ''
           assert.notStrictEqual(profileDir, '', 'accounts.add answers the profile it made')
@@ -163,7 +165,7 @@ describe("web: DSH's AI accounts panel", () => {
       'on a phone the panel lists the accounts, a press shows that account, Back returns to the list',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession('[]')
+          const { open, home, paths, pageErrors } = yield* openSession('[]', { artifacts })
           yield* addAccounts(home)
           const page = yield* open(phone)
           yield* seeAttached(page, '#connection[data-status="connected"]')

@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, Schedule } from 'effect'
 import type { Page } from '@playwright/test'
-import { fill, notreCli, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+
+const artifacts = new URL('../artifacts', import.meta.url).pathname
 
 /**
  * DSH's account chips in the status bar: each account's provider mark, short name, a meter for the window that limits
@@ -52,6 +54,7 @@ describe('web: the account chips in the status bar', () => {
           // A turn that parks on its approval: a thread the account works for until someone answers.
           const { open, home, paths, pageErrors } = yield* openSession(
             JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
+            { artifacts },
           )
           // Two days and three hours out, so the cards read a reset a person would see (a year-2100 reset read "26687d").
           const now = yield* Clock.currentTimeMillis
@@ -149,7 +152,7 @@ describe('web: the account chips in the status bar', () => {
           const bar = yield* Effect.promise(() => page.locator('[data-statusbar]').evaluate(element => element.getBoundingClientRect().height))
           assert.isAtMost(bar, dshBarHeight + 1, `the status bar is DSH's height (${bar} px)`)
 
-          yield* paths.shoot(page, 'thread-list/account-chips-desktop.png')
+          yield* paths.shoot(page, 'account-status/account-chips-desktop.png')
 
           // The hover card: every window with its reset day and time, and whether this thread uses it.
           yield* Effect.promise(() => page.locator('[data-account-chip="claude-mine"]').hover())
@@ -170,7 +173,7 @@ describe('web: the account chips in the status bar', () => {
           )
           const tipPaint = yield* opaque(page, '[data-account-tip="claude-mine"]')
           assert.isTrue(tipPaint.opaque, `the hover card is opaque (${tipPaint.color})`)
-          yield* paths.shoot(page, 'thread-list/account-chip-hover-desktop.png')
+          yield* paths.shoot(page, 'account-status/account-chip-hover-desktop.png')
 
           // A press opens the account cards in the top layer, at least DSH's width, opaque.
           yield* Effect.promise(() => page.locator('[data-account-chip="claude-mine"]').click())
@@ -200,7 +203,7 @@ describe('web: the account chips in the status bar', () => {
           yield* seeText(page, '[data-account-card="claude-mine"] [data-part="account-rules"]', '20% of Weekly · 0% used')
           yield* seeText(page, '[data-account-card="claude-mine"] [data-part="account-rules"]', 'Uses all of Session for 2 windows · 0 of 2')
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-card="claude-mine"] [data-part="account-budgets"]').count()), 1)
-          yield* paths.shoot(page, 'thread-list/account-cards-desktop.png')
+          yield* paths.shoot(page, 'account-status/account-cards-desktop.png')
 
           // The enable switch ends each card's header (owner 2026-12-11: the full-width row took a line per card): off keeps
           // the chip in the bar, dimmed, "off".
@@ -212,7 +215,7 @@ describe('web: the account chips in the status bar', () => {
           yield* Effect.promise(() =>
             page.locator('[data-account-card="codex-team"][data-disabled] [data-account-enable][aria-checked="false"]').waitFor({ timeout: 5_000 }),
           )
-          yield* paths.shoot(page, 'thread-list/account-cards-off-desktop.png')
+          yield* paths.shoot(page, 'account-status/account-cards-off-desktop.png')
           yield* toggle('codex-team')
           yield* seeText(page, '[data-account-chip="codex-team"] [data-part="account-words"]', 'limit')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
@@ -241,7 +244,7 @@ describe('web: the account chips in the status bar', () => {
 
           // Use this account for this thread: the routing record says a person chose it.
           yield* chipMenu('codex-team')
-          yield* paths.shoot(page, 'thread-list/account-chip-menu-desktop.png')
+          yield* paths.shoot(page, 'account-status/account-chip-menu-desktop.png')
           yield* pick('use')
           const routed = yield* notreCli(home, ['ops', 'run', 'accounts.thread', JSON.stringify({ thread })])
           assert.include(routed.replace(/\s+/gu, ''), '"account":"codex-team","pinned":true')
@@ -303,7 +306,7 @@ describe('web: the account chips in the status bar', () => {
             small.locator('[data-account-chip="claude-mine"]').evaluate(element => element.getBoundingClientRect().height),
           )
           assert.isAtLeast(target, 44, `a chip is a 44 px target on a phone (${target} px)`)
-          yield* paths.shoot(small, 'thread-list/account-chips-phone.png')
+          yield* paths.shoot(small, 'account-status/account-chips-phone.png')
           yield* Effect.promise(() => small.locator('[data-account-chip="claude-mine"]').tap())
           yield* seeText(small, '[data-account-card="claude-mine"]', 'Claude Mine')
           const box = yield* Effect.promise(() => small.locator('[data-part="account-cards"]').evaluate(element => element.getBoundingClientRect().toJSON()))
@@ -313,7 +316,7 @@ describe('web: the account chips in the status bar', () => {
             small.locator('[data-account-enable="claude-mine"]').evaluate(element => element.getBoundingClientRect().height),
           )
           assert.isAtLeast(switchHeight, 44, 'the enable switch is a 44 px target on a phone')
-          yield* paths.shoot(small, 'thread-list/account-cards-phone.png')
+          yield* paths.shoot(small, 'account-status/account-cards-phone.png')
 
           // The AI accounts panel's Usage tab reads the same sentences under the bars, with its Budgets button.
           const usageTab = (on: Page, shot: string) =>
@@ -328,11 +331,11 @@ describe('web: the account chips in the status bar', () => {
               yield* Effect.promise(() => on.locator('[data-usage-budgets]').scrollIntoViewIfNeeded())
               yield* paths.shoot(on, shot)
             })
-          yield* usageTab(small, 'thread-list/account-panel-rules-phone.png')
+          yield* usageTab(small, 'account-status/account-panel-rules-phone.png')
           const budgetsTarget = yield* Effect.promise(() => small.locator('[data-usage-budgets]').evaluate(element => element.getBoundingClientRect().height))
           assert.isAtLeast(budgetsTarget, 44, `Budgets is a 44 px target on a phone (${budgetsTarget} px)`)
           yield* Effect.promise(() => page.locator('[data-account-chip="claude-mine"]').click())
-          yield* usageTab(page, 'thread-list/account-panel-rules-desktop.png')
+          yield* usageTab(page, 'account-status/account-panel-rules-desktop.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, three CLI runs and Chromium at two viewports.

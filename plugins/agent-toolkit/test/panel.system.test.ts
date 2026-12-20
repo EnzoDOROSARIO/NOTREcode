@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem } from 'effect'
-import { fill, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { Effect, Path } from 'effect'
+import { fill, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Agent toolkit panel on the real dev app, at 1280 and 390 px (DSH's page, owner round 7): the palette opens it on
  * the thread that just ran, the Tools table lists what that thread's agent is offered with its source and a read-only or
  * may-write pill, the filter narrows the rows and a tab switches the source. Screenshots under
- * `apps/web/artifacts/agent-toolkit/` with `NOTRECODE_SCREENSHOTS=1`.
+ * `plugins/agent-toolkit/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -39,15 +39,17 @@ describe('Agent toolkit panel', () => {
       'opens on a thread, lists its tools by source, filters them and switches tab, on desktop and phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }, { text: ['Noted again.'] }]))
-          yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/agent-toolkit`, { recursive: true })
+          const path = yield* Path.Path
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }, { text: ['Noted again.'] }]), {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             // The pointer rests on the header first, so no segment is caught in its hover state.
             const shoot = (name: string) =>
               Effect.promise(() => page.mouse.move(Math.round(viewport.width * 0.6), 100)).pipe(
-                Effect.andThen(paths.shoot(page, `agent-toolkit/${name}-${viewport.name}.png`)),
+                Effect.andThen(paths.shoot(page, `${name}-${viewport.name}.png`)),
               )
             if (viewport.name === 'desktop') {
               // A thread with one turn: the panel opens on the newest thread, this one.

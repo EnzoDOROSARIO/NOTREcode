@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
-import { Effect, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { Effect, Path, Schema } from 'effect'
+import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The plan's pinned step in the real thread header (`thread.header.actions`, an Effect UI island from
@@ -13,7 +13,7 @@ import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@
  * At 390 px the chip and every step seat are 44 px targets, which is what the port owes the phone: the v1 module it
  * replaces (`plugins/agent-plan/ui/pinned-step.js`) was never drawn in a browser.
  *
- * Screenshots under `apps/web/artifacts/plan-step/` (desktop and phone, light and dark) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/agent-plan/artifacts/pinned-step/` (desktop and phone, light and dark) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -84,7 +84,8 @@ describe('the plan’s pinned step', () => {
       'names the active step in the header, lists every step with its time, and opens from a 44 px seat on a phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const path = yield* Path.Path
+          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
 
           // One plan, written once: the four pages below read the same thread.
           const thread = yield* Effect.gen(function* () {
@@ -121,7 +122,7 @@ describe('the plan’s pinned step', () => {
             // the row still says them.
             assert.match(label, /^Step 2 of 3 · Fix the rounding bug · \d+(?:\.\d)?[smh]$/u, `the chip names the step in flight, not the first (${label})`)
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).getAttribute('aria-expanded')), 'false')
-            yield* paths.shoot(page, `plan-step/${viewport.name}-01-chip.png`)
+            yield* paths.shoot(page, `pinned-step/${viewport.name}-01-chip.png`)
 
             // A phone taps instead of clicking, so the chip is a 44 px target there.
             if (viewport.touch === true) yield* seeTouchTarget(page, chip)
@@ -143,7 +144,7 @@ describe('the plan’s pinned step', () => {
             // The open list stays inside the page: a phone scrolls nothing sideways (DESIGN.md, Phone 4).
             const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
             assert.isAtMost(overflow, 1, `the open plan adds no horizontal overflow (${overflow} px)`)
-            yield* paths.shoot(page, `plan-step/${viewport.name}-02-steps.png`)
+            yield* paths.shoot(page, `pinned-step/${viewport.name}-02-steps.png`)
 
             yield* Effect.promise(() => page.close())
           }

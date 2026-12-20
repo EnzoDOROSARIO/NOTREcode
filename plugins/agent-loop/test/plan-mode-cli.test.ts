@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, type Scope } from 'effect'
-import { recordOutput, runCliIn, type Scratch, scratch, withScript } from './harness.ts'
+import { Effect, Path, type Scope } from 'effect'
+import { runCliIn } from '@notrecode/cli-plugin/testing'
+import { type RecordedOutput, recordOutput as recordIn } from '@notrecode/cli-plugin/testing/recording'
+import { type Scratch, scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -16,6 +18,10 @@ const planScript = [
   },
   { text: ['Edited.'], usage: { inputTokens: 1_800, outputTokens: 5, cachedTokens: 1_500 } },
 ]
+
+/** `recordOutput` into this plugin's `artifacts/`. */
+const recordOutput = (options: Omit<RecordedOutput, 'directory'>) =>
+  Effect.flatMap(Path.Path, path => recordIn({ ...options, directory: path.resolve(import.meta.dirname, '..', 'artifacts') }))
 
 const placeholders = (dirs: Scratch, text: string) => [
   [dirs.home, '<home>'] as const,
