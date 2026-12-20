@@ -23,7 +23,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Cache, Clock, Duration, Effect, Option, Schedule, Schema } from 'effect'
+import { Cache, Cause, Clock, Duration, Effect, Option, Schedule, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -389,27 +389,34 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       })
 
       /**
-       * Undoes what a failed or cancelled agent.delegate made: its caller sees an error and delegates again, so a child left
-       * running (or a row whose run never started) would do the same work twice. Best effort, step by step.
+       * Undoes what a failed agent.delegate made: its caller sees an error and delegates again, so a child left running (or a
+       * row whose run never started) would do the same work twice. A cancel keeps the children already running, as they were
+       * asked for, and undoes only the rows whose run never started. Best effort, step by step.
        */
-      const undoBatch = (made: DelegateBatch) =>
+      const undoBatch = ({ made, keepStarted }: { readonly made: DelegateBatch; readonly keepStarted: boolean }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          if (made.trigger !== undefined) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: made.trigger }))
-          if (made.threads.length > 0) yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', made.threads)}`)
+          const startedThreads = new Set(made.started.map(child => child.threadId))
+          const threads = keepStarted ? made.threads.filter(thread => !startedThreads.has(thread)) : made.threads
+          const workspaces = keepStarted ? made.workspaces.filter(thread => !startedThreads.has(thread)) : made.workspaces
+          if (!keepStarted && made.trigger !== undefined) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: made.trigger }))
+          if (threads.length > 0) yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', threads)}`)
           yield* Effect.forEach(
-            made.started,
+            keepStarted ? [] : made.started,
             child =>
               Effect.ignore(
                 kernel.invokeEncoded('agent.interrupt', { runId: child.runId, reason: 'agent.delegate failed: its batch was undone', force: true }),
               ),
             { discard: true },
           )
-          yield* Effect.forEach(made.workspaces, thread => Effect.ignore(kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true })), {
+          yield* Effect.forEach(workspaces, thread => Effect.ignore(kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true })), {
             discard: true,
           })
-          yield* Effect.forEach(made.threads, thread => Effect.ignore(kernel.invoke(threadsArchive, { thread })), { discard: true })
-        }).pipe(Effect.uninterruptible, Effect.withSpan('agent delegate undo', { attributes: { threads: made.threads.length, started: made.started.length } }))
+          yield* Effect.forEach(threads, thread => Effect.ignore(kernel.invoke(threadsArchive, { thread })), { discard: true })
+        }).pipe(
+          Effect.uninterruptible,
+          Effect.withSpan('agent delegate undo', { attributes: { threads: made.threads.length, started: made.started.length, keepStarted } }),
+        )
 
       const delegate = (input: typeof agentDelegate.input.Type) => {
         const made: DelegateBatch = { threads: [], workspaces: [], started: [], trigger: undefined }
@@ -591,7 +598,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             note: `${TextKit.plural({ count: children.length, one: 'subagent' })} started. End your turn now: you will be woken with ${each ? 'each result as it arrives' : 'all results once every child finished'}.`,
           }
         }).pipe(
-          Effect.onError(() => undoBatch(made)),
+          Effect.onError(cause => undoBatch({ made, keepStarted: Cause.hasInterruptsOnly(cause) })),
           Effect.withSpan('agent delegate', { attributes: { tasks: input.tasks.length } }),
         )
       }
