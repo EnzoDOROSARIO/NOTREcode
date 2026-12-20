@@ -46,7 +46,7 @@ export class LedgerFormat {
   }
 
   /** One TSV line: a detail never carries the separators the format splits on. */
-  static line(row: LedgerRow) {
+  static line(row: Omit<LedgerRow, 'state'> & { readonly state: LandingStatus | 'note' }) {
     return `${String(row.seq)}\t${row.at}\t${row.branch}\t${row.state}\t${row.detail.replace(/[\t\r\n]+/gu, ' ')}\n`
   }
 
@@ -136,6 +136,12 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     return row
   })
 
+  /** A remark about a line (a consumer handover) that is no state of it: every reader skips `note`, so the line keeps its state and counts. */
+  const note = Effect.fn('landing ledger note')(function* (input: { readonly seq: number; readonly branch: string; readonly detail: string }) {
+    const at = LedgerFormat.time(yield* Clock.currentTimeMillis)
+    yield* fs.writeFileString(file, LedgerFormat.line({ seq: input.seq, at, branch: input.branch, state: 'note', detail: input.detail }), { flag: 'a' })
+  })
+
   const acquire = Effect.fnUntraced(function* (attempt: number): Effect.fn.Return<void, LandingQueueBusy> {
     const taken = yield* fs.makeDirectory(lock).pipe(
       Effect.as(true),
@@ -211,5 +217,5 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     return yield* loop()
   })
 
-  return { file, rows, latest, append, enqueue, cancel, wait }
+  return { file, rows, latest, append, note, enqueue, cancel, wait }
 })

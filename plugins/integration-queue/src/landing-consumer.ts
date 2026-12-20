@@ -305,7 +305,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
           if (Option.isNone(failed)) {
             const detail = `consumer re-exec: its checkout moved ${move.from.slice(0, 12)} -> ${move.to.slice(0, 12)} (main@origin); a fresh consumer takes the lease`
             const next = ConsumerRules.batch(`selected\n${(yield* ports.queued)[0] ?? ''}`).lines[0]
-            if (next !== undefined) yield* ledger.append(next.seq, next.branch, 'queued', detail).pipe(Effect.ignore)
+            if (next !== undefined) yield* ledger.note({ seq: next.seq, branch: next.branch, detail }).pipe(Effect.ignore)
             yield* Ref.set(handoverLine, Option.fromNullishOr(next))
             yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} ${detail}`)
             yield* Ref.set(handover, Option.some(move))
@@ -441,13 +441,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
           : `WARNING consumer handover: successor pid ${pid} took the lease after ${String(tookAfter)} s; gone at ${at}; start one with bash landq.sh run`,
     })
     const line = yield* Ref.get(handoverLine)
-    if (Option.isSome(line)) {
-      const state = yield* ledger.latest.pipe(
-        Effect.map(rows => rows.find(row => row.seq === line.value.seq)?.state ?? 'queued'),
-        Effect.orElseSucceed(() => 'queued' as const),
-      )
-      yield* ledger.append(line.value.seq, line.value.branch, state, detail).pipe(Effect.ignore)
-    }
+    if (Option.isSome(line)) yield* ledger.note({ seq: line.value.seq, branch: line.value.branch, detail }).pipe(Effect.ignore)
     yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} ${detail}`)
 
     return { successor, alive }

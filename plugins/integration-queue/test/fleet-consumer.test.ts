@@ -80,8 +80,15 @@ const fixture = Effect.gen(function* () {
       selfUpdate: Option.map(selfUpdate, self => ({ every: 0, ...self })),
     })
   const details = (branch: string) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.branch === branch).map(row => `${row.state} ${row.detail}`))
+  const notes = (branch: string) =>
+    Effect.map(Effect.orDie(fs.readFileString(ledger.file)), text =>
+      text.split('\n').flatMap(line => {
+        const [, , lineBranch, state, ...detail] = line.split('\t')
+        return lineBranch === branch && state === 'note' ? [detail.join('\t')] : []
+      }),
+    )
 
-  return { fs, path, directory, ledger, calls, note, consumer, details }
+  return { fs, path, directory, ledger, calls, note, consumer, details, notes }
 })
 
 describe('the landing consumer', () => {
@@ -509,9 +516,9 @@ describe('the landing consumer', () => {
       )
       assert.deepStrictEqual(yield* Ref.get(moved), ['bbbb after b pushed'])
       assert.deepStrictEqual(yield* consumer.handover, Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) }))
-      assert.deepStrictEqual(yield* t.details('c'), [
-        'queued by=me',
-        'queued consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
+      assert.deepStrictEqual(yield* t.details('c'), ['queued by=me'])
+      assert.deepStrictEqual(yield* t.notes('c'), [
+        'consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
       ])
       assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, 'consumer.lock')))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -577,9 +584,10 @@ describe('the landing consumer', () => {
         const watched = yield* h.consumer.watchSuccessor(1)
         assert.deepStrictEqual(watched, { successor: Option.some('888'), alive: true })
         const detail = 'consumer handover: successor pid 888 took the lease after 0 s; alive at +1 s'
-        assert.deepStrictEqual((yield* h.t.details('a')).slice(1), [
-          'queued consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
-          `queued ${detail}`,
+        assert.deepStrictEqual(yield* h.t.details('a'), ['queued by=me'])
+        assert.deepStrictEqual(yield* h.t.notes('a'), [
+          'consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
+          detail,
         ])
         assert.deepStrictEqual(yield* h.logs, [`log ${detail}`])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -592,9 +600,29 @@ describe('the landing consumer', () => {
         const [row] = yield* h.t.ledger.latest
         if (row !== undefined) yield* h.t.ledger.append(row.seq, row.branch, 'running', 'batch of 1 on m1 (lane 1) mode=selected')
         assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.some('888'), alive: false })
+        assert.deepStrictEqual((yield* h.t.details('a')).at(-1), 'running batch of 1 on m1 (lane 1) mode=selected')
         assert.deepStrictEqual(
-          (yield* h.t.details('a')).at(-1),
-          'running WARNING consumer handover: successor pid 888 took the lease after 0 s; gone at +1 s; start one with bash landq.sh run',
+          (yield* h.t.notes('a')).at(-1),
+          'WARNING consumer handover: successor pid 888 took the lease after 0 s; gone at +1 s; start one with bash landq.sh run',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('leaves a refused line with one refusal when the handover note lands after it', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(owner => Effect.succeed(owner.startsWith('888 ')))
+        yield* h.succeed('888')
+        const [row] = yield* h.t.ledger.latest
+        if (row !== undefined) yield* h.t.ledger.append(row.seq, row.branch, 'refused', 'NOT_PUSHED gate=tests reds=tests')
+        yield* h.consumer.watchSuccessor(1)
+        const refusals = Array.filter(yield* h.t.ledger.rows, event => event.branch === 'a' && event.state === 'refused')
+        assert.deepStrictEqual(
+          Array.map(refusals, event => event.detail),
+          ['NOT_PUSHED gate=tests reds=tests'],
+        )
+        assert.deepStrictEqual(
+          Array.map(yield* h.t.ledger.latest, event => `${event.state} ${event.detail}`),
+          ['refused NOT_PUSHED gate=tests reds=tests'],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     )
