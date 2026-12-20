@@ -107,6 +107,7 @@ const runtimeModes = [
   'copilot-hang',
   'vibe',
   'vibe-hang',
+  'vibe-finished-hang',
   'vibe-stop',
   'vibe-stop-silent',
   'vibe-api-key',
@@ -204,6 +205,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   if (
     options.mode === 'vibe' ||
     options.mode === 'vibe-hang' ||
+    options.mode === 'vibe-finished-hang' ||
     options.mode === 'vibe-stop' ||
     options.mode === 'vibe-stop-silent' ||
     options.mode === 'vibe-api-key'
@@ -213,6 +215,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       args: [
         options.fakeVibe,
         ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : []),
+        ...(options.mode === 'vibe-finished-hang' ? ['--fake-finished-hang'] : []),
         ...(options.mode === 'vibe-stop' ? ['--fake-stop'] : []),
         ...(options.mode === 'vibe-stop-silent' ? ['--fake-stop-silent'] : []),
         ...(options.mode === 'vibe-api-key' ? ['--fake-api-key-login'] : []),

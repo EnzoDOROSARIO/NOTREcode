@@ -30,8 +30,12 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
 
 /** One installation lifetime on `dirs.home`: a fresh kernel, SQLite connection and plugin generation. */
-const lifetime = <A, E>(dirs: Scratch, mode: 'vibe' | 'vibe-hang', plugins: NonNullable<SessionOptions['plugins']>, use: Effect.Effect<A, E, Kernel>) =>
-  session({ ...dirs, mode, plugins }, use)
+const lifetime = <A, E>(
+  dirs: Scratch,
+  mode: 'vibe' | 'vibe-hang' | 'vibe-finished-hang',
+  plugins: NonNullable<SessionOptions['plugins']>,
+  use: Effect.Effect<A, E, Kernel>,
+) => session({ ...dirs, mode, plugins }, use)
 
 const post = (threadId: string, text: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }))
@@ -201,6 +205,59 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
       assert.include(reason, intent.nonce)
       assert.strictEqual(countOf(textOf(restarted.messages), 'working'), 1, 'the resumed turn started no second CLI')
       assert.lengthOf(restarted.usage.groups, 0, 'a killed CLI recorded no usage')
+    }),
+  )
+
+  // Run 61dc5a6c, thread 64a70294 (2026-12-20): the CLI answered and wrote its report, the drive died before it committed
+  // the receipt, and the thread read `delivery uncertain` although the turn was done. The report the CLI itself wrote is
+  // the proof the receipt would have carried: the session, the usage, and no failure.
+  live('a report the CLI wrote for a lost drive settles the turn with what it names, and starts no second CLI', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const runId = WallClock.randomId()
+
+      const crashed = yield* lifetime(
+        dirs,
+        'vibe-finished-hang',
+        [],
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'finished before its drive died' })
+          yield* post(thread.id, 'read the readme')
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe', wait: true, runId }))
+          // The CLI wrote its answer and then its report: the drive is killed with the `external` step still in flight.
+          yield* untilThreadShows(thread.id, 'report written')
+          yield* Fiber.interrupt(drive)
+
+          return { threadId: thread.id, record: yield* kernel.invoke(runsRecord, { runId }) }
+        }),
+      )
+      const named = ExternalReceipt.readReportPath(crashed.record.entries.findLast(entry => entry.name === 'external-report')?.data ?? null)
+      assert.isTrue(Option.isSome(named), 'the turn journals where its CLI writes the report, so a later drive can read it')
+
+      const restarted = yield* lifetime(
+        dirs,
+        'vibe-finished-hang',
+        [],
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const resumed = yield* Effect.timeoutOption(kernel.invoke(runsResume, { runId }), Duration.seconds(15))
+          assert.isTrue(Option.isSome(resumed), 'the run a lost drive left is resumed, not dispatched again')
+          const done = yield* detailOf(runId)
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+
+          return { done, usage, messages: yield* messagesOf(crashed.threadId) }
+        }),
+      )
+      assert.strictEqual(restarted.done.state, 'completed', restarted.done.reason ?? '')
+      // The report stands in for the receipt: the session it names, and nothing a resume could not re-read.
+      assert.deepInclude(outputOf(restarted.done), { sessionId: 'vibe-sess-1', exitCode: 0 })
+      assert.deepInclude(
+        restarted.usage.groups.find(group => group.key === crashed.threadId),
+        { calls: 1, inputTokens: 100, outputTokens: 20 },
+      )
+      assert.strictEqual(countOf(textOf(restarted.messages), 'prompt:read the readme'), 1, 'the resumed turn started no second CLI')
+      assert.strictEqual(countOf(textOf(restarted.messages), 'done'), 1, 'the answer the CLI wrote stands once')
     }),
   )
 })

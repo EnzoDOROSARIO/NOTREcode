@@ -124,6 +124,11 @@ const VibeExport = Schema.Struct({
   session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
   usage: Schema.optionalKey(Schema.NullOr(VibeUsage)),
   cost_usd: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  /**
+   * How the turn ended: `finished` when Vibe ran it to its end, another word when a stop or an abort cut it short. A
+   * report read after the fact is the only place that distinction survives, so a lost receipt settles on it.
+   */
+  outcome: Schema.optionalKey(Schema.NullOr(Schema.String)),
   error: Schema.optionalKey(
     Schema.NullOr(
       // `Json`, not `Number`, for the status the report itself carries: a value this build cannot read is ignored, never
@@ -251,7 +256,14 @@ const vibeReport = (json: Schema.Json): ReadonlyArray<ExternalEvent> => {
   return events
 }
 
-const vibeReportFile: ExternalProtocolReport = { flag: '--output-dir', file: 'export.json', read: vibeReport }
+/**
+ * Whether the report says Vibe ran its turn to its end. A report it wrote while a signal stopped it says `terminated`
+ * (the stop it prints on stderr), so it proves nothing about an answer; absent from an older report, which proves
+ * nothing either.
+ */
+const vibeFinished = (json: Schema.Json): boolean => Option.exists(decodeExport(json), exported => exported.outcome === 'finished')
+
+const vibeReportFile: ExternalProtocolReport = { flag: '--output-dir', file: 'export.json', read: vibeReport, finished: vibeFinished }
 
 const vibeArgs = (input: ExternalProtocolArgs) => [
   '-p',

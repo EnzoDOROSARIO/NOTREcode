@@ -55,6 +55,7 @@ import {
   type ExternalWarmTurn,
   intentStep,
   launchStep,
+  reportStep,
   warmStep,
 } from './external-receipt.ts'
 import { CodexRollout } from './codex-rollout.ts'
@@ -1148,31 +1149,42 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
     const report = deps.protocol.report
 
-    /**
-     * A directory for one attempt's CLI report, removed however that attempt ends. The CLI writes it there itself; none is
-     * asked for when the protocol reports everything on its stream.
-     */
     /** The filesystem this runtime was built with, for the CLI runners and the keeper client. */
     const withPlatform = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(FileSystem.FileSystem, deps.fileSystem), Effect.provideService(Path.Path, deps.path))
     /** Directories a keeper removes once its CLI ended: the turn's own release leaves them, the CLI may outlive this server. */
     const keeperOwned = new Set<string>()
-    const withReportDir = <A, E, R>(use: (dir: string | null) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ExternalAgentFailure, R> =>
-      report === undefined
-        ? use(null)
-        : Effect.acquireUseRelease(
-            deps.fileSystem.makeTempDirectory({ prefix: 'notrecode-agent-runtimes-' }).pipe(
-              Effect.mapError(
-                error =>
-                  new ExternalAgentFailure({
-                    message: `could not create a directory for the CLI's report: ${error.message}`,
-                    hint: 'Check that the system temporary directory is writable (TMPDIR), then retry agent.run.',
-                  }),
-              ),
-            ),
-            use,
-            dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })),
-          )
+    /**
+     * Directories this turn wrote a CLI report into, removed once the receipt is stored. A directory that holds a
+     * report outlives its attempt on purpose: a drive that dies before it commits its receipt leaves it behind, and the
+     * report inside is the only thing a later drive can settle from — so the attempt's own release keeps it and this
+     * turn's settle, or the drive that reads it as proof, takes it. One whose report never appeared is removed by the
+     * release like any other temporary directory.
+     */
+    const reportDirs = new Set<string>()
+    const releaseReportDirs = () => Effect.forEach([...reportDirs], dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })), { discard: true })
+    /** A directory for one attempt's CLI report. The CLI writes it there itself; none is asked for when the protocol
+     * reports everything on its stream. */
+    const withReportDir = <A, E, R>(use: (dir: string | null) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ExternalAgentFailure, R> => {
+      if (report === undefined) return use(null)
+      return Effect.acquireUseRelease(
+        deps.fileSystem.makeTempDirectory({ prefix: 'notrecode-agent-runtimes-' }).pipe(
+          Effect.mapError(
+            error =>
+              new ExternalAgentFailure({
+                message: `could not create a directory for the CLI's report: ${error.message}`,
+                hint: 'Check that the system temporary directory is writable (TMPDIR), then retry agent.run.',
+              }),
+          ),
+        ),
+        use,
+        dir =>
+          deps.fileSystem.exists(deps.path.join(dir, report.file)).pipe(
+            Effect.flatMap(present => (present ? Effect.sync(() => reportDirs.add(dir)) : deps.fileSystem.remove(dir, { recursive: true }))),
+            Effect.ignore,
+          ),
+      )
+    }
 
     const isolate = deps.globalInstructions ? undefined : deps.protocol.withoutGlobalInstructions
 
@@ -1624,7 +1636,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const run = runsOnAppServer({ local }) ? runCodexAppServerTurn : runExternalProcess
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
             // after every pre-dispatch refusal and before the process exists.
-            yield* dispatch({ fenced: request.keeper !== undefined })
+            const fence = yield* dispatch({ fenced: request.keeper !== undefined })
+            // Where this dispatch's CLI writes its report, journaled before it starts: the one artifact a drive that
+            // resumes this turn could read as proof when the receipt never committed (run 61dc5a6c, thread 64a70294).
+            if (report !== undefined && exportDir !== null) yield* scope.record(reportStep, { path: deps.path.join(exportDir, report.file) })
+            // The report proved the turn answered before this drive was lost: the CLI is not started a second time.
+            if (fence.proved !== null) return fence.proved
             if (deps.cacheWarm !== null) yield* deps.cacheWarm.warmer.disarm(input.threadId)
             // The report a CLI writes in its own directory on the worker: asked for by a relative path, and saved where
             // this turn reads a local one, so a remote turn keeps the session and usage its report names.
@@ -1924,10 +1941,55 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         intent: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === intentStep)), entry => ExternalReceipt.readIntent(entry.data)),
         launch: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === launchStep)), entry => ExternalReceipt.readLaunch(entry.data)),
         warm: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === warmStep)), entry => ExternalReceipt.readWarm(entry.data)),
+        report: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === reportStep)), entry =>
+          ExternalReceipt.readReportPath(entry.data),
+        ),
       })),
       // A record that cannot be read leaves the fence a guess, and a guess must not start a CLI: refuse instead.
       Effect.mapError(error => ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: error._tag })),
     )
+    /**
+     * The turn a lost drive's CLI finished before its receipt could commit, settled from the report that CLI wrote: the
+     * session and the usage it names are applied as the dead drive would have applied them, and the turn is answered
+     * instead of reading `delivery uncertain`. Only a report that says its turn finished, and names no failure, is proof
+     * — anything else (no report, a failure, a stop) leaves the uncertainty standing, because nothing then shows the
+     * turn delivered anything.
+     */
+    const provedByReport = (path: string) =>
+      Effect.gen(function* () {
+        const report = deps.protocol.report
+        const finished = report?.finished
+        // Read once, whether it proves the turn or not: this drive settles the dispatch, so the directory that drive
+        // left is this drive's to take either way, and a report already read proves nothing to a third.
+        const verdict = yield* Effect.gen(function* () {
+          if (report === undefined || finished === undefined) return null
+          const text = yield* Effect.option(deps.fileSystem.readFileString(path))
+          if (Option.isNone(text)) return null
+          const decoded = decodeReport(text.value)
+          if (Option.isNone(decoded)) return null
+          if (!finished(decoded.value)) return null
+          // The report decides the failure the receipt would have carried: one it names is never proof of an answer.
+          const events = report.read(decoded.value)
+          if (events.some(event => event._tag === 'Failure')) return null
+          yield* Effect.logInfo('the report a lost drive left proves its turn finished; the run settles with what it names', { runId, file: path })
+          yield* onEvents(events)
+          const proved: ExternalProcessResult = {
+            exitCode: 0,
+            signal: null,
+            unhandledLines: 0,
+            events: events.length,
+            stderr: '',
+            ranOn: 'local',
+            account: null,
+            failedAccounts: [],
+          }
+
+          return proved
+        })
+        yield* Effect.ignore(deps.fileSystem.remove(deps.path.dirname(path), { recursive: true }))
+
+        return verdict
+      })
     const dispatch = (options: { readonly fenced: boolean }) =>
       Effect.gen(function* () {
         if (dispatched !== null) {
@@ -1936,16 +1998,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             dispatched = { ...dispatched, fenced: false }
             yield* scope.record(intentStep, dispatched)
           }
-          return dispatched
+          return { intent: dispatched, proved: null }
         }
         const earlier = yield* dispatchRecord
-        if (Option.isSome(earlier.intent) && ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch }))
+        if (Option.isSome(earlier.intent) && ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch })) {
+          // The one artifact that can still prove the turn delivered: the report its CLI wrote before the drive was lost.
+          const proved =
+            Option.isSome(earlier.report) && deps.protocol.report !== undefined && deps.protocol.report.finished !== undefined
+              ? yield* provedByReport(earlier.report.value)
+              : null
+          if (proved !== null) return { intent: earlier.intent.value, proved }
           return yield* ExternalReceipt.lostDispatch(earlier.intent.value)
+        }
         const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced })
         yield* scope.record(intentStep, intent)
 
         dispatched = intent
-        return intent
+        return { intent, proved: null }
       })
     /**
      * Commits that this run's dispatch may start its CLI, before its keeper is told to: read back, because a launch the
@@ -1990,6 +2059,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     )
     // The receipt is stored: only now may the keeper drop its spool and exit. A crash before this line leaves the keeper
     // (or its spool) for the next drive to settle the turn from; a replay of a settled turn finishes it again, harmlessly.
+    // The reports this turn read are no longer proof of anything: the receipt carries what they named.
+    yield* releaseReportDirs()
     if (deps.keeperHome !== null && scope.mode !== 'replay')
       yield* KeeperClient.finish({ home: deps.keeperHome, runId }).pipe(
         withPlatform,

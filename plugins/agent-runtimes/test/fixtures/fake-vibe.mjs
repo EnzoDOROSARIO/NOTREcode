@@ -101,6 +101,17 @@ const stop = async answered => {
 
 if (argv.includes('--fake-stop') || argv.includes('--fake-stop-silent')) {
   await stop(argv.includes('--fake-stop'))
+} else if (argv.includes('--fake-finished-hang')) {
+  // A turn the CLI finished while the drive that dispatched it was lost (run 61dc5a6c, 2026-12-20): the answer and the
+  // report that says the turn finished are on disk, and the process stays in its window long enough for a test to kill
+  // the drive with the `external` step still in flight.
+  text(`prompt:${prompt}`)
+  toolPair()
+  text('done')
+  await writeExport({})
+  text('report written')
+  process.on('SIGTERM', () => process.exit(0))
+  setInterval(() => {}, 1_000)
 } else if (argv.includes('--fake-hang')) {
   toolPair()
   text('working')

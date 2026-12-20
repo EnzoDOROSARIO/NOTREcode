@@ -165,6 +165,13 @@ export interface ExternalProtocolReport {
   readonly file: string
   /** The events the report carries; a report this protocol does not use returns none. */
   readonly read: (json: Schema.Json) => ReadonlyArray<ExternalEvent>
+  /**
+   * Whether the report says the CLI finished its turn, rather than ending it another way (a stop, an abort). It is the
+   * one thing a report can prove after the fact: a drive that lost the receipt of its dispatch reads it to tell a turn
+   * that answered from one that was cut short, and settles on it only when this says the turn finished. Absent when the
+   * report carries no such statement, and then a lost receipt stays the uncertainty it is.
+   */
+  readonly finished?: (json: Schema.Json) => boolean
 }
 
 /**
