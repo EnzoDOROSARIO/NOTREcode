@@ -7,13 +7,15 @@ import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { backupPlugin } from '../src/index.ts'
 import { installationBackup, installationRecentBackup } from '../src/backup-contracts.ts'
-import { platform } from './harness.ts'
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
+import * as NodePath from '@effect/platform-node/NodePath'
+import { Layer } from 'effect'
 
 const local = withInvocation(human('local'))
 
 describe('installation.recentBackup', () => {
   it.effect(
-    'keeps the two newest gate backups, never removes a backup a person took, and verifies an archive once',
+    'keeps the two newest gate backups, never removes a backup a person took, and trusts an archive its record still matches',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -39,10 +41,14 @@ describe('installation.recentBackup', () => {
             assert.strictEqual(path.dirname(next.archive), gateDir)
             taken.push(path.basename(next.archive))
           }
-          assert.deepStrictEqual(yield* gate, taken.slice(1))
+          assert.deepStrictEqual(
+            yield* gate,
+            taken.slice(1).flatMap(name => [name, `${name}.verified.json`]),
+          )
           assert.isTrue(yield* fs.exists(manual.archive))
 
-          // Same size, same mtime, other bytes: an archive checked once is not read again, so it is still the one.
+          // Same size, same mtime, other bytes: an archive whose record matches is not read again, so it is still the one,
+          // for this plugin and for the next process alike.
           const newest = path.join(gateDir, taken[2] ?? '')
           const pinned = new Date(1_796_000_000_000)
           yield* fs.utimes(newest, pinned, pinned)
@@ -52,15 +58,21 @@ describe('installation.recentBackup', () => {
           yield* fs.utimes(newest, pinned, pinned)
           assert.deepInclude(yield* recent, { archive: newest, taken: false })
 
-          // A fresh plugin has checked nothing: the damaged archive fails its checksums and a new one is taken, though
-          // an hour old it would still do.
-          yield* TestClock.adjust('1 hour')
           const fresh = yield* makeKernel([backupPlugin({ home, dataDir, sqlite, expose: false })])
-          const replaced = yield* fresh.invoke(installationRecentBackup, { maxAgeHours: 24 }).pipe(local)
+          const again = fresh.invoke(installationRecentBackup, { maxAgeHours: 24 }).pipe(local)
+          assert.deepInclude(yield* again, { archive: newest, taken: false })
+
+          // A changed mtime voids the record: the full check reads the damaged bytes and a new backup is taken, though
+          // an hour old the archive would still do.
+          yield* TestClock.adjust('1 hour')
+          const moved = new Date(1_796_000_060_000)
+          yield* fs.utimes(newest, moved, moved)
+          const replaced = yield* again
           assert.isTrue(replaced.taken)
           assert.notStrictEqual(replaced.archive, newest)
         }).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite })))
-      }).pipe(Effect.provide(platform)),
+        // No spawner: the full check runs in process here; `recent-backup.system.test.ts` covers the niced child.
+      }).pipe(Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
     // Five real backups: a VACUUM INTO, a tar.gz written and read back each time.
     60_000,
   )

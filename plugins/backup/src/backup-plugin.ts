@@ -1,8 +1,10 @@
+import { Host } from '@notrecode/host/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Effect, type FileSystem, Layer, type Path } from 'effect'
+import { Effect, type FileSystem, Layer, Option, type Path } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import * as Digest from 'effect/crypto/Digest'
 import { backupOperations, installationBackup, installationRecentBackup, installationRestore, installationRestorePreview } from './backup-contracts.ts'
@@ -84,7 +86,11 @@ export const backupPlugin = (options: BackupOptions) =>
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>()
 
       const current = { home: options.home, sqlite: options.sqlite }
-      const verified = new Map<string, number>()
+      // The runtime provides a spawner; a bare kernel (tests) checks archives in process instead.
+      const host = yield* Host
+      const spawner = Option.getOrUndefined(
+        Option.map(yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner), service => ({ service, execPath: host.execPath })),
+      )
       // The archive code is imported on the first call: a boot pays for the contracts only.
       const archive = <A, E>(
         use: (
@@ -113,11 +119,12 @@ export const backupPlugin = (options: BackupOptions) =>
           name: 'archive',
           run: input =>
             archive(backup =>
-              backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis: input.maxAgeHours * 3_600_000, verified }),
+              backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis: input.maxAgeHours * 3_600_000, spawner }),
             ),
         }),
         contributeUi({ plugin: 'backup', entries: [backupSection] }),
       ]
+
       return options.expose ? [...contributions, backupExposures] : contributions
     }),
   })
