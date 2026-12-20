@@ -5,6 +5,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { processState } from '@notrecode/kernel/process-state'
+import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
@@ -1118,9 +1119,58 @@ export const questionContributions = Effect.fn('question contributions')(functio
       )
     }).pipe(Effect.catchCause(cause => Effect.logWarning(`question ${question.id}: the late answer is stored, but the asking thread was not told`, cause)))
 
+  const staleQuestion = 'Has the thread already answered this question, or made it moot?'
+  /** The last message of its thread each question was judged against: one judge call per question and thread state. */
+  const judged = new Map<string, string>()
+  /**
+   * With `staleAdvice: 'decide'`, a question whose thread went on after it and has been quiet since is put to the judge:
+   * the reason it is moot, or none while the thread may still need it. The judge only reads the thread; a fault abstains.
+   */
+  const mootReason = (question: Question, now: number) =>
+    Effect.gen(function* () {
+      if (settings.staleAdvice !== 'decide' || question.threadId === null) return Option.none<string>()
+      const kernel = yield* Kernel
+      if (!(yield* kernel.operations).some(operation => operation.id === DecisionAdvice.id)) return Option.none<string>()
+      const page = yield* kernel.invoke(messagesList, { thread: question.threadId, order: 'desc', limit: 20, view: 'text' })
+      const since = page.messages.filter(message => message.at > question.createdAt).toReversed()
+      const last = since.at(-1)
+      const textOf = (message: (typeof since)[number]) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+      if (last === undefined || now - last.at < sweepEvery || judged.get(question.id) === last.id) return Option.none<string>()
+      if (!since.some(message => message.author.kind === 'agent' && textOf(message).trim() !== '')) return Option.none<string>()
+      if (judged.size > 512) judged.clear()
+      judged.set(question.id, last.id)
+      const answer = yield* DecisionAdvice.ask(kernel, {
+        question: staleQuestion,
+        criteria:
+          'A pass needs a message after the question that decides it (picks one of its options, or an equivalent) or makes it irrelevant (the work it was about finished, was dropped, or went another way). When the thread still waits on the answer, or it is unclear, it fails.',
+        evidence: [
+          `Question: ${question.question.slice(0, 2_000)}`,
+          `Options: ${question.options.map(option => option.label).join(' | ') || '(free answer)'}`,
+          'The thread since, oldest first:',
+          since
+            .map(message => `${message.author.kind}: ${textOf(message)}`)
+            .join('\n')
+            .slice(-8_000),
+        ].join('\n'),
+      }).pipe(
+        Effect.timeoutOption('30 seconds'),
+        Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: the staleness advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+      )
+
+      return Option.flatMap(answer, value =>
+        Option.flatMap(DecisionAdvice.reasoned(value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason.slice(0, 300)) : Option.none())),
+      )
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.logDebug(`question ${question.id}: its thread was not read for staleness`, cause).pipe(Effect.as(Option.none<string>())),
+      ),
+    )
+  const sweepEvery = settings.sweepMillis ?? 15_000
+
   /**
    * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): one whose
-   * asking thread was archived or is gone is withdrawn, since nobody reads its answer there. One past its
+   * asking thread was archived or is gone is withdrawn, since nobody reads its answer there, and so is one the judge
+   * reads as moot (`staleAdvice`). One past its
    * timeout takes its recommended option, posted to the asking thread when no call will return it; a `wait: false` one
    * without a recommended option stays with the person. A hold whose window passed goes one level up. A waiting call
    * keeps its own timers.
@@ -1141,7 +1191,17 @@ export const questionContributions = Effect.fn('question contributions')(functio
       question => withdrawOpen(question, presence.get(question.threadId ?? '') === 'archived' ? 'the asking thread was archived' : 'the asking thread is gone'),
       { discard: true },
     )
-    const live = open.filter(question => !abandoned.includes(question))
+    const moot = yield* Effect.forEach(
+      open.filter(question => !abandoned.includes(question) && now < question.expiresAt),
+      question => Effect.map(mootReason(question, now), reason => Option.map(reason, why => ({ question, why }))),
+    )
+    yield* Effect.forEach(
+      moot.flatMap(found => Option.toArray(found)),
+      found => withdrawWhole(found.question, `the thread moved on: ${found.why}`),
+      { discard: true },
+    )
+    const settledMoot = new Set(moot.flatMap(found => Option.toArray(Option.map(found, each => each.question.id))))
+    const live = open.filter(question => !abandoned.includes(question) && !settledMoot.has(question.id))
     const timedOut = live.filter(question => now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0))
     yield* Effect.forEach(
       timedOut,
@@ -1169,7 +1229,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         Effect.provideService(Kernel, kernel),
         withInvocation({ participant: { id: 'automation:questions-sweep', kind: 'automation' }, scope: {}, correlationId: 'questions-sweep' }),
         Effect.catchCause(cause => Effect.logWarning('questions: the sweep failed; the next one retries', { cause: String(cause) })),
-        Effect.repeat(Schedule.spaced(Duration.millis(settings.sweepMillis ?? 15_000))),
+        Effect.repeat(Schedule.spaced(Duration.millis(sweepEvery))),
       ),
     ),
     scope,
@@ -1785,6 +1845,18 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
     contribute(questionsBoard).impl({ name: 'sqlite', strength: 'default', run: board }),
     whenLoaded(pendingHold),
+    DecisionCallers.declare({
+      plugin: 'agent-loop',
+      callers: [
+        {
+          id: 'stale-question',
+          operation: questionsAsk.id,
+          question: staleQuestion,
+          setting: 'agent-loop.questions.staleAdvice',
+          active: settings.staleAdvice === 'decide',
+        },
+      ],
+    }),
     contributeUi({
       plugin: 'agent-loop',
       part: 'questions',

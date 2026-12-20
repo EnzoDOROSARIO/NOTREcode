@@ -649,5 +649,10 @@ export const QuestionsOptions = Schema.Struct({
    * or is gone, times one out, and passes a hold whose window passed one level up. Default 15000 ms.
    */
   sweepMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
+  /**
+   * `decide`: ask the judge (`decide.ask`) whether an open question that its thread has moved past is still needed, and
+   * withdraw it when the judge reads it as answered or moot. One call per question and thread state. Default `off`.
+   */
+  staleAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide'])),
 })
 export type QuestionsOptions = typeof QuestionsOptions.Type

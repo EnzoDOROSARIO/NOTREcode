@@ -11,7 +11,7 @@ import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesList, threadsArchive, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
@@ -31,6 +31,7 @@ import {
 } from '../src/question-contracts.ts'
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
+import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
 
 /**
  * Where a question goes and how several meet: questions waiting in one thread share one inbox row and one form in ask
@@ -68,11 +69,35 @@ const wakesPlugin = (wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; r
     ]),
   })
 
+/** A judge that reads every question as moot and records the evidence it was given. */
+const mootJudge = (asked: Ref.Ref<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'fixture-moot-judge',
+    version: '1.0.0',
+    operations: [decideAsk],
+    setup: Effect.succeed([
+      contribute(decideAsk).impl({
+        name: 'rules',
+        strength: 'default',
+        run: request =>
+          Ref.update(asked, seen => [...seen, request.evidence ?? '']).pipe(
+            Effect.as({
+              verdict: 'pass',
+              reason: 'the agent chose eu-west itself',
+              decidedBy: 'fixture/moot-judge',
+              model: null,
+              costMicros: 0,
+            } satisfies DecideOutcome),
+          ),
+      }),
+    ]),
+  })
+
 const agentIn = (thread: string, runId: string, id = 'agent:coder'): Invocation =>
   agent(id, { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
 const withQuestions = <A, E>(
-  options: QuestionsOptions & { readonly wake?: boolean },
+  options: QuestionsOptions & { readonly wake?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
   body: (
     kernel: KernelShape,
     wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
@@ -80,7 +105,7 @@ const withQuestions = <A, E>(
 ) =>
   Effect.gen(function* () {
     const wakes = yield* Ref.make<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>([])
-    const { wake, ...settings } = options
+    const { wake, judge, ...settings } = options
     const kernel = yield* makeKernelWithBus([
       exposureBase,
       uiHostPlugin(),
@@ -89,6 +114,7 @@ const withQuestions = <A, E>(
       makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
       definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(settings) }),
       ...(wake === false ? [] : [wakesPlugin(wakes)]),
+      ...(judge === undefined ? [] : [mootJudge(judge)]),
     ])
     return yield* body(kernel, wakes)
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
@@ -519,6 +545,16 @@ describe('a question asked without waiting times out on the server', () => {
   )
 })
 
+const sweptSentinel = (kernel: KernelShape, name: string) =>
+  Effect.gen(function* () {
+    const thread = yield* createThread(kernel, `Sentinel ${name}`)
+    const asked = yield* kernel
+      .invoke(questionsAsk, { questions: [{ question: `Sentinel ${name}?`, options: [{ label: 'Yes' }] }], wait: false })
+      .pipe(withInvocation(agentIn(thread.id, `run-sentinel-${name}`)))
+    yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
+    yield* eventually(kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)), found => found.status !== 'open')
+  })
+
 // Owner 2026-12-20: six of the eight open questions waited in archived threads, where no agent would read the answer.
 describe('a question nobody can use any more', () => {
   it.live('is withdrawn with a reason once its asking thread is archived, and kept', () =>
@@ -535,5 +571,37 @@ describe('a question nobody can use any more', () => {
         yield* eventually(questionRows(kernel), found => found.length === 0)
       }),
     ),
+  )
+
+  it.live('with staleAdvice decide, is withdrawn once the judge reads it as moot from what the thread did since', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<string>>([])
+      const moot = (staleAdvice: 'off' | 'decide') =>
+        withQuestions({ pollMillis: 10, sweepMillis: 20, staleAdvice, judge: asked }, kernel =>
+          Effect.gen(function* () {
+            const thread = yield* createThread(kernel, 'Hosting')
+            const question = yield* kernel
+              .invoke(questionsAsk, { questions: [{ question: 'Which region?', options: [{ label: 'eu-west' }, { label: 'us-east' }] }], wait: false })
+              .pipe(withInvocation(agentIn(thread.id, 'run-hosting')))
+            yield* kernel
+              .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Went with eu-west: the billing docs settle it.' }] })
+              .pipe(withInvocation(agentIn(thread.id, 'run-hosting')))
+            const read = kernel.invoke(questionsGet, { id: question.questionId }).pipe(withInvocation(alice))
+            if (staleAdvice === 'decide') return yield* eventually(read, found => found.status !== 'open')
+            // Two archived sentinels withdrawn one after the other: the second proves a whole sweep ran past the quiet window.
+            yield* Effect.forEach(['first', 'second'], name => sweptSentinel(kernel, name), { discard: true })
+            return yield* read
+          }),
+        )
+
+      const kept = yield* moot('off')
+      assert.strictEqual(kept.status, 'open')
+      assert.deepStrictEqual(yield* Ref.get(asked), [], 'off by default: the judge is never asked')
+      const withdrawn = yield* moot('decide')
+      assert.deepNestedInclude(withdrawn, { status: 'withdrawn', withdrawnReason: 'the thread moved on: the agent chose eu-west itself' })
+      const [evidence] = yield* Ref.get(asked)
+      assert.include(evidence ?? '', 'Question: Which region?')
+      assert.include(evidence ?? '', 'Went with eu-west: the billing docs settle it.')
+    }),
   )
 })
