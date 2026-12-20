@@ -47,7 +47,7 @@ export interface AgentMailOptions {
   readonly maxDepth?: number
   /** Hops a conversation between two parties may take while each mail says something new. Default 24, never below `maxDepth`. */
   readonly maxPairDepth?: number
-  /** Mails one sender may send to one address per window, refusals excluded. Default 20 per hour. */
+  /** Mails one sender may send to one address per window, refusals excluded: a burst breaker, not a quota. Default 30 per minute. */
   readonly rateLimit?: { readonly max: number; readonly perSeconds: number }
   /** How long delivery is followed for the `read` state after a wake (the recipient's turn may queue). Default 10 minutes. */
   readonly followMillis?: number
@@ -146,7 +146,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       const maxDepth = options.maxDepth ?? 6
       const maxPairDepth = Math.max(options.maxPairDepth ?? 24, maxDepth)
       const maxAnswers = options.maxAnswers ?? 3
-      const rateLimit = options.rateLimit ?? { max: 20, perSeconds: 3_600 }
+      const rateLimit = options.rateLimit ?? { max: 30, perSeconds: 60 }
       const followFor = Duration.millis(options.followMillis ?? 600_000)
 
       const asMailer = (from: Participant, invocation: Invocation) =>

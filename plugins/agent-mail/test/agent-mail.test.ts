@@ -608,6 +608,32 @@ describe('agent mail', () => {
     15_000,
   )
   it.live(
+    'by default only a burst is refused: a child reporting all along is never stopped, thirty mails in a minute are',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const parent = yield* kernel.invoke(threadsCreate, { title: 'coordinator' })
+          const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+          const report = (n: number) =>
+            kernel
+              .invoke(agentsSend, { to: `thread:${parent.id}`, body: `progress ${n}`, wake: false })
+              .pipe(Effect.provideService(CurrentInvocation, agent('mcp:claude-code', { correlationId: `report-${n}`, scope: { thread: child.id } })))
+          const sent = yield* Effect.forEach(
+            Array.from({ length: 30 }, (_, n) => n + 1),
+            report,
+          )
+          assert.deepStrictEqual(new Set(sent.map(mail => mail.state)), new Set(['delivered']), 'thirty reports in a row all arrive')
+          const burst = yield* Effect.flip(report(31))
+          assert.deepInclude(burst, { _tag: 'MailRefused', reason: 'rateLimited' })
+          assert.include(burst.message, 'in the last 60 seconds', 'the window is a burst, not an hour')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+  it.live(
     'a local message cannot carry a reply address: a peer’s reply channel is refused with a hint',
     () =>
       session(
