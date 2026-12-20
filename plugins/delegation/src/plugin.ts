@@ -30,6 +30,7 @@ import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schedule, Schema
 import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
+import { keepFollowing } from './follow-loop.ts'
 import { settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
 import { type AccountLimit, limitResumeOf, resumeText } from './limit-resume.ts'
@@ -1895,8 +1896,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             withInvocation({ participant: { id: 'automation:delegation-late', kind: 'automation' }, scope: {}, correlationId: 'delegation-late' }),
           ),
         ).pipe(
-          Effect.catchCause(cause => Effect.logWarning('delegation: following child runs stopped; it restarts', { cause: String(cause) })),
-          Effect.repeat(Schedule.spaced(Duration.seconds(5))),
+          keepFollowing({
+            stopped: 'delegation: following child runs stopped',
+            resumed: 'delegation: following child runs resumed',
+            silent: "a child's late failure is not reported",
+            every: Duration.seconds(5),
+          }),
         ),
       )
       if (stalledMillis > 0) {
@@ -1907,8 +1912,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               withInvocation({ participant: { id: 'automation:delegation-stalled', kind: 'automation' }, scope: {}, correlationId: 'delegation-stalled' }),
             ),
           ).pipe(
-            Effect.catchCause(cause => Effect.logWarning('delegation: the stalled sweep failed; the next one retries', { cause: String(cause) })),
-            Effect.repeat(Schedule.spaced(Duration.millis(Math.min(stalledMillis, 60_000)))),
+            keepFollowing({
+              stopped: 'delegation: the stalled sweep stopped',
+              resumed: 'delegation: the stalled sweep resumed',
+              silent: 'a child that sat idle is not reported',
+              every: Duration.millis(Math.min(stalledMillis, 60_000)),
+            }),
           ),
         )
       }
