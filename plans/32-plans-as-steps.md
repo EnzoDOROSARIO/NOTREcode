@@ -500,3 +500,35 @@ itself.
 | S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `CANDIDATE`                  |
 | S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `CANDIDATE`                  |
 | S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `CANDIDATE`, owner to decide |
+
+### 7.6 Where else a cheap judge pays: decision callbacks, ranked (2026-12-20)
+
+The primitive already exists: `decide.ask`, reached by id through `DecisionAdvice` (no caller depends on the judge
+plugin), each caller listed by `DecisionCallers.declare` in Settings › Decide, with `jev` as the cheap classifier that adds
+a verdict cache and an audit ledger. Guards add the memo per question and evidence, plus the disagreement count
+(`guards.consult` and `guards.observe`). Ten callers are declared today. Most are off by default: backlog `readiness`,
+delegation `handback`, integration-queue `flake`, memory `supersede`, self-improve `signal`, watchtower
+`weak-detection`, goals `stall` and `selfHeal`, notification-routing `urgency`, tools `risk`, and plans `judge-step`.
+
+Rule for every new caller: the judge only advises. It may demote, label or suggest, and it never takes an irreversible
+step on a pass. A caller whose wrong pass destroys something may only use the judge as a veto.
+
+| #   | Place                                               | Decision                                                       | Evidence                                                          | Cost                      | Wrong call costs                                                                  | Status                                  |
+| --- | --------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------- | --------------------------------------- |
+| 1   | integration-queue: a refused fleet land             | Did the change cause the red, or is it unrelated?              | The refusal note, the failed gate's log tail, the change's files  | 1 call per refusal        | "unrelated" on a real red: one wasted requeue; the gate still blocks it           | building                                |
+| 2   | agent-mail: mail received by an agent               | Does this mail need an answer or an action, or is it FYI?      | The mail body, its sender, whether it is a reply                  | 1 call per mail           | An ask read as FYI waits until the next turn; it is posted unread, never dropped  | building                                |
+| 3   | delegation: a child's turn on wake or completion    | Is the child done, or did it hand the task back?               | The child's last answer                                           | 1 call per unclear answer | A done child resumed once: one turn                                               | built (`handback`), off by default      |
+| 4   | delegation/runs: a child run that failed            | Is the failure transient (rate limit, network, host lost)?     | The run's reason and last error, the host's state                 | 1 call per failed child   | A permanent failure restarted once (cap 1); a transient one waits for a person    | candidate                               |
+| 5   | questions: an open question whose answer went stale | Was the question answered, or made moot, by what followed?     | The question, the thread's messages since                         | 1 call per stale question | A live question closed: the asker asks again                                      | another child builds it on `decide.ask` |
+| 6   | notification-routing: route a notice                | Is it urgent for this person now?                              | The notice, the person's rules                                    | 1 call per notice         | A late notice, or an extra one                                                    | built (`urgency`), off by default       |
+| 7   | leftovers: removing a branch or workspace           | Is the branch superseded (its work on main or in a successor)? | The branch's diff against main, its successors, its last activity | 1 call per candidate      | Lost work if it could approve, so the judge is a veto only: a fail keeps the item | candidate, veto only                    |
+
+Gaps in the primitive, as slices:
+
+1. A memo outside guards: the judge turn caches nothing unless `jev` is on, so callers 1, 2 and 4 hash their question
+   (as goals and the decide guard rule do) and skip a repeat at the same evidence.
+2. Agreement over time: only guards count disagreements. A caller whose verdicts are later confirmed or refuted, such as
+   a requeued land that goes green or red, should feed that back, so a judge that is often wrong for one caller shows in
+   `decide.callers`.
+3. P1 measures judge agreement on labelled fixtures. Its report is the bar a caller must clear before its default turns
+   to `decide`.
