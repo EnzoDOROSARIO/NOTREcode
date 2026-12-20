@@ -2877,6 +2877,8 @@ const makeThreadList = (compact: boolean) =>
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: read the page again as this view asks it.
         if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.layoutProjects)))
+        // A Gone is always followed by the Snapshot that relists; a Bookmark only moves the resume cursor.
+        if (event._tag === 'Gone' || event._tag === 'Bookmark') return $.evolve({})
         if (event._tag === 'Removed')
           return $.evolve({
             listVersion: $.model.listVersion + 1,
