@@ -2817,3 +2817,100 @@ describe('the thread list reads only what it draws', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+// Owner 2026-12-20, :7340: after a reload the sidebar re-arranged for seconds (every row under Earlier, then Running
+// gaining and losing rows, one row drawn twice, the pinned row's subagents seconds later); folding a row's subagents
+// dropped them and drew them again only once re-read; a subagent group named its parent by a raw id.
+describe('the thread list first paint and subagent toggles', () => {
+  it.effect('scene: holds the skeleton until the rows’ facts and the counts are read, then draws each row once in its place', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // Both reads start before the first page lands.
+      s.subscription(Subscription.keyOf('facts', ['', 0]), ThreadListMessage.ReadingFacts({ wanted: '', version: 0 }))
+      const countsKey = s.subscriptions.find(key => key.startsWith('counts:')) ?? ''
+      s.subscription(countsKey, ThreadListMessage.ReadingCounts())
+      s.resolve(
+        LoadThreadsPage,
+        ThreadListMessage.ReceivedPage({ threads: [thread('lead', 3), thread('sub', 2), thread('quiet', 1)], next: null, append: false, empty: [] }),
+      )
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // The read that started before the page landed answers for no row: it says nothing of where they go.
+      s.subscription(Subscription.keyOf('facts', ['', 0]), ThreadListMessage.LoadedFacts({ facts: [] }))
+      s.expect(Locator.attr('data-threads-loading')).toExist()
+      s.expect(Locator.attr('data-thread', 'quiet')).toBeAbsent()
+      s.subscription(
+        Subscription.keyOf('facts', ['lead,quiet,sub', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('lead', false), pinned: true, subagents: 1 }, { ...fact('sub', false), state: 'working', parent: 'lead' }, fact('quiet', false)],
+        }),
+      )
+      // Running reads its subagents from the counts: drawn without them, it gains a row a moment later.
+      s.expect(Locator.attr('data-threads-loading')).toExist()
+      s.subscription(
+        countsKey,
+        ThreadListMessage.LoadedCounts({
+          counts: counts({ all: 2, pinned: 1, sections: { pinned: 1, idle: 1 }, activeSubagents: [{ thread: 'sub', ancestors: ['lead'] }] }),
+        }),
+      )
+      s.expect(Locator.attr('data-threads-loading')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'lead'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'sub'))).toExist()
+      s.expect(Locator.attr('data-thread', 'sub')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: a running subagent whose facts are not read yet is drawn once, in Running, not also as a row of its own', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead,sub', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 1 }] }))
+      s.subscription(
+        s.subscriptions.find(key => key.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, sections: { idle: 1 }, activeSubagents: [{ thread: 'sub', ancestors: ['lead'] }] }) }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'sub'))).toExist()
+      s.expect(Locator.attr('data-thread', 'sub')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: folding and opening a row’s subagents keeps the page it read: they are drawn again at once, and read again behind', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 1 }] }))
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: [thread('broke', 2)],
+          next: null,
+          facts: [{ ...fact('broke', false), state: 'failed', parent: 'lead' }],
+        }),
+      )
+      s.expect(Locator.attr('data-thread', 'broke')).toHaveAttribute('data-child-of', 'lead')
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'broke')).toBeAbsent()
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'broke')).toHaveAttribute('data-child-of', 'lead')
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 200 })).resolve(
+        LoadChildren,
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('broke', 2)], next: null }),
+      )
+      s.expect(Locator.attr('data-thread', 'broke')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: subagents whose parent no page loaded are grouped under the parent’s title, read once', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('sub', 2)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['sub', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('sub', false), parent: 'lead-48359446' }] }))
+      s.expect(Locator.attr('data-extra-group', 'parent:lead-48359446')).toExist()
+      s.subscription(
+        Subscription.keyOf('active-subagents', 'lead-48359446'),
+        ThreadListMessage.LoadedActiveSubagents({ threads: [{ ...thread('lead-48359446', 1), title: 'Megacook plan' }], gone: [] }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'parent:lead-48359446'), Locator.text('Megacook plan'))).toExist()
+      s.expect(Locator.text('Parent thread lead-483')).toBeAbsent()
+    }),
+  )
+})
