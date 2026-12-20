@@ -210,6 +210,7 @@ const confKeys = new Set([
   'state',
   'repo',
   'delete_landed',
+  'delete_landed_jj',
   'main_check',
   'main_check_leads',
   'main_system_workers',
