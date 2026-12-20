@@ -10,8 +10,6 @@
     "packages/runtime/src/doctor-builtin.ts",
     "packages/runtime/src/drafts-builtin.ts",
     "packages/runtime/src/observability-builtin.ts",
-    "packages/runtime/src/web-app-builtin.ts",
-    "packages/runtime/src/web-auth-builtin.ts",
     "packages/runtime/src/web-builtin.ts"
   ]
 }

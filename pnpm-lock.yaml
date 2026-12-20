@@ -1724,9 +1724,6 @@ importers:
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../plugins/triggers
-      '@notrecode/web-app':
-        specifier: workspace:*
-        version: link:../../plugins/web-app
       '@notrecode/web-auth':
         specifier: workspace:*
         version: link:../../plugins/web-auth
@@ -10396,6 +10393,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

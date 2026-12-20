@@ -18,8 +18,6 @@
     "plugins/pairing",
     "plugins/storage-libsql",
     "plugins/storage-sqlite",
-    "plugins/toolchain",
-    "plugins/web-app",
-    "plugins/web-auth"
+    "plugins/toolchain"
   ]
 }

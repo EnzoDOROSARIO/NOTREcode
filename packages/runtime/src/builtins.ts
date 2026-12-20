@@ -24,8 +24,6 @@ import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 import { webBuiltin } from './web-builtin.ts'
-import { webAppBuiltin } from './web-app-builtin.ts'
-import { webAuthBuiltin } from './web-auth-builtin.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
@@ -202,10 +200,6 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   draftsBuiltin(),
   builtin(uiHostBuiltin),
   webBuiltin(),
-  // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
-  // changing the UI's theme. How a browser signs in to it is `web-auth`, which a loopback server may switch off.
-  webAppBuiltin(),
-  webAuthBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
   compositionsBuiltin(),
 ]

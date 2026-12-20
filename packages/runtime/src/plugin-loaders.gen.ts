@@ -17,8 +17,6 @@ export type PluginModules = {
   '@notrecode/mcp': typeof import('@notrecode/mcp')
   '@notrecode/observability': typeof import('@notrecode/observability')
   '@notrecode/toolchain': typeof import('@notrecode/toolchain')
-  '@notrecode/web-app': typeof import('@notrecode/web-app')
-  '@notrecode/web-auth': typeof import('@notrecode/web-auth')
 }
 
 /** A plugin package the core may load: one key of the generated table. */
@@ -39,8 +37,6 @@ export const pluginLoaders: PluginLoaders = {
   '@notrecode/mcp': () => import('@notrecode/mcp'),
   '@notrecode/observability': () => import('@notrecode/observability'),
   '@notrecode/toolchain': () => import('@notrecode/toolchain'),
-  '@notrecode/web-app': () => import('@notrecode/web-app'),
-  '@notrecode/web-auth': () => import('@notrecode/web-auth'),
 }
 
 /** The packages `notre serve --hot` imported afresh since their source changed (`hot-plugins.ts`); empty otherwise. */

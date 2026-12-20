@@ -66,7 +66,6 @@
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
-    "@notrecode/web-app": "workspace:*",
     "@notrecode/web-auth": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"

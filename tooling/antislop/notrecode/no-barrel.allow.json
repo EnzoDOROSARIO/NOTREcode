@@ -111,8 +111,6 @@
     "plugins/tunnel/src/index.ts": "plugin entry `@notrecode/tunnel` forwards values from 2 modules; 1 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/tweet-context/src/index.ts": "plugin entry `@notrecode/tweet-context` forwards values from 2 modules; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/watchtower/src/index.ts": "plugin entry `@notrecode/watchtower` forwards values from 2 modules; 3 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/web-app/src/index.ts": "plugin entry `@notrecode/web-app` forwards values from 4 modules; 2 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/web-auth/src/index.ts": "plugin entry `@notrecode/web-auth` forwards values from 5 modules; 4 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/web-tools/src/index.ts": "plugin entry `@notrecode/web-tools` forwards values from 3 modules; 2 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/workflows/src/index.ts": "plugin entry `@notrecode/workflows` forwards values from 3 modules and 1 whole module(s) with `export *`; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/workspace/src/contracts.ts": "package subpath `@notrecode/workspace/contracts` forwards values from 2 modules; 31 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",

@@ -69,7 +69,7 @@ export class WebRateLimited extends Schema.TaggedError<WebRateLimited>()('WebRat
 }) {}
 
 /** The name a person gives the owner, so the owner knows who is asking. Never a credential. */
-export const AccessRequesterName = Schema.String.check(Schema.isMaxLength(40))
+const AccessRequesterName = Schema.String.check(Schema.isMaxLength(40))
 
 /** One pending request as the owner sees it. Never the browser's request id, which only that browser holds. */
 export const AccessRequest = Schema.Struct({
@@ -119,7 +119,7 @@ export const webRequestAccess = defineOperation({
 })
 
 /** One status answer: pending, approved (the session token, once), denied, expired, or already claimed by another poll. */
-export const AccessRequestStatus = Schema.Union([
+const AccessRequestStatus = Schema.Union([
   Schema.TaggedStruct('Pending', {
     matchCode: Schema.String,
     host: Schema.String,
@@ -132,7 +132,7 @@ export const AccessRequestStatus = Schema.Union([
   Schema.TaggedStruct('Expired', {}),
   Schema.TaggedStruct('Used', {}),
 ])
-export type AccessRequestStatus = typeof AccessRequestStatus.Type
+type AccessRequestStatus = typeof AccessRequestStatus.Type
 
 /** The browser's poll: the session token arrives here, then the page signs in exactly like a redeemed login link. */
 export const webRequestStatus = defineOperation({
@@ -162,8 +162,8 @@ export const webAccessRequests = defineOperation({
 })
 
 /** `owner` signs the browser in as the approving owner; `viewer` needs a read-only exposure group this installation lacks (v1). */
-export const AccessRequestRole = Schema.Literals(['owner', 'viewer'])
-export type AccessRequestRole = typeof AccessRequestRole.Type
+const AccessRequestRole = Schema.Literals(['owner', 'viewer'])
+type AccessRequestRole = typeof AccessRequestRole.Type
 
 export const webApproveAccess = defineOperation({
   id: 'web.approveAccess',

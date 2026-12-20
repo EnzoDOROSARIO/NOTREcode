@@ -46,7 +46,6 @@
     "packages/runtime → @notrecode/toolchain",
     "packages/runtime → @notrecode/tools-core",
     "packages/runtime → @notrecode/triggers",
-    "packages/runtime → @notrecode/web-app",
     "packages/runtime → @notrecode/web-auth",
     "packages/runtime → @notrecode/workspace",
     "packages/sdk → @notrecode/agent-loop",
