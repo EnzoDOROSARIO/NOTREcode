@@ -4,14 +4,14 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Subscription } from '@effect/ui'
 import { afterEach, assert, describe, it } from '@effect/vitest'
-import { Combobox, ComboboxEvents } from '@effect/ui-kit'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { scopedProjectAttribute, layoutProjectsAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, RowPrefetch, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 
 /**
  * The thread list follows the page's project scope (views-and-projects VP7, VP12): with no `data-scoped-project` it
- * keeps its own project picker, exactly as before; with one its picker hides and it lists the scoped project's threads,
+ * keeps its View menu's Project choice, exactly as before; with one that choice hides and it lists the scoped project's threads,
  * and All (`''`) groups every project's threads by project with each row's project colour dot.
  */
 
@@ -34,12 +34,16 @@ const thread = (id: string, project: string | null): Thread => ({
   importedFrom: null,
 })
 
-const picker = Locator.attr('id', 'thread-project')
+/** The View menu's Project submenu, the list's own project picker. */
+const picker = Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', 'view:project'))
 
 type ListScene = Effect.Success<ReturnType<typeof scene>>
 
-/** A pick in the list's own project picker, as the kit's Combobox reports it. */
-const choose = (s: ListScene, project: string) => s.childEmit(Combobox, 'project-picker', ComboboxEvents.Picked({ value: project, reason: 'item-press' }))
+/** A pick in the View menu's Project submenu, as the kit's Menu reports it. */
+const choose = (s: ListScene, project: string) => s.childEmit(Menu, 'list-filters', MenuEvents.Picked({ value: `project:${project}` }))
+
+/** The View menu's Project submenu opened, so its rows are drawn. */
+const openProjects = (s: ListScene) => s.childEmit(Menu, 'view-menu-project', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: null }))
 
 /** A list mounted with `scope` on the page (`undefined`: no attribute), its first page answered. */
 const scene = (scope: string | undefined, threads: ReadonlyArray<Thread> = [], view?: ReadonlyArray<string>) =>
@@ -152,7 +156,7 @@ describe('the thread list and the page’s project scope', () => {
         Subscription.keyOf('known-projects', 0),
         ThreadListMessage.ReceivedKnownProjects({ paths: ['/home/me/app', '/home/me/lib', '/home/me/other'] }),
       )
-      s.childEmit(Combobox, 'project-picker', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' }))
+      openProjects(s)
       s.expect(Locator.attr('data-project-option', '/home/me/app')).toExist()
       s.expect(Locator.attr('data-project-option', '/home/me/lib')).toExist()
       s.expect(Locator.attr('data-project-option', 'all')).toExist()
@@ -168,7 +172,7 @@ describe('the thread list and the page’s project scope', () => {
         Subscription.keyOf('known-projects', 0),
         ThreadListMessage.ReceivedKnownProjects({ paths: ['/home/me/app', '/home/me/lib', '/home/me/other'] }),
       )
-      s.childEmit(Combobox, 'project-picker', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' }))
+      openProjects(s)
       s.expect(Locator.attr('data-project-option', '/home/me/other')).toExist()
     }),
   )

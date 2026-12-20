@@ -341,6 +341,21 @@ const imageCandidates = [
   { file: 'public/favicon.svg', type: 'image/svg+xml' },
   { file: 'public/favicon.png', type: 'image/png' },
   { file: 'public/favicon.ico', type: 'image/x-icon' },
+  // The app icon conventions of Vite and SvelteKit (`public/`, `static/`), Next.js (`app/`, `src/app/`) and a monorepo's web app.
+  { file: 'public/icon.svg', type: 'image/svg+xml' },
+  { file: 'public/icon.png', type: 'image/png' },
+  { file: 'static/favicon.svg', type: 'image/svg+xml' },
+  { file: 'static/favicon.png', type: 'image/png' },
+  { file: 'static/favicon.ico', type: 'image/x-icon' },
+  { file: 'app/icon.svg', type: 'image/svg+xml' },
+  { file: 'app/icon.png', type: 'image/png' },
+  { file: 'app/favicon.ico', type: 'image/x-icon' },
+  { file: 'src/app/icon.svg', type: 'image/svg+xml' },
+  { file: 'src/app/icon.png', type: 'image/png' },
+  { file: 'src/app/favicon.ico', type: 'image/x-icon' },
+  { file: 'apps/web/public/favicon.svg', type: 'image/svg+xml' },
+  { file: 'apps/web/public/favicon.png', type: 'image/png' },
+  { file: 'apps/web/public/favicon.ico', type: 'image/x-icon' },
 ] as const
 
 const isProjectImage = Schema.is(ProjectImage)

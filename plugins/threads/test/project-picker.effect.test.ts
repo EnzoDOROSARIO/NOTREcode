@@ -28,7 +28,7 @@ describe('the folder picker', () => {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'add-project', mode: 'add', project: '', threadId: '' })
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
-        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [], server: '', home }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [], server: '', home, icons: {} }))
       s.send(PickerMessage.Typed({ value: '~/dev/' }))
         .expectExact(BrowseFolders.make({ query: '~/dev/', host: '' }))
         .resolve(
@@ -73,10 +73,10 @@ describe('the folder picker', () => {
       })
       s.expect(Locator.attr('aria-label', 'Add a project to this view')).toExist()
       s.childEmit(Combobox, 'project-picker', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' }))
-      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known('app'), known('lib')], server: '', home }))
+      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known('app'), known('lib')], server: '', home, icons: {} }))
       s.expect(Locator.attr('data-folder-option', `pick:${home}/dev/lib`)).toExist()
       s.expect(Locator.attr('data-folder-option', `pick:${home}/dev/app`)).toBeAbsent()
-      s.expect(Locator.attr('data-folder-option', `open:${home}`)).toHaveText('Browse folders…~')
+      s.expect(Locator.attr('data-folder-option', `open:${home}`)).toHaveText('Browse folders…')
     }),
   )
 
@@ -92,18 +92,18 @@ describe('the folder picker', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null, image: null, imageSource: null }
-      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
+      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home, icons: {} }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
-        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home, icons: {} }))
       s.send(PickerMessage.Picked({ value: `pick:${known.path}` })).emitted(ProjectPickerEvents.Chose({ project: known.path }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
-        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home, icons: {} }))
       s.send(PickerMessage.Picked({ value: 'none' })).emitted(ProjectPickerEvents.Chose({ project: '' }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
-        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home, icons: {} }))
       s.send(PickerMessage.Picked({ value: `pick:${home}/elsewhere` })).expectExact(AddProject.make({ path: `${home}/elsewhere`, host: '' }))
       s.resolve(AddProject, PickerMessage.Added({ path: `${home}/elsewhere`, error: 'ProjectUnavailable: /h/elsewhere does not exist on the server' }))
       assert.isTrue(s.model.open)
@@ -115,15 +115,15 @@ describe('the folder picker', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null, image: null, imageSource: null }
-      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home }))
+      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home, icons: {} }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
-        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home, icons: {} }))
       s.send(PickerMessage.Picked({ value: 'clone' })).emitted(ProjectPickerEvents.RequestedClone({ source: '', parent: '~/dev' }))
       assert.isFalse(s.model.open)
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
-        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home }))
+        .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home, icons: {} }))
       s.send(PickerMessage.Typed({ value: 'https://github.com/effect-ts/effect' }))
       s.send(PickerMessage.Picked({ value: 'clone' })).emitted(
         ProjectPickerEvents.RequestedClone({ source: 'https://github.com/effect-ts/effect', parent: '~/dev' }),
