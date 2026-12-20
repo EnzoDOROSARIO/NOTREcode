@@ -165,7 +165,7 @@ describe('Usage overview over the real store', () => {
         .expect(Locator.text('UsageFormat.'))
         .toBeAbsent()
         // Costliest first: opus's $4.00 above gpt's $0.50, each with its share of the window.
-        .expect(Locator.attr('data-key', 'anthropic/opus'))
+        .expect(Locator.attr('data-key', 'opus'))
         .toExist()
         .expect(Locator.text('Port the usage page'))
         .toExist()

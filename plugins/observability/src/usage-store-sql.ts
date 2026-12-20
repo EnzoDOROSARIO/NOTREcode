@@ -6,6 +6,7 @@ import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, Us
 import type { UsageRequestsQuery } from './usage-contracts.ts'
 import { usageArchiveMigrations } from './usage-archive.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageSlot } from './usage-dashboard.ts'
+import { modelKeySql } from './usage-model-key.ts'
 import { defaultRequestsLimit, type ImportedUsageEntry, UsageStore } from './usage-store.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -113,6 +114,15 @@ const migrations: ReadonlyArray<Migration> = [
       // reads and writes back, as usage.import now does. DSH's Vibe route already wrote the whole prompt.
       yield* sql`UPDATE usage_entries SET input_tokens = input_tokens + cached_tokens + cache_write_tokens
         WHERE source = 'dsh' AND provider <> 'vibe-cli'`
+    }),
+  },
+  {
+    id: '013_usage_claude_code_opus_alias',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // A warm Claude Code turn was filed under the `--model` alias it started with until its result named the model;
+      // every such row ran while `opus` meant Opus 5.5.
+      yield* sql`UPDATE usage_entries SET model = 'claude-opus-5-5' WHERE provider = 'claude-code' AND model = 'opus'`
     }),
   },
 ]
@@ -237,7 +247,7 @@ const TimingRow = Schema.Struct({
 const groupColumns = {
   participant: 'participant',
   thread: 'thread',
-  model: 'model',
+  model: modelKeySql,
   provider: 'provider',
   account: 'account',
   project: 'project',
