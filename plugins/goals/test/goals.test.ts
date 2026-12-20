@@ -8,7 +8,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsCreate } from '@notrecode/threads/contracts'
-import { triggersGet, triggersHistory } from '@notrecode/triggers'
+import { triggersGet, triggersHistory, triggersList } from '@notrecode/triggers'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsStart } from '@notrecode/runs'
 import { Effect, FileSystem, Queue, Schema, type Scope } from 'effect'
@@ -69,6 +69,32 @@ describe('goals', () => {
             assert.include(held[0]?.reason ?? '', 'Ship the parser fix')
             yield* kernel.invoke(goalsComplete, { id: goal.id, evidence: 'the parser suite passes on this branch' })
             assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds, [])
+          }),
+        })
+      }),
+    ),
+  )
+
+  // Owner, 2026-12-21: an objective whose 100th character is a space named its trigger `goal: … ` and every
+  // triggers.list after it failed on the trigger name's trimmed check, which broke the Triggers page.
+  it.live('a goal whose objective is clipped on a space names its trigger without trailing whitespace', () =>
+    live(
+      Effect.gen(function* () {
+        const home = yield* tempHome
+        yield* session({
+          home,
+          script: () => ({ text: ['working'] }),
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'clipped' })
+            const objective = `${'x'.repeat(99)} and then the rest of the objective`
+            const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective, start: false })
+            const trigger = yield* kernel.invoke(triggersGet, { id: goal.triggerId })
+            assert.strictEqual(trigger.name, `goal: ${'x'.repeat(99)}`)
+            assert.include(
+              (yield* kernel.invoke(triggersList, {})).map(listed => listed.id),
+              goal.triggerId,
+            )
           }),
         })
       }),

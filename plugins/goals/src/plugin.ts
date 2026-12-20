@@ -614,7 +614,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               yield* kernel
                 .invoke(triggersCreate, {
                   id: triggerId,
-                  name: `goal: ${input.objective.split('\n', 1)[0]?.slice(0, 100) ?? id}`,
+                  name: `goal: ${input.objective.split('\n', 1)[0]?.slice(0, 100).trim() || id}`,
                   source: { type: 'goal.turns', config: { goalId: id, threadId } },
                   action: { _tag: 'Invoke', operation: goalsContinue.id, input: { goalId: id, runId: '{{event.data.runId}}', state: '{{event.data.state}}' } },
                   rateLimit: { max: settings.roundsPerHour ?? 120, perSeconds: 3_600 },

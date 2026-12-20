@@ -97,6 +97,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '004-trigger-missed',
     run: statements(`ALTER TABLE triggers ADD COLUMN on_missed TEXT NOT NULL DEFAULT 'latest'`),
   },
+  // Goals named their trigger from an objective clipped on a space (2026-12-21): a name `Trigger` refuses broke triggers.list.
+  {
+    id: '005-trigger-names-trimmed',
+    run: statements(`UPDATE triggers SET name = trim(name, ' ' || char(9, 10, 13)) WHERE name <> trim(name, ' ' || char(9, 10, 13))`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))

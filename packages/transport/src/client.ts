@@ -35,6 +35,7 @@ import {
   decodeServerFrame,
   encodeClientFrame,
   flowControlVersion,
+  InternalError,
   type ProtocolRange,
   type ServerFrame,
   supportedProtocol,
@@ -361,11 +362,27 @@ const undeclared = (options: { readonly operationId: string; readonly failure: O
   })
 }
 
+const decodeInternalError = Schema.decodeUnknownOption(InternalError)
+
+/** A defect the server redacted to its correlation id: no operation declares it, and its contract is not at fault. */
+const serverDefect = (operationId: string, internal: InternalError) =>
+  new ProtocolError({
+    message: `${operationId} failed on the server: ${internal.message} (correlation ${internal.correlationId})`,
+    hint: internal.hint ?? `Run notre traces get ${internal.correlationId} on the server.`,
+  })
+
 /** Decodes an operation's own failure with its error Schema, so a remote call fails like a local one. */
 const operationError = <E>(operation: { readonly id: string; readonly error?: Schema.Codec<E, unknown> }, failure: OperationFailed, contractsMatch: boolean) =>
-  operation.error === undefined
-    ? Effect.fail(undeclared({ operationId: operation.id, failure, contractsMatch }))
-    : Schema.decodeUnknownEffect(Codecs.json(operation.error))(failure.error).pipe(Effect.mapError(invalidValue(operation.id)), Effect.flatMap(Effect.fail))
+  Option.match(decodeInternalError(failure.error), {
+    onSome: internal => Effect.fail(serverDefect(operation.id, internal)),
+    onNone: () =>
+      operation.error === undefined
+        ? Effect.fail(undeclared({ operationId: operation.id, failure, contractsMatch }))
+        : Schema.decodeUnknownEffect(Codecs.json(operation.error))(failure.error).pipe(
+            Effect.mapError(invalidValue(operation.id)),
+            Effect.flatMap(Effect.fail),
+          ),
+  })
 
 const dropped = (message: string) => new Disconnected({ message })
 
