@@ -9,7 +9,7 @@ import { usageThread } from '@notrecode/observability/usage'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
-import { interruptPartKind, messagesList, messagesSend, messagesWatch, type Message, threadsModel } from '@notrecode/threads/contracts'
+import { interruptPartKind, messagesList, messagesSend, messagesWatch, type Message, threadsArchive, threadsModel } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
 import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory } from '../src/history.ts'
@@ -807,6 +807,42 @@ describe.concurrent('external agent runtimes', () => {
       )
     },
     spawns(2),
+  )
+
+  live(
+    'the recovery pass leaves an archived thread alone, whatever input its last turn never read',
+    () => {
+      const draining = { on: false }
+      const reads: Array<typeof messagesList.input.Type> = []
+      return withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const archived = yield* threadWith('archived later')
+            const open = yield* threadWith('still open')
+            yield* kernel.invoke(agentRun, { threadId: archived, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(agentRun, { threadId: open, agent: 'claude-code', wait: true })
+            draining.on = true
+            for (const threadId of [archived, open])
+              yield* Effect.exit(
+                kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true, message: { parts: [{ _tag: 'Text', text: 'sent while draining' }] } }),
+              )
+            draining.on = false
+            yield* kernel.invoke(threadsArchive, { thread: archived })
+            reads.length = 0
+            yield* kernel.invoke(runsRecover, {})
+            yield* settledTurns(open, 2)
+            assert.isUndefined(
+              reads.find(read => read.thread === archived),
+              'every pass read the archived thread and failed its turn on ThreadArchived (2026-12-20: 500+ warnings an hour)',
+            )
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: archived, kind: claudeTurnKind, limit: 10 }), 1)
+          }),
+        { plugins: [drainGate(draining), messageReads(reads)] },
+      )
+    },
+    spawns(3),
   )
 
   live(
