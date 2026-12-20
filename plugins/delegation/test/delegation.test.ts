@@ -28,6 +28,7 @@ import {
 import { threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { subagentsCard } from '../src/ui-metadata.ts'
@@ -39,10 +40,12 @@ import {
   delegationRunning,
   delegationSettled,
   delegationPageTurnChildren,
+  delegationSubagentsWatch,
   delegationThreadSubagents,
   delegationTurnChildren,
 } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
+import { ThreadSubagentsSource } from '../src/ui/thread-subagents-source.ts'
 
 const NoConfig = Schema.Struct({})
 const decodeRecap = Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.String, subagentsRunning: Schema.Number }))
@@ -1221,6 +1224,114 @@ describe('the Subagents card of a thread', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
+  )
+})
+
+/** The page's client over a real kernel, naming every call it sends: what the browser would send over its socket. */
+const countingClient = (kernel: Kernel['Service'], calls: Array<string>): KernelClient['Service'] => ({
+  participant: { id: 'local', kind: 'human' },
+  invoke: (operation, input) =>
+    Effect.andThen(
+      Effect.sync(() => calls.push(operation.id)),
+      kernel.invoke(operation, input),
+    ),
+  invokeById: (operation, input) =>
+    Effect.andThen(
+      Effect.sync(() => calls.push(operation)),
+      kernel.invokeEncoded(operation, input),
+    ),
+  stream: (operation, input) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        calls.push(operation.id)
+        const encoded = yield* Effect.orDie(Schema.encodeEffect(operation.input)(input))
+
+        return kernel.streamEncoded(operation.id, encoded).pipe(
+          Stream.mapEffect(value => Schema.decodeUnknownEffect(operation.output)(value)),
+          Stream.orDie,
+        )
+      }),
+    ),
+  generations: Stream.empty,
+  status: Stream.empty,
+  nextAttempt: Stream.empty,
+  retryNow: Effect.void,
+  protocol: Effect.succeed(2),
+  backlog: Effect.succeed({ streams: 0, queued: 0 }),
+})
+
+// S9 (2026-12-20): a quiet page spent 356 calls in 5 min, 211 of them the thread rows' subagents: each active row read
+// `delegation.running`, watched its thread's runs and messages, and polled every 30 s.
+describe('the subagents of a whole thread list', () => {
+  it.live(
+    'one subscription follows every row, survives a reshuffle and draws a running child once it passed',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-watch-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const lead = yield* kernel.invoke(threadsCreate, { title: 'lead' })
+            const delegated = yield* kernel.invoke(agentDelegate, {
+              threadId: lead.id,
+              tasks: [{ task: 'Task: hold the line', title: 'held', agent: 'holder' }],
+            })
+            const [held] = delegated.children
+            assert.isDefined(held)
+            const quiet = yield* Effect.forEach(
+              Array.from({ length: 26 }, (_, index) => `quiet ${String(index)}`),
+              title => kernel.invoke(threadsCreate, { title }),
+            )
+
+            const first = yield* kernel.stream(delegationSubagentsWatch, { threads: [lead.id, quiet[0]?.id ?? ''] }).pipe(Stream.take(2), Stream.runCollect)
+            assert.deepStrictEqual(
+              [...first].map(event => [event.threadId, event.answer.rows.map(row => [row.name, row.mark])]),
+              [
+                [lead.id, [['held', 'running']]],
+                [quiet[0]?.id, []],
+              ],
+              'the server answers each followed thread once on subscribe',
+            )
+
+            const calls: Array<string> = []
+            const client = countingClient(kernel, calls)
+            const follow = (threadId: string) =>
+              ThreadSubagentsSource.follow(threadId).pipe(Stream.runDrain, Effect.provideService(KernelClient, client), Effect.forkScoped)
+            const rows = yield* Effect.forEach([lead, ...quiet], thread => follow(thread.id))
+            const running = yield* ThreadSubagentsSource.follow(lead.id).pipe(
+              Stream.filter(answer => answer.running === 1),
+              Stream.runHead,
+              Effect.provideService(KernelClient, client),
+            )
+            assert.deepStrictEqual(
+              Option.map(running, answer => answer.rows.map(row => row.name)),
+              Option.some(['held']),
+            )
+
+            // The list re-arranges: a row unmounts and mounts again with its next params.
+            const [moved] = rows.splice(4, 1)
+            assert.isDefined(moved)
+            yield* Fiber.interrupt(moved)
+            yield* follow(quiet[3]?.id ?? '')
+
+            const passed = yield* ThreadSubagentsSource.follow(lead.id).pipe(
+              Stream.filter(answer => answer.rows[0]?.mark === 'passed'),
+              Stream.runHead,
+              Effect.provideService(KernelClient, client),
+              Effect.forkScoped,
+            )
+            yield* Deferred.succeed(released, undefined)
+            assert.isTrue(Option.isSome(yield* Fiber.join(passed)), 'a child that ends reaches the row through the same subscription')
+            // The child's end lands seconds after the reshuffle: a subscription the reshuffle started again would show here.
+            assert.deepStrictEqual(calls, ['delegation.subagentsWatch'], '27 rows, a reshuffle: one subscription, no read, run watch or message watch')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
   )
 })
 

@@ -329,6 +329,18 @@ export const delegationThreadSubagents = defineOperation({
   error: DelegationError,
 })
 
+export const delegationSubagentsWatch = defineOperation({
+  id: 'delegation.subagentsWatch',
+  kind: 'subscription',
+  description:
+    "Several threads' subagents, live: each thread's answer as `delegation.threadSubagents` gives it, then that thread's answer again whenever it changes. One subscription for a whole thread list, so a page never reads or watches thread by thread. Read-only.",
+  input: Schema.Struct({
+    threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The threads to follow, up to 100.' }),
+  }),
+  output: Schema.Struct({ threadId: Schema.String, answer: delegationThreadSubagents.output }),
+  error: DelegationError,
+})
+
 /** One background command as the context column's Background jobs card lists it (`BackgroundJobs.of`). */
 const ThreadBackgroundJob = Schema.Struct({
   callId: Schema.String,
@@ -453,6 +465,7 @@ export const operations = [
   delegationPageTurnChildren,
   delegationRunning,
   delegationThreadSubagents,
+  delegationSubagentsWatch,
   delegationThreadBackgroundJobs,
   delegationCallSubagents,
   delegationReport,

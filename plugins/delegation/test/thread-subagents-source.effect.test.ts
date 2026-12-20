@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Option, Stream } from 'effect'
 import type { ThreadSubagent } from '../src/contracts.ts'
-import { LoadRowSubagents, RecallRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
+import { RecallRowSubagents, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
 import { RecallCard } from '../src/ui/subagents-card.ts'
 import { ThreadSubagentsSource, type ThreadSubagentsAnswer } from '../src/ui/thread-subagents-source.ts'
 import { LoadTurnSubagents, RecallTurnSubagents, TurnSubagentsMessage, TurnSubagentsNoDeps } from '../src/ui/turn-subagents.ts'
@@ -71,11 +71,6 @@ describe('the page’s one source of a thread’s subagents', () => {
       s.expectHas(RecallRowSubagents.make()).resolve(RecallRowSubagents, recalled)
       s.expect(Locator.attr('data-row-subagents', '5')).toExist()
       s.expect(Locator.attr('data-row-subagent', 'done')).toBeAbsent()
-      s.expectHas(LoadRowSubagents.make()).resolve(
-        LoadRowSubagents,
-        RowSubagentsMessage.Loaded({ threadId: 'orchestrator', working: true, rows: fiveRunning, now: 2_000 }),
-      )
-      s.expect(Locator.attr('data-row-subagents', '5')).toExist()
     }),
   )
 
@@ -83,7 +78,8 @@ describe('the page’s one source of a thread’s subagents', () => {
     Effect.gen(function* () {
       yield* ThreadSubagentsSource.publish('idle', answerOf(fiveRunning))
       const recalled = RecallRowSubagents.recall({ threadId: 'idle', working: false, now: 2_000 })
-      assert.strictEqual(recalled._tag, 'Missed')
+      assert.isFalse(recalled.working)
+      assert.lengthOf(recalled.rows, 0)
     }),
   )
 

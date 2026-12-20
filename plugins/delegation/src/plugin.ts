@@ -20,10 +20,11 @@ import {
   threadsCreate,
   threadsGet,
   threadsLink,
+  threadsWatch,
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Cache, Cause, Clock, Duration, Effect, Option, Schedule, Schema, Stream } from 'effect'
+import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -47,6 +48,7 @@ import {
   type DelegationResults,
   delegationRunning,
   delegationThreadSubagents,
+  delegationSubagentsWatch,
   delegationThreadBackgroundJobs,
   delegationSettled,
   delegationTurnChildren,
@@ -1477,6 +1479,107 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return yield* Cache.get(inFlight, `${viewer}\u0000${threadId}`)
         })
 
+      /** One thread's answer for its card, its expanded list and its row's running lines. */
+      const threadSubagentsAnswer = (threadId: string) =>
+        threadSubagents(threadId).pipe(
+          Effect.mapError(error => (error._tag === 'DelegationFailure' ? error : failure('reading the running turns')(error))),
+          Effect.map(({ active, settled, settledCount }) => {
+            const listed = (child: TurnChild) => ({
+              ...child,
+              openKind: 'thread' as const,
+              openThreadId: child.threadId ?? threadId,
+              mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
+              modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
+              since: child.state === 'running' ? child.startedAt : null,
+            })
+            const rows = [...active, ...settled].map(listed)
+            const runningCount = active.length
+            const finished = Math.max(settled.length, settledCount)
+            return {
+              rows,
+              count: rows.length,
+              running: runningCount,
+              finished,
+              runningText: runningCount === 0 ? '' : `${String(runningCount)} running`,
+              finishedText: finished === 0 ? '' : `${String(finished)} finished`,
+            }
+          }),
+        )
+
+      /**
+       * Several threads' answers, live, for a page's whole thread list (S9: one subscription instead of a read, a run
+       * watch, a message watch and a poll per row). A thread reads again when it or one of its children changes (a message
+       * republishes its thread), when any run starts or ends while it has running subagents (a run's event names no
+       * thread), and every 30 s while one runs (a CLI subagent that settles quietly). An answer goes out only when it
+       * differs from the last one sent.
+       */
+      const subagentsWatch = (input: typeof delegationSubagentsWatch.input.Type) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threads = [...new Set(input.threads)]
+            const answers = new Map<string, typeof delegationThreadSubagents.output.Type>()
+            const sent = new Map<string, string>()
+
+            const touched = (changed: ReadonlySet<string>) =>
+              threads.filter(threadId => changed.has(threadId) || (answers.get(threadId)?.rows.some(row => changed.has(row.openThreadId)) ?? false))
+            const busy = () => threads.filter(threadId => (answers.get(threadId)?.running ?? 0) > 0)
+            const read = (ids: ReadonlyArray<string>) =>
+              Effect.forEach(
+                ids,
+                threadId =>
+                  Effect.map(Effect.option(threadSubagentsAnswer(threadId)), found =>
+                    Option.flatMap(found, answer => {
+                      answers.set(threadId, answer)
+                      const text = JSON.stringify(answer)
+                      if (sent.get(threadId) === text) return Option.none()
+                      sent.set(threadId, text)
+                      return Option.some({ threadId, answer })
+                    }),
+                  ),
+                { concurrency: 4 },
+              ).pipe(Effect.map(found => found.flatMap(Option.toArray)))
+            const upserted = kernel.stream(threadsWatch, { limit: 0 }).pipe(
+              Stream.filterMap(event => (event._tag === 'Upserted' ? Result.succeed(event.thread.id) : Result.failVoid)),
+              Stream.catchCause(() => Stream.empty),
+            )
+            const settling = kernel.stream(runsWatch, { fromNow: true }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+              Stream.as(null),
+              Stream.catchCause(() => Stream.empty),
+            )
+            const changed = new Set<string>()
+            const settled = { since: false }
+            const noted = Stream.mergeAll([upserted, settling, Stream.tick('30 seconds').pipe(Stream.as(null))], { concurrency: 'unbounded' }).pipe(
+              Stream.tap(id =>
+                Effect.sync(() => {
+                  if (id === null) settled.since = true
+                  else changed.add(id)
+                }),
+              ),
+              Stream.drain,
+            )
+            // A flush on its own clock: a group that waits for the next change to close would hold a child's end until then.
+            const flushes = Stream.tick('2 seconds').pipe(
+              Stream.map(() => {
+                const due = new Set(touched(changed))
+                if (settled.since) for (const threadId of busy()) due.add(threadId)
+                changed.clear()
+                settled.since = false
+
+                return [...due]
+              }),
+            )
+            const changes = Stream.merge(flushes, noted)
+
+            return Stream.concat(Stream.make(threads), changes).pipe(
+              Stream.filter(ids => ids.length > 0),
+              Stream.mapEffect(read),
+              Stream.flatMap(Stream.fromIterable),
+            )
+          }),
+        ).pipe(Stream.withSpan('subagents watch', { attributes: { threads: input.threads.length } }))
+
       /**
        * The subagent calls of a thread's newest 1 000 messages, as their timeline rows read them: an older call's row keeps
        * its title and reads no state, as a page that loaded that far back is rare and a read of the whole history is not.
@@ -1799,34 +1902,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationCallSubagents).impl({ name: 'threads', run: callSubagents }),
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationRunning).impl({ name: 'threads', run: running }),
-        contribute(delegationThreadSubagents).impl({
-          name: 'threads',
-          run: input =>
-            threadSubagents(input.threadId).pipe(
-              Effect.mapError(error => (error._tag === 'DelegationFailure' ? error : failure('reading the running turns')(error))),
-              Effect.map(({ active, settled, settledCount }) => {
-                const listed = (child: TurnChild) => ({
-                  ...child,
-                  openKind: 'thread' as const,
-                  openThreadId: child.threadId ?? input.threadId,
-                  mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
-                  modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
-                  since: child.state === 'running' ? child.startedAt : null,
-                })
-                const rows = [...active, ...settled].map(listed)
-                const runningCount = active.length
-                const finished = Math.max(settled.length, settledCount)
-                return {
-                  rows,
-                  count: rows.length,
-                  running: runningCount,
-                  finished,
-                  runningText: runningCount === 0 ? '' : `${String(runningCount)} running`,
-                  finishedText: finished === 0 ? '' : `${String(finished)} finished`,
-                }
-              }),
-            ),
-        }),
+        contribute(delegationThreadSubagents).impl({ name: 'threads', run: input => threadSubagentsAnswer(input.threadId) }),
+        contribute(delegationSubagentsWatch).impl({ name: 'threads', run: subagentsWatch }),
         contribute(delegationThreadBackgroundJobs).impl({
           name: 'threads',
           run: input =>
