@@ -101,7 +101,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ✓ The edit format is chosen per model.
 10. ✓ Code mode: the model writes one short TypeScript program against the operations it may call, and the program runs in a sandbox. An opt-in warm sandbox process starts a program in about 10 ms instead of about 110 for about 40 MB of idle memory; it stays off because a real-task eval saw no gain at the turn level.
 11. ✓ Approval modes (ask, auto-edit, full access) per thread or project. A refused action parks the run until a person decides.
-12. ✓ A tool the model uses to ask the user a question, with choices and an optional rendered preview. A subagent's question reaches the person in the top thread of its delegation chain, with its inbox row pointing there.
+12. ✓ A tool the model uses to ask the user a question, with choices and an optional rendered preview. A subagent's question goes first to the agent that delegated its thread, which answers it or passes it one level up, and only the top agent passes it to the person, in the top thread's form with its inbox row pointing there; a question nobody answers in time takes its recommended option, and one whose thread was archived or moved on is withdrawn with the reason.
 13. ✓ Review gates: finished work waits in review with its diff, line comments go back to the agent, reviewer agents must quote code exactly, and each run has one approval envelope.
 14. ◐ Several reviewer agents work in parallel, and a second agent confirms each finding. missing: reviews hand a turn to one reviewer agent and then a person; several reviewers in parallel and a second agent confirming each finding are not built.
 15. ✓ Per-turn checkpoints: rewind the conversation and the files together.
