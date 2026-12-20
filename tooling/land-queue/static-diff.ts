@@ -388,7 +388,8 @@ interface RecordEntry {
 const recordEntry = (entry: string): RecordEntry | undefined => {
   const tabbed = entry.split('\t')
   const first = tabbed[0] ?? ''
-  if (tabbed.length >= 4 && isStep(first)) return { step: first, file: tabbed[1] ?? '', rule: tabbed[2] ?? '', message: tabbed[3] ?? '', symbol: tabbed[4] ?? '' }
+  if (tabbed.length >= 4 && isStep(first))
+    return { step: first, file: tabbed[1] ?? '', rule: tabbed[2] ?? '', message: tabbed[3] ?? '', symbol: tabbed[4] ?? '' }
   if (tabbed.length === 3) return { step: undefined, file: first, rule: tabbed[1] ?? '', message: tabbed[2] ?? '', symbol: '' }
   const spaced = /^(\S+)\s+(\S+)\s+(.*)$/u.exec(entry.trim())
   if (spaced?.[1] === undefined) return undefined
@@ -572,7 +573,9 @@ export class StaticDiff {
    */
   static renderFindings(step: StaticStep, fingerprints: ReadonlyArray<Fingerprint>) {
     return sorted(fingerprints)
-      .map(fingerprint => `${step}\t${fingerprint.file}\t${fingerprint.rule}\t${fingerprint.message}${fingerprint.symbol === '' ? '' : `\t${fingerprint.symbol}`}`)
+      .map(
+        fingerprint => `${step}\t${fingerprint.file}\t${fingerprint.rule}\t${fingerprint.message}${fingerprint.symbol === '' ? '' : `\t${fingerprint.symbol}`}`,
+      )
       .join('\n')
   }
 
