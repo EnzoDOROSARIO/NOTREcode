@@ -443,6 +443,12 @@ export const ThreadViewModel = Schema.Struct({
    * snapshot's `earlier`; null when the thread's first message is loaded, so nothing is left to ask for.
    */
   earlier: Schema.NullOr(Schema.Number),
+  /**
+   * The newest seq this tab drew of this thread before it opened it: the page kept from the last mount
+   * (`RecentThread`), which `messages.watch` resumes from so a reopen asks only for what came after it. `0` on a thread
+   * the page holds nothing of, which opens on the newest page instead.
+   */
+  since: Schema.Number,
   /** Find in thread: an open bar reads the whole thread, then matches over every message (`find-in-thread.ts`). */
   find: FindState,
   /**
@@ -2973,16 +2979,20 @@ const lingerFor = (replay: boolean, key: string) => (replay ? {} : { linger: { k
 /**
  * `prefix` is the panel's (`subscriptions`): each panel counts its own opens, so a thread another panel showed a moment
  * ago under the same count must not hand this panel that panel's queue, whose snapshot was already read there.
+ *
+ * `since` is the newest seq the tab already drew of this thread (`ThreadViewModel.since`): a reopen resumes the watch
+ * after it, so the server sends what came after the kept page instead of that page again. A thread the page holds
+ * nothing of opens on the newest page (`tail`).
  */
-const watchMessages = (threadId: string, opened: number, replay: boolean, prefix = '') =>
+const watchMessages = (threadId: string, opened: number, replay: boolean, since: number, prefix = '') =>
   Stream.unwrap(
     KernelClient.use(client =>
-      // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an archive
-      // recorded before paging stays replayable byte for byte.
+      // A live open reads the newest page, or only what follows the page this tab kept; a replay asks for exactly what
+      // its recording asked for, so an archive recorded before paging stays replayable byte for byte.
       Effect.succeed(
         client.stream(
           messagesWatch,
-          replay ? { thread: threadId } : { thread: threadId, tail: timelinePage },
+          replay ? { thread: threadId } : since > 0 ? { thread: threadId, cursor: since } : { thread: threadId, tail: timelinePage },
           lingerFor(replay, `${prefix}messages:${opened}`),
         ),
       ),
@@ -3255,8 +3265,8 @@ const subscriptions = <M>(
     ...(model.threadId === ''
       ? []
       : [
-          Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay], ([threadId, opened, replay]) =>
-            watchMessages(threadId, opened, replay, prefix).pipe(Stream.map(wrap)),
+          Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay, model.since], ([threadId, opened, replay, since]) =>
+            watchMessages(threadId, opened, replay, since, prefix).pipe(Stream.map(wrap)),
           ),
           Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) =>
             watchAgent(threadId, replay, prefix).pipe(Stream.map(wrap)),
@@ -3369,6 +3379,7 @@ const emptyModel: ThreadViewModel = {
   answerWait: false,
   answering: '',
   earlier: null,
+  since: 0,
   find: { open: false, query: '', kinds: [...FindInThread.defaultKinds], opens: 0, index: -1, matches: [], truncated: false, loading: false },
   replay: false,
   project: '',
@@ -3428,8 +3439,12 @@ export const openThread = (
     pending: kept?.pending ?? [],
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,
+    // The page this tab drew of the thread last time, with the seqs it spans: it is drawn at once, a reopen resumes the
+    // watch after its newest message and the page before its oldest is still one read away. A page that starts at the
+    // thread's first message leaves nothing to page back to (`earlier: null`, as the server's own snapshot says).
     messages: shown?.messages ?? [],
     earlier: shown?.earlier ?? null,
+    since: shown?.messages.at(-1)?.seq ?? 0,
     thumbs: shown?.thumbs ?? {},
     recent,
     opened: current.opened + 1,
@@ -3547,7 +3562,7 @@ export const Recording = {
     replay: true,
   }),
   streams: (model: ThreadViewModel): ReadonlyArray<RecordedStream> => [
-    { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay) },
+    { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay, model.since) },
     { operation: agentEventsOperation, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
     { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
     { operation: 'config.get', stream: readModelRoute(model.threadId, false) },
