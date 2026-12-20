@@ -540,7 +540,8 @@ const operationsTable = (
                 .class(styles.td)
                 .children(h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / options.largest) * 100}%` }))),
               ...callerCells(h, row, options.kinds),
-              num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
+              num(h, row.failures === 0 ? '–' : UsageFormat.count(row.failures)),
+              num(h, row.failures === 0 ? '–' : UsageFormat.percent(row.failures, row.calls)),
               num(h, UsageFormat.duration(row.p50Ms)),
               num(h, UsageFormat.duration(row.p95Ms)),
               num(h, UsageFormat.bytes(row.bytesOut)),
