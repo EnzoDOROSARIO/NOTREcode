@@ -82,7 +82,26 @@ const run = async () => {
   await writeExport({})
 }
 
-if (argv.includes('--fake-hang')) {
+/**
+ * A turn Vibe ends itself, as it does when the process group is stopped: it keeps the answer it already wrote, writes a
+ * report with no error, and prints the stop on its last stderr line before exiting 3 (run 0e2208a5, 2026-12-20).
+ * `--fake-stop` answers first; `--fake-stop-silent` is stopped before the model wrote anything.
+ */
+const stop = async answered => {
+  if (answered) {
+    text(`prompt:${prompt}`)
+    toolPair()
+    text('done')
+  }
+  await writeExport({ outcome: 'terminated', stop_reason: 'terminated', exit_code: 3 })
+  process.stderr.write(`Warning: ${process.cwd()} is not trusted; project configuration (.agents/, AGENTS.md) will be ignored.\n`)
+  process.stderr.write('Stopped: terminated\n')
+  process.exitCode = 3
+}
+
+if (argv.includes('--fake-stop') || argv.includes('--fake-stop-silent')) {
+  await stop(argv.includes('--fake-stop'))
+} else if (argv.includes('--fake-hang')) {
   toolPair()
   text('working')
   // Keep running until the runtime stops the process group, then write the report and exit, as Vibe does on SIGTERM.

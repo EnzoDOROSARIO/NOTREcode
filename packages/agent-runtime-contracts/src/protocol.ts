@@ -236,6 +236,12 @@ export interface ExternalProtocol {
    * has one whose absence is not a lost answer.
    */
   readonly resultLine?: (line: string) => boolean
+  /**
+   * The way a CLI whose process ends the turn itself says so on stderr, and the reason it names (Vibe's `Stopped:
+   * terminated`, which it prints before exiting 3): it traps the stop instead of dying from it, so the exit code alone
+   * would read as a crash. Absent when the CLI leaves a stop to the signal that reached it.
+   */
+  readonly stoppedBy?: (stderr: string) => string | null
   /** How the timeline reads the CLI's own tools (its tool names), like notrecode's tools read; undeclared ones read generically. */
   readonly toolViews?: ReadonlyArray<ExternalToolView>
   /**

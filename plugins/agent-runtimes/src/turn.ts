@@ -2035,10 +2035,27 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`} (stderr: ${outcome.stderr})`,
         hint: 'This Vibe login uses an API key, which `agent-runtimes.auth` oidc (the default) removes from the turn: run `notre config set agent-runtimes.auth cli`, then call agent.run again. For the subscription instead, sign in with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` (browser sign-in).',
       })
-    if (outcome.exitCode !== 0)
+    // A CLI that traps the signal that stopped it ends the turn itself: it says so on its stderr and exits non-zero
+    // (Vibe's `Stopped: terminated`, exit 3), so its exit code alone is not a failure. The report it wrote named no
+    // failure — the branch above would have taken it — and a CLI whose stream carried its turn answered before it
+    // stopped: that turn settles with what it did instead of reading failed (run 0e2208a5, thread 8d5f1805).
+    const stopped = outcome.signal === null && outcome.exitCode !== 0 ? (deps.protocol.stoppedBy?.(outcome.stderr) ?? null) : null
+    if (stopped !== null && outcome.events === 0)
+      return yield* new ExternalAgentFailure({
+        message: `the external agent was stopped before it answered (${stopped}), so this turn has no answer`,
+        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
+      })
+    if (outcome.exitCode !== 0 && stopped === null)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
+      })
+    if (stopped !== null)
+      yield* Effect.logInfo('the external agent stopped its turn after answering; the run settles with what it did', {
+        runId,
+        agent: input.agent,
+        stopped,
+        exitCode: outcome.exitCode,
       })
     // A live reader waits for this before it closes the answer it streamed (`notre chat`, `-p`), as for a native turn.
     yield* deps.publish({ _tag: 'TurnFinished', runId, threadId: input.threadId, step: yield* Ref.get(step), stopReason: 'stop' })

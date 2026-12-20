@@ -269,6 +269,18 @@ const vibeArgs = (input: ExternalProtocolArgs) => [
 ]
 
 /**
+ * A turn Vibe ended itself says so on its last stderr line and exits 3 (`Stopped: terminated` is the stop a signal
+ * becomes): it traps the stop instead of dying from it, so its exit code alone reads as a crash (run 0e2208a5, thread
+ * 8d5f1805, 2026-12-20: the child had already mailed its result). Anything before that line is a warning it prints anyway.
+ */
+const vibeStoppedLine = /^Stopped: (?<reason>\S.*)$/
+
+const vibeStoppedBy = (stderr: string): string | null => {
+  const last = stderr.split('\n').reduce((kept, line) => (line.trim() === '' ? kept : line.trim()), '')
+  return vibeStoppedLine.exec(last)?.groups?.['reason'] ?? null
+}
+
+/**
  * `--model` names a model alias the CLI's catalog must know: an unknown one is a usage error (exit 1), so the hint names
  * the way back when the default is not served to this account.
  */
@@ -287,5 +299,6 @@ export const vibeProtocol: ExternalProtocol = {
   stdin: () => null,
   parseLine: vibeEvents,
   report: vibeReportFile,
+  stoppedBy: vibeStoppedBy,
   failureHint: vibeFailureHint,
 }
