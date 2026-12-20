@@ -5478,6 +5478,9 @@ importers:
       '@notrecode/plans':
         specifier: workspace:*
         version: link:../plans
+      '@notrecode/project-checks':
+        specifier: workspace:*
+        version: link:../project-checks
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs

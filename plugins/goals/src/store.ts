@@ -76,6 +76,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '004-goal-self-heal',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE goals ADD COLUMN self_heal TEXT`)),
   },
+  {
+    // Nullable: the judge's last second opinion on red checks, so an unchanged red is not asked about twice.
+    id: '005-goal-opinion-memo',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE goals ADD COLUMN opinion_memo TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -108,6 +113,7 @@ const Row = Schema.Struct({
   claim_round: Schema.NullOr(Schema.Number),
   plan_id: Schema.NullOr(Schema.String),
   self_heal: Schema.NullOr(Schema.String),
+  opinion_memo: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
 
@@ -144,6 +150,8 @@ export interface StoredGoal {
   readonly blockRound: number | null
   /** The judge's last answer, reused while its question is unchanged. */
   readonly judgeMemo: JudgeMemo | null
+  /** The judge's last second opinion on red checks (self-heal), reused while its evidence is unchanged. */
+  readonly opinionMemo: JudgeMemo | null
   /** The round in which an agent's `goals.complete` was last refused by the goal's conditions: that round counts as idle. */
   readonly claimRound: number | null
 }
@@ -164,6 +172,7 @@ const toStored = Effect.fn('goal decode')(function* (row: Row) {
   const verdict = yield* decodeColumn(VerdictJson, row.verdict)
   const judgeMemo = yield* decodeColumn(JudgeMemoJson, row.judge_memo)
   const selfHeal = yield* decodeColumn(SelfHealJson, row.self_heal)
+  const opinionMemo = yield* decodeColumn(JudgeMemoJson, row.opinion_memo)
   const goal = yield* decodeGoal({
     id: row.id,
     threadId: row.thread_id,
@@ -196,6 +205,7 @@ const toStored = Effect.fn('goal decode')(function* (row: Row) {
     fingerprint: row.fingerprint,
     blockRound: row.block_round,
     judgeMemo,
+    opinionMemo,
     claimRound: row.claim_round,
   } satisfies StoredGoal
 })
@@ -241,7 +251,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     const goal = stored.goal
     return sql`INSERT INTO goals (id, thread_id, objective, phase, revision, rounds, max_rounds, idle_rounds, block_reports,
         reason_code, reason_message, evidence, trigger_id, budget_id, owner, created_by, created_at, updated_at,
-        last_run_id, round_run_id, fingerprint, block_round, done_when, node, verdict, judge_memo, claim_round, plan_id, self_heal)
+        last_run_id, round_run_id, fingerprint, block_round, done_when, node, verdict, judge_memo, claim_round, plan_id, self_heal, opinion_memo)
       VALUES (${goal.id}, ${goal.threadId}, ${goal.objective}, ${goal.phase}, ${goal.revision}, ${goal.rounds}, ${goal.maxRounds},
         ${goal.idleRounds}, ${goal.blockReports}, ${goal.reason?.code ?? null}, ${goal.reason?.message ?? null}, ${goal.evidence},
         ${goal.triggerId}, ${goal.budgetId}, ${goal.owner}, ${goal.createdBy}, ${goal.createdAt}, ${goal.updatedAt},
@@ -249,7 +259,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         ${goal.doneWhen === undefined ? null : encodeDoneWhen(goal.doneWhen)}, ${goal.node ?? null},
         ${goal.verdict === undefined ? null : encodeVerdict(goal.verdict)},
         ${stored.judgeMemo === null ? null : encodeJudgeMemo(stored.judgeMemo)}, ${stored.claimRound}, ${goal.planId ?? null},
-        ${goal.selfHeal === undefined ? null : encodeSelfHeal(goal.selfHeal)})
+        ${goal.selfHeal === undefined ? null : encodeSelfHeal(goal.selfHeal)},
+        ${stored.opinionMemo === null ? null : encodeJudgeMemo(stored.opinionMemo)})
       ON CONFLICT (id) DO UPDATE SET
         objective = excluded.objective, phase = excluded.phase, revision = excluded.revision, rounds = excluded.rounds,
         max_rounds = excluded.max_rounds, idle_rounds = excluded.idle_rounds, block_reports = excluded.block_reports,
@@ -257,7 +268,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         budget_id = excluded.budget_id, updated_at = excluded.updated_at, last_run_id = excluded.last_run_id,
         round_run_id = excluded.round_run_id, fingerprint = excluded.fingerprint, block_round = excluded.block_round,
         done_when = excluded.done_when, node = excluded.node, verdict = excluded.verdict, judge_memo = excluded.judge_memo,
-        claim_round = excluded.claim_round, plan_id = excluded.plan_id, self_heal = excluded.self_heal`
+        claim_round = excluded.claim_round, plan_id = excluded.plan_id, self_heal = excluded.self_heal,
+        opinion_memo = excluded.opinion_memo`
   }
 
   /** The goal row and its history line commit together: a change is never recorded without its reason, nor the reverse. */

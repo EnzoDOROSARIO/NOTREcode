@@ -22,6 +22,7 @@
     "@notrecode/guards": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/plans": "workspace:*",
+    "@notrecode/project-checks": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",

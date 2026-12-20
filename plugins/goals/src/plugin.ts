@@ -353,9 +353,11 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 }
                 stored = yield* commit(stored, { kind: 'probed', by, detail: probeDetail(probed.verdict) })
                 // Plan 32 §7.5: an opt-in second opinion beside a guard that is not met. It is journaled and never completes the goal.
-                if (!probed.waiting)
-                  for (const opinion of yield* secondOpinions(stored.goal))
-                    stored = yield* commit(stored, { kind: 'second-opinion', by, detail: opinionLine(opinion) })
+                if (!probed.waiting) {
+                  const second = yield* secondOpinions({ goal: stored.goal, memo: stored.opinionMemo })
+                  stored = { ...stored, opinionMemo: second.memo }
+                  for (const opinion of second.opinions) stored = yield* commit(stored, { kind: 'second-opinion', by, detail: opinionLine(opinion) })
+                }
                 if (probed.waiting) {
                   if (input.runId !== null)
                     stored = yield* commit(
@@ -602,6 +604,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   fingerprint: null,
                   blockRound: null,
                   judgeMemo: null,
+                  opinionMemo: null,
                   claimRound: null,
                 },
                 { kind: 'created', by: invocation.participant.id, detail: input.objective.slice(0, 500) },
@@ -636,9 +639,10 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               return yield* refused(`goal ${stored.goal.id} is at revision ${stored.goal.revision}, not ${input.revision}`, 'Read it again with goals.get.')
             if (input.maxRounds !== undefined && input.maxRounds < stored.goal.rounds)
               return yield* refused(`${stored.goal.rounds} rounds already ran`, `Set maxRounds to at least ${stored.goal.rounds}.`)
-            const { doneWhen: _doneWhen, node: _node, verdict: _verdict, planId: _planId, ...plain } = stored.goal
+            const { doneWhen: _doneWhen, node: _node, verdict: _verdict, planId: _planId, selfHeal: _selfHeal, ...plain } = stored.goal
             const doneWhen = input.doneWhen === undefined ? stored.goal.doneWhen : (input.doneWhen ?? undefined)
             const node = input.node === undefined ? stored.goal.node : (input.node ?? undefined)
+            const selfHeal = input.selfHeal === undefined ? stored.goal.selfHeal : (input.selfHeal ?? undefined)
             // New conditions make the last verdict and the judge's memo about other conditions: both are dropped.
             const conditionsChanged = input.doneWhen !== undefined
             const verdict = conditionsChanged ? undefined : stored.goal.verdict
@@ -656,6 +660,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   maxRounds: input.maxRounds ?? stored.goal.maxRounds,
                   ...(doneWhen === undefined ? {} : { doneWhen }),
                   ...(node === undefined ? {} : { node }),
+                  ...(selfHeal === undefined ? {} : { selfHeal }),
                   ...(verdict === undefined ? {} : { verdict }),
                   ...(planId === null ? {} : { planId }),
                 },
@@ -672,6 +677,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                       ? 'doneWhen removed'
                       : `doneWhen ${input.doneWhen.map(condition => condition._tag).join('+')}`,
                   input.node === undefined ? '' : `node ${input.node ?? 'removed'}`,
+                  input.selfHeal === undefined ? '' : `selfHeal ${input.selfHeal === null ? 'off' : 'on'}`,
                 ]
                   .filter(part => part !== '')
                   .join(', '),

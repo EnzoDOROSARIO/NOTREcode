@@ -492,12 +492,13 @@ itself.
    goal event `second-opinion` that names the guard, its residual, the judge's reason and `notre guards review <id>`.
    The owner hears of it when S3 pauses the goal for review: the stop notice is the one goals already send. An agreeing judge journals a `second-opinion` event too, so every judge call has a line.
 6. Cost: at most one judge call per failing guard per distinct evidence. A round that changes the agent's message
-   changes the evidence, so it can cost one call per round per failing guard.
+   changes the evidence, so it can cost one call per round per failing guard. A red `Checks` keeps its last answer on
+   the goal (`opinion_memo`), so the same red beside the same message is asked once.
 
 | Slice                                                                                                                               | Status                       |
 | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | S1. `selfHeal` on create, the second opinion on `Guard` conditions, the `second-opinion` event                                      | `DONE` 2026-12-20            |
-| S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `CANDIDATE`                  |
+| S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `DONE` 2026-12-20            |
 | S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `CANDIDATE`                  |
 | S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `CANDIDATE`, owner to decide |
 

@@ -78,8 +78,9 @@ export const GoalVerdict = Schema.Struct({
 export type GoalVerdict = typeof GoalVerdict.Type
 
 /**
- * Opt-in self-heal (plan 32 §7.5): when a `Guard` condition is not met, a judge gives a second opinion. It is journaled
- * beside the guard and on the goal, and a disagreement names the guard for review; it never completes the goal.
+ * Opt-in self-heal (plan 32 §7.5): when a `Guard` condition is not met or a `Checks` condition is red, a judge gives a
+ * second opinion. It is journaled on the goal (and beside the guard), and a disagreement names the condition for review;
+ * it never completes the goal.
  */
 export const SelfHeal = Schema.Struct({
   model: Schema.optionalKey(Schema.String).annotate({ description: 'The judge model; the decide plugin’s default when omitted.' }),
@@ -209,7 +210,7 @@ export const goalsCreate = defineOperation({
     node: Schema.optionalKey(NodeId).annotate({ description: 'The workstream item the goal serves.' }),
     selfHeal: Schema.optionalKey(SelfHeal).annotate({
       description:
-        'Opt in to a judge’s second opinion whenever a `Guard` condition is not met: each answer is journaled (a `second-opinion` event), a judge that calls the work done names the guard for review, and the guard still decides. Costs at most one judge call per failing guard per distinct evidence.',
+        'Opt in to a judge’s second opinion whenever a `Guard` condition is not met or a `Checks` condition is red (the failing output as evidence): each answer is journaled (a `second-opinion` event), a judge that calls the work done names the condition for review, and the condition still decides. Costs at most one judge call per failing condition per distinct evidence.',
     }),
     maxRounds: Schema.optionalKey(Rounds),
     maxCostMicros: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
@@ -270,6 +271,9 @@ export const goalsUpdate = defineOperation({
       description: 'Replaces the goal’s conditions; null removes them. The plan holding the old waits is cancelled, and new waits start a new one.',
     }),
     node: Schema.optionalKey(Schema.NullOr(NodeId)).annotate({ description: 'The workstream item the goal serves; null removes it.' }),
+    selfHeal: Schema.optionalKey(Schema.NullOr(SelfHeal)).annotate({
+      description: 'Switches the judge’s second opinion on (as on goals.create) or, with null, off.',
+    }),
     revision: Schema.optionalKey(Count),
   }),
   output: Goal,
