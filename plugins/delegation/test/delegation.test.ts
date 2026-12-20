@@ -1645,6 +1645,48 @@ describe('a child that ends badly wakes the thread that delegated it', () => {
     20_000,
   )
 
+  // 2026-12-20, owner: a coordinator that stopped its own subagent already knows; anyone else's stop still wakes it.
+  it.live(
+    'a child its coordinator stopped is reported without waking the coordinator; one stopped by anyone else wakes it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* watching('stoppers')
+            const made = yield* delegateFrom(parent, [
+              { task: 'Task: hold the line', agent: 'holder', title: 'mine' },
+              { task: 'Task: hold the line', agent: 'holder', title: 'theirs' },
+            ])
+            const runOf = (title: string) => made.children.find(child => child.title === title)?.runId ?? ''
+            const cancelled = (runId: string) =>
+              kernel.stream(runsWatch, { runId }).pipe(
+                Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
+                Stream.runHead,
+                Effect.timeout('10 seconds'),
+              )
+            const coordinator = agent('agent:coordinator', { scope: { thread: parent }, correlationId: 'stop-mine' })
+            yield* kernel.invoke(runsCancel, { runId: runOf('mine'), reason: 'not needed' }).pipe(Effect.provideService(CurrentInvocation, coordinator))
+            yield* kernel.invoke(runsCancel, { runId: runOf('theirs'), reason: 'the owner stopped it' })
+            yield* cancelled(runOf('mine'))
+            yield* cancelled(runOf('theirs'))
+
+            const mine = yield* kernel.invoke(delegationReport, { parentThreadId: parent, runIds: [runOf('mine')] })
+            assert.lengthOf(mine.reported, 1, 'its end is still posted')
+            assert.strictEqual(mine.runId, null, 'but the coordinator that stopped it is not woken')
+            const theirs = yield* kernel.invoke(delegationReport, { parentThreadId: parent, runIds: [runOf('theirs')] })
+            assert.isNotNull(theirs.runId, 'a stop by someone else wakes the coordinator')
+          }).pipe(Effect.ensuring(Deferred.succeed(released, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
   // 2026-12-20: S1b's child (919494fe) reported `completed` mid-work, kept working in later turns, and its last turn
   // failed: its row was reported and its trigger spent, so nothing woke the coordinator.
   it.live(

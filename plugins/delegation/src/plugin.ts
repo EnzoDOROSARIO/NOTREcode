@@ -738,6 +738,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 alreadyResumed: row.resumed_at !== null,
                 state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
                 reason: Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason))),
+                stoppedByCoordinator: Option.exists(run, detail => detail.stoppedBy?.thread === row.parent_thread),
                 text: yield* lastResult(row.child_thread),
               }
             }),
@@ -876,8 +877,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             }
           }
           // A wave that only handed its tasks back wakes nobody: the resumed children wake the coordinator with their
-          // results, and the message above already says what was started again.
-          if (finished.length === 0) return { messageId: posted.messageId, runId: null, reported: reportedIds }
+          // results, and the message above already says what was started again. A coordinator that stopped every child
+          // that finished already knows: their results are posted, nobody is woken.
+          if (finished.every(child => child.stoppedByCoordinator)) return { messageId: posted.messageId, runId: null, reported: reportedIds }
 
           return { messageId: posted.messageId, runId: yield* wakeReader({ thread: posted.thread, text, results }), reported: reportedIds }
         }).pipe(Effect.withSpan('delegation report', { attributes: { parent: input.parentThreadId, children: input.runIds.length } }))
@@ -1447,6 +1449,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const row = found.value
           // An unreported row is the report trigger's (or the stalled sweep's) to tell; an archived child is closed for good.
           if (row.reported_at === null || row.run_id === runId || row.late_run === runId) return
+          // The coordinator stopped it itself: it already knows.
+          if (run.stoppedBy?.thread === row.parent_thread) return
           const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
           if (child.archivedAt !== null) return
           yield* sql`UPDATE delegations SET late_run = ${runId} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record late run')))
