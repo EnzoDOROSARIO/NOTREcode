@@ -1565,7 +1565,7 @@ describe('a child whose turn ends while its work still runs', () => {
             yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
             const thread = yield* kernel.invoke(threadsCreate, { title: 'background child' })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
-            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
             const reportWith = (heading: string) =>
               kernel.stream(messagesWatch, { thread: thread.id }).pipe(
                 Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
@@ -1582,6 +1582,9 @@ describe('a child whose turn ends while its work still runs', () => {
             assert.include(JSON.stringify(resultsOf(waiting)), '"state":"waiting"')
             const [child] = yield* kernel.invoke(agentChildren, { threadId: thread.id })
             assert.deepInclude(child, { runId: 'fixture-background', reported: false }, 'the child follows the work that still runs')
+            // Owner 2026-12-21: a child parked on its background work read "Still running after the turn", as if stuck.
+            const [row] = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId })
+            assert.deepInclude(row, { state: 'running', waitingOn: 'Its background work still runs' }, 'its turn row says what it waits on')
 
             yield* kernel.invoke(runsSignal, { runId: 'fixture-background', event: 'done' })
             const done = yield* reportWith('### bg — completed')

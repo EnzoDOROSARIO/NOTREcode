@@ -505,6 +505,7 @@ const styles = {
   }),
   glyph: css.class({ gridArea: 'glyph', width: '14px', height: '14px' }),
   finished: css.class({ color: 'success-ink' }),
+  waiting: css.class({ color: 'fg-subtle' }),
   failed: css.class({ color: 'danger-ink' }),
   redone: css.class({ color: 'fg-subtle' }),
   // A still accent dot while a subagent runs (owner 2026-12-16: no spinner anywhere).
@@ -738,6 +739,11 @@ const foldedOf = (model: Model) => model.folded ?? allSucceeded(model.rows)
 const settledWhileLive = (model: Model) => !model.ended && allSucceeded(model.rows)
 
 const glyphOf = Def.fragment((h, row: TurnChild) => {
+  if (row.waitingOn !== undefined)
+    return h.span
+      .class(classes(iconMasks.clock, styles.glyph, styles.waiting))
+      .attr('data-part', 'glyph')
+      .attr('aria-hidden', 'true')
   if (row.state === 'running') return h.span.class(styles.running).attr('data-part', 'glyph').attr('aria-hidden', 'true')
   if (shownOf(row) === 'redone')
     return h.span
@@ -750,16 +756,20 @@ const glyphOf = Def.fragment((h, row: TurnChild) => {
     .attr('aria-hidden', 'true')
 })
 
-/** A running row says what it does now (`Running · shell.run sleep 30`), and that it outlived its turn once that ended. */
-const outcomeOf = (row: TurnChild, ended: boolean): string => {
-  if (row.state === 'running') return [ended ? 'Still running after the turn' : 'Running', row.current].filter(part => part !== null).join(' · ')
+/**
+ * A running row says what is true of its run (owner 2026-12-21: "Still running after the turn" read as finished but
+ * stuck): a live turn works on its latest call (`Working · Run sleep 30`), a parked one names what it waits on.
+ */
+const outcomeOf = (row: TurnChild): string => {
+  if (row.waitingOn !== undefined) return `Waiting · ${row.waitingOn}`
+  if (row.state === 'running') return ['Working', row.current].filter(part => part !== null).join(' · ')
   if (shownOf(row) === 'redone') return 'Redone'
   return row.result ?? (row.state === 'failed' ? 'Failed' : 'done')
 }
 
 /** What an opened row reads: its whole closing message (a failure's error), else its one-line outcome. */
 const closingOf = (row: TurnChild): string =>
-  row.detail ?? row.result ?? (row.state === 'running' ? 'Still running: its answer shows here once it reports.' : 'It ended without a closing message.')
+  row.detail ?? row.result ?? (row.state === 'running' ? 'Its answer shows here once it reports.' : 'It ended without a closing message.')
 
 /**
  * A failed row's next step, only one that works (owner 2026-12-12: a disabled Retry with a note was a dead end): Retry
@@ -932,7 +942,7 @@ const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: numb
 type RowItem = Html.Element<typeof TurnSubagentsMessage.Type, never, Html.EventsOf<'li'>, HTMLLIElement, 'li'>
 
 const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
-  const outcome = outcomeOf(row, model.ended)
+  const outcome = outcomeOf(row)
   const duration = TurnSubagentRows.duration(row, model.now)
   const open = model.open.includes(row.id)
   const bodyId = `turn-subagent-body-${row.id}`
@@ -949,7 +959,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
           .attr('type', 'button')
           .class(styles.row)
           .attr('data-turn-subagent', row.id)
-          .attr('data-state', shownOf(row))
+          .attr('data-state', row.waitingOn === undefined ? shownOf(row) : 'waiting')
           .attr('data-source', row.source)
           .attr('data-depth', String(row.depth))
           .attr('aria-expanded', open ? 'true' : 'false')

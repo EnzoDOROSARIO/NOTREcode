@@ -176,6 +176,8 @@ export const TurnChild = Schema.Struct({
   detail: Schema.NullOr(Schema.String),
   /** What a running child does now, its latest tool call on one line (`Run sleep 30`); null otherwise. */
   current: Schema.NullOr(Schema.String),
+  /** What a running child's run is parked on (`A background task is still running`); absent while its turn works. */
+  waitingOn: Schema.optionalKey(Schema.String),
   /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for NOTREcode, whose thread is its transcript. */
   steps: Schema.Array(SubagentStep),
   /**

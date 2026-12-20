@@ -1205,6 +1205,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             startedAt: Option.match(run, { onNone: () => input.row.created_at, onSome: found => found.createdAt }),
             finishedAt: settled ? Option.getOrNull(Option.map(run, found => found.updatedAt)) : null,
             current,
+            ...Option.match(
+              Option.filter(run, found => found.state === 'waiting'),
+              {
+                onNone: () => ({}),
+                onSome: found => ({ waitingOn: found.pendingWait?.reason?.label ?? 'Its background work still runs' }),
+              },
+            ),
             steps: [],
             model,
             threadId: input.row.child_thread,
