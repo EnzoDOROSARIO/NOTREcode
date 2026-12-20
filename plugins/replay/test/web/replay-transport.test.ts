@@ -6,10 +6,10 @@ import { Codec, type ReplayRecord, replayConnection } from '@notrecode/replay'
 import { runsList } from '@notrecode/runs/contracts'
 import { messagesWatch } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Ref, Stream } from 'effect'
-import { replayParticipant, replayTransport } from '../src/web/replay/transport.ts'
+import { replayParticipant, replayTransport } from '../../src/web/transport.ts'
 
 /**
- * The page's connection under playback (`src/web/replay/transport.ts`). These cases hold the claim that the replay
+ * The page's connection under playback (`src/web/transport.ts`). These cases hold the claim that the replay
  * serves the real `TransportClient` the shell provides as `KernelClient`: recorded answers decode through each
  * operation's own Schema, a recording that no longer matches this build fails with a nameable error instead of live
  * data, two streams keep their own deliveries, and nothing a page can call reaches a socket.

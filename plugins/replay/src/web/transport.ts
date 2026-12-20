@@ -4,7 +4,7 @@ import { type OperationDef } from '@notrecode/kernel/operation'
 import { ProtocolError, type TransportClient } from '@notrecode/transport/client'
 import type { ReplayConnectionInterface, ReplayDivergence } from '@notrecode/replay'
 import { Effect, Layer, Predicate, Schema, Stream } from 'effect'
-import { KernelClient } from '../kernel-client.ts'
+import { KernelClient } from '@notrecode/web-plugin/client'
 
 /**
  * The page's connection, over a recording instead of a socket (`@notrecode/replay`). Everything the live page calls goes

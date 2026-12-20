@@ -126,7 +126,11 @@
       "./seen",
       "./thread-sections",
       "./web/queue-change",
-      "./web/start-memory"
+      "./web/start-memory",
+      "./web/scrubber",
+      "./web/thread-view-part",
+      "./web/timeline-component",
+      "./web/timeline-facts"
     ],
     "cli": [
       {

@@ -19,8 +19,11 @@ import { engine, openSession, pickOption, platform, seeVisible, type Viewport } 
 
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
-/** The archive as the dev server serves it: the app's own origin, one plain file. */
-const servedPath = '/test/fixtures/replay/thread-turn.notrereplay'
+/** The archive as the dev server serves it: the app's own origin, one plain file by absolute path (Vite's `/@fs/`). */
+const servedPath = `/@fs${import.meta.dirname}/fixtures/replay/thread-turn.notrereplay`
+
+/** Every session compiles its own dev server cold: on a loaded host the first load runs past the 60 s default. */
+const coldLoad = { navigationTimeout: 120_000 }
 
 /** The recording's own waypoints: the draft, the submit, and the boundary after the last record. */
 const draft = '1/3 · UpdatedDraft'
@@ -97,7 +100,7 @@ describe('web: replay page on a phone', () => {
         Effect.gen(function* () {
           const file = yield* fixturePath
           const { paths, openAt, pageErrors } = yield* openSession('[]')
-          const page = yield* openAt(phone, `/?replay=${encodeURIComponent(servedPath)}`)
+          const page = yield* openAt(phone, `/?replay=${encodeURIComponent(servedPath)}`, coldLoad)
           // The banner says it is a replay and the recorded turn is drawn in the real timeline, at phone width.
           yield* seeVisible(page, '#replay-banner')
           yield* seeVisible(page, '#replay-thread')
@@ -186,8 +189,8 @@ describe('web: replay page on a phone', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'the replay page logged no page error')
         }),
-      // Justified: one dev process and Chromium, three phone pages of a real app, on a loaded shared machine.
-      120_000,
+      // Justified: one dev process and Chromium, three phone pages of a real app, on a loaded shared machine; the first load alone may take two minutes.
+      240_000,
     )
   })
 })

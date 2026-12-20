@@ -1,10 +1,10 @@
-import { BootFlags } from '../url-state.ts'
 import { BrowserHost } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { css } from '@notrecode/design/css'
 import { Recording } from '@notrecode/threads/web/thread-view-part'
 import { timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { threadReplay } from './player.ts'
+import { provideRecordedReads } from './recorded-reads.ts'
 import { ReplayPage, replayPanel } from './replay-page.ts'
 import { webReplayOperations } from './scene.ts'
 
@@ -184,16 +184,15 @@ const fail = (container: HTMLElement, failure: ReplayOpenFailure) => {
 export const mountReplayPage = Effect.fn('mount replay page')(function* (options: ReplayPageOptions) {
   // `?replay` alone asks for a file; `?replay=<url>` reads the one named. An empty value is the bare form, not a URL
   // to fetch, because that is what a person gets when they type the flag themselves.
-  const requested = BootFlags.read(options.search).replay
+  const requested = new URLSearchParams(options.search).get('replay')
   const loaded = yield* (
-    requested === undefined || requested === ''
-      ? pickFile(options.container)
-      : readServed(requested).pipe(Effect.map(archive => ({ name: requested, archive })))
+    requested === null || requested === '' ? pickFile(options.container) : readServed(requested).pipe(Effect.map(archive => ({ name: requested, archive })))
   ).pipe(Effect.match({ onSuccess: value => value, onFailure: error => error }))
   if (loaded instanceof ReplayOpenFailure) {
     fail(options.container, loaded)
     return
   }
+  provideRecordedReads()
   const prepared = yield* waypointsOf(loaded.archive).pipe(Effect.match({ onSuccess: value => value, onFailure: error => error }))
   if (prepared instanceof ReplayOpenFailure) {
     fail(options.container, prepared)
