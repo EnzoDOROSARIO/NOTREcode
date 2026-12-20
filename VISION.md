@@ -557,6 +557,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 183. ✗ Workspace presets that save the whole screen with its views: rejected with views (owner, 2026-12-18); a saved layout is the one preset, and it carries the project bubbles. missing: nothing, rejected.
 184. ◐ On a phone the strip over the panel (the project chip, the agent pairing strip) starts on the same left edge as the thread header, the lists and the More sheet, instead of flush against the screen's edge. missing: a visual council next to iOS Mail, Linear and Slack, the narrow pages' 12 px inset still differs from this 16 px edge (plans/17 PB5).
+185. ✓ The Landing queue panel keeps its source tabs (All, Threads, Fleet) at the pane's top while the lines scroll, and pins the head of the group being read (Landing now, Next, …) right under them, so the panel always says which tabs and which group you are in; the bar and each head paint the surface they sit on — the sidebar's in a dock — and sit above the rows, so no row shows through the seam, in a dock, at 390 px and in the main area alike. missing: none.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
