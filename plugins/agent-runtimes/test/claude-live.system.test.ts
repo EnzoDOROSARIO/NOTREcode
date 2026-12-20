@@ -1799,15 +1799,29 @@ describe('a wake run across a server stop', () => {
       yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
       yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
       yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
-      const text = yield* session(
+      const outcome = yield* session(
         options,
-        messagesOf(threadId).pipe(
-          Effect.map(messages => textOf(messages)),
-          Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: posted => posted.includes('noted the background result') }),
-          Effect.timeout('20 seconds'),
-        ),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const text = yield* messagesOf(threadId).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: posted => posted.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+          const wake = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId, limit: 20 }).pipe(
+            Effect.map(runs => runs.find(run => run.runId.startsWith('wake-') && run.state !== 'running')),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: run => run !== undefined }),
+            Effect.timeout('20 seconds'),
+          )
+          const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
+
+          return { text, posted: JSON.stringify(yield* messagesOf(threadId)), wakeEntry: record.entries.find(entry => entry.name === 'external-wake') }
+        }),
       )
-      assert.strictEqual(text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
+      assert.strictEqual(outcome.text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
+      // Owner 2026-12-20: the timeline shows what woke it, as a live wake turn does.
+      assert.include(outcome.posted, '"kind":"agent.turn-trigger","data":{"source":"task","text":"background done"}')
+      assert.deepInclude(outcome.wakeEntry?.data, { taskIds: ['task-1'] })
     }),
   )
 })
