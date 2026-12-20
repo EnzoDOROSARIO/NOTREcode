@@ -60,6 +60,7 @@
     "./page-commands": "./src/page-commands.ts",
     "./which": "./src/which.ts",
     "./http-streams": "./src/http-streams.ts",
+    "./recent-backup": "./src/recent-backup.ts",
     "./wall-clock": "./src/wall-clock.ts"
   },
   "dependencies": {

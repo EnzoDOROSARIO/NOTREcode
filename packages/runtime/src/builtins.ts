@@ -179,7 +179,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
         ObservabilityCatalog.withRows(
           'usage',
           entries,
-          makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays, archiveDaily: config.archive?.daily }),
+          makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays, archiveDaily: config.archive?.daily, requireBackup: true }),
         ),
       ]
     },

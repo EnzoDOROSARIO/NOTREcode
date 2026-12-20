@@ -1,7 +1,8 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -22,7 +23,7 @@ import {
   usageThreadTiming,
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
-import { archiveUsage, planUsageArchive, pruneArchivedUsage, restoreUsage } from './usage-archive.ts'
+import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsage, restoreUsage } from './usage-archive.ts'
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
@@ -234,7 +235,17 @@ export interface UsagePluginOptions {
   readonly archiveOlderThanDays?: number | undefined
   /** Archive and prune once a day, starting a minute after boot. Default true. */
   readonly archiveDaily?: boolean | undefined
+  /**
+   * An applying pass deletes calls only after a verified backup younger than a day (`installation.recentBackup`),
+   * reused or taken first, and refuses without one. Default false; an installation turns it on.
+   */
+  readonly requireBackup?: boolean | undefined
 }
+
+const archiver = { id: 'usage:archive', kind: 'service' } as const
+
+/** How old the backup an applying pass relies on may be. */
+const backupMaxAgeHours = 24
 
 /** The owner's window (2026-12-20): calls stay row-level for 30 days, then live on as daily rollups and cold segments. */
 const defaultArchiveOlderThanDays = 30
@@ -277,7 +288,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
         path: yield* Effect.serviceOption(Path.Path),
       })
       // Segments sit beside the database file, so a home moved or restored as a whole keeps its archive.
-      const archiving = <A, E>(use: (directory: string) => Effect.Effect<A, E, SqlClient.SqlClient | FileSystem.FileSystem | Path.Path>) =>
+      const archiving = <A, E>(use: (directory: string) => Effect.Effect<A, E, SqlClient.SqlClient | FileSystem.FileSystem | Path.Path | Kernel>) =>
         Option.match(archiveContext, {
           onNone: () => Effect.fail(archiveFailure('this usage store has no SQLite table to archive', 'Run it against an installation: notre usage archive.')),
           onSome: context =>
@@ -312,7 +323,15 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
           Effect.gen(function* () {
             const plan = yield* planUsageArchive({ olderThanDays, now })
             if (!dryRun) yield* archiveUsage({ olderThanDays, now, directory })
-            const deleted = dryRun ? 0 : (yield* pruneArchivedUsage({ directory })).deleted
+            const prunable = dryRun ? [] : yield* prunableUsageSegments()
+            if (prunable.length > 0 && options.requireBackup === true) {
+              const backup = yield* ensureRecentBackup({ maxAgeHours: backupMaxAgeHours })
+              yield* Effect.logInfo(
+                `usage archive: deleting the calls of ${prunable.length} segment(s) under ${directory}, backed up in ${backup.archive}${backup.taken ? ' (taken now)' : ''}`,
+                prunable.map(segment => `${segment.file} sha256:${segment.sha256} rows:${segment.rows}`),
+              )
+            }
+            const deleted = prunable.length === 0 ? 0 : (yield* pruneArchivedUsage({ directory })).deleted
             yield* Effect.annotateCurrentSpan({ 'usage.archive.rows': plan.rows, 'usage.archive.deleted': deleted, 'usage.archive.dryRun': dryRun })
 
             return { dryRun, olderThanDays, cutoff: plan.cutoff, days: plan.days, rows: plan.rows, rollupRows: plan.rollupRows, deleted, directory }
@@ -320,21 +339,22 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
         )
       })
       // A store with no database file has nothing to archive: only a SQLite home runs the daily pass.
-      if (options.archiveDaily !== false && Option.isSome(archiveContext))
-        yield* Effect.forkScoped(
-          Effect.andThen(
-            Effect.sleep(archiveStartAfter),
-            Effect.forever(
-              Effect.andThen(
-                archivePass({ apply: true }).pipe(
-                  Effect.tap(pass => Effect.logInfo(`usage archive: ${pass.rows} call(s) archived, ${pass.deleted} deleted`)),
-                  Effect.catchCause(cause => Effect.logWarning('usage archive: the daily pass failed; it retries in a day', cause)),
-                ),
-                Effect.sleep(archiveEvery),
+      if (options.archiveDaily !== false && Option.isSome(archiveContext)) {
+        const handle = yield* KernelHandle
+        const daily = Effect.andThen(
+          Effect.sleep(archiveStartAfter),
+          Effect.forever(
+            Effect.andThen(
+              archivePass({ apply: true }).pipe(
+                Effect.tap(pass => Effect.logInfo(`usage archive: ${pass.rows} call(s) archived, ${pass.deleted} deleted`)),
+                Effect.catchCause(cause => Effect.logWarning('usage archive: the daily pass failed; it retries in a day', cause)),
               ),
+              Effect.sleep(archiveEvery),
             ),
           ),
-        )
+        ).pipe(withInvocation({ participant: archiver, scope: {}, correlationId: 'usage:archive' }))
+        yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(daily, Kernel, kernel)))
+      }
 
       return [
         contribute(usageRecord).impl({

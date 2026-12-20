@@ -529,6 +529,7 @@
     "installation.dropLocalChanges",
     "installation.fetchUpdates",
     "installation.keepLocalChanges",
+    "installation.recentBackup",
     "installation.restore",
     "installation.restorePreview",
     "installation.update",

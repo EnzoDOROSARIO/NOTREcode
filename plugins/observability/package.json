@@ -51,6 +51,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/backup": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "happy-dom": "catalog:"
   },

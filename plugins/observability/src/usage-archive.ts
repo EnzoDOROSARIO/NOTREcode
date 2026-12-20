@@ -290,6 +290,14 @@ export const restoreUsage = Effect.fn('usage restore')(function* (options: { rea
   return { segments: segments.length, rows, restored }
 })
 
+/** The archived, not yet pruned, not restored segments: what the next prune deletes the calls of. */
+export const prunableUsageSegments = Effect.fn('usage prunable segments')(function* () {
+  const sql = yield* SqlClient.SqlClient
+  return yield* decodeSegments(
+    yield* sql`SELECT file, rows, sha256 FROM usage_archive_segments WHERE pruned_at IS NULL AND restored_at IS NULL ORDER BY day, first_id`,
+  )
+})
+
 /**
  * Deletes the calls each archived, not yet pruned, not restored segment holds, after reading the segment back and
  * verifying it: in transactions of {@link pruneBatch} ids, so a prune never holds the write lock long. Then the ledger
@@ -298,9 +306,7 @@ export const restoreUsage = Effect.fn('usage restore')(function* (options: { rea
 export const pruneArchivedUsage = Effect.fn('usage prune')(function* (options: { readonly directory: string }) {
   const sql = yield* SqlClient.SqlClient
   const path = yield* Path.Path
-  const segments = yield* decodeSegments(
-    yield* sql`SELECT file, rows, sha256 FROM usage_archive_segments WHERE pruned_at IS NULL AND restored_at IS NULL ORDER BY day, first_id`,
-  )
+  const segments = yield* prunableUsageSegments()
   let deleted = 0
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one verified segment at a time bounds memory
   for (const segment of segments) {

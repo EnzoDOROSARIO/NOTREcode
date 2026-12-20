@@ -345,8 +345,40 @@ const restore = Effect.fn('installation restore')(function* (options: {
   } satisfies RestorePlan
 }, Effect.scoped)
 
+/**
+ * The newest `<home>/backups/notrecode-*.tar.gz`, when it verifies and was created within `maxAgeMillis`; else a new
+ * backup, verified the same way. What a pass that deletes rows for good relies on.
+ */
+const recent = Effect.fn('installation recent backup')(function* (options: {
+  readonly home: string
+  readonly dataDir: string
+  readonly sqlite: string
+  readonly maxAgeMillis: number
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(options.home, 'backups')
+  const current = { home: options.home, sqlite: options.sqlite }
+  const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
+  const newest = names
+    .filter(name => /^notrecode-.*\.tar\.gz$/u.test(name))
+    .toSorted()
+    .at(-1)
+  const now = yield* Clock.currentTimeMillis
+  if (newest !== undefined) {
+    const archive = path.join(directory, newest)
+    const verified = yield* Effect.option(preview({ archive, home: options.home, current }))
+    if (Option.isSome(verified) && now - verified.value.createdAt < options.maxAgeMillis) return { archive, createdAt: verified.value.createdAt, taken: false }
+  }
+  const written = yield* backup({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, input: {} })
+  const checked = yield* preview({ archive: written.archive, home: options.home, current })
+
+  return { archive: written.archive, createdAt: checked.createdAt, taken: true }
+})
+
 export class InstallationBackup {
   static readonly backup = backup
   static readonly preview = preview
   static readonly restore = restore
+  static readonly recent = recent
 }

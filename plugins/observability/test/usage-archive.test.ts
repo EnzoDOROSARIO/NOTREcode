@@ -11,6 +11,7 @@ import { archiveUsage, planUsageArchive, pruneArchivedUsage, restoreUsage } from
 import { UsageStore } from '../src/usage-store.ts'
 import { usageArchive } from '../src/usage-contracts.ts'
 import { makeUsagePlugin, memoryUsageStore, sqlUsageStore, usagePlugin } from '../src/index.ts'
+import { backupPlugin } from '@notrecode/backup'
 
 const now = Date.UTC(2026, 11, 20, 12)
 const window = { olderThanDays: 30, now }
@@ -299,6 +300,42 @@ describe('usage.archive', () => {
         )
       }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, SqliteClient.layer({ filename: path.join(root, 'notre.db') }))))
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect(
+    'deletes calls only behind a verified backup younger than a day, taking one when none is',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const home = yield* fs.makeTempDirectoryScoped()
+        const sqlite = path.join(home, 'data', 'notrecode.sqlite')
+        yield* fs.makeDirectory(path.dirname(sqlite), { recursive: true })
+        const gated = makeUsagePlugin({ archiveDaily: false, requireBackup: true })
+        const backups = Effect.map(fs.readDirectory(path.join(home, 'backups')).pipe(Effect.orElseSucceed(() => [])), names =>
+          names.filter(name => name.endsWith('.tar.gz')),
+        )
+        yield* Effect.gen(function* () {
+          yield* seeded
+          yield* TestClock.setTime(now)
+          const alone = yield* makeKernel([gated])
+          const refused = yield* Effect.flip(alone.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local'))))
+          assert.include(refused.message, 'no verified backup younger than 24 h')
+          assert.lengthOf(yield* rows, 6)
+
+          const backed = yield* makeKernel([gated, backupPlugin({ home, dataDir: path.dirname(sqlite), sqlite, expose: false })])
+          assert.deepInclude(yield* backed.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local'))), { deleted: 4 })
+          assert.lengthOf(yield* rows, 2)
+          assert.lengthOf(yield* backups, 1)
+          yield* insert({ at: now - 40 * 86_400_000, model: 'opus', cost: 1 })
+          yield* TestClock.adjust('23 hours')
+          // 23 hours on, the cutoff passes the 2026-11-20 call too; the backup taken first is still young enough.
+          assert.deepInclude(yield* backed.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local'))), { deleted: 2 })
+          assert.lengthOf(yield* backups, 1)
+        }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, SqliteClient.layer({ filename: sqlite }))))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // A real backup: a VACUUM INTO, a tar.gz written and read back twice.
+    30_000,
   )
 
   it.effect('a store with no database file refuses instead of archiving somewhere else', () =>
