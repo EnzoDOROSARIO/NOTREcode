@@ -790,7 +790,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             threadId: latest.threadId,
             enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
           })
-          const after = Math.max(ExternalThreadHistory.lastOwnSeq(messages, definition.id), turn.value.through)
+          // Input another agent answered since was read there: restarting this one on it replayed a thread that moved on (2026-12-20).
+          const after = Math.max(
+            ExternalThreadHistory.lastOwnSeq(messages, definition.id),
+            ExternalThreadHistory.lastOtherAnswerSeq(messages, definition.id),
+            turn.value.through,
+          )
           if (ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id }) === null) return false
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id })
 

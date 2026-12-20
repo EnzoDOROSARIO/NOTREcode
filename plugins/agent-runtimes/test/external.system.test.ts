@@ -846,6 +846,44 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'the recovery pass leaves a thread alone when another agent already answered the input its last turn never read',
+    () => {
+      const draining = { on: false }
+      return withSession(
+        'both',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const movedOn = yield* threadWith('moved on to codex')
+            const open = yield* threadWith('still on claude')
+            yield* kernel.invoke(agentRun, { threadId: movedOn, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(agentRun, { threadId: open, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(agentRun, { threadId: movedOn, agent: 'codex', wait: true, message: { parts: [{ _tag: 'Text', text: 'answered by codex' }] } })
+            draining.on = true
+            yield* Effect.exit(
+              kernel.invoke(agentRun, {
+                threadId: open,
+                agent: 'claude-code',
+                wait: true,
+                message: { parts: [{ _tag: 'Text', text: 'sent while draining' }] },
+              }),
+            )
+            draining.on = false
+            yield* kernel.invoke(runsRecover, {})
+            yield* settledTurns(open, 2)
+            assert.lengthOf(
+              yield* kernel.invoke(runsList, { threadId: movedOn, kind: claudeTurnKind, limit: 10 }),
+              1,
+              'every pass restarted Claude Code on a thread codex had taken over, under that thread’s route (2026-12-20: opencode-go model refused 3× a pass)',
+            )
+          }),
+        { plugins: [drainGate(draining)] },
+      )
+    },
+    spawns(4),
+  )
+
+  live(
     'after a restart, a message sent to a thread idle since before it is answered by the recovery pass; a thread waiting on its owner stays idle',
     () =>
       Effect.gen(function* () {
