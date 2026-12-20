@@ -362,7 +362,8 @@ const MentionTemplates = Schema.Array(Schema.String)
 const MentionChip = Schema.Struct({
   /**
    * The query that reads one target (`{target}` in `input`): the row is the answer, or with `match` the row of the list
-   * at `list` whose `match` field is the target. Without it the token names itself; a read that fails or finds no row
+   * at `list` whose `match` field is the target, where `{targets}` in `input` lists every target of one draw so they
+   * read in one call. Without it the token names itself; a read that fails or finds no row
    * draws the reference as gone.
    */
   read: Schema.optionalKey(

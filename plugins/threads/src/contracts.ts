@@ -221,6 +221,30 @@ export const threadsGet = defineOperation({
   error: ReadError,
 })
 
+export const threadsTitles = defineOperation({
+  id: 'threads.titles',
+  kind: 'query',
+  exposure: ['default', 'guest'],
+  description:
+    'Read several threads by id or unique prefix in one call, as `threads.get` reads one: what a page names its thread references by. A thread that is missing or unreadable is left out.',
+  input: Schema.Struct({
+    threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The ids or unique prefixes to read, at most 100.' }),
+  }),
+  output: Schema.Struct({
+    threads: Schema.Array(
+      Schema.Struct({
+        ref: Schema.String.annotate({ description: 'The id or prefix it was asked by.' }),
+        id: Schema.String,
+        title: Schema.String,
+        project: Schema.NullOr(Schema.String),
+        createdBy: ParticipantRef,
+        updatedAt: Millis,
+      }),
+    ),
+  }),
+  error: ReadError,
+})
+
 export const threadsList = defineOperation({
   id: 'threads.list',
   kind: 'query',
@@ -851,6 +875,7 @@ export const threadsReplay = defineOperation({
 export const operations = [
   threadsCreate,
   threadsGet,
+  threadsTitles,
   threadsList,
   threadsSearch,
   threadsWatch,

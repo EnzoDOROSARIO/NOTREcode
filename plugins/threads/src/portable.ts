@@ -54,6 +54,7 @@ import {
   threadsFork,
   threadsGet,
   threadsImport,
+  threadsTitles,
   threadsList,
   threadsPurge,
   threadsPurgeable,
@@ -442,6 +443,34 @@ export const makePortableThreadsPlugin = (
             }),
         }),
         contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
+        // Through `threads.get`, so a paired server's or a shared thread reads as it does alone: one call for a page's
+        // references instead of one per reference queued behind the server's other work.
+        contribute(threadsTitles).impl({
+          name: 'threads.get',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const read = yield* Effect.forEach(
+                [...new Set(input.threads)],
+                ref =>
+                  kernel.invoke(threadsGet, { thread: ref }).pipe(
+                    Effect.map(thread => ({
+                      ref,
+                      id: thread.id,
+                      title: thread.title,
+                      project: thread.project,
+                      createdBy: thread.createdBy,
+                      updatedAt: thread.updatedAt,
+                    })),
+                    Effect.option,
+                  ),
+                { concurrency: 8 },
+              )
+
+              return { threads: read.flatMap(found => (Option.isSome(found) ? [found.value] : [])) }
+            }).pipe(Effect.withSpan('threads titles read', { attributes: { threads: input.threads.length } })),
+        }),
         // A reader's place in a thread: the participant is the caller, never an input, so no one moves another's place.
         contribute(threadsSeen).impl({
           name: 'sqlite',

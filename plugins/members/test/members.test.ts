@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { messagesList, messagesWatch, threadsGet, threadsList, threadsRename, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
+import { messagesList, messagesWatch, threadsGet, threadsList, threadsRename, threadsSearch, threadsTitles, threadsWatch } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -128,6 +128,11 @@ describe('members', () => {
       assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(carol))).threads, 0)
       assert.lengthOf((yield* kernel.invoke(threadsSearch, { query: 'secret' }).pipe(withInvocation(carol))).hits, 0)
       assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(carol)))))
+      assert.lengthOf((yield* kernel.invoke(threadsTitles, { threads: [thread.id] }).pipe(withInvocation(carol))).threads, 0)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsTitles, { threads: [thread.id] }).pipe(withInvocation(alice))).threads.map(row => row.id),
+        [thread.id],
+      )
 
       const list = yield* open(kernel.stream(threadsWatch, {}), carol)
       assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
