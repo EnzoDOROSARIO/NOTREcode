@@ -135,6 +135,11 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
    * enrollment token after a restart. The runtime passes the installation's `dataDir`.
    */
   readonly stateDirectory?: string | undefined
+  /**
+   * Where installations of this user record which one owns a pinned fleet port (`port-claim.ts`). The installation that
+   * claims a port first keeps it: a coordinator with another `stateDirectory` does not listen there. Unset skips the claim.
+   */
+  readonly portClaimDirectory?: string | undefined
 }
 
 /** The run kind `tests.run` becomes when the runs plugin is loaded: plan and every shard are journaled activities. */
@@ -1256,6 +1261,7 @@ interface HostedShape {
   readonly minFreeDiskBytes: number | undefined
   /** Where the rejoin tokens are kept between processes; `undefined` keeps them in memory. */
   readonly stateDirectory: string | undefined
+  readonly portClaimDirectory: string | undefined
   /** `server.port`, where a browser opening the coordinator's address is sent; not part of the listener's identity. */
   readonly webPort: number | undefined
 }
@@ -1296,6 +1302,7 @@ const hostedShape = (options: HostedFleetOptions): HostedShape => ({
   blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
   minFreeDiskBytes: options.minFreeDiskMb === undefined ? undefined : Math.round(options.minFreeDiskMb * 1024 * 1024),
   stateDirectory: options.stateDirectory,
+  portClaimDirectory: options.portClaimDirectory,
   webPort: undefined,
 })
 
@@ -1332,6 +1339,10 @@ const buildHosted = Effect.fn('hosted build')(function* (shape: HostedShape) {
         webPort: shape.webPort,
         rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
         hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
+        portClaim:
+          shape.stateDirectory === undefined || shape.portClaimDirectory === undefined
+            ? undefined
+            : { directory: shape.portClaimDirectory, owner: shape.stateDirectory },
       }),
       crypto,
     ).pipe(Scope.provide(scope))

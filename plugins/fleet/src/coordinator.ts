@@ -18,6 +18,7 @@ import {
 } from './protocol.ts'
 import type { HostReading } from './host-reading.ts'
 import { HostRoster } from './host-roster.ts'
+import { claimPort, type PortClaimAnswer } from './port-claim.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import type { Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
@@ -271,6 +272,11 @@ export interface CoordinatorOptions {
   readonly rejoinFile?: string | undefined
   /** Where the host roster (weights, pauses, notes, last seen) is kept. Unset keeps it in memory. */
   readonly hostsFile?: string | undefined
+  /**
+   * Claims a pinned port for this installation (`port-claim.ts`). A coordinator whose port another live installation
+   * claimed does not listen. Unset binds as before.
+   */
+  readonly portClaim?: { readonly directory: string; readonly owner: string } | undefined
 }
 
 /** The default `blobBatchBytes`: eight times under the frame a cold 130 MB sync would otherwise encode in one go. */
@@ -800,24 +806,35 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const coordinatorScope = yield* Effect.scope
   const listenerScope = yield* Scope.fork(coordinatorScope)
   let listening = false
-  const firstBind = yield* Effect.exit(listen(listenInput).pipe(Scope.provide(listenerScope)))
+  const claim: PortClaimAnswer =
+    listenInput.port === 0 || options.portClaim === undefined
+      ? { _tag: 'Ours' }
+      : yield* claimPort({ directory: options.portClaim.directory, port: listenInput.port, owner: options.portClaim.owner })
+  if (claim._tag === 'Theirs')
+    yield* Effect.logWarning(
+      `fleet: port ${listenInput.port} belongs to the coordinator of ${claim.owner}, so this one does not listen; give this installation its own fleet.listen.port, or delete ${claim.file} if ${claim.owner} is no longer used`,
+    )
+  const theirs = claim._tag === 'Theirs'
+  const firstBind = theirs ? undefined : yield* Effect.exit(listen(listenInput).pipe(Scope.provide(listenerScope)))
   // A pinned port another process still holds is a `notre serve` handover: the successor boots before its predecessor
   // exits. Failing here excluded the plugin for the successor's whole life once the predecessor left (2026-12-18).
-  if (Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse)))
+  if (firstBind !== undefined && Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse)))
     return yield* Effect.failCause(firstBind.cause)
-  const boundPort = Exit.isSuccess(firstBind) ? portOf(firstBind.value.address) : listenInput.port
+  const boundPort = firstBind !== undefined && Exit.isSuccess(firstBind) ? portOf(firstBind.value.address) : listenInput.port
   const serving = yield* Effect.forkScoped(
-    (Exit.isSuccess(firstBind)
-      ? Effect.succeed(firstBind.value)
-      : listen(listenInput).pipe(
-          Scope.provide(listenerScope),
-          Effect.retry({ schedule: rebindEvery, while: addressInUse }),
-          Effect.withSpan('coordinator rebind', { attributes: { port: listenInput.port } }),
-        )
-    ).pipe(
-      Effect.tap(() => Effect.sync(() => (listening = true))),
-      Effect.flatMap(server => server.run(serveConnection)),
-    ),
+    theirs
+      ? Effect.never
+      : (firstBind !== undefined && Exit.isSuccess(firstBind)
+          ? Effect.succeed(firstBind.value)
+          : listen(listenInput).pipe(
+              Scope.provide(listenerScope),
+              Effect.retry({ schedule: rebindEvery, while: addressInUse }),
+              Effect.withSpan('coordinator rebind', { attributes: { port: listenInput.port } }),
+            )
+        ).pipe(
+          Effect.tap(() => Effect.sync(() => (listening = true))),
+          Effect.flatMap(server => server.run(serveConnection)),
+        ),
   )
 
   const liveSession = (workerId: string) =>
