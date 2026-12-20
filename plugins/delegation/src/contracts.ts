@@ -367,6 +367,40 @@ export const delegationReport = defineOperation({
   error: DelegationError,
 })
 
+/** A child whose latest turn failed or was cancelled, and that nobody retried, superseded or resolved since. */
+export const OpenFailure = Schema.Struct({
+  threadId: Schema.String,
+  runId: Schema.String,
+  title: Schema.String,
+  state: Schema.Literals(['failed', 'cancelled']),
+  reason: Schema.NullOr(Schema.String),
+  endedAt: Schema.Number,
+})
+export type OpenFailure = typeof OpenFailure.Type
+
+export const delegationUnresolved = defineOperation({
+  id: 'delegation.unresolved',
+  kind: 'query',
+  description:
+    'The subagents of a thread whose latest turn failed or was cancelled and that are still open: not retried to completion, not resolved with delegation.resolve. Every later report repeats them until they close. Read-only.',
+  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }) }),
+  output: Schema.Array(OpenFailure),
+  error: DelegationError,
+})
+
+export const delegationResolve = defineOperation({
+  id: 'delegation.resolve',
+  kind: 'mutation',
+  description:
+    'Closes a failed or cancelled subagent without retrying it: say why (superseded by another thread, landed elsewhere, dropped by the owner). Retrying it with a new message that completes closes it on its own.',
+  input: Schema.Struct({
+    childThreadId: Schema.String,
+    note: Schema.NonEmptyString.annotate({ description: 'Why it needs nothing more, e.g. "superseded by thread <id>" or "owner dropped it".' }),
+  }),
+  output: Schema.Struct({ childThreadId: Schema.String, resolvedAt: Schema.Number }),
+  error: DelegationError,
+})
+
 /**
  * The `delegation.results` part of the message `delegation.report` posts to the coordinator: each child that reported
  * (its closing message, cut to 2 000 characters) and each one resumed because it handed its task back. The timeline
@@ -422,5 +456,7 @@ export const operations = [
   delegationThreadBackgroundJobs,
   delegationCallSubagents,
   delegationReport,
+  delegationUnresolved,
+  delegationResolve,
   delegationSettled,
 ]

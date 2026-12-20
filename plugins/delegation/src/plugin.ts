@@ -28,6 +28,7 @@ import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
 import { settledSteps } from './settled.ts'
+import { openFailures, openFailuresText } from './open-failures.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
 import {
   agentChildren,
@@ -41,6 +42,7 @@ import {
   DelegationFailure,
   DelegationRefused,
   delegationReport,
+  delegationResolve,
   type DelegationResults,
   delegationRunning,
   delegationThreadSubagents,
@@ -48,6 +50,7 @@ import {
   delegationSettled,
   delegationTurnChildren,
   delegationPageTurnChildren,
+  delegationUnresolved,
   operations,
   type TurnChild,
 } from './contracts.ts'
@@ -155,6 +158,13 @@ const migrations: ReadonlyArray<Migration> = [
         sql`ALTER TABLE delegations ADD COLUMN late_run TEXT`,
         sql`CREATE TABLE delegation_follow (id INTEGER PRIMARY KEY CHECK (id = 1), after INTEGER NOT NULL)`,
       ),
+    ),
+  },
+  {
+    // A failed or cancelled child closed without a retry, and why: until then every later report repeats it.
+    id: '007-delegations-resolved',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(sql`ALTER TABLE delegations ADD COLUMN resolved_at INTEGER`, sql`ALTER TABLE delegations ADD COLUMN resolution TEXT`),
     ),
   },
 ]
@@ -891,7 +901,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           } satisfies DelegationResults
           const results: DelegationResults = turnRunId === undefined ? reported : { ...reported, turnRunId }
           const told = settled.filter(child => Option.isNone(child.live) || child.waitingAt === null)
-          const text = [`Subagent result${finished.length === 1 ? '' : 's'} (${finished.length} reported):`, ...told.map(entry)].join('\n')
+          const toldThreads = new Set(told.map(child => child.threadId))
+          const stillOpen = yield* openFailures({ sql, parentThreadId: input.parentThreadId }).pipe(
+            Effect.map(open => open.filter(child => !toldThreads.has(child.threadId))),
+            Effect.catchCause(cause => Effect.as(Effect.logWarning('delegation could not list the open failures for a report', cause), [])),
+          )
+          const text = [
+            `Subagent result${finished.length === 1 ? '' : 's'} (${finished.length} reported):`,
+            ...told.map(entry),
+            ...(stillOpen.length === 0 ? [] : [openFailuresText(stillOpen)]),
+          ].join('\n')
           // A child whose work still runs, already announced, is followed silently: its own end reports.
           const posted = told.length === 0 ? { messageId: '', thread: input.parentThreadId } : yield* deliver({ thread: input.parentThreadId, text, results })
           const reportedIds = finished.map(child => child.runId)
@@ -953,6 +972,25 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               return status
             }),
           )
+        })
+
+      const unresolved = (input: typeof delegationUnresolved.input.Type) =>
+        Effect.gen(function* () {
+          const parentThreadId = input.threadId ?? (yield* CurrentInvocation).scope.thread
+          if (parentThreadId === undefined) return yield* new DelegationRefused({ message: 'delegation.unresolved needs a thread', hint: 'Pass threadId.' })
+          return yield* openFailures({ sql, parentThreadId }).pipe(Effect.mapError(failure('listing the open failures')))
+        })
+
+      const resolve = (input: typeof delegationResolve.input.Type) =>
+        Effect.gen(function* () {
+          if (Option.isNone(yield* byChild(input.childThreadId)))
+            return yield* new DelegationRefused({ message: `${input.childThreadId} is no subagent`, hint: 'List the open ones with delegation.unresolved.' })
+          const resolvedAt = yield* Clock.currentTimeMillis
+          yield* sql`UPDATE delegations SET resolved_at = ${resolvedAt}, resolution = ${input.note} WHERE child_thread = ${input.childThreadId}`.pipe(
+            Effect.mapError(storage('record resolution')),
+          )
+
+          return { childThreadId: input.childThreadId, resolvedAt }
         })
 
       /** A child thread's tool calls so far and its latest message with text, read in pages from its start. */
@@ -1629,6 +1667,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationActivity).impl({ name: 'threads', run: activity }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
+        contribute(delegationUnresolved).impl({ name: 'threads', run: unresolved }),
+        contribute(delegationResolve).impl({ name: 'threads', run: resolve }),
         contribute(delegationChildCounts).impl({
           name: 'threads',
           run: input => Effect.map(childCounts(input.threads), counts => ({ counts: [...counts].map(([thread, count]) => ({ thread, count })) })),
@@ -1674,6 +1714,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             entries: [
               { _tag: 'Tool', operation: agentDelegate.id },
               { _tag: 'Tool', operation: agentChildren.id },
+              { _tag: 'Tool', operation: delegationUnresolved.id },
+              { _tag: 'Tool', operation: delegationResolve.id },
               { _tag: 'Tool', operation: delegationActivity.id },
               { _tag: 'Tool', operation: delegationTurnChildren.id },
               { _tag: 'Tool', operation: delegationRunning.id },
