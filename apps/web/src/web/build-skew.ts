@@ -32,6 +32,8 @@ const listeners = new Set<() => void>()
 let updateReady = false
 /** The server refused one of this page's operation contracts: only a reload brings the matching code, whatever the manifest says. */
 let contractsDrifted = false
+/** The update was found on coming back from a drop, so it may reload a tab in front of the person (`reload-moment.ts`). */
+let foundAfterOutage = false
 
 /**
  * Every look at the served build and every refused call offers the reload. The bar's Later puts the card off, never the
@@ -86,8 +88,20 @@ export const BuildSkew = {
     contractsDrifted = true
     announceUpdate()
   }),
-  /** After the connection came back: the server may have restarted on a new build, so check before anything fails. */
+  /** A new server generation: it may serve a new build, so check before anything fails. */
   afterReconnect: Effect.asVoid(checked),
+  /**
+   * The connection came back from a drop: the server may have restarted on a new build while it was down. Marked before
+   * the look announces, so the wait it starts already knows.
+   */
+  afterOutage: Effect.suspend(() => {
+    foundAfterOutage = true
+    return Effect.map(checked, outcome => {
+      if (outcome !== 'update') foundAfterOutage = false
+    })
+  }),
+  /** Whether the pending update was found on coming back from a drop. */
+  foundAfterOutage: (): boolean => foundAfterOutage,
   /** Vite reports every failed chunk preload, the shell's own lazy imports included, as `vite:preloadError`. */
   watchPreloadErrors: (): void => {
     globalThis.addEventListener('vite:preloadError', () => void Effect.runFork(checked))

@@ -293,7 +293,9 @@ const ReloadWhenQuiet = Command.make('ReloadWhenQuiet', { args: {} }, () =>
     ReloadMoment.followInput()
     const startedAt = globalThis.performance.now()
     const moment = yield* Clock.currentTimeMillis.pipe(
-      Effect.map(wallClockMs => ReloadMoment.decide(ReloadMoment.read({ document: globalThis.document, startedAt, wallClockMs }))),
+      Effect.map(wallClockMs =>
+        ReloadMoment.decide(ReloadMoment.read({ document: globalThis.document, startedAt, wallClockMs, afterOutage: BuildSkew.foundAfterOutage() })),
+      ),
       Effect.repeat({ schedule: Schedule.spaced('1 second'), until: each => each !== 'wait' }),
     )
 
@@ -306,8 +308,8 @@ const ReloadOntoUpdate = Command.make('ReloadOntoUpdate', { args: {} }, () =>
     Effect.as(Component.noop),
   ),
 )
-/** Back after a drop: the server may have restarted on a new build, and this page reloads onto it at a quiet moment. */
-const CheckBuild = Command.make('CheckBuild', { args: {} }, () => BuildSkew.afterReconnect.pipe(Effect.as(Component.noop)))
+/** Back after a drop: the server may have restarted on a new build while it was down, and this page reloads onto it. */
+const CheckBuild = Command.make('CheckBuild', { args: {} }, () => BuildSkew.afterOutage.pipe(Effect.as(Component.noop)))
 
 const LoadSettings = Command.make('LoadSettings', { args: {} }, () => Effect.succeed(ShellMessage.GotConfigMessage({ message: { _tag: 'Load' } })))
 
