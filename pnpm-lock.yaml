@@ -4714,6 +4714,9 @@ importers:
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../triggers
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:../../workspace
 
   plugins/diagrams:
     dependencies:
