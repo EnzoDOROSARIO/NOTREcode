@@ -109,6 +109,16 @@ export const phoneLandingThreads = {
   source: { _tag: 'Island', module: '@notrecode/threads/ui/thread-list-landing' },
 } satisfies UiContribution
 
+/** The first-run card's folder screen: the new-thread page's folder picker, drawn by plugin-manager without importing it. */
+export const setupProjectPicker = {
+  _tag: 'SlotItem',
+  plugin: 'threads',
+  slot: 'setup.project',
+  id: 'threads.setup-project',
+  title: 'Project folder',
+  source: { _tag: 'Island', module: '@notrecode/threads/ui/setup-project' },
+} satisfies UiContribution
+
 /**
  * The palette's Threads tab (DSH's ⌘K): its recent threads before anything is typed, each with its state and age read from
  * `threads.facts`, then the threads a query finds by title or text; a pick opens the thread.

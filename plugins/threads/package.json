@@ -29,6 +29,7 @@
     "./ui/thread-list": "./src/ui/thread-list.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
+    "./ui/setup-project": "./src/ui/setup-project.ts",
     "./timeline": "./src/ui/timeline.ts",
     "./latest-messages": "./src/ui/latest-messages.ts",
     "./web/clone-draft": "./src/ui/clone-draft.ts",

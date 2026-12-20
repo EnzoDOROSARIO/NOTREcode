@@ -72,6 +72,16 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'threads.list-foot', params: ['project'], what: "Under the thread list's rows, for the list's project (`''` for every project)." },
   { name: 'statusbar.items', params: ['threadId'], what: "The status row's chips (accounts, keep-awake, portals); the row wraps." },
   { name: 'palette.actions', params: [], what: "The palette's plugin actions." },
+  {
+    name: 'setup.accounts',
+    params: ['scope'],
+    what: "The first-run card's account form: `scope` prefixes its element ids; a write answers `IslandEvents.Answered` with `null`.",
+  },
+  {
+    name: 'setup.project',
+    params: ['id', 'project'],
+    what: "The first-run folder picker: `id` is its trigger's id, `project` the folder picked; it answers `{ project }`, or `{ clone: { parent, source } }` for Clone a repository….",
+  },
   { name: 'settings.sections', params: [], what: 'One Settings page each (contribute a SettingsSection, not a SlotItem).' },
   { name: 'thread.header', params: ['threadId'], what: "A thread panel's top bar." },
   {

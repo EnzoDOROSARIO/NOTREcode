@@ -1,5 +1,5 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip } from './ui-metadata.ts'
+import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip, setupAccounts } from './ui-metadata.ts'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -1084,7 +1084,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       return [
         // The status bar's account chips: a kernel without the layout plugin skips them (`contributeUi` is guarded).
-        contributeUi({ plugin: 'ai-accounts', entries: [accountStatusChips, routeChip, accountsPanel, accountsSettingsSection, harnessesSettingsSection] }),
+        contributeUi({
+          plugin: 'ai-accounts',
+          entries: [accountStatusChips, routeChip, setupAccounts, accountsPanel, accountsSettingsSection, harnessesSettingsSection],
+        }),
         unmapped,
         unmappedModels,
         unmappedCli,
