@@ -7,6 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Fiber, FileSystem, Path, PubSub, Schema } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
 import { HostRoster } from '../src/host-roster.ts'
+import { runWorker } from '../src/worker.ts'
 import { fleetPlugin } from '../src/plugin.ts'
 import { live, startCluster } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
@@ -156,6 +157,28 @@ describe('fleet host roster', () => {
           const gone = hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1')
           assert.deepInclude(gone, { connected: false, status: 'offline', threads: [] })
           assert.isAbove(gone.lastSeenAt, 0)
+        }),
+      ),
+    20_000,
+  )
+
+  // 20 s: one in-process worker on a real coordinator, and a host whose credential it refuses until it enrolls again.
+  it.live(
+    'a host the coordinator refused says why until it joins again',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'old-mac', note: 'kept its credential' })
+          yield* Effect.flip(Effect.scoped(runWorker({ ...cluster.join('old-mac'), token: 'revoked', slots: 1 })))
+
+          const refused = hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'old-mac')
+          assert.deepInclude(refused, { connected: false, status: 'offline' })
+          assert.include(refused.denied?.reason, 'unknown')
+
+          yield* Effect.forkScoped(Effect.scoped(runWorker({ ...cluster.join('old-mac'), slots: 1 })))
+          yield* cluster.coordinator.awaitWorkers(2)
+          assert.deepInclude(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'old-mac'), { connected: true, denied: null })
         }),
       ),
     20_000,

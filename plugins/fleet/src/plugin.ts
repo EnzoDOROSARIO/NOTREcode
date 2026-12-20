@@ -201,7 +201,12 @@ const summaryOf = (worker: WorkerInfo) => {
 }
 
 /** One roster record joined with the live session holding its id, if any. */
-const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, now: number): FleetHost => {
+const hostOf = (
+  record: HostRecord,
+  worker: WorkerInfo | undefined,
+  denied: { readonly reason: string; readonly at: number } | undefined,
+  now: number,
+): FleetHost => {
   const pausedUntil = record.pause?.until ?? null
   const paused = record.pause !== null && (pausedUntil === null || now < pausedUntil)
   const status = (): FleetHost['status'] => {
@@ -229,6 +234,7 @@ const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, now: number)
     paused,
     pausedUntil: paused ? pausedUntil : null,
     note: record.note,
+    denied: worker === undefined && denied !== undefined ? { reason: denied.reason, at: denied.at } : null,
   }
 }
 
@@ -1035,6 +1041,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             hostOf(
               record,
               live.find(worker => worker.id === record.id),
+              coordinator.denialOf(record.id),
               now,
             ),
           )
@@ -1054,7 +1061,9 @@ export const fleetPlugin = (options: FleetOptions) =>
         },
       ).pipe(
         Stream.mapEffect(() => hostList),
-        Stream.map(hosts => hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note].join(' ')).join('\n')),
+        Stream.map(hosts =>
+          hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note, host.denied?.reason].join(' ')).join('\n'),
+        ),
         Stream.changes,
         Stream.drop(1),
         Stream.map(() => ({ at: WallClock.currentTimeMillis() })),
@@ -1135,6 +1144,7 @@ export const fleetPlugin = (options: FleetOptions) =>
               return hostOf(
                 record,
                 live.find(worker => worker.id === input.host),
+                coordinator.denialOf(input.host),
                 now,
               )
             }),

@@ -147,6 +147,7 @@ export const fleetWorkersCommand = defineCliCommand({
 
 /** A host's state as one cell: `paused · 59 min left`, `paused until resumed`, or its status, as the panel words it. */
 const hostState = (host: FleetHost, now: number) => {
+  if (!host.paused && host.denied !== null) return 'needs enrolling (credential refused)'
   if (!host.paused) return host.status
   if (host.pausedUntil === null) return 'paused until resumed'
   return `paused · ${Math.max(1, Math.ceil((host.pausedUntil - now) / 60_000))} min left`

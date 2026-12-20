@@ -437,6 +437,7 @@ const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
 
 /** WebSocket's "Service Restart": a worker reads it as any lost coordinator and rejoins, which reaches the successor. */
 const serviceRestartCloseCode = 1012
+const maxDenials = 64
 
 /** How often a coordinator whose pinned port is still held tries it again. */
 const rebindEvery = Schedule.spaced('1 second')
@@ -470,6 +471,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   /** The rejoin tokens earlier processes handed out, by hash: what a restart would otherwise have to refuse. */
   const kept = new Map<string, KeptToken>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
+  /** The last refusal per worker id, until it joins: `fleet.hosts` shows a host that keeps knocking with a dead credential. */
+  const denials = new Map<string, { readonly reason: string; readonly at: number }>()
   const roster = yield* HostRoster.make({ file: options.hostsFile })
   const sighted = (session: WorkerSession) =>
     roster.seen(
@@ -625,7 +628,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const deny = (connection: Connection, workerId: string, reason: string) =>
     Effect.as(
       Effect.andThen(
-        Effect.sync(() => publish({ _tag: 'EnrollmentDenied', workerId, reason })),
+        Effect.sync(() => {
+          denials.delete(workerId)
+          // Anyone who reaches the port can name any id: keep only the newest few.
+          if (denials.size >= maxDenials) denials.delete(denials.keys().next().value ?? '')
+          denials.set(workerId, { reason, at: WallClock.currentTimeMillis() })
+          publish({ _tag: 'EnrollmentDenied', workerId, reason })
+        }),
         Effect.andThen(connection.send({ _tag: 'Denied', reason }), connection.close(1008, 'enrollment denied')),
       ),
       undefined,
@@ -696,7 +705,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             Effect.flatMap(rejoinToken, current =>
               Effect.andThen(
                 connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs, wireVersion, rejoinToken: current }),
-                Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
+                Effect.sync(() => {
+                  denials.delete(session.id)
+                  publish({ _tag: 'WorkerJoined', workerId: session.id })
+                }),
               ),
             ),
           ),
@@ -1318,6 +1330,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     hosts: roster,
     /** How many unexpired join tokens are bound to `workerId`: what forgetting it would revoke. */
     boundTokens,
+    /** Why the coordinator last refused `workerId`, and when; undefined once it joined or was never refused. */
+    denialOf: (workerId: string) => denials.get(workerId),
     /** Whether a session under `workerId` is connected now. */
     isLive: (workerId: string) => sessions.get(workerId)?.status === 'live',
     /**
@@ -1334,6 +1348,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             revoked = true
           }
         if (revoked) yield* keepTokens
+        denials.delete(workerId)
         return yield* roster.forget(workerId)
       }),
     /**
