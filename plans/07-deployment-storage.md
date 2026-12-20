@@ -28,7 +28,7 @@ The same contracts run in every profile; capabilities differ and are advertised 
 
 No giant SQL-shaped abstraction (T:1965). Adapters advertise specific guarantees: atomic append, compare-and-swap, transactions, leases, blobs, secondary indexes, full-text search. Operations declare which guarantees they need; configuration fails fast if a profile cannot provide them. Artifacts: filesystem, S3, R2.
 
-## Storage engine and replication (`PREFERRED`, 2026-12-19, awaiting the owner)
+## Storage engine and replication (`DECIDED`, 2026-12-20, owner approved the per-resource log, Litestream on servers and a Turso re-check at 1.0)
 
 Keep SQLite through the native drivers; no engine migration ([research/sqlite-storage-2026-12-19.md](../research/sqlite-storage-2026-12-19.md)). Turso 0.8.4 failed our workload (no FTS5, `WITHOUT ROWID` experimental, a second process refused without experimental `multiprocess_wal`); libSQL/Turso stay an optional driver, re-checked at Turso 1.0. Order, each step reversible:
 

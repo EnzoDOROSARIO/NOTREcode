@@ -3,7 +3,7 @@
 **No. Keep SQLite and the native drivers (`node:sqlite`, `bun:sqlite`, Durable Object storage). Spend the effort around
 the engine: tested backups first, then one per-resource application log that carries federation, browser cache and
 machine moves, with the epoch checked inside the write transaction.** Turso, the strongest challenger, failed our own
-workload this week (no FTS5, `WITHOUT ROWID` gated, a second process refused). Status: `PREFERRED`, awaiting the owner.
+workload this week (no FTS5, `WITHOUT ROWID` gated, a second process refused). Status: `DECIDED` (owner, 2026-12-20).
 
 The question, in the owner's words: is there anything better than SQLite (Turso or other) that is durable, multiplayer,
 replicable, very fast and light, and not a Postgres-class server.
