@@ -1,5 +1,6 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
-import { contributeUi, type ToolView, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { contributeUi, type ToolView } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { childrenBrief } from './children-brief.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { SubagentFacts } from './thread-facts.ts'

@@ -1,5 +1,5 @@
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { connect, type ClientError, type TransportClient } from '@notrecode/transport/client'
 import { LoginStore, type StoredSession } from '../login-store.ts'
 import { Effect, Option, Schema } from 'effect'

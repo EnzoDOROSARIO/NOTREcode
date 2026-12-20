@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { pageThemeDecorations } from '@notrecode/web-plugin/page-sources'
 import { themeDecorations } from '../src/web/theme-decorations.gen.ts'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { themeCatalog } from '@notrecode/themes'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Deferred, Effect, Fiber } from 'effect'

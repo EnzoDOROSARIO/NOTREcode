@@ -112,7 +112,8 @@ contributions match only the operations its entry exports.
 ```ts
 import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { contributeUi, uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
+import { contributeUi, uiModule } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Path } from 'effect'
 
 /**

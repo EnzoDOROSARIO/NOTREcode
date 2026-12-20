@@ -11,7 +11,7 @@ import {
   requiredPlugins,
   satisfiesRange,
 } from '@notrecode/runtime'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Clock, Config, Context, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {

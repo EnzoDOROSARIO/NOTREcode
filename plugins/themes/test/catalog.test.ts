@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import { ThemeColors } from '@notrecode/design/theme'
 import { selectionColors, themeNames } from '@notrecode/design/tokens'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Schema } from 'effect'
 import manifest from '../package.json' with { type: 'json' }
 import { themeCatalog } from '../src/index.ts'

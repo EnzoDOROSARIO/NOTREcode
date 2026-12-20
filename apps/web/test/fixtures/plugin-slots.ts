@@ -1,4 +1,5 @@
-import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'

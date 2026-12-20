@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { type ComposerCommand, UiContribution } from '../src/ui.ts'
+import { type ComposerCommand, UiContribution } from '../src/ui-contribution.ts'
 
 const status: ComposerCommand = {
   _tag: 'ComposerCommand',

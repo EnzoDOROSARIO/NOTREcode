@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { themeCatalog } from '@notrecode/themes'
 import { defineThemeDecoration } from '@notrecode/web-plugin/theme-decoration'
 import { Effect } from 'effect'
