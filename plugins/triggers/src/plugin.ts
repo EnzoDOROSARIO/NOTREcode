@@ -12,7 +12,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Array as Arr, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type Fire,
@@ -115,7 +115,7 @@ const parseJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Un
 /** `tests.run` output, read loosely: a passed/failed tally makes a useful summary when the fleet reports results. */
 const testsTally = (output: Json) => {
   const results = Template.fieldOf(output, 'results')
-  if (!Array.isArray(results)) return null
+  if (!globalThis.Array.isArray(results)) return null
   const failed = results.filter((result: Json) => Template.fieldOf(result, 'exitCode') !== 0).length
   return { total: results.length, failed }
 }
@@ -321,6 +321,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                 : []
           const onRuntime = new Map<Wake, Wake>()
           const invocation = yield* CurrentInvocation
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the first invalid wake ends the check
           for (const wake of wakes) {
             if (wake.queue && (wake.agent !== undefined || wake.model !== undefined))
               return yield* new InvalidTrigger({ message: 'A queued wake uses the thread’s route.', hint: 'Omit agent and model, or turn off queue.' })
@@ -360,9 +361,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                 : `Name one on the wake (\`agent\` or \`model\`, e.g. "model": "<provider/model>"), or pick a model in that thread's composer first.`,
             })
           }
+
           const filled = (wake: Wake) => onRuntime.get(wake) ?? wake
           if (spec.action._tag === 'Wake') return filled(spec.action)
-          if (spec.action._tag === 'Steps') return { ...spec.action, steps: Arr.map(spec.action.steps, step => (step._tag === 'Wake' ? filled(step) : step)) }
+          if (spec.action._tag === 'Steps') return { ...spec.action, steps: Array.map(spec.action.steps, step => (step._tag === 'Wake' ? filled(step) : step)) }
           return spec.action
         })
 
@@ -662,7 +664,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             })
             continue
           }
-          const specs = Array.isArray(decoded.success) ? decoded.success : [decoded.success]
+          const specs = globalThis.Array.isArray(decoded.success) ? decoded.success : [decoded.success]
           for (const [index, spec] of specs.entries()) {
             const id = `file:${relative}${specs.length === 1 ? '' : `#${index}`}`
             seen.add(id)
