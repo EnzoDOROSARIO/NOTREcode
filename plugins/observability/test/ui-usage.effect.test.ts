@@ -174,7 +174,7 @@ describe('Usage overview over the real store', () => {
     }).pipe(Effect.provide(store)),
   )
 
-  it.effect('draws cache hit per model, account and harness from the window’s usage reports', () =>
+  it.effect('draws cache hit per model, account and harness from the window’s usage reports, one tab each', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/')
       const kernel = yield* realKernel
@@ -185,13 +185,21 @@ describe('Usage overview over the real store', () => {
         .resolve(LoadDashboard, yield* dashboardOf(kernel))
         .expect(Locator.attr('id', 'usage-cache-hit'))
         .toExist()
-        .expect(Locator.attr('data-part', 'usage-cache-row'))
-        .toExist()
+        // One table at a time, behind a tab per group: Model first.
+        .expect(HtmlLocator.role('tab', { name: 'Model' }))
+        .toHaveAttribute('aria-selected', 'true')
+        .expect(Locator.attr('data-group', 'account'))
+        .toBeAbsent()
         .expect(Locator.attr('data-group', 'model'))
         .toExist()
-        .expect(Locator.text('Harness'))
-        .toExist()
         .expect(Locator.text('60%'))
+        .toExist()
+        .click(HtmlLocator.role('tab', { name: 'Harness' }))
+        .expect(HtmlLocator.role('tab', { name: 'Harness' }))
+        .toHaveAttribute('aria-selected', 'true')
+        .expect(Locator.attr('data-group', 'model'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-group', 'harness'))
         .toExist()
     }).pipe(Effect.provide(store)),
   )

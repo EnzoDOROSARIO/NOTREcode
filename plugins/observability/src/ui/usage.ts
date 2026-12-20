@@ -227,6 +227,7 @@ export const UsageNoDeps = UsageDef.make({
       ...pending('overview', defaultFilters, { outcome: '', search: '' }),
       metric: 'cost',
       share: 'model',
+      cacheGroup: 'model',
       moreNumbers: false,
       breakdown: false,
       dashboard: null,
@@ -354,6 +355,7 @@ export const UsageNoDeps = UsageDef.make({
     },
     ChoseMetric: ($, { metric }) => $.evolve({ metric }),
     ChoseShare: ($, { share }) => $.evolve({ share }),
+    ChoseCacheGroup: ($, { group }) => $.evolve({ cacheGroup: group }),
     ToggledMoreNumbers: $ => $.evolve({ moreNumbers: !$.model.moreNumbers }),
     ToggledBreakdown: $ => $.evolve({ breakdown: !$.model.breakdown }),
     ShowMoreRequests: $ => {

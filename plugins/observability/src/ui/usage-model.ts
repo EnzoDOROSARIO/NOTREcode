@@ -39,6 +39,9 @@ export type UsageMetric = typeof UsageMetric.Type
 /** What "Where it went" splits the window by. */
 export const UsageShareBy = Schema.Literals(['model', 'account', 'project', 'purpose'])
 export type UsageShareBy = typeof UsageShareBy.Type
+/** The cache hit card's tab: one group of its reads at a time. */
+export const UsageCacheGroup = Schema.Literals(['model', 'account', 'harness'])
+export type UsageCacheGroup = typeof UsageCacheGroup.Type
 
 /** The filters every tab reads: the window, the grain, the group and the purpose. `''` is "not chosen". */
 export const UsageFilters = Schema.Struct({
@@ -388,6 +391,7 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseAccount: { account: Schema.String },
   ChoseMetric: { metric: UsageMetric },
   ChoseShare: { share: UsageShareBy },
+  ChoseCacheGroup: { group: UsageCacheGroup },
   ToggledMoreNumbers: {},
   ToggledBreakdown: {},
   ChoseOutcome: { outcome: RequestFilters.fields.outcome },
@@ -727,6 +731,7 @@ export const UsageShape = Schema.Struct({
   quotaSort: TableSort,
   metric: UsageMetric,
   share: UsageShareBy,
+  cacheGroup: UsageCacheGroup,
   moreNumbers: Schema.Boolean,
   breakdown: Schema.Boolean,
   dashboard: Schema.NullOr(UsageDashboard),
