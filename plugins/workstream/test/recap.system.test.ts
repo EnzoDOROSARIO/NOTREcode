@@ -146,7 +146,11 @@ describe('workstream recap and changelog over jj', () => {
           // `linked` was committed at exactly 2026-12-19T10:00:00Z: a window since that instant holds it.
           const atInstant = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-19T10:00:00Z', to: 'main' })
           assert.strictEqual(atInstant.from, scratch.highlight, 'a commit made exactly at the date is not before it')
-          assert.deepStrictEqual(atInstant.items.map(item => item.revisions), [[scratch.linked]], 'so it is in the window')
+          assert.deepStrictEqual(
+            atInstant.items.map(item => item.revisions),
+            [[scratch.linked]],
+            'so it is in the window',
+          )
           const byDay = yield* kernel.invoke(workstreamChangelog, { root: scratch.root, from: '2026-12-19', to: 'main' })
           assert.strictEqual(byDay.from, scratch.highlight, 'the same window as the date-time')
           assert.deepStrictEqual(byDay.missing, [scratch.linked, scratch.tidy])

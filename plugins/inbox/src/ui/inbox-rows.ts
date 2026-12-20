@@ -146,7 +146,13 @@ export class InboxRows {
   /** The three tabs with their counts; `marker` is the attribute each tab carries its filter in. */
   static readonly tabList = <M>(
     h: Html.H<M>,
-    options: { readonly active: InboxFilter; readonly counts: TabCounts; readonly marker: string; readonly className?: string; readonly onPick: (filter: InboxFilter) => M },
+    options: {
+      readonly active: InboxFilter
+      readonly counts: TabCounts
+      readonly marker: string
+      readonly className?: string
+      readonly onPick: (filter: InboxFilter) => M
+    },
   ) =>
     h.div
       .class(tabStrip.list, options.className)
@@ -167,26 +173,31 @@ export class InboxRows {
       )
 
   /** A row's Mark read (while unread) and Archive, keyed by the row's id. */
-  static readonly rowActions = <M>(h: Html.H<M>, options: { readonly id: string; readonly title: string; readonly unread: boolean; readonly read: M; readonly archive: M }) =>
-    h.span.class(inboxRowClasses.actions).children(
-      options.unread &&
+  static readonly rowActions = <M>(
+    h: Html.H<M>,
+    options: { readonly id: string; readonly title: string; readonly unread: boolean; readonly read: M; readonly archive: M },
+  ) =>
+    h.span
+      .class(inboxRowClasses.actions)
+      .children(
+        options.unread &&
+          h.button
+            .attr('type', 'button')
+            .attr('aria-label', `Mark “${options.title}” read`)
+            .attr('data-tip', 'Mark read')
+            .attr('data-inbox-read', options.id)
+            .class(buttonClasses.iconSm)
+            .on('click', options.read)
+            .children(h.span.class(glyphs.check).attr('aria-hidden', 'true')),
         h.button
           .attr('type', 'button')
-          .attr('aria-label', `Mark “${options.title}” read`)
-          .attr('data-tip', 'Mark read')
-          .attr('data-inbox-read', options.id)
+          .attr('aria-label', `Archive “${options.title}”`)
+          .attr('data-tip', 'Archive')
+          .attr('data-inbox-archive', options.id)
           .class(buttonClasses.iconSm)
-          .on('click', options.read)
-          .children(h.span.class(glyphs.check).attr('aria-hidden', 'true')),
-      h.button
-        .attr('type', 'button')
-        .attr('aria-label', `Archive “${options.title}”`)
-        .attr('data-tip', 'Archive')
-        .attr('data-inbox-archive', options.id)
-        .class(buttonClasses.iconSm)
-        .on('click', options.archive)
-        .children(h.span.class(glyphs.archive).attr('aria-hidden', 'true')),
-    )
+          .on('click', options.archive)
+          .children(h.span.class(glyphs.archive).attr('aria-hidden', 'true')),
+      )
 
   /** A day's heading, with "Mark read" while the day holds unread rows. */
   static readonly dayHeading = <M>(h: Html.H<M>, options: { readonly label: string; readonly unread: boolean; readonly read: M }) =>

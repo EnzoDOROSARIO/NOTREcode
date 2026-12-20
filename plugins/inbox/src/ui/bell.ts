@@ -48,7 +48,6 @@ export const BellMessage = UiSchema.TaggedEnum({
 })
 type BellMessage = typeof BellMessage.Type
 
-
 const countsKey = 'notrecode.inbox.bell-counts'
 const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
 const decodeCounts = Schema.decodeUnknownOption(Schema.fromJsonString(TabCounts))
@@ -148,12 +147,14 @@ export class Write extends Command.Service<Write>()('inbox-bell/Write', {
   success: BellMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(KernelClient, client => input =>
-      InboxRows.write(input).pipe(
-        Effect.provideService(KernelClient, client),
-        Effect.as(BellMessage.Done()),
-        Effect.catch(error => Effect.succeed(BellMessage.Unwritten({ message: `${describeError(error)} Try again, or open the Notifications panel.` }))),
-      ),
+    Effect.map(
+      KernelClient,
+      client => input =>
+        InboxRows.write(input).pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.as(BellMessage.Done()),
+          Effect.catch(error => Effect.succeed(BellMessage.Unwritten({ message: `${describeError(error)} Try again, or open the Notifications panel.` }))),
+        ),
     ),
   )
 }
@@ -357,7 +358,13 @@ const head = (h: BellH, model: Model) => [
         .on('click', BellMessage.Picked({ value: 'read-all' }))
         .children('Mark all read'),
   ),
-  InboxRows.tabList(h, { active: model.filter, counts: model, marker: 'data-inbox-filter', className: styles.tabs, onPick: filter => BellMessage.Filtered({ filter }) }),
+  InboxRows.tabList(h, {
+    active: model.filter,
+    counts: model,
+    marker: 'data-inbox-filter',
+    className: styles.tabs,
+    onPick: filter => BellMessage.Filtered({ filter }),
+  }),
 ]
 
 /** Reads shown before the server answers (owner 2026-12-19): the rows and counts flip at the press, a refusal counts again. */

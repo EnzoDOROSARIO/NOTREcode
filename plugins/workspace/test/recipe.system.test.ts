@@ -133,7 +133,10 @@ describe.concurrent('workspace recipes', () => {
         const threads = ['t-a', 't-b', 't-c']
         yield* Effect.forEach(threads, thread => kernel.invoke(workspacesCreate, { thread, project: root }), { concurrency: 'unbounded', discard: true })
         const slots = yield* Effect.forEach(threads, thread => Effect.map(kernel.invoke(workspacesRecipe, { thread }), recipe => recipe.slot))
-        assert.deepStrictEqual(slots.toSorted((left, right) => left - right), [0, 1, 2])
+        assert.deepStrictEqual(
+          slots.toSorted((left, right) => left - right),
+          [0, 1, 2],
+        )
       }).pipe(Effect.provide(services)),
     30_000,
   )

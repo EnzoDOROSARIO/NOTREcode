@@ -1192,11 +1192,13 @@ describe('a warm Claude Code turn across a server crash', () => {
             Effect.timeout('10 seconds'),
           )
           // Recovery passes while draining re-arm the wake: each re-armed watcher reaches its own start and is refused.
-          yield* kernel.invoke(runsRecover, {}).pipe(
-            Effect.andThen(Effect.sync(() => draining.backgrounds)),
-            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: refused => refused >= 2 }),
-            Effect.timeout('10 seconds'),
-          )
+          yield* kernel
+            .invoke(runsRecover, {})
+            .pipe(
+              Effect.andThen(Effect.sync(() => draining.backgrounds)),
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: refused => refused >= 2 }),
+              Effect.timeout('10 seconds'),
+            )
           // A re-armed watcher that followed the reported task asks for its wake run within this bound.
           const refollowed = yield* Effect.sync(() => draining.wakes).pipe(
             Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: refused => refused > 1 }),

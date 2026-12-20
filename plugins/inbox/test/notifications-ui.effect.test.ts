@@ -297,7 +297,10 @@ describe('the Notifications panel', () => {
     Effect.gen(function* () {
       const long = failure({ id: 'f-9', body: `${'ModelError: no anthropic account is configured. '.repeat(8)}\nSecond line` })
       const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [long, failure({ id: 'f-10', body: 'Short error.', title: 'Other' })], titles: { 'thread-1': 'Fix login' } }))
+      s.resolve(
+        Load,
+        InboxMessage.Loaded({ items: [long, failure({ id: 'f-10', body: 'Short error.', title: 'Other' })], titles: { 'thread-1': 'Fix login' } }),
+      )
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       const row = Locator.attr('data-inbox-item', 'f-9')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'evidence'))).toHaveAttribute('data-clamped', 'true')

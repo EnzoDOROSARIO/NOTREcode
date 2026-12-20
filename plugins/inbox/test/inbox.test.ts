@@ -420,7 +420,12 @@ describe('attention inbox', () => {
             name: 'count-threads-get',
             wrap: next => input => {
               const result = next(input)
-              return Effect.isEffect(result) ? Effect.andThen(Ref.update(reads, count => count + 1), result) : result
+              return Effect.isEffect(result)
+                ? Effect.andThen(
+                    Ref.update(reads, count => count + 1),
+                    result,
+                  )
+                : result
             },
           }),
         ]),

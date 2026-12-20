@@ -166,7 +166,9 @@ describe('usage entries imported from DSH before prompts counted their cache', (
             yield* sql`DELETE FROM _migrations WHERE plugin = 'observability' AND id = '012_usage_dsh_prompt_tokens'`
           }),
         )
-        const rows = yield* withStore(sql => sql<{ readonly at: number; readonly inputTokens: number }>`SELECT at, input_tokens AS "inputTokens" FROM usage_entries ORDER BY at`)
+        const rows = yield* withStore(
+          sql => sql<{ readonly at: number; readonly inputTokens: number }>`SELECT at, input_tokens AS "inputTokens" FROM usage_entries ORDER BY at`,
+        )
         assert.deepStrictEqual(
           rows.map(row => [row.at, row.inputTokens]),
           [

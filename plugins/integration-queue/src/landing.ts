@@ -240,11 +240,7 @@ const workOf = Effect.fn('fleet queue work stamp')(function* (
     descriptions: log.stdout.split('\0').filter(text => text.trim() !== ''),
     thread: input.thread,
     linked: linkedWork,
-  }).pipe(
-    Effect.provideService(FileSystem.FileSystem, deps.fs),
-    Effect.provideService(Path.Path, deps.path),
-    Effect.mapError(ioFailure(file)),
-  )
+  }).pipe(Effect.provideService(FileSystem.FileSystem, deps.fs), Effect.provideService(Path.Path, deps.path), Effect.mapError(ioFailure(file)))
 })
 
 /** Queues the line again under the owner who queued it last, so the thread that owns it stays its owner. */

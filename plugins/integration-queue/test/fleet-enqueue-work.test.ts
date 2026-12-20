@@ -20,9 +20,8 @@ const exec = (input: { readonly cwd?: string; readonly command: string; readonly
   })
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>
-  Effect.flatMap(
-    exec({ cwd, command: 'git', args: ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args] }),
-    ran => (ran.exitCode === 0 ? Effect.succeed(ran.stdout.trim()) : Effect.die(`git ${args.join(' ')}: ${ran.stderr}`)),
+  Effect.flatMap(exec({ cwd, command: 'git', args: ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args] }), ran =>
+    ran.exitCode === 0 ? Effect.succeed(ran.stdout.trim()) : Effect.die(`git ${args.join(' ')}: ${ran.stderr}`),
   )
 
 const queueLine = Effect.gen(function* () {

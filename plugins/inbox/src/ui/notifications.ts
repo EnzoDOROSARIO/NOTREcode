@@ -131,12 +131,14 @@ export class Write extends Command.Service<Write>()('notification-inbox/Write', 
   success: InboxMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(KernelClient, client => input =>
-      InboxRows.write(input).pipe(
-        Effect.provideService(KernelClient, client),
-        Effect.as(InboxMessage.Written()),
-        Effect.catch(error => Effect.succeed(InboxMessage.Refused({ message: `${describeError(error)} Try again.` }))),
-      ),
+    Effect.map(
+      KernelClient,
+      client => input =>
+        InboxRows.write(input).pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.as(InboxMessage.Written()),
+          Effect.catch(error => Effect.succeed(InboxMessage.Refused({ message: `${describeError(error)} Try again.` }))),
+        ),
     ),
   )
 }
@@ -611,7 +613,9 @@ export const NotificationInboxNoDeps = Definition.make({
                     .attr('data-dot', waits ? 'waiting' : unread ? 'unread' : 'read')
                     .attr('aria-label', unread ? 'Unread' : undefined)
                     .class(styles.dot, waits && styles.waiting, !(unread || waits) && styles.read),
-                  item.actor === undefined ? InboxRows.kindMark(h, item.kind) : askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
+                  item.actor === undefined
+                    ? InboxRows.kindMark(h, item.kind)
+                    : askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
                 ),
               h.span.class(styles.titleLine).children(
                 item.thread === null
@@ -659,82 +663,85 @@ export const NotificationInboxNoDeps = Definition.make({
                     .children(TextKit.age({ now, at: item.createdAt, style: 'row' })),
                 ),
             ),
-          h.div.attr('data-part', 'body').class(styles.body).children(
-            // An ask's row is its question: the chips one press answers, or what was decided here.
-            item.reason !== undefined
-              ? status !== undefined
-                ? h.p
-                    .attr('data-part', 'settled')
-                    .attr('role', 'status')
-                    .class(styles.settled)
-                    .children(h.span.attr('aria-hidden', 'true').class(styles.settledCheck).children('✓ '), status)
-                : choices.length === 0
-                  ? []
-                  : h.div
-                      .attr('data-part', 'choices')
+          h.div
+            .attr('data-part', 'body')
+            .class(styles.body)
+            .children(
+              // An ask's row is its question: the chips one press answers, or what was decided here.
+              item.reason !== undefined
+                ? status !== undefined
+                  ? h.p
+                      .attr('data-part', 'settled')
+                      .attr('role', 'status')
+                      .class(styles.settled)
+                      .children(h.span.attr('aria-hidden', 'true').class(styles.settledCheck).children('✓ '), status)
+                  : choices.length === 0
+                    ? []
+                    : h.div
+                        .attr('data-part', 'choices')
+                        .attr('role', 'group')
+                        .attr('aria-label', 'Answer')
+                        .class(styles.choices)
+                        .children(
+                          choices.map((choice, index) =>
+                            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.ChoseAnswer({ item: item.id, index }) })
+                              .key(`choice-${index}`)
+                              .attr('data-choice', choice.label)
+                              .attr(
+                                'aria-label',
+                                choice.hint === undefined || choice.hint === '' ? `Answer: ${choice.label}` : `Answer: ${choice.label}, ${choice.hint}`,
+                              )
+                              .class(buttonClasses.choice)
+                              .children(
+                                h.span.attr('data-part', 'choice-label').children(choice.label),
+                                choice.hint === undefined || choice.hint === ''
+                                  ? []
+                                  : h.span.attr('data-part', 'choice-hint').class(buttonClasses.choiceHint).children(choice.hint),
+                              ),
+                          ),
+                          answers.map((answer, index) => answerButton(item, answer, index)),
+                        )
+                : [
+                    h.p
+                      .attr('data-part', 'evidence')
+                      .attr('data-clamped', String(long && !open))
                       .attr('role', 'group')
-                      .attr('aria-label', 'Answer')
-                      .class(styles.choices)
-                      .children(
-                        choices.map((choice, index) =>
-                          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.ChoseAnswer({ item: item.id, index }) })
-                            .key(`choice-${index}`)
-                            .attr('data-choice', choice.label)
-                            .attr(
-                              'aria-label',
-                              choice.hint === undefined || choice.hint === '' ? `Answer: ${choice.label}` : `Answer: ${choice.label}, ${choice.hint}`,
-                            )
-                            .class(buttonClasses.choice)
-                            .children(
-                              h.span.attr('data-part', 'choice-label').children(choice.label),
-                              choice.hint === undefined || choice.hint === ''
-                                ? []
-                                : h.span.attr('data-part', 'choice-hint').class(buttonClasses.choiceHint).children(choice.hint),
-                            ),
-                        ),
-                        answers.map((answer, index) => answerButton(item, answer, index)),
-                      )
-              : [
-                  h.p
-                    .attr('data-part', 'evidence')
-                    .attr('data-clamped', String(long && !open))
-                    .attr('role', 'group')
-                    .attr('aria-labelledby', partId(item, 'title'))
-                    .class(styles.evidence, long && !open && styles.clamped)
-                    .children(body),
-                  long &&
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-part', 'expand')
-                      .attr('aria-expanded', String(open))
-                      .class(buttonClasses.ghostXs, styles.expand)
-                      .on('click', InboxMessage.Expanded({ item: item.id }))
-                      .children(open ? 'Show less' : 'Show more'),
-                ],
-            model.unfolded.includes(item.id) && members.length > 1 ? occurrences(members) : [],
-            // Only the decisions the row carries as data: a surface never invents an answer for it.
-            actions.length === 0
-              ? []
-              : h.div
-                  .attr('data-part', 'actions')
-                  .class(styles.actions)
-                  .children(
-                    actions.map(action =>
-                      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.Chose({ item: item.id, action: action.id }) })
-                        .key(action.id)
-                        .attr('data-decision', action.id)
-                        .attr('data-decision-style', action.style)
-                        .class(decisionButtons[action.style], styles.touch)
-                        .children(action.label),
+                      .attr('aria-labelledby', partId(item, 'title'))
+                      .class(styles.evidence, long && !open && styles.clamped)
+                      .children(body),
+                    long &&
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-part', 'expand')
+                        .attr('aria-expanded', String(open))
+                        .class(buttonClasses.ghostXs, styles.expand)
+                        .on('click', InboxMessage.Expanded({ item: item.id }))
+                        .children(open ? 'Show less' : 'Show more'),
+                  ],
+              model.unfolded.includes(item.id) && members.length > 1 ? occurrences(members) : [],
+              // Only the decisions the row carries as data: a surface never invents an answer for it.
+              actions.length === 0
+                ? []
+                : h.div
+                    .attr('data-part', 'actions')
+                    .class(styles.actions)
+                    .children(
+                      actions.map(action =>
+                        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.Chose({ item: item.id, action: action.id }) })
+                          .key(action.id)
+                          .attr('data-decision', action.id)
+                          .attr('data-decision-style', action.style)
+                          .class(decisionButtons[action.style], styles.touch)
+                          .children(action.label),
+                      ),
                     ),
-                  ),
-            answers.length === 0 || choices.length > 0
-              ? []
-              : h.div
-                  .attr('data-part', 'answers')
-                  .class(styles.actions)
-                  .children(answers.map((answer, index) => answerButton(item, answer, index))),
-          ),
+              answers.length === 0 || choices.length > 0
+                ? []
+                : h.div
+                    .attr('data-part', 'answers')
+                    .class(styles.actions)
+                    .children(answers.map((answer, index) => answerButton(item, answer, index))),
+            ),
         )
     }
 
