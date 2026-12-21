@@ -98,7 +98,19 @@ const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } 
   kernel.invokeEncoded('agent.external.handover', options.warmOnly === true ? { warmOnly: true } : {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
     Effect.map(answer => new Set(answer.runIds)),
-    Effect.orElseSucceed(() => new Set<string>()),
+    Effect.catch(error =>
+      error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
+        ? Effect.succeed(new Set<string>())
+        : Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const reason = error._tag === 'OperationDenied' || error._tag === 'ApprovalRequired' ? error.reason : error.message || error._tag
+            yield* Effect.logWarning(`serve: could not hand the CLI turns to their keepers (${reason}); the drain cap stops their CLIs`).pipe(
+              Effect.annotateLogs({ correlationId: invocation.correlationId, error: error._tag }),
+            )
+
+            return new Set<string>()
+          }),
+    ),
   )
 
 const portOf = (url: string) => new URL(url).port
