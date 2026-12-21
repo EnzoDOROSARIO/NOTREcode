@@ -87,6 +87,8 @@ import { Store } from './store.ts'
 import { catalogEntries as catalogRows, installationUpdatesRender } from './exposures.ts'
 import {
   discoverPanel,
+  firstRunCard,
+  firstVisit,
   packsPanel,
   pluginPanel,
   pluginRowKind,
@@ -888,7 +890,19 @@ export const makePluginManagerPlugin = (options: {
       // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
       const ui = contributeUi({
         plugin: managerId,
-        entries: [pluginsSettingsSection, setupSettingsSection, discoverPanel, packsPanel, pluginPanel, whatsNewPanel, updatePanel, updateChip, pluginRowKind],
+        entries: [
+          pluginsSettingsSection,
+          setupSettingsSection,
+          discoverPanel,
+          packsPanel,
+          pluginPanel,
+          whatsNewPanel,
+          updatePanel,
+          updateChip,
+          pluginRowKind,
+          firstRunCard,
+          firstVisit,
+        ],
       })
       const catalog = whenLoaded(exposeTools({ name: 'plugin-manager-catalog', defaults: true, entries: catalogRows }))
       return active.builtin.includes('mcp') ? [...contributions, exposures, catalog, ui] : [...contributions, ui]
