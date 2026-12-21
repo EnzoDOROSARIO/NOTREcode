@@ -82,16 +82,11 @@ const manifestOf = (directory: string) =>
       ...(yield* fs.readDirectory(path.join(directory, 'assets'))).map(name => `assets/${name}`),
       ...(yield* fs.readDirectory(path.join(directory, 'views'))).map(name => `views/${name}`),
     ].filter(fileName => fileName.endsWith('.js'))
-    const tables = yield* Effect.forEach(
-      [
-        { kind: 'island' as const, fileName: 'views/island-loaders.js' },
-        { kind: 'plugin' as const, fileName: 'views/plugin-islands.js' },
-      ],
-      table =>
-        Effect.map(fs.readFileString(path.join(directory, table.fileName)), code => ({
-          ...table,
-          views: ViewManifests.tableViewsOf({ code, fileName: table.fileName }),
-        })),
+    const tables = yield* Effect.forEach([{ kind: 'plugin' as const, fileName: 'views/plugin-islands.js' }], table =>
+      Effect.map(fs.readFileString(path.join(directory, table.fileName)), code => ({
+        ...table,
+        views: ViewManifests.tableViewsOf({ code, fileName: table.fileName }),
+      })),
     )
     return yield* Effect.promise(() =>
       ViewManifests.of({ chunks: files.map(fileName => ({ fileName, isEntry: fileName === entry })), tables, stylesheet, hash: ViewManifests.contentHash }),

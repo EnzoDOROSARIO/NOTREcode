@@ -17,9 +17,9 @@ import { registerSettingPickers } from './setting-pickers.ts'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 
 /**
- * The page's one registry of panel kinds and slot items: the shell's own kinds, the islands that open as panels, and
- * what plugins contribute once connected. The entry mounts the root on it; the shell actions and the WebMCP glue read
- * the kinds it holds when they list them.
+ * The page's one registry of panel kinds and slot items: the shell's own kinds and what plugins contribute once
+ * connected. The entry mounts the root on it; the shell actions and the WebMCP glue read the kinds it holds when they
+ * list them.
  */
 export const pageRegistry: ShellRegistry = createRegistry()
 ShellLayout.registerKinds(pageRegistry)

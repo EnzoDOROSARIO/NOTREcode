@@ -39,12 +39,12 @@ export class BootFlags {
 export type { UrlPatch } from '@notrecode/web-plugin/page-url'
 
 /**
- * A Settings section: a shell tab (`general`, `plugins`), an island's own tab (`island:health`), a plugin's page
- * (`plugin:webmcp.settings`) or a plugin's settings form (`config:budgets`).
+ * A Settings section: a shell tab (`general`, `plugins`), a plugin's page (`plugin:webmcp.settings`) or a plugin's
+ * settings form (`config:budgets`).
  */
 const SettingsSection = Schema.String.check(
-  Schema.isPattern(/^(?:[a-z][a-z0-9-]{0,31}|island:[a-z0-9-]{1,32}|(?:plugin|config):[a-z0-9][a-z0-9.-]{0,63})$/u, {
-    message: 'a Settings section is a tab name such as `general`, `island:health` or `plugin:webmcp.settings`',
+  Schema.isPattern(/^(?:[a-z][a-z0-9-]{0,31}|(?:plugin|config):[a-z0-9][a-z0-9.-]{0,63})$/u, {
+    message: 'a Settings section is a tab name such as `general`, `plugin:plugins` or `plugin:webmcp.settings`',
   }),
 )
 

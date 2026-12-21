@@ -274,7 +274,7 @@ describe('a view writes the choice it owns to the URL', () => {
 
   it('the Settings section a link names, restored when the page boots on that URL', () => {
     assert.strictEqual(bootModel('settings=usage').settingsTab, 'usage')
-    assert.strictEqual(bootModel('settings=island%3Ahealth').settingsTab, 'island:health')
+    assert.strictEqual(bootModel('settings=plugin%3Ausage').settingsTab, 'plugin:usage')
     assert.strictEqual(bootModel().settingsTab, 'general', 'no parameter, the default section')
   })
 })

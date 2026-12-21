@@ -240,7 +240,7 @@ export const shellSections: ReadonlyArray<SettingsSection> = [
 ]
 
 /**
- * Every section Settings can list now: the shell's own, the built-in islands while their plugin is on, each registered
+ * Every section Settings can list now: the shell's own and each plugin's settings section, registered
  * `SettingsSection`, then a settings form for each plugin with settings and no section of its own. A registered section
  * is not checked against `plugins.list`: the registry drops it with its plugin's generation, and a nested plugin such
  * as `web-push` (inside `inbox`) contributes one without being listed there.
