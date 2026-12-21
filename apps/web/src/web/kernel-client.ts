@@ -65,8 +65,9 @@ export const kernelClientLayer = (options: {
   readonly token: string
   /** A new credential when a server that took this one's place refuses the old one (`ConnectOptions.renewToken`). */
   readonly renewToken?: EffectType.Effect<Option.Option<string>>
-}) =>
-  Layer.effect(
+}) => {
+  const answers = makeConditionalReads({ revalidate: deviceKeptReads, store: cacheAnswerStore(options.url) })
+  return Layer.effect(
     KernelClient,
     Effect.gen(function* () {
       const parts = Array.getSomes(yield* Effect.all(webClients))
@@ -82,14 +83,29 @@ export const kernelClientLayer = (options: {
         catalogs: pageCatalogs,
         // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
         probe,
-      }).pipe(Effect.tapErrorTag('Unauthenticated', () => Effect.forEach(parts, part => part.forget, { discard: true })))
+      }).pipe(
+        Effect.tapErrorTag('Unauthenticated', () =>
+          Effect.andThen(
+            Effect.forEach(parts, part => part.forget, { discard: true }),
+            answers.clear,
+          ),
+        ),
+      )
       const client: TransportClient = { ...socketClient, inspect: probe.inspect }
 
-      return yield* Effect.reduce(parts, () => client, (wrapped, part) => part.wrap(wrapped))
+      const kept = yield* Effect.reduce(
+        parts,
+        () => client,
+        (wrapped, part) => part.wrap(wrapped),
+      )
+
+      // Signing this device out drops the kept answers too, not only the thread pages.
+      return { ...kept, forget: kept.forget === undefined ? answers.clear : Effect.andThen(kept.forget, answers.clear) }
     }).pipe(
-      Effect.provide(makeConditionalReads({ revalidate: deviceKeptReads, store: cacheAnswerStore(options.url) }).layer),
+      Effect.provide(answers.layer),
       Effect.flatMap(client => followReads(holdingDriftedWatches(client))),
       Effect.tap(followSettingReads),
       Effect.map(KernelClient.of),
     ),
   )
+}

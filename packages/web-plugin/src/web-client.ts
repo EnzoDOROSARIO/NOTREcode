@@ -7,7 +7,7 @@ import type { Effect, Option, Scope } from 'effect'
  * the one the page reads through; `forget` empties what the part keeps on the device once the server refuses the token.
  * A part this browser cannot run builds to none.
  */
-export interface WebClientPart {
+interface WebClientPart {
   readonly wrap: (client: TransportClient) => Effect.Effect<TransportClient, never, Scope.Scope>
   readonly forget: Effect.Effect<void>
 }
