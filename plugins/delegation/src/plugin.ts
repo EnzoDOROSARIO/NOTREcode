@@ -317,7 +317,8 @@ const FillRun = Schema.Struct({
 })
 const decodeFillRuns = Schema.decodeUnknownEffect(Schema.Array(FillRun))
 const decodeFillLoad = Schema.decodeUnknownOption(Schema.Struct({ load: Schema.optionalKey(Schema.NullOr(Schema.Struct({ one: Schema.Number }))) }))
-const decodeFillItems = Schema.decodeUnknownEffect(Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+const FillItem = Schema.Struct({ id: Schema.String, createdBy: Schema.Struct({ id: Schema.String, kind: Schema.String }) })
+const decodeFillItems = Schema.decodeUnknownEffect(Schema.Struct({ items: Schema.Array(FillItem) }))
 const decodeFillStart = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))
 
 /** The run states a run never leaves: a child in one of them is done working. */
@@ -1950,16 +1951,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.map(list => list.items),
               Effect.mapError(failure('reading the ready queue')),
             )
+            const ready = items.filter(item => item.createdBy.kind !== 'service')
             const plan = planFill({
               active,
               target: input.target,
               load,
               loadBelow: input.loadBelow,
-              ready: items.length,
+              ready: ready.length,
               max: input.max,
             })
             const outcomes = yield* Effect.forEach(
-              items.slice(0, plan.start),
+              ready.slice(0, plan.start),
               item =>
                 kernel
                   .invokeEncoded('backlog.start', {
@@ -1991,7 +1993,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               started.push({ itemId: item.id, threadId: read.value.threadId })
             }
 
-            return { active, load, ready: items.length, started, refused: plan.refused, failed }
+            return { active, load, ready: ready.length, started, refused: plan.refused, failed }
           }),
         )
       const handle = yield* KernelHandle
