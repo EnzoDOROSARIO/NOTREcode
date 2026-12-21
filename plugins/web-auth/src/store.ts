@@ -534,6 +534,24 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
       return { logins: logins.length, sessions: sessions.length }
     })
 
+  /** One person's sessions, unused links and passkeys, ended in one transaction; a person with nothing left changes no row. */
+  const revokeParticipant = (input: { readonly participant: string; readonly at: number }) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const theirs = sql`SELECT id FROM web_sessions WHERE json_extract(participant, '$.id') = ${input.participant}`
+          const passkeys = yield* sql`UPDATE web_passkeys SET revoked_at = ${input.at}
+            WHERE session_id IN (${theirs}) AND revoked_at IS NULL RETURNING credential_id`
+          const logins = yield* sql`UPDATE web_logins SET revoked_at = COALESCE(revoked_at, ${input.at})
+            WHERE participant_prefix IS NULL AND json_extract(participant, '$.id') = ${input.participant} AND revoked_at IS NULL RETURNING code_hash`
+          const sessions = yield* sql`UPDATE web_sessions SET revoked_at = COALESCE(revoked_at, ${input.at})
+            WHERE json_extract(participant, '$.id') = ${input.participant} AND revoked_at IS NULL RETURNING id`
+
+          return { logins: logins.length, sessions: sessions.length, passkeys: passkeys.length }
+        }),
+      )
+      .pipe(Effect.mapError(storageFailure))
+
   /** The owner-facing view of one row: never its request hash, never the browser's request id. */
   const accessRequestOf = (row: AccessRequestRow): AccessRequest => ({
     id: row.id,
@@ -850,6 +868,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
     extendSession,
     guestSessions,
     revokeGuests,
+    revokeParticipant,
     insertAccessRequest,
     pruneAccessRequests,
     pendingAccessRequests,

@@ -41,6 +41,7 @@ export const webAuthBuiltin = {
         'web.guestLogin',
         'web.guestSessions',
         'web.guestRevoke',
+        'web.participantRevoke',
         'web.requestAccess',
         'web.requestStatus',
         'web.accessRequests',

@@ -63,6 +63,9 @@ timer and Signed-in browsers, Pair a phone and Access requests.
 - `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` are the `invites` plugin's plumbing, Internal (no group, no
   tool): an invitation's link signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
   ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family.
+- `web.participantRevoke` is the `members` plugin's plumbing, Internal: once `members.remove` leaves a person in no
+  organization or project, it ends their browser sessions and unused login links and revokes their passkeys. The
+  installation owner is never signed out; a retried `members.remove` runs it again.
 
 `web.redeem` is never exposed: only the `/web/login` route calls it, as a service, and it is rate limited to 20 failed
 redeems a minute per address.
@@ -151,6 +154,7 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 | `web.guestLogin`                                                                               | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
 | `web.guestSessions`                                                                            | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
 | `web.guestRevoke`                                                                              | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
+| `web.participantRevoke`                                                                        | mutation | none (Internal) | Sign one person out of every browser and revoke their passkeys.                     |
 
 ## Where it plugs in
 

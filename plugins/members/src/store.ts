@@ -56,6 +56,14 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // One row per removal whose browser sign-out has not finished: only a person who was a member gets one, so a retry
+    // can finish a failed sign-out while a removal of someone who never belonged signs nobody out.
+    id: '007-members-signouts',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE members_signouts (org TEXT NOT NULL, participant TEXT NOT NULL, PRIMARY KEY (org, participant)) WITHOUT ROWID`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const OrgRow = Schema.Struct({ id: Schema.String, name: Schema.String, is_default: Schema.Number, created_by: Schema.String, created_at: Schema.Number })
@@ -260,12 +268,26 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
         }),
       ),
     putMembership: (membership: Membership) => runStatement('store the membership', putMembership(membership)),
+    /** Whether a removal of this person from this organization still owes their browser sign-out. */
+    signOutPending: (options: { readonly org: string; readonly participant: string }) =>
+      runStatement(
+        'read the pending sign-out',
+        sql`SELECT 1 FROM members_signouts WHERE org = ${options.org} AND participant = ${options.participant}`.pipe(Effect.map(rows => rows.length > 0)),
+      ),
+    signOutDone: (options: { readonly org: string; readonly participant: string }) =>
+      runStatement(
+        'clear the pending sign-out',
+        sql`DELETE FROM members_signouts WHERE org = ${options.org} AND participant = ${options.participant}`.pipe(Effect.asVoid),
+      ),
     /** Like `putMembership`: the sole organization-wide owner is never deleted, decided inside the one statement. */
     removeMembership: (options: { readonly org: string; readonly participant: string; readonly project: string | null }) =>
       runStatement(
         'remove the membership',
         Effect.gen(function* () {
           const project = options.project ?? ''
+          // Recorded before the delete: a crash between the two leaves a member with a pending row, which a later removal clears.
+          yield* sql`INSERT OR IGNORE INTO members_signouts (org, participant)
+            SELECT org, participant FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}`
           const deleted =
             yield* sql`DELETE FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}
               AND NOT (role = 'owner' AND project = ''
@@ -278,7 +300,10 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
           const left =
             yield* sql`SELECT participant FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}`
 
-          return left.length > 0 ? ('last-owner' as const) : ('missing' as const)
+          if (left.length === 0) return 'missing' as const
+          yield* sql`DELETE FROM members_signouts WHERE org = ${options.org} AND participant = ${options.participant}`
+
+          return 'last-owner' as const
         }),
       ),
     hiringOf: (org: string) =>

@@ -26,6 +26,7 @@ import {
   type OriginReach,
   webGuestLogin,
   webGuestRevoke,
+  webParticipantRevoke,
   webGuestSessions,
   webLogin,
   webRedeem,
@@ -374,6 +375,11 @@ const exposures = exposeTools({
       operation: webGuestRevoke.id,
       reason: 'invite plumbing: invites.revoke ends the guests after unsharing the thread; in-process only',
     },
+    {
+      _tag: 'Internal',
+      operation: webParticipantRevoke.id,
+      reason: 'member plumbing: members.remove signs out a person who no longer belongs anywhere; in-process only',
+    },
   ],
 })
 
@@ -402,6 +408,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webGuestLogin,
       webGuestSessions,
       webGuestRevoke,
+      webParticipantRevoke,
       webRequestAccess,
       webRequestStatus,
       webAccessRequests,
@@ -794,6 +801,11 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const revokeGuests = (input: { readonly prefix: string }) =>
         Effect.flatMap(now, at => store.revokeGuests({ prefix: input.prefix, at })).pipe(Effect.withSpan('web guest revoke'))
 
+      const revokeParticipant = (input: { readonly participant: string }) =>
+        Effect.flatMap(now, at => store.revokeParticipant({ participant: input.participant, at })).pipe(
+          Effect.withSpan('web participant revoke', { attributes: { participant: input.participant } }),
+        )
+
       /** In-process, as the kind's registered producer: the center accepts `web.access-request` from nobody else. */
       const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(
@@ -1071,6 +1083,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
         contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
+        contribute(webParticipantRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeParticipant }),
         contribute(webRequestAccess).impl({ name: 'web', strength: 'default', run: askForAccess }),
         contribute(webRequestStatus).impl({ name: 'web', strength: 'default', run: accessStatus }),
         contribute(webAccessRequests).impl({ name: 'sqlite', strength: 'default', run: listAccessRequests }),

@@ -3,13 +3,15 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Membership, membersAdd, membersInvite, membersRemove, membersUpdate, Org, orgsCreate, orgsGet, orgsList, Role } from '../contracts.ts'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
 
 /**
  * Settings › Members: who belongs to this installation's organizations, their role and where the member came from, the
@@ -38,6 +40,8 @@ export const MembersMessage = UiSchema.TaggedEnum({
   ClickedCreate: {},
   ClickedInvite: {},
   ClickedRemove: { participant: Schema.String },
+  RemoveConfirmed: { org: Schema.String, participant: Schema.String },
+  Cancelled: {},
   UpdateRole: { org: Schema.String, participant: Schema.String, role: Schema.String },
   Invited: { code: Schema.String },
   Changed: {},
@@ -131,8 +135,32 @@ class SetMemberRole extends Command.Service<SetMemberRole>()('members-island/Set
   )
 }
 
-/** `members.remove`: the user confirmed by clicking Remove; the member's live subscriptions end at once. */
-class RemoveMember extends Command.Service<RemoveMember>()('members-island/RemoveMember', {
+/** Asks before `members.remove`, saying what the person loses: their browsers and passkeys go with their last membership. */
+export class AskRemoveMember extends Command.Service<AskRemoveMember>()('members-island/AskRemoveMember', {
+  args: { org: Schema.String, participant: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+
+      return ({ org, participant }: { readonly org: string; readonly participant: string }) =>
+        askPerson<MembersMessage>(dialogs, {
+          plugin: 'members',
+          title: `Remove ${participant} from ${org}?`,
+          body: `Unless ${participant} still belongs to another organization or project, every browser they signed in with is signed out, and they can no longer sign in with their passkeys.`,
+          confirmLabel: 'Remove',
+          tone: 'danger',
+          yes: MembersMessage.RemoveConfirmed({ org, participant }),
+          no: MembersMessage.Cancelled(),
+          busy: message => MembersMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
+/** `members.remove`, once the person confirmed; the member's live subscriptions end at once. */
+export class RemoveMember extends Command.Service<RemoveMember>()('members-island/RemoveMember', {
   args: { org: Schema.String, participant: Schema.String },
   success: MembersMessage,
 }) {
@@ -267,7 +295,7 @@ const checkAgain = MembersDef.fragment(h =>
     .children('Check again'),
 )
 
-/** One member: their name and id, their role as a select, where they came from, and Remove (already confirmed). */
+/** One member: their name and id, their role as a select, where they came from, and Remove (asks first). */
 const memberRow = MembersDef.fragment((h, model: MembersModel, member: Membership) =>
   h.tr
     .key(member.participant)
@@ -399,7 +427,9 @@ export const MembersNoDeps = MembersDef.make({
         InviteMember.make({ org: $.model.org, role: chosenRole($.model.roles, $.model.inviteRole) }),
       ),
     UpdateRole: ($, { org, participant, role }) => $.evolve({ busy: true, notice: '', error: '' }).run(SetMemberRole.make({ org, participant, role })),
-    ClickedRemove: ($, { participant }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveMember.make({ org: $.model.org, participant })),
+    ClickedRemove: ($, { participant }) => $.evolve({ busy: true, notice: '', error: '' }).run(AskRemoveMember.make({ org: $.model.org, participant })),
+    RemoveConfirmed: ($, { org, participant }) => $.evolve({ busy: true }).run(RemoveMember.make({ org, participant })),
+    Cancelled: $ => $.evolve({ busy: false }),
     Invited: ($, { code }) => $.evolve({ busy: false, code, notice: 'Invitation created: share the code once.', error: '' }),
     Changed: $ => $.evolve({ busy: true, notice: '', error: '', code: '', participant: '' }).run(LoadMembers.make({ org: $.model.org })),
     ClickedCheckAgain: $ => $.evolve({ busy: true, error: '' }).run(LoadMembers.make({ org: '' })),
@@ -420,7 +450,15 @@ export const MembersNoDeps = MembersDef.make({
 
 /** The section with the six kernel calls it makes: the island's component (`effect-ui/island-loaders.ts`). */
 export const Members = MembersNoDeps.pipe(
-  Component.provide([LoadMembers.layer, CreateOrg.layer, AddMember.layer, SetMemberRole.layer, RemoveMember.layer, InviteMember.layer]),
+  Component.provide([
+    LoadMembers.layer,
+    CreateOrg.layer,
+    AddMember.layer,
+    SetMemberRole.layer,
+    AskRemoveMember.layer.pipe(Layer.provide(PageDialog.layer)),
+    RemoveMember.layer,
+    InviteMember.layer,
+  ]),
 )
 
 /** What the section tells the shell: the one upward event an island has. */

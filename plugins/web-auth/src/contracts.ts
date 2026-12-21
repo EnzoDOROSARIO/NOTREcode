@@ -502,6 +502,17 @@ export const webGuestRevoke = defineOperation({
   error: WebFailure,
 })
 
+/** Sign one person out everywhere. The members plugin calls it when that person no longer belongs anywhere. */
+export const webParticipantRevoke = defineOperation({
+  id: 'web.participantRevoke',
+  kind: 'mutation',
+  description:
+    'End every browser session and unused login link of one person, and revoke their passkeys: their next call is refused, and no passkey of theirs signs back in. members.remove calls it once the person belongs to no organization or project. Runs only when the user asked.',
+  input: Schema.Struct({ participant: Bounded(200) }),
+  output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int, passkeys: Schema.Int }),
+  error: WebFailure,
+})
+
 export const webSessions = defineOperation({
   id: 'web.sessions',
   kind: 'query',
@@ -579,6 +590,7 @@ export const operations = [
   webGuestLogin,
   webGuestSessions,
   webGuestRevoke,
+  webParticipantRevoke,
   webRequestAccess,
   webRequestStatus,
   webAccessRequests,
