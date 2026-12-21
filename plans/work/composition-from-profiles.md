@@ -217,7 +217,7 @@ only, chunked by filename a–f / g–p / q–z. M each.
 
 | Chunk | Moves | Target |
 | --- | --- | --- |
-| 3a | `views/islands/health-component.ts` | `plugins/observability/src/ui/health.ts` (`SettingsSection`) |
+| 3a | `views/islands/health-component.ts` | `plugins/health/src/ui/health.ts` (`SettingsSection`) |
 | 3b | `views/discover-{component,panel,render}.ts` + `packages/discover-ui` + `url-state.ts` discover fields | `plugins/plugin-manager/src/ui/discover/` (`PanelKind discover`) |
 | 3c | `views/plugin-manager-component.ts`, delete `plugins-component.ts` + packs duplicate, `plugin-groups.ts`, setup/onboarding sections | `plugins/plugin-manager/src/ui/manager.ts` |
 | 3d | `views/starter-tasks.ts`, `starters-mount.ts` | `plugins/starters/src/ui/starters.ts` slot |
@@ -312,7 +312,7 @@ manifests; codemode ops renamed `codemode.run/api` (S).
    (a local `withCatalog` wrapper over the setup) whenever its plugin module does not already import the exposure
    contract, which is what keeps G15 at 0 grown: the observability rows use `ObservabilityCatalog.withRows` in
    `packages/runtime/src/observability-catalog.ts`, one module per observability plugin's rows
-   (`plugins/observability/src/{usage,tracing,health,decisions}-exposures.ts`).
+   (`plugins/usage/src/usage-exposures.ts`, `plugins/tracing/src/tracing-exposures.ts`, `plugins/health/src/health-exposures.ts`, `plugins/decisions/src/decisions-exposures.ts`).
    Decision (owner, 2026-12-14): a row moved out of the catalog keeps its provenance as `harnessDefault` on the exposure
    entry — stamped by `exposeTools({ defaults: true })` — and the mcp plugin's finalizer ordered `outermost` drops exactly
    those when `mcp.defaultExposures: false`, so an installation that turned the harness catalog off keeps seeing what it

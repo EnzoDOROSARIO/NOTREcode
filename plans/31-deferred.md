@@ -436,9 +436,9 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 
 | A portal attach and a resume two processes can drive | OPEN | `notre join` pairs a fresh device key and stores no credentials, so no CLI pairs this installation's own key as a peer or reuses the token a resume needs. Both paths are proven in-process only; the system proof covers LAN join between two `notre serve` processes. | [LAN carrier](../plugins/carrier-lan/README.md) | 2026-11-28 |
 
-| Usage chart hourly/daily buckets | DEFERRED | Needs a bucket key in both stores and a `bucket` field on the report; the four owner-asked breakdowns do not need it, and a chart that lies about its window is worse than none. | [usage charts](../plugins/observability/README.md) | 2026-11-29 |
-| Usage chart machine dimension | DEFERRED | tokitoki has `machine`; a notrecode usage row carries no host, so this is a new recorder field (a remote-origin column), not a chart change. | [usage charts](../plugins/observability/README.md) | 2026-11-29 |
-| Each account's live quota on the usage chart | DEFERRED | `accounts.list` reads quota through each provider CLI (seconds per read, `unknown` for Vibe); the chart stays on recorded calls, and a quota gauge belongs with the account, not the spend. | [usage charts](../plugins/observability/README.md) | 2026-11-29 |
+| Usage chart hourly/daily buckets | DEFERRED | Needs a bucket key in both stores and a `bucket` field on the report; the four owner-asked breakdowns do not need it, and a chart that lies about its window is worse than none. | [usage charts](../plugins/usage/README.md) | 2026-11-29 |
+| Usage chart machine dimension | DEFERRED | tokitoki has `machine`; a notrecode usage row carries no host, so this is a new recorder field (a remote-origin column), not a chart change. | [usage charts](../plugins/usage/README.md) | 2026-11-29 |
+| Each account's live quota on the usage chart | DEFERRED | `accounts.list` reads quota through each provider CLI (seconds per read, `unknown` for Vibe); the chart stays on recorded calls, and a quota gauge belongs with the account, not the spend. | [usage charts](../plugins/usage/README.md) | 2026-11-29 |
 
 ## ui-control adapters (chunks 2-7)
 
