@@ -313,6 +313,8 @@ export const webRedeem = defineOperation({
     code: Bounded(100),
     userAgent: Schema.optionalKey(Bounded(200)),
     address: Schema.optionalKey(Bounded(100)),
+    /** The `Host` the code was presented on: a code minted for another origin is refused, and the session is bound to it. */
+    host: Schema.optionalKey(Bounded(255)),
   }),
   output: Schema.Struct({
     token: Schema.String,

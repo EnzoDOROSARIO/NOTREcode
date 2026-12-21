@@ -121,6 +121,36 @@ describe('paired device', () => {
     }),
   )
 
+  scenario('a token signed in on one origin is refused on another', (kernel, credentials) =>
+    Effect.gen(function* () {
+      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
+      const phone = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', host: 'mac.tail0000.ts.net' })
+      assert.isTrue(Option.isSome(yield* credentials(phone.token, { host: 'MAC.tail0000.ts.net' })), 'the origin it signed in on')
+      assert.isTrue(Option.isNone(yield* credentials(phone.token, { host: '192.168.1.44:7340' })), 'a token copied to another origin')
+    }),
+  )
+
+  scenario('a code presented on a host it was not minted for matches nothing and stays usable on its own origin', kernel =>
+    Effect.gen(function* () {
+      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
+      const rebound = yield* Effect.exit(kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.9', host: 'rebound.example:7340' }))
+      assert.isTrue(rebound._tag === 'Failure', 'a page that rebinds its own name to this server cannot redeem')
+      const phone = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', host: 'mac.tail0000.ts.net' })
+      assert.isString(phone.token, 'the refused attempt did not spend the code')
+    }),
+  )
+
+  scenario('carrying a paired phone to the same origin twice keeps one sign-in there', (kernel, credentials) =>
+    Effect.gen(function* () {
+      const phone = yield* pair(kernel)
+      const first = yield* carry(kernel, phone.sessionId)
+      const second = yield* carry(kernel, phone.sessionId)
+      assert.isTrue(Option.isNone(yield* credentials(first.token)), 'the earlier carry to that origin ends')
+      assert.isTrue(Option.isSome(yield* credentials(second.token)), 'the latest carry holds')
+      assert.isTrue(Option.isSome(yield* credentials(phone.token)), 'the phone itself stays paired')
+    }),
+  )
+
   scenario('a desktop browser that pairs a phone is not signed out with it', (kernel, credentials) =>
     Effect.gen(function* () {
       const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin }).pipe(withInvocation(owner))

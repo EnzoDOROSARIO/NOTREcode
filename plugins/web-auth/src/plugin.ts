@@ -531,6 +531,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             maxUses: 1,
             deviceDays: paired ? settings.deviceDays : null,
             mintedBy: paired ? yield* callerLogin : null,
+            host: new URL(resolved.origin).host,
           })
 
           const link = `${resolved.origin}/#login=${code}`
@@ -548,7 +549,12 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           }
         }).pipe(Effect.withSpan('web login'))
 
-      const redeemCode = (input: { readonly code: string; readonly userAgent?: string | undefined; readonly address?: string | undefined }) =>
+      const redeemCode = (input: {
+        readonly code: string
+        readonly userAgent?: string | undefined
+        readonly address?: string | undefined
+        readonly host?: string | undefined
+      }) =>
         Effect.gen(function* () {
           const at = yield* now
           const address = input.address ?? 'unknown'
@@ -560,12 +566,14 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`notre web login\`.`,
             )
           }
-          const consumed = yield* store.consumeLogin({ codeHash: yield* hash(input.code), at })
+          const host = input.host?.toLowerCase()
+          const consumed = yield* store.consumeLogin({ codeHash: yield* hash(input.code), at, host })
           if (Option.isNone(consumed)) {
             remember(misses, address, [...recent, at])
             return yield* invalidCode()
           }
           misses.delete(address)
+          const boundTo = host ?? consumed.value.host
           const token = `${tokenPrefix}${yield* randomToken(32)}`
           const sessionId = yield* randomToken(16)
           const expiresAt = at + (consumed.value.deviceDays ?? consumed.value.sessionDays) * dayMillis
@@ -580,7 +588,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             ceiling: consumed.value.ceiling,
             deviceDays: consumed.value.deviceDays,
             pairedBy: consumed.value.pairedBy,
+            host: boundTo,
           })
+          if (consumed.value.pairedBy !== null && boundTo !== null)
+            yield* store.replaceCarried({ id: sessionId, pairedBy: consumed.value.pairedBy, host: boundTo, at })
 
           // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
           // an extension from Settings › Session passes to `web.extend`.
@@ -660,6 +671,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             maxUses: input.maxUses,
             deviceDays: null,
             mintedBy: null,
+            host: new URL(resolved.origin).host,
           })
 
           const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
@@ -818,6 +830,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                   ceiling: null,
                   deviceDays: null,
                   pairedBy: null,
+                  host: null,
                 })
 
                 return { participant: claim.participant, sessionId, expiresAt }

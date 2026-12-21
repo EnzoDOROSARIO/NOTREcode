@@ -9,6 +9,7 @@ import {
   type ConnectionRegistry,
   makeNodeHttpServer,
   makeTransportApp,
+  type Presentation,
   type RunningServer,
   Unauthenticated,
 } from '@notrecode/transport'
@@ -254,7 +255,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     }
   }
   const authenticate = Layer.succeed(Authenticate, {
-    authenticate: (token: string) => {
+    authenticate: (token: string, presentation?: Presentation) => {
       const found = live.tokens.get(token)
       if (found !== undefined) return Effect.succeed(credentialOf(found))
       const credentials = live.web?.credentials
@@ -263,7 +264,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         Option.match(current, {
           onNone: unknownToken,
           onSome: resolve =>
-            Effect.flatMap(resolve(token), session =>
+            Effect.flatMap(resolve(token, presentation), session =>
               Option.match(session, {
                 onNone: unknownToken,
                 onSome: authenticated => Effect.succeed(credentialOf(authenticated)),

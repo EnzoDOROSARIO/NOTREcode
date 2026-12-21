@@ -109,6 +109,14 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(Effect.all([sql`ALTER TABLE web_logins ADD COLUMN paired_by TEXT`, sql`ALTER TABLE web_sessions ADD COLUMN paired_by TEXT`])),
     ),
   },
+  {
+    id: '007-web-host',
+    // The `Host` a link was minted for and a session was signed in on: a token presented on another origin is refused, and
+    // a code redeemed on another one is not a code at all. Null on older rows, which stay unbound.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(Effect.all([sql`ALTER TABLE web_logins ADD COLUMN host TEXT`, sql`ALTER TABLE web_sessions ADD COLUMN host TEXT`])),
+    ),
+  },
 ]
 
 const SessionRow = Schema.Struct({
@@ -122,11 +130,15 @@ const SessionRow = Schema.Struct({
   user_agent: Schema.NullOr(Schema.String),
   address: Schema.NullOr(Schema.String),
   device_days: Schema.NullOr(Schema.Int),
+  host: Schema.NullOr(Schema.String),
 })
 type SessionRow = typeof SessionRow.Type
 
-/** A session as the resolver needs it: the public fields plus the ceiling name its credential carries, if any. */
-export type LiveSession = WebSession & { readonly ceiling: string | null }
+/**
+ * A session as the resolver needs it: the public fields plus the ceiling name its credential carries, if any, and the
+ * `Host` it was signed in on (null on a row older than that column).
+ */
+export type LiveSession = WebSession & { readonly ceiling: string | null; readonly host: string | null }
 
 const LoginRow = Schema.Struct({
   device_days: Schema.NullOr(Schema.Int),
@@ -136,6 +148,7 @@ const LoginRow = Schema.Struct({
   participant_prefix: Schema.NullOr(Schema.String),
   ceiling: Schema.NullOr(Schema.String),
   uses: Schema.Int,
+  host: Schema.NullOr(Schema.String),
 })
 type LoginRow = typeof LoginRow.Type
 
@@ -214,17 +227,18 @@ const sessionOf = (row: SessionRow, participant: WebParticipant, deviceDays: num
   address: row.address,
   paired: row.device_days !== null,
   ceiling: row.ceiling,
+  host: row.host,
 })
 
 export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idleHours: number; readonly deviceDays: number }) => {
-  const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address, device_days')
+  const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address, device_days, host')
 
   /**
    * The public session of one row (never its ceiling name); `idleAt` is the moment it goes idle unless used again.
    */
   const publicSession = (row: SessionRow) =>
     Effect.map(decodeParticipant(row.participant), (participant): WebSession => {
-      const { ceiling: _ceiling, ...shown } = sessionOf(row, participant, lifetimes.deviceDays)
+      const { ceiling: _ceiling, host: _host, ...shown } = sessionOf(row, participant, lifetimes.deviceDays)
       return shown.paired ? shown : { ...shown, idleAt: idleAtOf(shown, lifetimes.idleHours) }
     }).pipe(Effect.mapError(corrupt))
 
@@ -249,25 +263,30 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
     readonly deviceDays: number | null
     /** The browser session that minted it; kept only when that session is itself a paired device. */
     readonly mintedBy: string | null
+    /** The `Host` of the origin the link opens; a redeem on another `Host` matches no code. */
+    readonly host: string
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses, device_days, paired_by)
+      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses, device_days, paired_by, host)
         VALUES (${input.codeHash}, ${participant}, ${input.sessionDays}, ${input.createdAt}, ${input.expiresAt}, ${input.participantPrefix}, ${input.ceiling}, ${input.maxUses}, ${input.deviceDays},
-          (SELECT id FROM web_sessions WHERE id = ${input.mintedBy} AND device_days IS NOT NULL AND revoked_at IS NULL))`
+          (SELECT id FROM web_sessions WHERE id = ${input.mintedBy} AND device_days IS NOT NULL AND revoked_at IS NULL), ${input.host})`
     }).pipe(Effect.mapError(storageFailure))
 
   /**
    * One conditional `UPDATE`: a replayed, revoked or expired code changes no row, so two racers cannot both win and a
    * link never outlives `max_uses`. A prefixed login signs in the use number it just claimed (`guest:<inviteId>:<n>`).
+   * Presented on a `Host` other than the one it was minted for, a code matches nothing and stays unspent: a page that
+   * rebinds its own name to this server cannot redeem, nor burn, a link meant for the server's real origin.
    */
-  const consumeLogin = (input: { readonly codeHash: string; readonly at: number }) =>
+  const consumeLogin = (input: { readonly codeHash: string; readonly at: number; readonly host: string | undefined }) =>
     Effect.gen(function* () {
+      const onHost = input.host === undefined ? sql`1 = 1` : sql`(host IS NULL OR host = ${input.host})`
       const rows = yield* getLogins(
         yield* sql`UPDATE web_logins
         SET uses = uses + 1, used_at = CASE WHEN uses + 1 >= max_uses THEN ${input.at} END
-        WHERE code_hash = ${input.codeHash} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
-        RETURNING participant, session_days, participant_prefix, ceiling, uses, device_days, paired_by`,
+        WHERE code_hash = ${input.codeHash} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at} AND ${onHost}
+        RETURNING participant, session_days, participant_prefix, ceiling, uses, device_days, paired_by, host`,
       )
       const row = rows[0]
       if (row === undefined)
@@ -277,13 +296,21 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
           readonly ceiling: string | null
           readonly deviceDays: number | null
           readonly pairedBy: string | null
+          readonly host: string | null
         }>()
       const participant =
         row.participant_prefix === null
           ? yield* decodeParticipant(row.participant).pipe(Effect.mapError(corrupt))
           : { id: `${row.participant_prefix}:${String(row.uses)}`, kind: 'human' as const }
 
-      return Option.some({ participant, sessionDays: row.session_days, ceiling: row.ceiling, deviceDays: row.device_days, pairedBy: row.paired_by })
+      return Option.some({
+        participant,
+        sessionDays: row.session_days,
+        ceiling: row.ceiling,
+        deviceDays: row.device_days,
+        pairedBy: row.paired_by,
+        host: row.host,
+      })
     }).pipe(Effect.mapError(storageFailure))
 
   /** Used and expired links are dead weight; one mint drops the oldest few so the table cannot grow unbounded. */
@@ -306,12 +333,27 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
     readonly deviceDays: number | null
     /** The paired device this sign-in carries to another origin: a revoke of either ends both. */
     readonly pairedBy: string | null
+    /** The `Host` it was signed in on; the resolver refuses its token anywhere else. */
+    readonly host: string | null
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_sessions (id, token_hash, participant, ceiling, created_at, expires_at, user_agent, address, device_days, paired_by)
-        VALUES (${input.id}, ${input.tokenHash}, ${participant}, ${input.ceiling}, ${input.createdAt}, ${input.expiresAt}, ${input.userAgent}, ${input.address}, ${input.deviceDays}, ${input.pairedBy})`
+      yield* sql`INSERT INTO web_sessions (id, token_hash, participant, ceiling, created_at, expires_at, user_agent, address, device_days, paired_by, host)
+        VALUES (${input.id}, ${input.tokenHash}, ${participant}, ${input.ceiling}, ${input.createdAt}, ${input.expiresAt}, ${input.userAgent}, ${input.address}, ${input.deviceDays}, ${input.pairedBy}, ${input.host})`
     }).pipe(Effect.mapError(storageFailure))
+
+  /**
+   * A paired device keeps one sign-in per origin: carrying it to an origin again ends the earlier carry there, with
+   * whatever that one carried on, so repeated taps do not pile up live tokens.
+   */
+  const replaceCarried = (input: { readonly id: string; readonly pairedBy: string; readonly host: string; readonly at: number }) =>
+    sql`WITH RECURSIVE down(id) AS (
+        SELECT id FROM web_sessions WHERE paired_by = ${input.pairedBy} AND host = ${input.host} AND id != ${input.id}
+        UNION SELECT s.id FROM web_sessions s JOIN down ON s.paired_by = down.id
+      ) UPDATE web_sessions SET revoked_at = COALESCE(revoked_at, ${input.at}) WHERE id IN (SELECT id FROM down)`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storageFailure),
+    )
 
   /** The resolver's lookup by token hash; `null` when no row has it. Carries the ceiling name the credential must resolve. */
   const byTokenHash = (tokenHash: string): Effect.Effect<LiveSession | null, WebFailure> =>
@@ -626,6 +668,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
     consumeLogin,
     pruneLogins,
     insertSession,
+    replaceCarried,
     byTokenHash,
     list,
     revoke,

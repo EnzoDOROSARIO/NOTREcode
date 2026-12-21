@@ -40,6 +40,7 @@ interface RedeemInput {
   code: string
   userAgent?: string
   address?: string
+  host?: string
 }
 
 const login = Effect.fn('web-auth login')(function* (options: { readonly kernel: KernelShape }) {
@@ -63,6 +64,9 @@ const login = Effect.fn('web-auth login')(function* (options: { readonly kernel:
   if (userAgent !== undefined) input.userAgent = userAgent
   const address = Option.getOrNull(request.remoteAddress)
   if (address !== null) input.address = address
+  // `sameOrigin` above already matched it against `Origin`, so it is the origin the browser keeps the token in.
+  const host = request.headers['host']
+  if (host !== undefined) input.host = host
   return yield* options.kernel.invoke(webRedeem, input).pipe(
     Effect.provideService(CurrentInvocation, serviceInvocation),
     Effect.map(redeemed => json(200, redeemed)),
