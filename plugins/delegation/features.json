@@ -57,6 +57,11 @@
           "kind": "screenshot",
           "desktop": "plugins/delegation/artifacts/desktop-timeline-delegation-chain.png",
           "phone": "plugins/delegation/artifacts/phone-timeline-delegation-chain.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "a delegated child shows its own model: one overrides the coordinator’s, the other inherits it"
         }
       ]
     },
@@ -249,16 +254,6 @@
           "kind": "unit",
           "file": "plugins/delegation/test/results-notice.effect.test.ts",
           "test": "a resumed child keeps its line and Open thread"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/timeline.test.ts",
-          "test": "stands for its message, whose text is left out"
-        },
-        {
-          "kind": "system",
-          "file": "plugins/web-app/test/timeline-groups.system.test.ts",
-          "test": "three shell calls read \"Ran 3 commands\", a line reveals its call, and a subagent report reads \"1 subagent reported back\""
         },
         {
           "kind": "screenshot",

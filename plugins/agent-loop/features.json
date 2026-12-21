@@ -413,6 +413,25 @@
           "phone": "plugins/agent-loop/artifacts/rate-limit-wait/parked-390.png"
         }
       ]
+    },
+    {
+      "id": "model-changes",
+      "title": "A turn records each model pick and failover",
+      "summary": "The agent loop records the first model of a thread, a pick and an effort change as old → new with who chose, and a fallback chain answering on another model as a failover with its reason.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-visibility.test.ts",
+          "test": "records the first model, a pick and an effort change as old → new with who chose it, and threads.model lists them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-visibility.test.ts",
+          "test": "a fallback chain answering on another model records a failover with the reason, and the way back once the model answers again"
+        }
+      ]
     }
   ]
 }

@@ -83,11 +83,6 @@
           "test": "comments on code lines go out as one message to this thread, another thread or a new one, and the model reads file:line and the code"
         },
         {
-          "kind": "unit",
-          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
-          "test": "comments on a line range, keeps the comments as drafts and sends them together to a thread the person picks"
-        },
-        {
           "kind": "cli",
           "recording": "plugins/annotations/artifacts/code-comments-cli.txt"
         },
