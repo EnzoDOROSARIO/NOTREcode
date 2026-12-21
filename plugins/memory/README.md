@@ -17,12 +17,31 @@ cheaply rediscover, searches it when a task touches earlier work, and appends a 
 | `memory.clean`                        | mutation | `{ project? }`                                                           | `{ proposal \| null, hint }`: a deterministic proposal    |
 | `memory.pin`                          | mutation | `{ id, pinned }`                                                         | the note; purify skips a pinned one                       |
 | `memory.purify`                       | mutation | `{ project?, kinds?, exclude?, scope?, dryRun? }`                        | `{ proposal \| null, hint, modelPass }`: repository check |
+| `memory.distill`                      | mutation | `{ project?, drafts? }`                                                  | `{ inventory, proposal \| null, hint }`: move notes       |
+| `memory.reconcile`                    | mutation | `{}`                                                                     | `{ archived, returned, moving }` note id lists            |
 | `memory.import`                       | mutation | `{ source: 'dsh', path?, projects, dryRun? }` (person only)              | `{ imported, skipped, changedUpstream, redacted }`        |
 | `memory.proposals`                    | query    | `{ state?: open \| all }`                                                | proposals, newest first                                   |
 | `memory.apply`                        | mutation | `{ proposal, items? , all? }` (person only)                              | `{ proposal, preview, applied, stale }`                   |
 | `memory.dismiss`                      | mutation | `{ proposal, items? }`                                                   | the proposal, picked items skipped                        |
 | `memory.forget`                       | mutation | `{ id, confirm: true }`                                                  | `{ id, forgotten: true }`                                 |
 | `memory.digest`                       | query    | `{ project?, thread?, role?, limit?, maxBytes? }`                        | `{ text, bytes, notes, truncated }` prompt block          |
+
+## Distill into the repository
+
+`memory.distill { project }` lists the active, unpinned project, reference and feedback notes of a repository that sit in
+no open proposal — each with its sha256 and `widens: true` when it is personal — and stores nothing. With
+`drafts: [{ note, destination, path, text, reason }]` (destination `agents-rule`, `docs`, `skill`, `test`, `lint-rule`,
+`keep` or `drop`; `path` repo-relative without `..`; `keep` stores no item, `drop` is an archive item) it stores one
+`distill` proposal for review. Only a person applies it: `memory.apply` creates a fresh thread workspace through
+`workspaces.startThread` by operation id, appends each picked item’s drafted text to its file there, records a
+described commit (`docs(memory): move <n> notes into the repository`, note ids in the body) and marks the note
+`moving` with its workspace, revision, path, drafted-text sha256 and a 14-day lease.
+
+`memory.reconcile` is deterministic and model-free: a moving note whose drafted content is on the default branch
+(whitespace-normalized content match, not commit identity) is archived `moved to <path>`; one whose revision no longer
+resolves or whose lease passed returns to active and notifies the owner through `notify.publish` when a receiver is
+loaded. A heartbeat extends the lease when the revision’s commit id changed since the last reconcile. A moving note
+stays in search and the digest and out of new proposals. The plugin also runs reconcile hourly on a scoped fiber.
 
 ## Nothing changes without review, nothing is deleted
 
