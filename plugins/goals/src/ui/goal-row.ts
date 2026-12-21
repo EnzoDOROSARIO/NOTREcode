@@ -344,10 +344,11 @@ export const GoalRowNoDeps = Def.make({
         .on('click', options.message)
         .children(h.span.class(options.icon).attr('aria-hidden', 'true'))
     const bodyId = `goal-row-body-${goal.id}`
-    const stopped = goal.reason === null ? null : `${goal.reason.code}: ${spoken(goal.reason.message)}`
     const last = model.last === null ? null : `${spoken(model.last.detail === '' ? model.last.kind : model.last.detail)} · ${model.last.age}`
-    // The event that stopped a goal is its last progress: the row says it once, there, with its age.
-    const lastRepeatsStop = last !== null && goal.reason !== null && last.includes(spoken(goal.reason.message))
+    const age = model.last?.age ?? ''
+    // A stopped goal says once who stopped it (or why) and when; an active one shows its last progress.
+    const progress = goal.reason === null ? last : `${spoken(goal.reason.message)}${age === '' ? '' : ` · ${age}`}`
+    const judgeReason = goal.verdict === null ? '' : spoken(goal.verdict.residual.replace(/^judge:\s*/u, ''))
     return h.div
       .class(classes(stackCard, stackBanner.card, styles.row))
       .attr('data-goal-row', goal.id)
@@ -365,7 +366,8 @@ export const GoalRowNoDeps = Def.make({
             .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
           h.span
             .class(classes(stackRow.word, styles.word))
-            .children(h.span.class(phaseDots[goal.phase]).attr('data-goal-dot', '').attr('aria-hidden', 'true'), words[goal.phase]),
+            .attr('data-banner-title', '')
+            .children(words[goal.phase], h.span.class(phaseDots[goal.phase]).attr('data-goal-dot', '').attr('aria-hidden', 'true')),
           model.draft === null
             ? h.span
                 .class(classes(stackText, styles.objective))
@@ -422,13 +424,6 @@ export const GoalRowNoDeps = Def.make({
                       .on('click', GoalRowMessage.ToggledWhole())
                       .children(model.whole ? 'less' : 'more'),
                 ),
-              h.div
-                .class(stackBanner.row)
-                .attr('data-goal-part', 'round')
-                .children(
-                  h.span.class(stackIcons.goal).attr('aria-hidden', 'true'),
-                  h.span.class(stackBanner.title).children(`Round ${goal.rounds}/${goal.maxRounds}`),
-                ),
               goal.verdict !== null &&
                 h.div
                   .class(stackBanner.row)
@@ -436,24 +431,14 @@ export const GoalRowNoDeps = Def.make({
                   .children(
                     h.span.class(verdictDots[goal.verdict.status]).attr('aria-hidden', 'true'),
                     h.span.class(styles.judgeLabel).children('Judge'),
-                    h.span
-                      .class(classes(styles.judgeDetail, stackText))
-                      .attr('data-tip', goal.verdict.residual)
-                      .attr('data-tip-when', 'cut')
-                      .children(goal.verdict.residual),
+                    h.span.class(classes(styles.judgeDetail, stackText)).attr('data-tip', judgeReason).attr('data-tip-when', 'cut').children(judgeReason),
                     h.span.class(stackBanner.meta).attr('data-goal-part', 'judge-status').children(goal.verdict.status),
                   ),
-              last !== null &&
+              progress !== null &&
                 h.div
                   .class(stackBanner.row)
                   .attr('data-goal-part', 'last')
-                  .children(h.span.class(classes(stackBanner.title, stackText)).attr('data-tip', last).attr('data-tip-when', 'cut').children(last)),
-              stopped !== null &&
-                !lastRepeatsStop &&
-                h.div
-                  .class(stackBanner.row)
-                  .attr('data-goal-part', 'stopped')
-                  .children(h.span.class(classes(stackBanner.title, stackText)).attr('data-tip', stopped).attr('data-tip-when', 'cut').children(stopped)),
+                  .children(h.span.class(classes(stackBanner.title, stackText)).attr('data-tip', progress).attr('data-tip-when', 'cut').children(progress)),
               model.evidence !== null &&
                 h.div
                   .class(stackBanner.row)

@@ -1039,7 +1039,7 @@ const styles = {
     // A phone never pans the conversation sideways: a long unbroken line wraps.
     phoneLayout: { overflowX: 'hidden' },
   }),
-  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0.75, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
+  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0.75 }),
   composerColumn: css.class(columnBase, {
     position: 'relative',
     flex: 'none',
@@ -1268,6 +1268,8 @@ const styles = {
     // its question and its answers stay readable without scrolling the stack; so does a row a person unfolded, whose body
     // and the rows under it would otherwise scroll out of a fifth of the window.
     '&:has([data-dock-approval], [aria-expanded="true"])': { maxHeight: '40dvh' },
+    // A phone keeps the context strip below the banner rows instead of letting it cover the last row.
+    phone: { '&:has([data-part="context-strip"] button)': { maxHeight: '40dvh' } },
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     // 6 px between its rows (owner 2026-12-19): apart enough to read as rows, closer than the subagents block above them.

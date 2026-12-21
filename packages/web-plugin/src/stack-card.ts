@@ -252,6 +252,7 @@ export const stackBanner = {
     font: 'inherit',
     textAlign: 'start',
     cursor: 'pointer',
+    phone: { gap: 0.75 },
     '&[aria-expanded="true"] [data-banner-chevron]': { transform: 'rotate(90deg)' },
   }),
   chevron: css.class({ color: 'fg-muted' }),
@@ -288,6 +289,8 @@ export const stackBanner = {
     paddingRight: 1,
     fontSize: 'sm',
     color: 'fg-muted',
-    phone: { minHeight: '46px' },
+    phone: { minHeight: '46px', gap: 0.75 },
   }),
+  /** A banner without a fold keeps the fold's column, so its text starts on the same x as the others. */
+  lead: css.class({ flex: 'none', width: '28px', touch: { width: '44px' }, phone: { width: '44px' } }),
 }

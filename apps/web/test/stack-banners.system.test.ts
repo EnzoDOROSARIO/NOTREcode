@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, pairedTools, platform, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { bannerFixture, runBannerAlignment, withBannerTurns } from './banner-alignment-cases.ts'
 
 /**
  * DSH's process and subagent rows in the stack above the composer (owner round 6, r6-img4/5), on the real dev app with
@@ -164,15 +165,26 @@ describe("web: DSH's process and subagent rows above the composer", () => {
           const path = yield* Path.Path
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-stack-banners-' })
           const gate = path.join(scratch, 'released')
-          const { open, paths, pageErrors, home } = yield* openSession(script, {
-            env: { NOTRECODE_WEB_PLUGINS: fixture, NOTRECODE_G2_GATE: gate, NOTRECODE_G2_GATE_TIMEOUT_MS: '600000' },
+          const { open, paths, pageErrors, home } = yield* openSession(withBannerTurns(script), {
+            env: {
+              NOTRECODE_WEB_PLUGINS: `${fixture},${bannerFixture}`,
+              NOTRECODE_G2_GATE: gate,
+              NOTRECODE_G2_GATE_TIMEOUT_MS: '600000',
+              NOTRECODE_BANNER_READY: path.join(scratch, 'banner-ready'),
+              NOTRECODE_BANNER_GATE: path.join(scratch, 'banner-released'),
+              NOTRECODE_BANNER_GATE_TIMEOUT_MS: '600000',
+            },
             browserArgs: webmcpBrowser,
           })
-          // The default agent may call the held tool: the child runs it.
-          yield* notre({ home, args: ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold'] }])] })
+          // The default agent may call the held tools: the child and the banner threads run them.
+          yield* notre({
+            home,
+            args: ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold', 'banner.pause', 'banner.hold'] }])],
+          })
           // The child is released last, so its turn ends before the dev server goes.
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'released').pipe(Effect.ignore))
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'stack-banners'), { recursive: true })
+          yield* runBannerAlignment({ open, paths, scratch })
           const setup = yield* open(viewports[1]!)
           const { thread, call } = yield* makeFixture(setup, scratch)
           yield* Effect.promise(() => setup.close())

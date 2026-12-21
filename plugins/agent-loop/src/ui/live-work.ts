@@ -523,7 +523,11 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .attr('data-tip', model.working ? 'Fold the steps' : 'Show the steps so far')
           .on('click', LiveWorkMessage.ToggledWorking())
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-        h.span.class(stackRow.word).attr('role', 'status').children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
+        h.span
+          .class(stackRow.word)
+          .attr('role', 'status')
+          .attr('data-banner-title', '')
+          .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
         h.span
           .class(classes(stackRow.detail, stackText))
           .attr('data-part', 'working-detail')

@@ -237,7 +237,7 @@ export const ThreadRemindersNoDeps = Def.make({
                     .attr('data-banner-chevron', '')
                     .attr('aria-hidden', 'true'),
                 ),
-              h.span.class(stackRow.word).children('Automations'),
+              h.span.class(stackRow.word).attr('data-banner-title', '').children('Automations'),
               h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(String(model.reminders.length)),
               !model.open && next !== undefined && h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'reminders-next').children(next.title),
               !model.open && next !== undefined && h.span.class(stackBanner.meta).children(next.nextText ?? next.summary),

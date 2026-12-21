@@ -189,7 +189,7 @@ export const ThreadWorkBannerNoDeps = Def.make({
                 .attr('data-part', 'work-chevron')
                 .attr('data-banner-chevron', '')
                 .attr('aria-hidden', 'true'),
-              h.span.class(stackRow.word).children('Workstream'),
+              h.span.class(stackRow.word).attr('data-banner-title', '').children('Workstream'),
               h.span
                 .class(stackBanner.count)
                 .attr('data-part', 'thread-work-count')

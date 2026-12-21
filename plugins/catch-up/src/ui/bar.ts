@@ -132,7 +132,6 @@ const styles = {
     width: '100%',
     marginBlockStart: '8px',
     backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
     animation: 'enter 160ms cubic-bezier(0.23, 1, 0.32, 1)',
   }),
   text: css.class(clampTwo),
@@ -186,11 +185,12 @@ export const CatchUpBarNoDeps = BarDef.make({
             .attr('data-catch-up', 'bar')
             .attr('role', 'status')
             .children(
+              h.span.class(stackBanner.lead).attr('aria-hidden', 'true'),
               h.span
                 .class(styles.text)
                 .attr('data-catch-up', 'recap')
                 .children(
-                  h.span.class(styles.label).children('Since you left'),
+                  h.span.class(styles.label).attr('data-banner-title', '').children('Since you left'),
                   ` · ${recapFacts(recap).join(' · ')}`,
                   status !== '' && h.span.children(' · ', h.span.class(statusClass[recap.status]).children(status)),
                   running !== '' && h.span.attr('data-catch-up', 'still-running').children(` · ${running}`),

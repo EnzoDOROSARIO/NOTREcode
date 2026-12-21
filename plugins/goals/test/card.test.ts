@@ -35,6 +35,8 @@ describe('the Goal card', () => {
   it('answers the thread it sits beside, and only while that thread has a goal', () => {
     assert.strictEqual(goalCard.query.operation, 'goals.get')
     assert.deepStrictEqual(goalCard.query.input, { threadId: '{threadId}' })
+    assert.strictEqual(goalCard.query.watch, 'goals.watch')
+    assert.strictEqual(goalCard.strip, false)
     assert.deepStrictEqual(goalCard.has, { field: 'goal' })
     assert.isNull(ContextCards.view({ card: goalCard, answer: { goal: null, events: [] }, threadId: 'th-1', now: 0 }))
   })

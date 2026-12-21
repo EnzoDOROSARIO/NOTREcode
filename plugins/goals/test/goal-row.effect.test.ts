@@ -109,8 +109,11 @@ describe('the Ongoing Goal row of the composer stack', () => {
         s.expect(part('whole')).toHaveText(long)
         s.expect(part('whole')).toHaveAttribute('data-clamped', '')
         s.expect(part('more')).toHaveText('more')
-        s.expect(part('round')).toHaveText('Round 4/5')
+        s.expect(part('rounds')).toHaveText('4/5')
+        s.expect(part('round')).toBeAbsent()
         s.expect(part('judge')).toHaveText(/Judge.*tests still failing in the queue.*unmet/u)
+        const judgeText = Locator.textOf(s.get(part('judge'))) ?? ''
+        assert.notInclude(judgeText, 'judge:', 'the judge prefix is stripped')
         s.expect(part('judge')).toHaveAttribute('class', stackBanner.row)
         s.expect(part('actions')).toExist()
         s.expect(action('edit')).toExist()
@@ -174,14 +177,14 @@ describe('the Ongoing Goal row of the composer stack', () => {
       s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: { kind: 'round', detail: 'Round 2 started', age: '3m' }, evidence: null }))
       s.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
       s.expect(part('whole')).toHaveText('Ship the queue')
-      s.expect(part('round')).toHaveText('Round 2/5')
+      s.expect(part('rounds')).toHaveText('2/5')
       s.expect(part('last')).toHaveText('Round 2 started · 3m')
       s.subscription(watched, GoalRowMessage.Watched({ goal: goal({ rounds: 3 }) }))
       s.expectHas(ReadGoalHistory.make({ id: 'g1' })).resolve(
         ReadGoalHistory,
         GoalRowMessage.ReadHistory({ last: { kind: 'round', detail: 'Round 3 started', age: 'now' }, evidence: null }),
       )
-      s.expect(part('round')).toHaveText('Round 3/5')
+      s.expect(part('rounds')).toHaveText('3/5')
       s.expect(part('last')).toHaveText('Round 3 started · now')
       s.click(action('fold'))
       s.expect(part('body')).toBeAbsent()
@@ -196,7 +199,17 @@ describe('the Ongoing Goal row of the composer stack', () => {
         ReadGoalHistory,
         GoalRowMessage.ReadHistory({ last: { kind: 'paused', detail: 'cancelled: turn t9 was cancelled', age: '1m' }, evidence: null }),
       )
-      s.expect(part('last')).toHaveText('cancelled: turn t9 was cancelled · 1m')
+      s.expect(part('last')).toHaveText('turn t9 was cancelled · 1m')
+      s.expect(part('stopped')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a goal paused by a person says who paused it and when in one row', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal({ phase: 'paused', reason: { code: 'user', message: 'paused by web-dev' } })
+      s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
+      s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: { kind: 'paused', detail: 'paused', age: 'now' }, evidence: null }))
+      s.expect(part('last')).toHaveText('paused by web-dev · now')
       s.expect(part('stopped')).toBeAbsent()
     }),
   )
@@ -210,7 +223,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
         ReadGoalHistory,
         GoalRowMessage.ReadHistory({ last: { kind: 'paused', detail: `cancelled: turn ${full} was cancelled`, age: '2m' }, evidence: null }),
       )
-      s.expect(part('last')).toHaveText('cancelled: turn a23a92d1 was cancelled · 2m')
+      s.expect(part('last')).toHaveText('turn a23a92d1 was cancelled · 2m')
       s.expect(part('stopped')).toBeAbsent()
     }),
   )
