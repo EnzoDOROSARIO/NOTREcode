@@ -10,7 +10,6 @@
     "plugins/delegation": 2,
     "plugins/disk": 2,
     "plugins/inbox": 1,
-    "plugins/instructions": 1,
     "plugins/invites": 3,
     "plugins/launcher": 11,
     "plugins/plugin-manager": 6,
