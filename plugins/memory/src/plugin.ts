@@ -102,8 +102,14 @@ const supersedeCriteria =
 const supersedeEvidence = (note: Note, older: Note) =>
   `${supersedeEvidenceHeader}newer n:${note.id}\n${Utf8.clip(Utf8.oneLine(note.text), supersedeEvidenceBytes)}\nolder n:${older.id}\n${Utf8.clip(Utf8.oneLine(older.text), supersedeEvidenceBytes)}`
 
+/** The fixed question and criteria the purify model pass asks about each residue note. */
+const purifyQuestion = 'Is this note still accurate and useful as guidance?'
+const purifyCriteria =
+  'Pass only when the note is still accurate and useful as guidance: what it says still holds and a future reader would act on it. Fail when it is stale, wrong, or no longer true. Judge the note text alone.'
+const purifyReasonPrefix = 'Model judge: '
+
 /**
- * One question to the judge, answered `true` only on an explicit pass. A missing judge, a refused or unreadable answer, a
+ * One judge question, answered `true` only on an explicit pass. A missing judge, a refused or unreadable answer, a
  * timeout and an exhausted budget all give `undefined`, which no caller reads as a yes.
  */
 const askJudge = (kernel: KernelShape, question: DecisionQuestion) =>
@@ -111,6 +117,29 @@ const askJudge = (kernel: KernelShape, question: DecisionQuestion) =>
     Effect.map(answer => Option.getOrUndefined(Option.map(DecisionAdvice.verdictOnly(answer), judgment => judgment.verdict === 'pass'))),
     Effect.catch(() => Effect.succeed<boolean | undefined>(undefined)),
   )
+
+/** One judge answer with its reason; a missing judge or an unreadable answer gives `undefined`. */
+const askReasoned = (kernel: KernelShape, question: DecisionQuestion) =>
+  DecisionAdvice.ask(kernel, question).pipe(
+    Effect.map(answer => Option.getOrUndefined(DecisionAdvice.reasoned(answer))),
+    Effect.catch(() => Effect.succeed<{ readonly verdict: 'pass' | 'fail'; readonly reason: string } | undefined>(undefined)),
+  )
+
+/** What the purify model pass did or why it refused, from the setting, the residue and the cap. */
+const modelPassState = (input: {
+  readonly mode: 'off' | 'decide'
+  readonly residue: number
+  readonly maxBytes: number | undefined
+  readonly bytes: number
+  readonly dryRun: boolean
+}): 'off' | 'ran' | 'refused-over-cap' | 'refused-no-cap' | 'nothing' => {
+  if (input.mode !== 'decide') return 'off'
+  if (input.residue === 0) return 'nothing'
+  if (input.maxBytes === undefined) return 'refused-no-cap'
+  if (input.bytes > input.maxBytes) return 'refused-over-cap'
+  if (input.dryRun) return 'off'
+  return 'ran'
+}
 
 /**
  * One relevance question, answered `true` only on an explicit pass. A missing judge, a refused or unreadable answer, a
@@ -343,6 +372,12 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               active: options.supersedeAdvice === 'decide',
             },
             { id: 'rerank', operation: 'memory.search', question: 'Is this note relevant to the search?', active: options.rerank === 'decide' },
+            {
+              id: 'purify',
+              operation: 'memory.purify',
+              question: purifyQuestion,
+              active: options.purifyModel === 'decide',
+            },
           ],
         }),
         // The memory tools' timeline rows: the note it filed, the search it ran; and the Memory panel.
@@ -522,9 +557,14 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
+              const route = options.purifyModelName ?? 'decide default'
+              const idleState: 'off' | 'nothing' = options.purifyModel === 'decide' ? 'nothing' : 'off'
+              const emptyPreview = { notes: 0, bytes: 0, route, state: idleState }
               const project = input.project ?? (yield* CurrentInvocation).scope.project
-              if (project === undefined) return { proposal: null, hint: 'Nothing to check against: pass project, the repository folder.' }
-              if (spawner === undefined) return { proposal: null, hint: 'This host cannot run git, so purify cannot read the repository.' }
+              if (project === undefined)
+                return { proposal: null, hint: 'Nothing to check against: pass project, the repository folder.', modelPass: emptyPreview }
+              if (spawner === undefined)
+                return { proposal: null, hint: 'This host cannot run git, so purify cannot read the repository.', modelPass: emptyPreview }
               const root = Purify.repositoryOf(project)
               const kinds = input.kinds ?? ['user', 'feedback']
               const exclude = new Set(input.exclude ?? [])
@@ -541,18 +581,87 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 scripts: [...new Set(texts.flatMap(text => Purify.namedCommands(text)))],
                 sha256,
               })
-              if (Option.isNone(state)) return { proposal: null, hint: `${root} is not a git working tree git can read; nothing was checked.` }
-              const changes = Purify.changes({ notes, busy: yield* busyNotes, state: state.value })
-              if (changes.length === 0)
+              if (Option.isNone(state)) {
+                return { proposal: null, hint: `${root} is not a git working tree git can read; nothing was checked.`, modelPass: emptyPreview }
+              }
+              const busy = yield* busyNotes
+              const deterministic = Purify.changes({ notes, busy, state: state.value })
+              const proposed = new Set(deterministic.flatMap(change => change.notes))
+              const residue = notes
+                .filter(note => note.pinned !== true && !busy.has(note.id) && !proposed.has(note.id))
+                .map(note => ({ note, text: redactText(note.text, redactLiterals).text }))
+              const bytes = residue.reduce((sum, entry) => sum + Utf8.byteLength(entry.text), 0)
+              const modelState = modelPassState({
+                mode: options.purifyModel ?? 'off',
+                residue: residue.length,
+                maxBytes: options.purifyMaxBytes,
+                bytes,
+                dryRun: input.dryRun === true,
+              })
+              const modelPass = { notes: residue.length, bytes, route, state: modelState }
+              const modelChanges: Array<ProposedChange> = []
+              if (modelState === 'ran') {
+                const kernel = yield* Kernel
+                const found = yield* Effect.forEach(
+                  residue,
+                  entry =>
+                    Effect.gen(function* () {
+                      const question: DecisionQuestion & { readonly model?: string } = {
+                        question: purifyQuestion,
+                        criteria: purifyCriteria,
+                        evidence: entry.text,
+                        ...(options.purifyModelName === undefined ? {} : { model: options.purifyModelName }),
+                      }
+                      const answer = yield* askReasoned(kernel, question)
+                      if (answer?.verdict !== 'fail') return undefined
+
+                      return {
+                        action: 'archive' as const,
+                        notes: [entry.note.id],
+                        reason: Utf8.clip(`${purifyReasonPrefix}${Utf8.oneLine(answer.reason)}`, 300),
+                      }
+                    }),
+                  { concurrency: 1 },
+                )
+                for (const change of found) if (change !== undefined) modelChanges.push(change)
+              }
+              const createdAt = new Map(notes.map(note => [note.id, note.createdAt] as const))
+              const oldest = (change: ProposedChange) => Math.min(...change.notes.map(id => createdAt.get(id) ?? Number.POSITIVE_INFINITY))
+              const changes = [...deterministic, ...modelChanges].sort((left, right) => oldest(left) - oldest(right))
+              const commit = state.value.commit.slice(0, 12)
+              const refusal =
+                modelState === 'refused-no-cap'
+                  ? ' The model pass refused: set purifyMaxBytes in config.'
+                  : modelState === 'refused-over-cap'
+                    ? ` The model pass refused: ${bytes} redacted bytes exceed purifyMaxBytes (${options.purifyMaxBytes}).`
+                    : ''
+              if (input.dryRun === true) {
                 return {
                   proposal: null,
-                  hint: `Nothing to purify: no unpinned note outside an open proposal names a path, symbol or script ${state.value.commit.slice(0, 12)} no longer has or duplicates another.`,
+                  hint:
+                    changes.length === 0
+                      ? `Dry run: nothing to propose at ${commit}; nothing stored and no judge called.${refusal}`
+                      : `Dry run: ${changes.length} suggested change(s) would be stored; nothing stored and no judge called.${refusal}`,
+                  modelPass,
                 }
+              }
+              if (changes.length === 0) {
+                return {
+                  proposal: null,
+                  hint:
+                    (modelState === 'ran'
+                      ? `Nothing to purify: the repository checks and the model pass found no note to propose at ${commit}.`
+                      : `Nothing to purify: no unpinned note outside an open proposal names a path, symbol or script ${commit} no longer has or duplicates another.`) +
+                    refusal,
+                  modelPass,
+                }
+              }
               const proposal = yield* storeProposal({ title: 'Purify notes against the repository', source: 'purify', items: changes })
 
               return {
                 proposal,
-                hint: `Review the ${changes.length} suggested change(s) in the Memory panel’s Review tab, or \`notre memory apply ${proposal.id} --yes\`.`,
+                hint: `Review the ${changes.length} suggested change(s) in the Memory panel’s Review tab, or \`notre memory apply ${proposal.id} --yes\`.${refusal}`,
+                modelPass,
               }
             }),
         }),
