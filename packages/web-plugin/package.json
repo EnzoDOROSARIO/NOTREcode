@@ -62,6 +62,7 @@
     "./shell-channel": "./src/shell-channel.ts",
     "./composer-route": "./src/composer-route.ts",
     "./settings-fix": "./src/settings-fix.ts",
+    "./settings-origin": "./src/settings-origin.ts",
     "./switch": "./src/switch.ts",
     "./choice-mark": "./src/choice-mark.ts",
     "./tab-strip": "./src/tab-strip.ts",

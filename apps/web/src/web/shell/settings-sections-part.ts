@@ -7,10 +7,10 @@ import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { documentColumnClass } from '@notrecode/web-plugin/document-column'
 import { SettingsGroups, type SettingsIndex, type SettingsSection } from '../settings-groups.ts'
-import { LayoutMessage } from '@notrecode/docklayout/ui/model'
+import type { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { PageUrl, SettingsOrigin } from '../url-state.ts'
-import { settingsSectionsFacts } from '../views/settings-sections-facts.ts'
+import { loadSettingsSections, settingsSectionsFacts } from '@notrecode/config/settings-sections'
 import { settingsPanelLink } from './settings-panels.ts'
 import type { ShellRegistry } from './shell-layout.ts'
 
@@ -68,9 +68,10 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
 })
 export type SettingsSectionsMessage = typeof SettingsSectionsMessage.Type
 
-const SettingsSectionsChild = Component.lazy('SettingsSections', () =>
-  import('../views/settings-sections-component.ts').then(module => module.SettingsSections),
-)
+/** A layout message as the part sends it to the shell's layout, typed by the layout's own message union. */
+const layoutMessage = (message: LayoutMessage): LayoutMessage => message
+
+const SettingsSectionsChild = Component.lazy('SettingsSections', loadSettingsSections)
 
 const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
   Effect.sync(() => {
@@ -92,7 +93,7 @@ const OpenPanel = Command.make(
   ({ kind, params, background }) =>
     // Beside the settings, as an island's own Open beside does: the settings a person was shaping stay in view next to
     // the view they shape (VS Code's settings editor opens an extension's page in a tab of the same group).
-    Effect.succeed(background ? LayoutMessage.OpenedPanel({ kind, params, background: true }) : LayoutMessage.OpenedPanel({ kind, params })),
+    Effect.succeed(background ? layoutMessage({ _tag: 'OpenedPanel', kind, params, background: true }) : layoutMessage({ _tag: 'OpenedPanel', kind, params })),
 )
 
 /**
@@ -584,16 +585,20 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
                 const own = event.kind === ''
                 const to = event.docked ? { to: { _tag: 'Dock' as const, side: 'left' as const, index: inputs.rail.kept.length } } : {}
                 return inputs.layout(
-                  LayoutMessage.OpenedPanel(
-                    own ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to } : { kind: event.kind, params: {}, ...to },
-                  ),
+                  layoutMessage({
+                    _tag: 'OpenedPanel',
+                    ...(own
+                      ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to }
+                      : { kind: event.kind, params: {}, ...to }),
+                  }),
                 )
               },
-              ClosedPanel: event => inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel })),
+              ClosedPanel: event => inputs.layout(layoutMessage({ _tag: 'ClosedTab', panel: event.panel })),
               // The row starts the chunk's own gesture; a drop opens the section, or the page the row opens, there.
               PressedSource: event =>
                 inputs.layout(
-                  LayoutMessage.PressedSource({
+                  layoutMessage({
+                    _tag: 'PressedSource',
                     source:
                       event.kind === 'settings-section'
                         ? { kind: event.kind, params: { section: event.section }, title: event.title }

@@ -1,5 +1,6 @@
 import { addressChanges, urlRestoredEvent } from '@notrecode/web-plugin/address-changes'
 import { pageUrl, type UrlPatch } from '@notrecode/web-plugin/page-url'
+import { SettingsOrigin } from '@notrecode/web-plugin/settings-origin'
 import { Option, Schema, Stream } from 'effect'
 
 /**
@@ -48,8 +49,7 @@ const SettingsSection = Schema.String.check(
 )
 
 /** Which sections Settings lists (DSH's All / DSH / Plugins): every one, notrecode's own, or the plugins'. */
-export const SettingsOrigin = Schema.Literals(['all', 'harness', 'plugins'])
-export type SettingsOrigin = typeof SettingsOrigin.Type
+export { SettingsOrigin }
 
 /** The page's URL state with every default filled in: what a view reads, and what a link is written from. */
 export interface PageUrlState {

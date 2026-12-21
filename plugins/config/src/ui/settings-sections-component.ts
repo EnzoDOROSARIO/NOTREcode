@@ -9,7 +9,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
-import { SettingsOrigin } from '../url-state.ts'
+import { SettingsOrigin } from '@notrecode/web-plugin/settings-origin'
 import { SettingsSectionsFacts, settingsSectionsFacts } from './settings-sections-facts.ts'
 
 /**

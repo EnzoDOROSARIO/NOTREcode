@@ -1,10 +1,10 @@
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
-import { SettingsOrigin } from '../url-state.ts'
+import { SettingsOrigin } from '@notrecode/web-plugin/settings-origin'
 
 /**
- * What Settings' section list draws, as the shell publishes it on every draw (`settings-sections-body.ts`): the shell
+ * What Settings' section list draws, as the shell publishes it on every draw (`settings-sections-part.ts`): the shell
  * keeps the filter, the focused row and the phone's push, because its commands (`settings.open`) and the address bar act
  * on them, and it draws the shown section's panel itself; the island (`settings-sections-component.ts`) draws the list.
  */

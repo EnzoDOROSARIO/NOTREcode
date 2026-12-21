@@ -98,7 +98,7 @@ describe('Settings’ nav group headings', () => {
             assert.isNotNull(agents, 'the Agents & models group draws a heading under the General group’s rows')
             if (agents === null) return
 
-            // DSH's heading (fa6801be4, `groupTitle` in settings-sections-component.ts): sentence case, medium, muted, sm.
+            // DSH's heading (fa6801be4, `groupTitle` in `plugins/config/src/ui/settings-sections-component.ts`): sentence case, medium, muted, sm.
             assert.strictEqual(agents.transform, 'none', 'the heading reads as DSH’s: sentence case')
             assert.strictEqual(agents.weight, '500', `the heading reads as DSH’s: medium (${agents.weight})`)
             assert.notStrictEqual(agents.color, agents.rowColor, `the heading is muted against its rows (${agents.color} on rows of ${agents.rowColor})`)
