@@ -71,5 +71,11 @@ check "one shard host unreachable, still complete: exit 0, every file ran once" 
 check "the reserve lander took its share, and the note says why" 'grep -q "^local " "$S/calls" && grep -q "me reserve taken" "$out/shards.note"'
 out=$S/run2; : >"$S/calls"; SHARD_RESERVE=me SHARD_MIN_CAPACITY=2 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
 check "enough capacity elsewhere: the reserve runs nothing" '[ "$rc" = 0 ] && ! grep -q "^local " "$S/calls" && grep -q "me reserve;" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 6 ]'
+# A host the fleet file caps at one worker (emi, 2026-12-22: crashed three times under load) runs one, never two:
+# before, it was skipped as under two workers and the low-capacity fallback took it back at 2w.
+mv "$S/wsl-box.load" "$S/hosts/wsl-box@wsl-box/load"
+printf 'emi wsl-box@wsl-box 2222 16 1 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+out=$S/run3; : >"$S/calls"; node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+check "a one-worker host runs at 1w, never taken back at 2w" '[ "$rc" = 0 ] && grep -q " emi 1w " "$out/shards.note" && ! grep -q "emi 2w\|emi taken back" "$out/shards.note"'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

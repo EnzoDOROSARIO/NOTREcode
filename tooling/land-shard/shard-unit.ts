@@ -231,7 +231,7 @@ const program = Effect.gen(function* () {
         }
         let w = Number(maxw)
         if (localMaxWorkers !== '' && Number(localMaxWorkers) < w) w = Number(localMaxWorkers)
-        if (w < 2) return { workers: 0, why: `load-${load}-mem-999G` }
+        if (w < Math.min(2, Number(maxw) || 2)) return { workers: 0, why: `load-${load}-mem-999G` }
 
         return { workers: w, why: '' }
       }
@@ -254,7 +254,7 @@ const program = Effect.gen(function* () {
       const maxWorkers = Number(maxw)
       if (maxWorkers < w) w = maxWorkers
       if (w < 0) w = 0
-      if (w < 2) return { workers: 0, why: `load-${loadText}-mem-${memRaw}G` }
+      if (w < Math.min(2, maxWorkers || 2)) return { workers: 0, why: `load-${loadText}-mem-${memRaw}G` }
 
       return { workers: w, why: '' }
     })
@@ -264,7 +264,7 @@ const program = Effect.gen(function* () {
   const speeds: Record<string, string> = {}
   const workers: Record<string, number> = {}
   const active: Array<string> = []
-  const skipped: Array<{ readonly name: string; readonly why: string }> = []
+  const skipped: Array<{ readonly name: string; readonly why: string; readonly maxWorkers: number }> = []
   const reserve: Array<{ readonly name: string; readonly workers: number }> = []
   let skipNote = ''
 
@@ -288,7 +288,7 @@ const program = Effect.gen(function* () {
     const probed = yield* probeHost({ name, target, port, speed }, cores, maxw)
     if (probed.workers === 0) {
       skipNote += ` ${name} skipped (${probed.why});`
-      skipped.push({ name, why: probed.why })
+      skipped.push({ name, why: probed.why, maxWorkers: Number(maxw) })
       continue
     }
     if (matches(reservePattern, name)) {
@@ -312,9 +312,9 @@ const program = Effect.gen(function* () {
   if (capacity < minCapacity) {
     for (const entry of skipped) {
       if (entry.why.includes('unreachable')) continue
-      workers[entry.name] = 2
+      workers[entry.name] = Math.min(2, entry.maxWorkers || 2)
       active.push(entry.name)
-      skipNote = skipNote.replace(` ${entry.name} skipped`, ` ${entry.name} taken back at 2w`)
+      skipNote = skipNote.replace(` ${entry.name} skipped`, ` ${entry.name} taken back at ${String(workers[entry.name])}w`)
     }
   }
   if (active.length === 0) {
