@@ -452,13 +452,16 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const root = input.project ?? (yield* CurrentInvocation).scope.project
-              if (root === undefined) return { proposal: null, hint: 'Nothing to check against: pass project, the repository folder.' }
+              const project = input.project ?? (yield* CurrentInvocation).scope.project
+              if (project === undefined) return { proposal: null, hint: 'Nothing to check against: pass project, the repository folder.' }
               if (spawner === undefined) return { proposal: null, hint: 'This host cannot run git, so purify cannot read the repository.' }
+              const root = Purify.repositoryOf(project)
               const kinds = input.kinds ?? ['user', 'feedback']
               const exclude = new Set(input.exclude ?? [])
               const active = yield* store.listNotes({ status: 'active', scope: input.scope, limit: 500 })
-              const notes = active.filter(note => (note.project === null || note.project === root) && kinds.includes(note.kind) && !exclude.has(note.id))
+              const notes = active.filter(
+                note => (note.project === null || Purify.repositoryOf(note.project) === root) && kinds.includes(note.kind) && !exclude.has(note.id),
+              )
               const state = yield* Purify.readRepository({ spawner, root, paths: [...new Set(notes.flatMap(note => Purify.namedPaths(note.text)))] })
               if (Option.isNone(state)) return { proposal: null, hint: `${root} is not a git working tree git can read; nothing was checked.` }
               const changes = Purify.changes({ notes, busy: yield* busyNotes, state: state.value })

@@ -84,5 +84,5 @@ council scores it before it lands. TUI: `/memory review`.
 Resume here: slices 1 (archive, no use counts yet) and 2 (proposals and apply, MH15–MH19) landed in r66; slice 3 landed
 2026-12-21: `memory.pin` (slice 1's pin) and `memory.purify`'s path check (`plugins/memory/src/purify.ts`: a named
 repository path the default branch, `origin/HEAD` else `HEAD`, deleted → archive, renamed → rewrite; pinned and pending
-notes skipped; notes filed from that project or unfiled). Not in it: MH4's symbol and command checks, content hashes,
+notes skipped; notes filed from that repository, its `<name>-threads/thread-*` workspaces included, or unfiled). Not in it: MH4's symbol and command checks, content hashes,
 duplicate and age signals, use counts (MH5). Next slice 4 (DSH import) is not begun.

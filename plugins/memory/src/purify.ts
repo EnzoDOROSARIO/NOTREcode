@@ -13,6 +13,18 @@ const pathPattern = /(?<=^|[\s`'"(])(?:[\w@-][\w.@-]*\/)+[\w@-][\w.@-]*\.[A-Za-z
 
 const namedPaths = (text: string): ReadonlyArray<string> => [...new Set(text.match(pathPattern) ?? [])]
 
+/**
+ * The repository a project folder belongs to: a thread workspace (`<parent>/<name>-threads/thread-<id>`, the workspace
+ * plugin's default) is a workspace of `<parent>/<name>`. Read from the path alone, since a finished thread's folder is gone.
+ */
+const repositoryOf = (project: string): string => {
+  const parts = project.replace(/\/+$/u, '').split('/')
+  const folder = parts.at(-1) ?? ''
+  const threads = /^(.+)-threads$/u.exec(parts.at(-2) ?? '')
+  if (!folder.startsWith('thread-') || threads === null) return project
+  return [...parts.slice(0, -2), threads[1]].join('/')
+}
+
 /** What the default branch holds, read for the paths the notes name. */
 interface RepositoryState {
   /** The commit the check ran against: the reason quotes it, so a reviewer can look. */
@@ -126,6 +138,7 @@ const readRepository = (input: {
 /** The `memory.purify` pre-pass: the paths a note names, what the repository holds, and the changes they propose. */
 export class Purify {
   static readonly namedPaths = namedPaths
+  static readonly repositoryOf = repositoryOf
   static readonly changes = purifyChanges
   static readonly readRepository = readRepository
 }

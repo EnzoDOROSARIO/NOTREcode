@@ -93,4 +93,19 @@ describe('memory.purify', () => {
       assert.strictEqual(missing._tag, 'MemoryNoteNotFound')
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
+
+  it.live("a note filed from a thread workspace is the repository's own, even when run from another workspace", () =>
+    Effect.gen(function* () {
+      const root = yield* repository
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const workspace = (thread: string) => `${root}-threads/thread-${thread}`
+      const fromThread = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run src/gone.ts first.' }, alice(workspace('a1')))
+      const otherRepository = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run src/gone.ts too.' }, alice(`${root}-other`))
+
+      const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(alice(workspace('b2'))))
+      const proposed = proposal?.items.flatMap(item => item.before.map(before => before.id)) ?? []
+      assert.deepStrictEqual(proposed, [fromThread.id], 'the thread workspace maps to its repository; another repository stays out')
+      assert.notInclude(proposed, otherRepository.id)
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
 })
