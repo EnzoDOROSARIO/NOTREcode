@@ -49,8 +49,10 @@ export interface ConsumerPorts {
   readonly lineFiles: (host: string, branch: string) => Effect.Effect<Option.Option<string>>
   /** `probe_bad`: the host's last probe said it cannot land. */
   readonly probeBad: (host: string) => Effect.Effect<boolean>
-  /** `owner_alive`: the lease's owner runs, beats and has no batch far past its budget. */
+  /** `owner_alive`: the lease's owner runs and its heartbeat is fresh. */
   readonly ownerAlive: (owner: string) => Effect.Effect<boolean>
+  /** Before a take-over: stop the gates the old owner (`<pid> <host> …`) still runs, so two gates never share a lander. */
+  readonly stopOwner: (owner: string) => Effect.Effect<void>
   readonly importLegacy: Effect.Effect<void>
   readonly expire: Effect.Effect<void>
   /** Once per turn: the periodic main-check, so a direct push refreshes the test map without waiting on a landing. */
@@ -159,6 +161,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       if (yield* ports.ownerAlive(owner)) return Option.some(owner)
       // Taken over: whatever the dead owner left running did not finish, so it goes back to the queue.
       const gone = owner.split(' ').slice(0, 2).join(' ')
+      yield* ports.stopOwner(owner)
       yield* Effect.forEach(
         Array.filter(yield* ledger.latest, row => row.state === 'running'),
         row => ledger.append(row.seq, row.branch, 'queued', `requeued: consumer ${gone} gone`).pipe(Effect.ignore),
