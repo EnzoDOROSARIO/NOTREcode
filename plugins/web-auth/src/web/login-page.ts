@@ -58,6 +58,7 @@ const Message = UiSchema.TaggedEnum({
   TypedCode: { value: Schema.String },
   TypedName: { value: Schema.String },
   Submitted: {},
+  PressedPasskey: {},
   /** A login link opened in this tab while it shows this screen: only its fragment changed, so the page did not reload. */
   LinkOpened: { code: Schema.String },
   PressedRequest: {},
@@ -106,6 +107,22 @@ class SubmitCode extends Command.Service<SubmitCode>()('login/SubmitCode', {
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(Effect.succeed(({ code }: { readonly code: string }) => submit(code)))
+}
+
+/** A paired phone signs back in with the passkey it saved; the page reloads into the app like a redeemed link. */
+class RecoverWithPasskey extends Command.Service<RecoverWithPasskey>()('login/RecoverWithPasskey', {
+  args: {},
+  success: Message,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(() =>
+      LoginSession.recoverWithPasskey().pipe(
+        Effect.tap(() => Effect.sync(() => globalThis.location.reload())),
+        Effect.match({ onSuccess: () => Message.SignedIn(), onFailure: failure => Message.Failed({ message: failure.message, hint: failure.hint }) }),
+      ),
+    ),
+  )
 }
 
 /** One request, then the subscription polls it: the id stays in this tab and never appears on any owner screen. */
@@ -313,6 +330,7 @@ const Login = LoginDef.make({
       TypedCode: ({ value }) => $.evolve({ code: value, error: '', hint: '' }),
       TypedName: ({ value }) => $.evolve({ name: value }),
       Submitted: () => $.run(SubmitCode.make({ code: codeOf($.model.code) })),
+      PressedPasskey: () => $.evolve({ error: '', hint: '' }).run(RecoverWithPasskey.make()),
       LinkOpened: ({ code }) => $.evolve({ code: '', error: '', hint: '' }).run(SubmitCode.make({ code })),
       PressedRequest: () => $.run(RequestAccessCommand.make({ name: $.model.name })),
       Requested: ({ requestId, matchCode, host, expiresAt, approveCommand, otherHome }) =>
@@ -469,6 +487,13 @@ const Login = LoginDef.make({
             ),
         signingIn &&
           !waiting &&
+          LoginSession.passkeysOffered() &&
+          Button(h, { props: { type: 'button' }, onPress: Message.PressedPasskey() })
+            .attr('id', 'login-passkey')
+            .class(buttonClasses.secondary)
+            .children('Sign in with a passkey'),
+        signingIn &&
+          !waiting &&
           h.div.class(styles.request).children(
             h.div.class(styles.field).children(
               h.label.attr('for', 'login-name').class(styles.label).children('Your name (optional)'),
@@ -512,6 +537,7 @@ const Login = LoginDef.make({
   },
 }).pipe(
   Component.provide(SubmitCode.layer),
+  Component.provide(RecoverWithPasskey.layer),
   Component.provide(RequestAccessCommand.layer),
   Component.provide(AdoptSession.layer),
   Component.provide(CopyCommand.layer),

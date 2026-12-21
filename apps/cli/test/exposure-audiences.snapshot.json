@@ -736,6 +736,7 @@
     "web.listenOnLan",
     "web.login",
     "web.open",
+    "web.passkeyRemove",
     "web.revoke",
     "web.serverInvoke",
     "web.serverStart",

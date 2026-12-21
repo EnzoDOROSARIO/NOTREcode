@@ -31,6 +31,11 @@ import {
   webRedeem,
   webResume,
   webTailnet,
+  webPasskeyChallenge,
+  webPasskeyRecover,
+  webPasskeyRecoverChallenge,
+  webPasskeyRemove,
+  webPasskeySave,
   webRequestAccess,
   webRequestStatus,
   webRevoke,
@@ -40,6 +45,7 @@ import { resolveWebAuthOptions, WebAuthOptions, type WebAuthOptions as WebAuthSe
 import { liveSession, WebSessions } from './resolver.ts'
 import { matchWords } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
+import { makePasskeys } from './passkey.ts'
 import { makeWebStore, migrationLedger, migrations } from './store.ts'
 import { accessRequestsPanel, browsersSettingsSection, pairPhoneLauncher, pairPhonePanel, signOutTimerSettingsSection } from './ui-metadata.ts'
 
@@ -245,6 +251,22 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: webRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
     {
       _tag: 'Tool',
+      operation: webPasskeyRemove.id,
+      destructive: true,
+      cli: { path: ['web', 'passkey', 'remove'], positional: ['id'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            when: '{removed|yes:x}',
+            lines: ['removed the passkey of the device {@input.id}: it stays signed in, but once its session ends it needs a new link from `notre web login`.'],
+          },
+          { when: '{removed|no:x}', lines: ['the device {@input.id} had no passkey; `notre web sessions` lists the devices.'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
       operation: webPublicOrigin.id,
       title: 'Where the internet reaches this server',
       cli: { path: ['web', 'origin'], capabilities: [] },
@@ -326,6 +348,11 @@ const exposures = exposeTools({
     { _tag: 'Internal', operation: webRedeem.id, reason: 'pre-auth: the /web/login route calls it as a service, so it is not offered as a tool' },
     { _tag: 'Internal', operation: webResume.id, reason: 'pre-auth: the /web/resume route calls it as a service, so it is not offered as a tool' },
     { _tag: 'Internal', operation: webTailnet.id, reason: 'pre-auth: the /web/tailnet route calls it as a service, so it is not offered as a tool' },
+    ...[webPasskeyChallenge, webPasskeySave, webPasskeyRecoverChallenge, webPasskeyRecover].map(operation => ({
+      _tag: 'Internal' as const,
+      operation: operation.id,
+      reason: 'the /web/passkey routes call it as a service with the session token or none, so it is not offered as a tool',
+    })),
     {
       _tag: 'Internal',
       operation: webRequestAccess.id,
@@ -364,6 +391,11 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webRedeem,
       webResume,
       webTailnet,
+      webPasskeyChallenge,
+      webPasskeySave,
+      webPasskeyRecoverChallenge,
+      webPasskeyRecover,
+      webPasskeyRemove,
       webSessions,
       webRevoke,
       webExtend,
@@ -394,6 +426,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
 
       const hash = WebSessions.hash(digest)
       const randomToken = (bytes: number) => Effect.map(random.randomBytes(bytes), Base64Url.encode)
+
+      const passkeys = makePasskeys({ store, hash, randomToken, now, idleHours: settings.sessionIdleHours, deviceDays: settings.deviceDays })
 
       /** Failed redeems per address, in process memory: a restart resets the window, like every other in-memory limit. */
       const misses = new Map<string, ReadonlyArray<number>>()
@@ -667,6 +701,24 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           const at = yield* now
           return yield* store.revoke({ id: input.id, at })
         }).pipe(Effect.withSpan('web session revoke'))
+
+      /** Only the device's own person or the owner removes its passkey; the device itself stays signed in. */
+      const removePasskey = (input: { readonly id: string; readonly confirm: true }) =>
+        Effect.gen(function* () {
+          const found = yield* store.findSession(input.id)
+          if (found === null)
+            return yield* failure(
+              `no browser session ${input.id}`,
+              'List the paired devices with `notre web sessions` and remove the passkey of one of those ids.',
+            )
+          const caller = (yield* CurrentInvocation).participant.id
+          if (found.participant.id !== caller && options.owner?.participantId !== caller)
+            return yield* failure(
+              `the device ${found.id} belongs to ${found.participant.id}, not ${caller}`,
+              'Remove a passkey of one of your own devices, or ask that person or the installation owner.',
+            )
+          return yield* passkeys.remove({ id: found.id, at: yield* now })
+        }).pipe(Effect.withSpan('web passkey remove'))
 
       /**
        * The extension: never measured from the old expiry but from now, so a session past its ceiling by a minute is not
@@ -980,6 +1032,11 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
         contribute(webResume).impl({ name: 'web', strength: 'default', run: resumeSession }),
         contribute(webTailnet).impl({ name: 'web', strength: 'default', run: tailnetSignIn }),
+        contribute(webPasskeyChallenge).impl({ name: 'web', strength: 'default', run: passkeys.challenge }),
+        contribute(webPasskeySave).impl({ name: 'web', strength: 'default', run: passkeys.save }),
+        contribute(webPasskeyRecoverChallenge).impl({ name: 'web', strength: 'default', run: passkeys.recoverChallenge }),
+        contribute(webPasskeyRecover).impl({ name: 'web', strength: 'default', run: passkeys.recover }),
+        contribute(webPasskeyRemove).impl({ name: 'sqlite', strength: 'default', run: removePasskey }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
         contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),
         contribute(webExtend).impl({ name: 'sqlite', strength: 'default', run: extendSession }),

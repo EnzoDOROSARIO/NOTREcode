@@ -37,6 +37,20 @@ timer and Signed-in browsers, Pair a phone and Access requests.
   and its `warnings` say so. On a paired device, Settings offers Sign in on Tailscale (or Internet) for each other https
   or tailnet origin `web.origins` lists; the session that link makes records the device that minted it (`paired_by`), and
   `web.revoke` of any of them ends the whole device, with its unredeemed links.
+- **Passkey recovery** (Save a passkey on the paired phone's own row; Sign in with a passkey on the sign-in page): a
+  paired phone saves a WebAuthn passkey (`/web/passkey/challenge`, `/web/passkey/save`, user verification required), and
+  when its session ends it signs back in with it (`/web/passkey/recover/challenge`, `/web/passkey/recover`) as the same
+  person, as a new paired session of the same device. That recovery ends the device's earlier sessions on this host by
+  expiry, so one device holds one live session per host. The passkey belongs to the device: an expired device keeps it,
+  and `web.revoke` of the device (or any of its sessions) revokes it; `web.passkeyRemove` removes the passkey alone and
+  leaves the device signed in. Synced passkeys (iCloud Keychain, Google Password Manager) are accepted and marked
+  `synced` in `web.sessions`: the key is copied to the person's other devices, so **anyone who can unlock that person's
+  passkey account can recover this sign-in**. The RP ID is the host name the phone paired on: after a rename the passkey
+  no longer signs in and the phone pairs again. Every refused recovery answers the phone with the same words (an unknown,
+  another person's and a revoked passkey look alike); the precise reason goes only to the `web-auth: passkey recovery`
+  log record and span (person, device, host, result, reason — never the challenge or the signature). Challenges live five
+  minutes, are single-use and bound to the host (and, for saving, to the session); open recovery challenges are capped at
+  five per address and failed recoveries at ten a minute per address (HTTP 429).
 - **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
   pending request that expires in five minutes and shows a two-word match code while the page polls
   `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `notre web requests` (or the Access
@@ -120,21 +134,23 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 
 ## Operations
 
-| Operation            | Kind     | Exposure        | Purpose                                                                             |
-| -------------------- | -------- | --------------- | ----------------------------------------------------------------------------------- |
-| `web.login`          | mutation | `@admin`        | Mint a single-use login link (with a terminal QR code).                             |
-| `web.redeem`         | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it.               |
-| `web.sessions`       | query    | `@admin`        | List browser sessions; never a token.                                               |
-| `web.revoke`         | mutation | `@admin`        | End a session; `confirm: true` required.                                            |
-| `web.extend`         | mutation | `@admin`, `@ui` | Push a session's expiry out; past `sessionMaxDays` a person approves it.            |
-| `web.requestAccess`  | mutation | none (Internal) | A browser asks the owner to sign it in; the `/web/request` route calls it.          |
-| `web.requestStatus`  | query    | none (Internal) | The browser's poll for one request; approved answers its one session token.         |
-| `web.accessRequests` | query    | `@admin`        | Pending requests with their match codes; never the browser's request id.            |
-| `web.approveAccess`  | mutation | `@admin`        | Approve one pending request; the browser signs in as the approving owner.           |
-| `web.denyAccess`     | mutation | `@admin`        | Refuse one pending request, finally.                                                |
-| `web.guestLogin`     | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
-| `web.guestSessions`  | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
-| `web.guestRevoke`    | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
+| Operation                                                                                      | Kind     | Exposure        | Purpose                                                                             |
+| ---------------------------------------------------------------------------------------------- | -------- | --------------- | ----------------------------------------------------------------------------------- |
+| `web.login`                                                                                    | mutation | `@admin`        | Mint a single-use login link (with a terminal QR code).                             |
+| `web.redeem`                                                                                   | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it.               |
+| `web.sessions`                                                                                 | query    | `@admin`        | List browser sessions; never a token.                                               |
+| `web.revoke`                                                                                   | mutation | `@admin`        | End a session; `confirm: true` required.                                            |
+| `web.extend`                                                                                   | mutation | `@admin`, `@ui` | Push a session's expiry out; past `sessionMaxDays` a person approves it.            |
+| `web.passkeyRemove`                                                                            | mutation | `@admin`        | Remove a paired device's passkey alone; the device stays signed in.                 |
+| `web.passkeyChallenge`, `web.passkeySave`, `web.passkeyRecoverChallenge`, `web.passkeyRecover` | mutation | none (Internal) | The `/web/passkey/*` routes' save and recovery steps.                               |
+| `web.requestAccess`                                                                            | mutation | none (Internal) | A browser asks the owner to sign it in; the `/web/request` route calls it.          |
+| `web.requestStatus`                                                                            | query    | none (Internal) | The browser's poll for one request; approved answers its one session token.         |
+| `web.accessRequests`                                                                           | query    | `@admin`        | Pending requests with their match codes; never the browser's request id.            |
+| `web.approveAccess`                                                                            | mutation | `@admin`        | Approve one pending request; the browser signs in as the approving owner.           |
+| `web.denyAccess`                                                                               | mutation | `@admin`        | Refuse one pending request, finally.                                                |
+| `web.guestLogin`                                                                               | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
+| `web.guestSessions`                                                                            | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
+| `web.guestRevoke`                                                                              | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
 
 ## Where it plugs in
 

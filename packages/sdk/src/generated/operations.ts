@@ -515,6 +515,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.login",
   "web.open",
   "web.origins",
+  "web.passkeyRemove",
   "web.providers",
   "web.publicOrigin",
   "web.revoke",
@@ -906,7 +907,8 @@ export type Totals = { readonly requests: number; readonly failures: number; rea
 export type ModelItem = { readonly key: string | null; readonly requests: number; readonly tokens: number; readonly costMicros: number }
 export type ViewerGotoOutput = { readonly panel: string; readonly opened: boolean; readonly link: string }
 export type RequestsItem = { readonly id: string; readonly name: string | null; readonly userAgent: string | null; readonly address: string | null; readonly host: string; readonly matchCode: string; readonly createdAt: number; readonly expiresAt: number }
-export type WebExtendOutput = { readonly id: string; readonly participant: Participant2; readonly createdAt: number; readonly lastSeenAt: number | null; readonly expiresAt: number; readonly revokedAt: number | null; readonly userAgent: string | null; readonly address: string | null; readonly paired: boolean; readonly idleAt?: number }
+export type Passkey = { readonly savedAt: number; readonly lastRecoveredAt: number | null; readonly synced: boolean }
+export type WebExtendOutput = { readonly id: string; readonly participant: Participant2; readonly createdAt: number; readonly lastSeenAt: number | null; readonly expiresAt: number; readonly revokedAt: number | null; readonly userAgent: string | null; readonly address: string | null; readonly paired: boolean; readonly idleAt?: number; readonly passkey?: Passkey }
 export type StepsItem7 = { readonly id: string; readonly prompt: string; readonly agent?: string; readonly dependsOn?: ReadonlyArray<string> }
 export type OptionsItem3 = { readonly label: string; readonly text: string }
 export type Decision2 = { readonly option: string; readonly date: string; readonly by: string }
@@ -1449,6 +1451,7 @@ export interface ExposedOperations {
   readonly "web.login": { readonly kind: "mutation"; readonly input: { readonly ttlSeconds?: number; readonly sessionDays?: number; readonly origin?: string; readonly device?: boolean }; readonly output: { readonly link: string; readonly qr: string; readonly expiresAt: number; readonly warnings: ReadonlyArray<string>; readonly plainHttp?: string } }
   readonly "web.open": { readonly kind: "mutation"; readonly input: { readonly server: string }; readonly output: { readonly link: string; readonly expiresAt: number } }
   readonly "web.origins": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly origins: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly origin: string }>; readonly enable: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly operation: string }> } }
+  readonly "web.passkeyRemove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly removed: number } }
   readonly "web.providers": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly id: string; readonly name: string; readonly operation: string; readonly configured: boolean; readonly setup: string }> }
   readonly "web.publicOrigin": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly origin: string | null } }
   readonly "web.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: WebExtendOutput }
