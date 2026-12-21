@@ -3,9 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { ServedAddress } from '../src/served.ts'
+import { checkout } from '@notrecode/cli-testing/checkout'
 
-const main = new URL('../src/main.ts', import.meta.url)
+/** The fields of `<home>/servers/served.json` this file reads; the record itself is `ServedAddress` in `apps/cli/src/served.ts`. */
+const ServedAddress = Schema.Struct({ pid: Schema.Int, url: Schema.String })
+type ServedAddress = typeof ServedAddress.Type
+
+/** The whole record, rewritten as it is but for its build stamp. */
+const StoredRecord = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
 
 /**
  * A second `notre serve` on a home that already serves works instead of refusing (owner, 2026-12-07, one command since
@@ -24,7 +29,7 @@ describe('notre serve: a home that already serves', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const script = yield* path.fromFileUrl(main)
+        const script = (yield* checkout).cliMain
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-once-' })
         const home = path.join(root, 'home')
         const other = path.join(root, 'other')
@@ -173,7 +178,11 @@ describe('notre serve: a home that already serves', () => {
           { args: ['serve', '--no-hot'], stamp: 'mjuohs00-0badc0de' },
         ]) {
           const before = Option.getOrThrow(yield* record(() => true))
-          if (step.stamp !== undefined) yield* fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ ...before, build: step.stamp }))
+          if (step.stamp !== undefined) {
+            const file = path.join(home, 'servers', 'served.json')
+            const stored = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(StoredRecord)), Effect.orDie)
+            yield* fs.writeFileString(file, JSON.stringify({ ...stored, build: step.stamp }))
+          }
           const replaced = yield* run({ installation: home, args: step.args })
           assert.strictEqual(replaced.code, 0, `notre ${step.args.join(' ')}: ${replaced.stderr}`)
           assert.include(replaced.stdout, `took ${url} over`)

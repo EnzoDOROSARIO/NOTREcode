@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { webRedeem } from '@notrecode/web-auth/contracts'
+import { webRedeem } from '../src/contracts.ts'
 import { Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { runCliIn, runMainIn, startCli } from '@notrecode/cli-testing'
+import { checkout } from '@notrecode/cli-testing/checkout'
 import { recordOutput } from '@notrecode/cli-testing/recording'
 import { scratch } from '@notrecode/cli-testing/scratch'
 
@@ -128,7 +129,7 @@ describe('notre serve with an empty server.tokens', () => {
         assert.include(read.stdout, 'secret:LAN_SERVE_TOKEN', 'config holds the reference, never the value')
         assert.notInclude(read.output, placeholder)
         // The heading the refusal points at carries the same commands, so the hint and the README cannot drift apart.
-        const readme = yield* fs.readFileString(path.join(import.meta.dirname, '..', 'README.md'))
+        const readme = yield* fs.readFileString(path.join((yield* checkout).cli, 'README.md'))
         assert.include(readme, '## Serving on a LAN or a tailnet')
         assert.include(readme, 'notre secrets set LAN_SERVE_TOKEN')
         assert.include(readme, JSON.stringify(entry), 'the entry is copyable as it is, for an empty token list')

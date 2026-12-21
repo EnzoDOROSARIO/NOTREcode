@@ -151,7 +151,7 @@ desktop monitor shows.
 `notre serve` binds loopback (`127.0.0.1`) and mints its own owner token there, never printed, so the command works from
 instinct; a tailnet address (100.64.0.0/10 or a `*.ts.net` name) is treated the same way. Any other address is reachable
 from a network this installation did not name, so an empty `server.tokens` is refused there: `config_invalid`, exit 1,
-nothing minted, nothing written, nothing bound (`artifacts/serve-public-refusal.txt`, `test/serve-token.test.ts`). The
+nothing minted, nothing written, nothing bound (`artifacts/serve-public-refusal.txt`, `plugins/web-auth/test/serve-token.test.ts`). The
 refusal names the same steps as here.
 
 From a source checkout `notre serve` reloads NOTREcode's built-in plugins and the web UI when their sources are saved,
@@ -907,7 +907,7 @@ old server binds the same address again, names itself in the lock and in `server
 takes back the runs the successor leased once their leases lapse; `notre serve` says the new server stopped and names its
 log. `notre serve` waits `server.restartReadyMs` (2 min by default) for the successor.
 
-Proof: [two bundles and a systemd unit on cachyos](artifacts/serve-takeover.txt), `test/serve-once.system.test.ts`
+Proof: [two bundles and a systemd unit on cachyos](artifacts/serve-takeover.txt), `plugins/web-auth/test/serve-once.system.test.ts`
 (sources), `test/serve-running.system.test.ts` (the bundle: same build,
 `--restart`, an older and a newer build) and [`serve-takeover.system.test.ts`](test/serve-takeover.system.test.ts) (a
 checkout at another commit, a turn in flight, rollback after a successor is killed at boot or just after it binds).

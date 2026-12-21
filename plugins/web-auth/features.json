@@ -155,12 +155,12 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/web-requests.system.test.ts",
+          "file": "plugins/web-auth/test/web-requests.system.test.ts",
           "test": "a browser asks the running `notre serve`; another CLI process runs `notre approve <match code>`; the browser gets a session"
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/serve-once.system.test.ts",
+          "file": "plugins/web-auth/test/serve-once.system.test.ts",
           "test": "a second `notre serve` on the same home refuses and names the running one; a different home starts"
         },
         {
@@ -331,7 +331,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/serve-token.test.ts",
+          "file": "plugins/web-auth/test/serve-token.test.ts",
           "test": "with web-auth off it refuses a bind other machines reach, and on loopback prints the address with no link"
         },
         {

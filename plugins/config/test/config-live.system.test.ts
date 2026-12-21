@@ -7,6 +7,7 @@ import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { runCliIn } from '@notrecode/cli-testing'
+import { checkout } from '@notrecode/cli-testing/checkout'
 import { recordOutput } from '@notrecode/cli-testing/recording'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -21,8 +22,9 @@ describe('notre config against a running notre serve', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
+        const paths = yield* checkout
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const home = path.join(import.meta.dirname, '..', '.runtime', `${WallClock.randomId()}`)
+        const home = path.join(paths.cli, '.runtime', `${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.writeFileString(
@@ -30,7 +32,7 @@ describe('notre config against a running notre serve', () => {
           JSON.stringify({ server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] } }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--no-hot', '--port', '0'], {
+          ChildProcess.make('node', [paths.cliMain, 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',
@@ -130,6 +132,7 @@ describe('notre config against a running notre serve', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
+        const paths = yield* checkout
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -148,7 +151,7 @@ describe('notre config against a running notre serve', () => {
           }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--no-hot', '--port', '0'], {
+          ChildProcess.make('node', [paths.cliMain, 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',
@@ -204,6 +207,7 @@ describe('notre config against a running notre serve', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
+        const paths = yield* checkout
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -216,7 +220,7 @@ describe('notre config against a running notre serve', () => {
           JSON.stringify({ server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] } }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--no-hot', '--port', '0'], {
+          ChildProcess.make('node', [paths.cliMain, 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',

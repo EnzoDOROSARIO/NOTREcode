@@ -4201,6 +4201,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -4916,6 +4919,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/compositions':
         specifier: workspace:*
         version: link:../compositions
@@ -4928,6 +4934,12 @@ importers:
       '@notrecode/skills':
         specifier: workspace:*
         version: link:../skills
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -7702,6 +7714,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
@@ -11055,9 +11070,15 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
