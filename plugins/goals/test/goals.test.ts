@@ -13,7 +13,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsStart } from '@notrecode/runs'
 import { Clock, Effect, FileSystem, Queue, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
+import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume, goalsUpdate } from '../src/index.ts'
 import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
 
 const externalTurnKind = 'agent.external.goals-test'
@@ -265,7 +265,7 @@ describe('goals', () => {
   )
 
   it.live(
-    'rounds that repeat themselves pause the goal as stalled and notify; only a person resumes it',
+    'rounds that repeat themselves pause the goal as stalled and notify; the goal’s own agent resumes it, another thread’s is refused',
     () =>
       live(
         Effect.gen(function* () {
@@ -287,12 +287,73 @@ describe('goals', () => {
                 'Goal paused: stalled',
               )
 
-              const byAgent = yield* Effect.flip(kernel.invoke(goalsResume, { threadId: thread.id }).pipe(withInvocation(agentIn(thread.id))))
-              assert.strictEqual(byAgent._tag, 'GoalsRefused')
+              const other = yield* kernel.invoke(threadsCreate, { title: 'somewhere else' })
+              const byStranger = yield* Effect.flip(kernel.invoke(goalsResume, { threadId: thread.id }).pipe(withInvocation(agentIn(other.id))))
+              assert.strictEqual(byStranger._tag, 'GoalsRefused')
 
-              const resumed = yield* kernel.invoke(goalsResume, { threadId: thread.id })
+              const resumed = yield* kernel.invoke(goalsResume, { threadId: thread.id }).pipe(withInvocation(agentIn(thread.id)))
               assert.deepStrictEqual([resumed.phase, resumed.idleRounds, resumed.rounds], ['active', 0, 5], 'resuming starts round 5 at once')
+              const events = (yield* kernel.invoke(goalsGet, { threadId: thread.id })).events
+              assert.deepStrictEqual(
+                events.filter(event => event.kind === 'resumed').map(event => event.by),
+                ['agent:default'],
+                'the agent is recorded as the actor who resumed the goal',
+              )
               yield* kernel.invoke(goalsPause, { threadId: thread.id, reason: 'enough for today' })
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'the goal’s own agent may pause it and edit it, another thread’s agent is refused, and a person keeps doneWhen and selfHeal',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: () => ({ text: ['working'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'own agent' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Ship the widget.', start: false })
+              const own = agentIn(thread.id)
+              const other = yield* kernel.invoke(threadsCreate, { title: 'other thread' })
+              const stranger = agentIn(other.id)
+
+              const paused = yield* kernel.invoke(goalsPause, { id: goal.id, reason: 'waiting on review' }).pipe(withInvocation(own))
+              assert.strictEqual(paused.phase, 'paused')
+              const strangerPause = yield* Effect.flip(kernel.invoke(goalsPause, { id: goal.id }).pipe(withInvocation(stranger)))
+              assert.strictEqual(strangerPause._tag, 'GoalsRefused')
+
+              const strangerResume = yield* Effect.flip(kernel.invoke(goalsResume, { id: goal.id }).pipe(withInvocation(stranger)))
+              assert.strictEqual(strangerResume._tag, 'GoalsRefused')
+
+              const updated = yield* kernel
+                .invoke(goalsUpdate, { id: goal.id, objective: 'Ship the widget and its tests.', maxRounds: 8 })
+                .pipe(withInvocation(own))
+              assert.deepStrictEqual([updated.objective, updated.maxRounds], ['Ship the widget and its tests.', 8])
+              const strangerUpdate = yield* Effect.flip(kernel.invoke(goalsUpdate, { id: goal.id, objective: 'Hijacked.' }).pipe(withInvocation(stranger)))
+              assert.strictEqual(strangerUpdate._tag, 'GoalsRefused')
+
+              const doneWhen = [{ _tag: 'Checks' as const }]
+              const agentDoneWhen = yield* Effect.flip(kernel.invoke(goalsUpdate, { id: goal.id, doneWhen }).pipe(withInvocation(own)))
+              assert.strictEqual(agentDoneWhen._tag, 'GoalsRefused')
+              const agentSelfHeal = yield* Effect.flip(kernel.invoke(goalsUpdate, { id: goal.id, selfHeal: { complete: true } }).pipe(withInvocation(own)))
+              assert.strictEqual(agentSelfHeal._tag, 'GoalsRefused')
+
+              const person = yield* kernel.invoke(goalsUpdate, { id: goal.id, doneWhen, selfHeal: {} })
+              assert.deepStrictEqual([person.doneWhen, person.selfHeal], [doneWhen, {}], 'a person still sets the completion conditions')
+
+              const events = (yield* kernel.invoke(goalsGet, { id: goal.id })).events
+              assert.deepStrictEqual(
+                events.filter(event => event.kind === 'paused' || event.kind === 'resumed' || event.kind === 'edited').map(event => event.by),
+                ['agent:default', 'agent:default', 'alice'],
+                'goal_events record the own-thread agent as the actor',
+              )
             }),
           })
         }),

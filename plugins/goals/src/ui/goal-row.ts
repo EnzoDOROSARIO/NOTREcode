@@ -21,7 +21,7 @@ import { type Goal, GoalPhase, goalsBlock, goalsGet, goalsPause, goalsResume, go
  * proved it done.
  *
  * Every value is an operation's answer: the row follows `goals.watch` for the slot's thread (no polling), the pencil
- * edits the objective in place (`goals.update`, which only a person may do), the trash stops the goal once a person said
+ * edits the objective in place (`goals.update`, which a person or the goal’s own agent may run), the trash stops the goal once a person said
  * yes in the page dialog (`goals.block`: a person reverses it with resume), and pause / resume are `goals.pause` /
  * `goals.resume`. A thread with no goal draws nothing.
  */
@@ -127,7 +127,7 @@ export class ToggleGoal extends Command.Service<ToggleGoal>()('goal-row/Toggle',
   )
 }
 
-/** Saves an edited objective (`goals.update`: only a person may edit), and answers with the goal it became. */
+/** Saves an edited objective (`goals.update`: a person or the goal’s own agent), and answers with the goal it became. */
 export class EditGoal extends Command.Service<EditGoal>()('goal-row/Edit', {
   args: { id: Schema.String, objective: Schema.String },
   success: GoalRowMessage,
@@ -182,7 +182,7 @@ export class StopGoal extends Command.Service<StopGoal>()('goal-row/Stop', {
   )
 }
 
-/** A paused or blocked goal resumes (only a person may); an active one pauses; a complete goal has no button. */
+/** A paused or blocked goal resumes; an active one pauses; a complete goal has no button. */
 const actionOf = (goal: GoalRowFields | null): 'pause' | 'resume' | null => {
   if (goal === null) return null
   if (goal.phase === 'active') return 'pause'

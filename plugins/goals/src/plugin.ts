@@ -673,13 +673,31 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           return Option.getOrElse(yield* store.byId(created.goal.id), () => created).goal
         }).pipe(Effect.withSpan('goal create'))
 
-      const humansOnly = (action: string) =>
+      /**
+       * Who may steer a goal: a person, or the agent of the goal's own thread (owner, 2026-12-21), recorded as the
+       * actor of the change in `goal_events`.
+       */
+      const mayManage = (action: string, stored: StoredGoal) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
-          if (!isPerson(invocation.participant))
+          const participant = invocation.participant
+          if (isPerson(participant)) return invocation
+          if (participant.kind === 'agent' && invocation.scope.thread === stored.goal.threadId) return invocation
+          return yield* refused(
+            `only a person or the agent of goal ${stored.goal.id}'s thread may ${action} it (${participant.id} is ${participant.kind} on ${invocation.scope.thread === undefined ? 'no thread' : `thread ${invocation.scope.thread}`})`,
+            'Call it from an agent turn of the goal’s thread, or ask the user to do it.',
+          )
+        })
+
+      /** The conditions that decide a goal's completion stay with a person, even on its own thread. */
+      const conditionsOnlyForPeople = (stored: StoredGoal, input: Pick<typeof goalsUpdate.input.Type, 'doneWhen' | 'selfHeal'>) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          if (isPerson(invocation.participant)) return invocation
+          if (input.doneWhen !== undefined || input.selfHeal !== undefined)
             return yield* refused(
-              `only a person may ${action} a goal (${invocation.participant.id} is ${invocation.participant.kind})`,
-              'Ask the user to do it.',
+              `only a person may change goal ${stored.goal.id}'s doneWhen or selfHeal (${invocation.participant.id} is ${invocation.participant.kind})`,
+              'Ask the user to change the goal’s completion conditions.',
             )
 
           return invocation
@@ -688,8 +706,9 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const update = (input: typeof goalsUpdate.input.Type) =>
         lock.withPermit(
           Effect.gen(function* () {
-            const invocation = yield* humansOnly('edit')
             const stored = yield* resolve(input)
+            const invocation = yield* mayManage('edit', stored)
+            yield* conditionsOnlyForPeople(stored, input)
             if (stored.goal.phase === 'complete') return yield* refused(`goal ${stored.goal.id} is complete`, 'Create a new goal instead.')
             if (input.revision !== undefined && input.revision !== stored.goal.revision)
               return yield* refused(`goal ${stored.goal.id} is at revision ${stored.goal.revision}, not ${input.revision}`, 'Read it again with goals.get.')
@@ -747,8 +766,8 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const pause = (input: typeof goalsPause.input.Type) =>
         lock.withPermit(
           Effect.gen(function* () {
-            const invocation = yield* CurrentInvocation
             const stored = yield* resolve(input)
+            const invocation = yield* mayManage('pause', stored)
             if (stored.goal.phase !== 'active')
               return yield* refused(`goal ${stored.goal.id} is ${stored.goal.phase}, not active`, 'Only an active goal pauses.')
             const next = yield* commit(
@@ -799,8 +818,8 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         Effect.gen(function* () {
           const resumed = yield* lock.withPermit(
             Effect.gen(function* () {
-              const invocation = yield* humansOnly('resume')
               const stored = yield* resolve(input)
+              const invocation = yield* mayManage('resume', stored)
               if (stored.goal.phase === 'active' || stored.goal.phase === 'complete')
                 return yield* refused(`goal ${stored.goal.id} is ${stored.goal.phase}`, 'Only a paused or blocked goal resumes.')
               if (stored.goal.rounds >= stored.goal.maxRounds)
