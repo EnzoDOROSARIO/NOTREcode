@@ -103,19 +103,27 @@ export const makeOtlpExporter = Effect.fn('otlp exporter make')(function* (optio
     return reported
   })
 
+  /** Spans the loop holds between taking them and posting: an interrupted sleep hands them back to flush. */
+  let inFlight: ReadonlyArray<FinishedSpan> = []
+
   const exportBatch = Effect.gen(function* () {
     const first = yield* Queue.takeBetween(pending, 1, maxBatch)
     const batch = [...first]
+    inFlight = batch
     if (batch.length < maxBatch && Duration.isGreaterThan(interval, Duration.zero)) {
       yield* Effect.sleep(interval)
       batch.push(...(yield* Queue.takeBetween(pending, 0, maxBatch - batch.length)))
+      inFlight = batch
     }
     yield* reportDropped
+    inFlight = []
     yield* post(batch)
   })
 
   const flush = Effect.gen(function* () {
-    let rest = yield* Queue.clear(pending)
+    const held = inFlight
+    inFlight = []
+    let rest = [...held, ...(yield* Queue.clear(pending))]
     yield* reportDropped
     while (rest.length > 0) {
       yield* post(rest.slice(0, maxBatch))

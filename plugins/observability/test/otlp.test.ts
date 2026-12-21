@@ -149,6 +149,29 @@ describe('makeOtlpExporter', () => {
   )
 })
 
+describe('makeOtlpExporter shutdown', () => {
+  it.live('flushes the span the export loop holds while waiting its interval', () =>
+    Effect.gen(function* () {
+      const stub = yield* collector({ status: 200, expect: 1 })
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const exporter = yield* makeOtlpExporter({ endpoint: stub.baseUrl, exportIntervalMillis: 60_000 })
+          exporter.export(span(0))
+          // Let the export loop take the span and wait its (long) interval: a shutdown that only drains the queue
+          // leaves this span behind.
+          yield* Effect.sleep('25 millis')
+        }),
+      ).pipe(Effect.provide(FetchHttpClient.layer))
+      yield* stub.received
+      const spans = stub.bodies.flatMap(body => body.resourceSpans.flatMap(resource => resource.scopeSpans.flatMap(scope => scope.spans)))
+      assert.deepStrictEqual(
+        spans.map(each => each.name),
+        ['unit 0'],
+      )
+    }),
+  )
+})
+
 describe('makeTracingPlugin with otlp', () => {
   it.effect('exports every operation span of a call, nested ones included, without entry-point tracer wiring', () =>
     Effect.gen(function* () {
