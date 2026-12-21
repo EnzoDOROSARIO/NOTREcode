@@ -325,6 +325,7 @@ plugins.conformance
 plugins.create
 plugins.disable
 plugins.enable
+plugins.followRevert
 plugins.impact
 plugins.info
 plugins.install
