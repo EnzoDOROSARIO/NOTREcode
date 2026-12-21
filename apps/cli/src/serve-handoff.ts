@@ -113,6 +113,18 @@ const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } 
     ),
   )
 
+/**
+ * Waits until this server drives nothing but the CLI turns it handed over, or the cap passed (`capped`): the caller's
+ * scope then closes, which stops every CLI whose turn was not handed over. `handed` names the runs handed over.
+ */
+const drain = (options: { readonly kernel: KernelShape; readonly handed: ReadonlySet<string>; readonly cap: Duration.Duration }) =>
+  driving(options.kernel).pipe(
+    Effect.map(ids => ids.filter(id => !options.handed.has(id))),
+    Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
+    Effect.timeoutOption(options.cap),
+    Effect.map(left => ({ capped: Option.isNone(left), handed: options.handed })),
+  )
+
 const portOf = (url: string) => new URL(url).port
 
 /** What a successor's bind does when the port is taken: ask the pid it replaced to let go, then retry for a while. */
@@ -286,12 +298,8 @@ const whenHandedOff = (options: {
         alone ? finishing : `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; ${finishing}`,
       )
       if (own.length === 0) return yield* Fiber.join(fleet)
-      const left = yield* driving(options.kernel).pipe(
-        Effect.map(ids => ids.filter(id => !handed.has(id))),
-        Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
-        Effect.timeoutOption(cap),
-      )
-      if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
+      const drained = yield* drain({ kernel: options.kernel, handed, cap })
+      if (drained.capped) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
       return yield* Fiber.join(fleet)
     }
   }).pipe(Effect.withSpan('serve handoff drain'))
@@ -403,6 +411,7 @@ export const serveHandoff = {
   handoffTo,
   handOver,
   driving,
+  drain,
   whenHandedOff,
   recoverUnclaimed,
   startBackgroundWhenTrusted,
