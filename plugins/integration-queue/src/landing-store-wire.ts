@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { applyCommand, emptyLeaseBook, StoreCommand, type StoreEvent, StoreState } from './landing-store-model.ts'
+import { emptyLeaseBook, StoreCommand, type StoreEvent, StoreModel, StoreState } from './landing-store-model.ts'
 
 /**
  * The landing store's server side, for any host that keeps the state in one serialized cell (a Durable Object, later a
@@ -24,7 +24,7 @@ export const answerCommand = (input: { readonly cell: StoreCell; readonly now: n
   const command = decodeCommand(input.body)
   if (Option.isNone(command)) return { status: 400, body: JSON.stringify({ message: 'the body is not a landing store command' }) }
   const stored = input.cell.load()
-  const step = applyCommand(stored === undefined ? initialState : decodeState(stored), input.now, command.value)
+  const step = StoreModel.applyCommand(stored === undefined ? initialState : decodeState(stored), input.now, command.value)
   input.cell.save({ state: encodeState(step.state), events: step.events, now: input.now })
 
   return { status: 200, body: JSON.stringify(step.result) }

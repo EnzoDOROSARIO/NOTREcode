@@ -51,8 +51,9 @@ export const makeLocalLandingStore = Effect.fnUntraced(function* (input: {
         Effect.gen(function* () {
           const loaded = yield* load
           const now = yield* Clock.currentTimeMillis
-          const step = Model.applyAt(loaded.state, now, state => command(state, now))
+          const step = Model.StoreModel.applyAt(loaded.state, now, state => command(state, now))
           yield* persist(step, loaded.bookText)
+
           return step.result
         }),
       )
@@ -68,12 +69,12 @@ export const makeLocalLandingStore = Effect.fnUntraced(function* (input: {
       )
 
   return {
-    enqueue: request => transact(state => Model.enqueue(state, request)),
-    claim: request => transact((state, now) => Model.claim(state, now, request)),
-    renew: request => transact((state, now) => Model.renew(state, now, request)),
-    pushTurn: request => transact(state => Model.pushTurn(state, request)),
-    settle: request => transact(state => Model.settle(state, request)),
-    cancel: request => transact(state => Model.cancel(state, request)),
-    snapshot: transact(state => ({ state, events: [], result: Model.snapshot(state) })),
+    enqueue: request => transact(state => Model.StoreModel.enqueue(state, request)),
+    claim: request => transact((state, now) => Model.StoreModel.claim(state, now, request)),
+    renew: request => transact((state, now) => Model.StoreModel.renew(state, now, request)),
+    pushTurn: request => transact(state => Model.StoreModel.pushTurn(state, request)),
+    settle: request => transact(state => Model.StoreModel.settle(state, request)),
+    cancel: request => transact(state => Model.StoreModel.cancel(state, request)),
+    snapshot: transact(state => ({ state, events: [], result: Model.StoreModel.snapshot(state) })),
   } satisfies LandingStore
 })

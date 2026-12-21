@@ -1,7 +1,7 @@
 import { Array, Clock, Effect, FileSystem, Option, Order, Path, type PlatformError } from 'effect'
 import { type LandingStatus, LandingQueueBusy } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
-import { ledgerLine } from './landing-store-model.ts'
+import { StoreModel } from './landing-store-model.ts'
 import { RefusedNote } from './refused.ts'
 
 /**
@@ -48,7 +48,7 @@ export class LedgerFormat {
 
   /** One TSV line: a detail never carries the separators the format splits on. */
   static line(row: Omit<LedgerRow, 'state'> & { readonly state: LandingStatus | 'note' }) {
-    return ledgerLine(row)
+    return StoreModel.ledgerLine(row)
   }
 
   /** Every event that names a sequence, in file order. */

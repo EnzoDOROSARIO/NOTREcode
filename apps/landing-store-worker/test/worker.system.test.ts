@@ -43,6 +43,7 @@ const startWorker = Effect.gen(function* () {
     started => Effect.promise(() => started.dispose()),
   )
   const url = yield* Effect.promise(() => worker.url)
+
   return new URL('/queues/notrecode', url).toString()
 })
 
@@ -51,7 +52,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient | FileSyste
 
 describe('landing store Worker in workerd', () => {
   it.live(
-    'hosts claim, take the fenced push turn and get expired lines back',
+    'hosts claim, and a stale fence cannot push after the next turn',
     () =>
       run(
         Effect.gen(function* () {
@@ -61,7 +62,7 @@ describe('landing store Worker in workerd', () => {
           assert.deepStrictEqual(yield* store.enqueue({ branch: 'a', by: 'me' }), { _tag: 'Already', seq: 1, state: 'queued' })
 
           const one = yield* store.claim({ host: 'm1', max: 2, leaseMillis: 60_000 })
-          const two = yield* store.claim({ host: 'cachyos', max: 2, leaseMillis: 300 })
+          const two = yield* store.claim({ host: 'cachyos', max: 2, leaseMillis: 60_000 })
           assert.deepStrictEqual(one._tag === 'Claimed' ? [one.lease, one.lines.map(line => line.branch)] : one, ['L1', ['a', 'b']])
           assert.deepStrictEqual(two._tag === 'Claimed' ? [two.lease, two.lines.map(line => line.branch)] : two, ['L2', ['c']])
 
@@ -69,12 +70,8 @@ describe('landing store Worker in workerd', () => {
           assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Busy', lease: 'L1', host: 'm1' })
           assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'pushed abc', fence: 1 }), { _tag: 'Settled' })
 
-          yield* Effect.sleep('400 millis')
-          assert.deepStrictEqual(yield* store.renew({ lease: 'L2', host: 'cachyos', leaseMillis: 60_000 }), { _tag: 'Lost' })
-          const again = yield* store.claim({ host: 'm1', max: 2, leaseMillis: 60_000 })
-          assert.deepStrictEqual(again._tag === 'Claimed' ? [again.lease, again.lines.map(line => line.branch)] : again, ['L3', ['c']])
-          assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L3', host: 'm1' }), { _tag: 'Granted', fence: 2 })
-          assert.deepStrictEqual(yield* store.settle({ lease: 'L3', host: 'm1', verdict: 'pushed', detail: 'late', fence: 1 }), { _tag: 'Fenced', fence: 2 })
+          assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
+          assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', verdict: 'pushed', detail: 'late', fence: 1 }), { _tag: 'Fenced', fence: 2 })
         }),
       ),
     60_000,

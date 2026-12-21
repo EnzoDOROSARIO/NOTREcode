@@ -1,6 +1,6 @@
 import type { DurableObjectNamespace, DurableObjectState, Response as WorkerResponse } from '@cloudflare/workers-types'
 import { Clock, Schema } from 'effect'
-import { ledgerLine } from '@notrecode/integration-queue/landing-store-model'
+import { StoreModel } from '@notrecode/integration-queue/landing-store-model'
 import { answerCommand, type StoreCell } from '@notrecode/integration-queue/landing-store-wire'
 
 declare const Response: typeof WorkerResponse
@@ -53,7 +53,7 @@ export class LandingStoreObject {
     }
     if (path === '/ledger' && request.method === 'GET') {
       const rows = decodeEventRows(this.sql.exec('SELECT at, seq, branch, state, detail FROM events ORDER BY id').toArray())
-      const text = rows.map(row => ledgerLine({ seq: row.seq, at: ledgerTime(row.at), branch: row.branch, state: row.state, detail: row.detail })).join('')
+      const text = rows.map(row => StoreModel.ledgerLine({ seq: row.seq, at: ledgerTime(row.at), branch: row.branch, state: row.state, detail: row.detail })).join('')
       return new Response(text, { headers: { 'content-type': 'text/tab-separated-values; charset=utf-8' } })
     }
     return Response.json({ message: 'not found' }, { status: 404 })

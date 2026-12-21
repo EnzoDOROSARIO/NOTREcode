@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Layer, Redacted } from 'effect'
+import { Effect, Layer, Option, Redacted } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { makeHttpLandingStore } from '../src/landing-store-http.ts'
 import { answerCommand, type StoreCell } from '../src/landing-store-wire.ts'
@@ -10,11 +10,11 @@ import { answerCommand, type StoreCell } from '../src/landing-store-wire.ts'
  */
 const server = () => {
   const clock = { now: 0 }
-  const stored: { state: string | undefined } = { state: undefined }
+  const stored = { state: Option.none<string>() }
   const cell: StoreCell = {
-    load: () => stored.state,
+    load: () => Option.getOrUndefined(stored.state),
     save: input => {
-      stored.state = input.state
+      stored.state = Option.some(input.state)
     },
   }
   const fetch: typeof globalThis.fetch = async (input, init) => {

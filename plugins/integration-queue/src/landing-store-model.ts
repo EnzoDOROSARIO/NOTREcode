@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Match, Schema } from 'effect'
 
 /**
  * The shared landing store's state machine (plans/work/shared-landing-store.md): pure functions from a state, the store's
@@ -44,7 +44,7 @@ export interface StoreEvent {
 }
 
 /** One ledger.tsv line, as landq.sh writes it: a detail never carries the separators the format splits on. */
-export const ledgerLine = (row: { readonly seq: number; readonly at: string; readonly branch: string; readonly state: string; readonly detail: string }) =>
+const ledgerLine = (row: { readonly seq: number; readonly at: string; readonly branch: string; readonly state: string; readonly detail: string }) =>
   `${String(row.seq)}\t${row.at}\t${row.branch}\t${row.state}\t${row.detail.replace(/[\t\r\n]+/gu, ' ')}\n`
 
 export const Verdict = Schema.Literals(['pushed', 'refused', 'host-failed'])
@@ -132,7 +132,7 @@ const runningOf = (state: StoreState, seqs: ReadonlyArray<number>) => state.line
  * Every command starts here: a lease past its expiry gives its running lines back to the queue and its push turn, if
  * any, to nobody. A running line no lease names (the legacy consumer's) is never touched.
  */
-export const recover = (state: StoreState, now: number): Step<void> => {
+const recover = (state: StoreState, now: number): Step<void> => {
   const expired = state.book.leases.filter(lease => lease.expiresAt <= now)
   if (expired.length === 0) return { state, events: [], result: undefined }
   const events = expired.flatMap(lease =>
@@ -148,7 +148,7 @@ export const recover = (state: StoreState, now: number): Step<void> => {
   return { state: { ...state, lines: moveLines(state, events), book }, events, result: undefined }
 }
 
-export const enqueue = (state: StoreState, input: typeof EnqueueInput.Type): Step<typeof EnqueueResult.Type> => {
+const enqueue = (state: StoreState, input: typeof EnqueueInput.Type): Step<typeof EnqueueResult.Type> => {
   const held = state.lines.find(line => line.branch === input.branch)
   if (held !== undefined) return { state, events: [], result: { _tag: 'Already', seq: held.seq, state: held.state } }
   const line: StoreLine = { seq: state.nextSeq, branch: input.branch, state: 'queued', detail: `by=${input.by}` }
@@ -160,7 +160,7 @@ export const enqueue = (state: StoreState, input: typeof EnqueueInput.Type): Ste
   }
 }
 
-export const claim = (state: StoreState, now: number, input: typeof ClaimInput.Type): Step<typeof ClaimResult.Type> => {
+const claim = (state: StoreState, now: number, input: typeof ClaimInput.Type): Step<typeof ClaimResult.Type> => {
   const queued = state.lines.filter(line => line.state === 'queued')
   const chosen = input.seqs === undefined ? queued.slice(0, input.max) : queued.filter(line => input.seqs?.includes(line.seq))
   if (chosen.length === 0) return { state, events: [], result: { _tag: 'Empty' } }
@@ -181,7 +181,7 @@ export const claim = (state: StoreState, now: number, input: typeof ClaimInput.T
   }
 }
 
-export const renew = (state: StoreState, now: number, input: typeof RenewInput.Type): Step<typeof RenewResult.Type> => {
+const renew = (state: StoreState, now: number, input: typeof RenewInput.Type): Step<typeof RenewResult.Type> => {
   const lease = leaseOf(state, input.lease, input.host)
   if (lease === undefined) return { state, events: [], result: { _tag: 'Lost' } }
   const expiresAt = now + input.leaseMillis
@@ -191,7 +191,7 @@ export const renew = (state: StoreState, now: number, input: typeof RenewInput.T
 }
 
 /** The one push turn: granted to a live lease when nobody holds it (the fence rises), again to its holder, else busy. */
-export const pushTurn = (state: StoreState, input: typeof PushTurnInput.Type): Step<typeof PushTurnResult.Type> => {
+const pushTurn = (state: StoreState, input: typeof PushTurnInput.Type): Step<typeof PushTurnResult.Type> => {
   if (leaseOf(state, input.lease, input.host) === undefined) return { state, events: [], result: { _tag: 'Lost' } }
   const held = state.book.push
   if (held !== null && held.lease === input.lease) return { state, events: [], result: { _tag: 'Granted', fence: held.fence } }
@@ -208,7 +208,7 @@ export const pushTurn = (state: StoreState, input: typeof PushTurnInput.Type): S
  * The lease's verdict: `pushed` needs the live push turn at its fence, `refused` ends the lines, `host-failed` queues them
  * for another host. The lease and its turn end either way.
  */
-export const settle = (state: StoreState, input: typeof SettleInput.Type): Step<typeof SettleResult.Type> => {
+const settle = (state: StoreState, input: typeof SettleInput.Type): Step<typeof SettleResult.Type> => {
   const lease = leaseOf(state, input.lease, input.host)
   if (lease === undefined) return { state, events: [], result: { _tag: 'Lost' } }
   const held = state.book.push
@@ -225,7 +225,7 @@ export const settle = (state: StoreState, input: typeof SettleInput.Type): Step<
 }
 
 /** Cancel a queued or held line by sequence or branch; a running one finishes its gate. */
-export const cancel = (state: StoreState, input: typeof CancelInput.Type): Step<typeof CancelResult.Type> => {
+const cancel = (state: StoreState, input: typeof CancelInput.Type): Step<typeof CancelResult.Type> => {
   const line = state.lines.find(entry => String(entry.seq) === input.key || entry.branch === input.key)
   if (line === undefined) return { state, events: [], result: { _tag: 'NotQueued' } }
   if (line.state === 'running') return { state, events: [], result: { _tag: 'Running', seq: line.seq } }
@@ -234,7 +234,7 @@ export const cancel = (state: StoreState, input: typeof CancelInput.Type): Step<
   return { state: { ...state, lines: moveLines(state, [event]) }, events: [event], result: { _tag: 'Cancelled', seq: line.seq } }
 }
 
-export const snapshot = (state: StoreState): typeof StoreSnapshot.Type => ({
+const snapshot = (state: StoreState): typeof StoreSnapshot.Type => ({
   lines: state.lines,
   leases: state.book.leases,
   push: state.book.push,
@@ -242,7 +242,7 @@ export const snapshot = (state: StoreState): typeof StoreSnapshot.Type => ({
 })
 
 /** Recovery, then the command: the step every adapter persists. */
-export const applyAt = <A>(state: StoreState, now: number, command: (recovered: StoreState) => Step<A>): Step<A> => {
+const applyAt = <A>(state: StoreState, now: number, command: (recovered: StoreState) => Step<A>): Step<A> => {
   const recovered = recover(state, now)
   const step = command(recovered.state)
 
@@ -250,25 +250,33 @@ export const applyAt = <A>(state: StoreState, now: number, command: (recovered: 
 }
 
 /** One wire command applied, with its answer encoded by that command's own schema (the Durable Object's dispatch). */
-export const applyCommand = (state: StoreState, now: number, command: StoreCommand): Step<unknown> => {
+const applyCommand = (state: StoreState, now: number, command: StoreCommand): Step<unknown> => {
   const encoded = <A, I>(schema: Schema.Codec<A, I>, step: (recovered: StoreState) => Step<A>) => {
     const done = applyAt(state, now, step)
     return { ...done, result: Schema.encodeSync(schema)(done.result) }
   }
-  switch (command._tag) {
-    case 'Enqueue':
-      return encoded(EnqueueResult, recovered => enqueue(recovered, command))
-    case 'Claim':
-      return encoded(ClaimResult, recovered => claim(recovered, now, command))
-    case 'Renew':
-      return encoded(RenewResult, recovered => renew(recovered, now, command))
-    case 'PushTurn':
-      return encoded(PushTurnResult, recovered => pushTurn(recovered, command))
-    case 'Settle':
-      return encoded(SettleResult, recovered => settle(recovered, command))
-    case 'Cancel':
-      return encoded(CancelResult, recovered => cancel(recovered, command))
-    case 'Snapshot':
-      return encoded(StoreSnapshot, recovered => ({ state: recovered, events: [], result: snapshot(recovered) }))
-  }
+
+  return Match.valueTags(command, {
+    Enqueue: input => encoded(EnqueueResult, recovered => enqueue(recovered, input)),
+    Claim: input => encoded(ClaimResult, recovered => claim(recovered, now, input)),
+    Renew: input => encoded(RenewResult, recovered => renew(recovered, now, input)),
+    PushTurn: input => encoded(PushTurnResult, recovered => pushTurn(recovered, input)),
+    Settle: input => encoded(SettleResult, recovered => settle(recovered, input)),
+    Cancel: input => encoded(CancelResult, recovered => cancel(recovered, input)),
+    Snapshot: () => encoded(StoreSnapshot, recovered => ({ state: recovered, events: [], result: snapshot(recovered) })),
+  })
+}
+
+/** The lease store's pure steps, the same for every adapter: the local ledger, the Durable Object and the wire. */
+export class StoreModel {
+  static readonly ledgerLine = ledgerLine
+  static readonly enqueue = enqueue
+  static readonly claim = claim
+  static readonly renew = renew
+  static readonly pushTurn = pushTurn
+  static readonly settle = settle
+  static readonly cancel = cancel
+  static readonly snapshot = snapshot
+  static readonly applyAt = applyAt
+  static readonly applyCommand = applyCommand
 }
