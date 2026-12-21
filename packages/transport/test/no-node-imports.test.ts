@@ -99,6 +99,9 @@ const adapters = [
   "poc/forge-bench/bench.mjs: from 'node:path",
   // Reads the `.cpuprofile` a run leaves behind: this process is the subject, and the profile is the measurement.
   "poc/forge-bench/profile-summary.mjs: from 'node:fs",
+  // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
+  // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
+  "tooling/composition/test/boot-set-probe.ts: from 'node:module",
   // The read tracer of main-check's recording run wraps the Node fs module itself, which no Effect service can observe,
   // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.
   "tooling/vitest/trace-reads.ts: from 'node:fs",

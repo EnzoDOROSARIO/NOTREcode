@@ -23,6 +23,8 @@
         "verification/bench/unit-speed/queue/imbalance.mjs",
         "verification/bench/*/entries/*.{ts,mjs}",
         "tooling/test-leaks/global.ts",
+        // `boot-set.system.test.ts` runs `node tooling/composition/test/boot-set-probe.ts` once per built command: a process it spawns by path.
+        "tooling/composition/test/boot-set-probe.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
         // `node --run burst:plan|precheck|tally` is the burst kit's one command: the skill and the workflow template run it by path.
