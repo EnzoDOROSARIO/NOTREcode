@@ -98,8 +98,8 @@ A plan rewritten after its first snapshot carries its date in the file name (`<n
 
 ## 2026-12-20 — skill history
 
-| Plan                              | Status                                            | What this file decides or records                                                                                         |
-| --------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Plan                              | Status                                                                          | What this file decides or records                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | [skill-history](skill-history.md) | T1–T5 done (checkout, declared repository, drawer History); update preview next | Which commits changed a skill and what they changed, read through the VCS plugin, then from a pack's declared repository. |
 
 ## 2026-12-08 — true HMR (r93)
