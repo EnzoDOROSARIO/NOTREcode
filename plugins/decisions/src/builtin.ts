@@ -1,4 +1,4 @@
-import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
 import { settingUnitKey } from '@notrecode/runtime-contracts/settings'

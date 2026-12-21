@@ -5,10 +5,12 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
+    ".": "./src/decisions.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/decisions-contracts.ts",
-    "./tui/decisions": "./src/tui/decisions.ts"
+    "./tui/decisions": "./src/tui/decisions.ts",
+    "./plugin": "./src/decisions-plugin.ts",
+    "./sql": "./src/decisions-sql.ts"
   },
   "dependencies": {
     "@notrecode/activity": "workspace:*",

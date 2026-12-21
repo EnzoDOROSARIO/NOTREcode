@@ -4,7 +4,9 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer } from 'effect'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
-import { memoryUsageStore, type UsageStore, sqlUsageStore, usagePlugin } from '../src/index.ts'
+import { memoryUsageStore, type UsageStore } from '../src/usage-store.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { usagePlugin } from '../src/usage-plugin.ts'
 import { usageRequests } from '../src/usage-contracts.ts'
 
 /**

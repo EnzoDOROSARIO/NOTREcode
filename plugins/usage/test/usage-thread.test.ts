@@ -9,7 +9,9 @@ import { Effect, Layer, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { usageThread, usageThreadRoutes, usageThreadTiming } from '../src/usage-contracts.ts'
-import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
+import { memoryUsageStore, UsageStore } from '../src/usage-store.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { usagePlugin } from '../src/usage-plugin.ts'
 import { asBuilder } from './fixtures.ts'
 
 /**

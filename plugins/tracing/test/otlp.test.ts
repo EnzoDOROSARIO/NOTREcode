@@ -4,9 +4,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Layer, Queue, Schema } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { memoryUsageStore, usagePlugin } from '@notrecode/usage'
+import { TestClock } from 'effect/testing'
+import { memoryUsageStore } from '@notrecode/usage/store'
+import { usagePlugin } from '@notrecode/usage'
 import type { FinishedSpan } from '../src/tracer-exporter.ts'
-import { makeOtlpExporter, makeTracingPlugin, type OtlpOutcome } from '../src/tracing-entry.ts'
+import type { OtlpOutcome } from '../src/otlp.ts'
+import { makeOtlpExporter } from '../src/otlp.ts'
+import { makeTracingPlugin } from '../src/tracing-plugin.ts'
 import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
 
 const OtlpBody = Schema.Struct({
@@ -151,7 +155,7 @@ describe('makeOtlpExporter', () => {
 })
 
 describe('makeOtlpExporter shutdown', () => {
-  it.live('flushes the span the export loop holds while waiting its interval', () =>
+  it.effect('flushes the span the export loop holds while waiting its interval', () =>
     Effect.gen(function* () {
       const stub = yield* collector({ status: 200, expect: 1 })
       yield* Effect.scoped(
@@ -160,7 +164,7 @@ describe('makeOtlpExporter shutdown', () => {
           exporter.export(span(0))
           // Let the export loop take the span and wait its (long) interval: a shutdown that only drains the queue
           // leaves this span behind.
-          yield* Effect.sleep('25 millis')
+          yield* TestClock.adjust('25 millis')
         }),
       ).pipe(Effect.provide(FetchHttpClient.layer))
       yield* stub.received

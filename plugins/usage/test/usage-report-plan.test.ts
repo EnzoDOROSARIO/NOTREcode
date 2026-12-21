@@ -2,7 +2,8 @@ import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { sqlUsageStore, UsageStore } from '../src/index.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { UsageStore } from '../src/usage-store.ts'
 
 /**
  * 2026-12-19: `usage.thread` on ae2be877 took 1.9 s cold. Its report wrapped every filter as `(? IS NULL OR thread = ?)`,

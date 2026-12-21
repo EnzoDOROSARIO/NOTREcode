@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
+    ".": "./src/usage-plugin.ts",
+    "./plugin": "./src/usage-plugin.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/usage-contracts.ts",
     "./settings": "./src/settings.ts",
@@ -15,7 +16,9 @@
     "./tui/usage": "./src/tui/usage.ts",
     "./cli/usage": "./src/cli/usage.ts",
     "./usage-lines": "./src/usage-lines.ts",
-    "./testing": "./src/testing.ts"
+    "./dashboard": "./src/usage-dashboard.ts",
+    "./store": "./src/usage-store.ts",
+    "./store-sql": "./src/usage-store-sql.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -33,7 +36,9 @@
   "notrecode": {
     "id": "usage",
     "extends": [
-      "./testing"
+      "./plugin",
+      "./store",
+      "./store-sql"
     ],
     "cli": [
       {

@@ -6,8 +6,6 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
  * in the usage plugin folder that owns them.
  */
 
-const now = 1_796_490_000_000
-
 const threadUsage = {
   turns: 298,
   steps: 5327,

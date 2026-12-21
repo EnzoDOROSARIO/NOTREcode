@@ -10,7 +10,9 @@ import { TestClock } from 'effect/testing'
 import { archiveUsage, planUsageArchive, pruneArchivedUsage, restoreUsage } from '../src/usage-archive.ts'
 import { UsageStore } from '../src/usage-store.ts'
 import { usageArchive } from '../src/usage-contracts.ts'
-import { makeUsagePlugin, memoryUsageStore, sqlUsageStore, usagePlugin } from '../src/index.ts'
+import { makeUsagePlugin, usagePlugin } from '../src/usage-plugin.ts'
+import { memoryUsageStore } from '../src/usage-store.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
 import { backupPlugin } from '@notrecode/backup'
 
 const now = Date.UTC(2026, 11, 20, 12)

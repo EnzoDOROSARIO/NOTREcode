@@ -13,9 +13,10 @@ import type { TransportClient } from '@notrecode/transport/client'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { memoryUsageStore, usagePlugin } from '@notrecode/usage'
-import { tracesList } from '../src/index.ts'
-import { makeTracingPlugin } from '../src/tracing-entry.ts'
+import { memoryUsageStore } from '@notrecode/usage/store'
+import { usagePlugin } from '@notrecode/usage'
+import { tracesList } from '../src/traces-contracts.ts'
+import { makeTracingPlugin } from '../src/tracing-plugin.ts'
 import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
 
 /**

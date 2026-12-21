@@ -10,7 +10,8 @@ import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { usageQuotaRises } from '../src/usage-contracts.ts'
-import { sqlUsageStore, usagePlugin } from '../src/index.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { usagePlugin } from '../src/usage-plugin.ts'
 
 /**
  * Owner, 2026-12-19: an account's quota was drained "right now" with no NOTREcode call on it. `usage.quotaRises` puts

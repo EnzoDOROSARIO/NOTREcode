@@ -3,7 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer } from 'effect'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
-import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
+import { memoryUsageStore, UsageStore } from '../src/usage-store.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { usagePlugin } from '../src/usage-plugin.ts'
 
 const call = (overrides: Partial<UsageRecordInput>): UsageRecordInput => ({
   provider: 'scripted',

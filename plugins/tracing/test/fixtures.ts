@@ -5,7 +5,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema, Stream } from 'effect'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
-import { type FinishedSpan, exportingTracer } from '../src/index.ts'
+import { type FinishedSpan, exportingTracer } from '../src/tracer-exporter.ts'
 import { agent } from '@notrecode/kernel-test/invocation'
 
 class ChatFailed extends Schema.TaggedError<ChatFailed>()('ChatFailed', { reason: Schema.String }) {}

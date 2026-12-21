@@ -7,14 +7,16 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { memoryUsageStore, usagePlugin } from '@notrecode/usage'
-import { makeTracingPlugin } from '@notrecode/tracing'
+import { memoryUsageStore } from '@notrecode/usage/store'
+import { usagePlugin } from '@notrecode/usage'
+import { makeTracingPlugin } from '@notrecode/tracing/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
-import { healthList, healthPlugin } from '../src/index.ts'
+import { healthList } from '../src/health-contracts.ts'
+import { healthPlugin } from '../src/health-plugin.ts'
 
 const chatInvoke = defineOperation({
   id: 'chat.invoke',
@@ -42,7 +44,7 @@ const chatPlugin = definePlugin({
           cacheWriteTokens: 0,
           costMicros: input.costMicros,
           measured: true,
-        }).pipe(Effect.as(`answer to: ${input.prompt}`)),
+        }).pipe(Effect.orDie, Effect.as(`answer to: ${input.prompt}`)),
     }),
   ]),
 })

@@ -7,7 +7,9 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
+import { memoryUsageStore, UsageStore } from '../src/usage-store.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { usagePlugin } from '../src/usage-plugin.ts'
 import { usageImport, usageRequests } from '../src/usage-contracts.ts'
 
 /** A DSH usage database as DSH writes it: the three tables this import reads, with one request of each shape. */

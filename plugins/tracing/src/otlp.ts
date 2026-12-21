@@ -121,9 +121,8 @@ export const makeOtlpExporter = Effect.fn('otlp exporter make')(function* (optio
   })
 
   const flush = Effect.gen(function* () {
-    const held = inFlight
+    let rest = [...inFlight, ...(yield* Queue.clear(pending))]
     inFlight = []
-    let rest = [...held, ...(yield* Queue.clear(pending))]
     yield* reportDropped
     while (rest.length > 0) {
       yield* post(rest.slice(0, maxBatch))

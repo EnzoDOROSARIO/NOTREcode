@@ -3,9 +3,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { makeTracingPlugin } from '@notrecode/tracing'
-import { memoryUsageStore } from '@notrecode/usage'
-import { healthPlugin, healthReport } from '../src/index.ts'
+import { makeTracingPlugin } from '@notrecode/tracing/plugin'
+import { memoryUsageStore } from '@notrecode/usage/store'
+import { healthPlugin } from '../src/health-plugin.ts'
+import { healthReport } from '../src/health-contracts.ts'
 
 describe('tracing health reporting', () => {
   it.effect('never traces health.report, so a failing store cannot report its own failure in a loop', () =>

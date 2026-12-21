@@ -4,7 +4,8 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Clock, Effect, Layer } from 'effect'
 import { analyticsSkills } from '../src/analytics.ts'
 import type { FinishedSpan } from '../src/tracer-exporter.ts'
-import { makeTraceStore, makeTracingPlugin } from '../src/tracing-entry.ts'
+import { makeTraceStore } from '../src/trace-store.ts'
+import { makeTracingPlugin } from '../src/tracing-plugin.ts'
 
 /**
  * `analytics.skills` answers from the hourly totals the trace store keeps, so the proof is what it reads back: three

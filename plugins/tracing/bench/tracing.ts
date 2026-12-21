@@ -3,7 +3,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect } from 'effect'
-import { tracingPlugin } from '../src/index.ts'
+import { tracingPlugin } from '../src/tracing.ts'
 
 const iterations = 100_000
 const measure = (label: string, run: Effect.Effect<unknown, unknown>) =>

@@ -4,7 +4,9 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { UsageQuery, type UsageRecordInput, type UsageReport, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
-import { memoryUsageStore, type UsageStore, sqlUsageStore, usagePlugin } from '../src/index.ts'
+import { memoryUsageStore, type UsageStore } from '../src/usage-store.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { usagePlugin } from '../src/usage-plugin.ts'
 
 /**
  * Both stores answer one shared group report (`usage.report`), so their group order is part of that report's contract:

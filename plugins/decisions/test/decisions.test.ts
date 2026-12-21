@@ -13,7 +13,9 @@ import { SqlClient } from 'effect/sql'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { decisionsRecent } from '../src/decisions-contracts.ts'
-import { DecisionRing, decisionRing, makeDecisionsPlugin, sqlDecisionRing } from '../src/index.ts'
+import { DecisionRing, decisionRing } from '../src/decisions.ts'
+import { makeDecisionsPlugin } from '../src/decisions-plugin.ts'
+import { sqlDecisionRing } from '../src/decisions-sql.ts'
 
 const deny = (index: number) => ({ operationId: 'op', contribution: `p/guard-${index}`, verdict: Verdict.deny(`no ${index}`), correlationId: `c${index}` })
 

@@ -315,6 +315,9 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:packages/ui-scenes
+      '@notrecode/usage':
+        specifier: workspace:*
+        version: link:plugins/usage
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
@@ -2697,6 +2700,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/usage':
+        specifier: workspace:*
+        version: link:../../usage
       effect:
         specifier: 'catalog:'
         version: 4.1.7

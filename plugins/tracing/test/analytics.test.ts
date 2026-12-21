@@ -3,9 +3,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Clock, Effect, Layer } from 'effect'
 import { analyticsOperations } from '../src/analytics.ts'
-import { memoryUsageStore, usagePlugin } from '@notrecode/usage'
+import { memoryUsageStore } from '@notrecode/usage/store'
+import { usagePlugin } from '@notrecode/usage'
 import type { FinishedSpan } from '../src/tracer-exporter.ts'
-import { makeTraceStore, makeTracingPlugin } from '../src/tracing-entry.ts'
+import { makeTraceStore } from '../src/trace-store.ts'
+import { makeTracingPlugin } from '../src/tracing-plugin.ts'
 import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
 
 /**

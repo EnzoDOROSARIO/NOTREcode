@@ -7,7 +7,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { type NotificationEvent, notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
-import { healthDismiss, healthList, healthPlugin, healthReport, reportHealth } from '../src/index.ts'
+import { healthDismiss, reportHealth } from '@notrecode/runtime-contracts/health'
+import { healthList, healthReport } from '../src/health-contracts.ts'
+import { healthPlugin } from '../src/health-plugin.ts'
 
 /** A receiver that records what it accepts: the neutral contract, with no inbox and no database behind it. */
 const receiverFixture = (accepted: Array<NotificationEvent>) =>

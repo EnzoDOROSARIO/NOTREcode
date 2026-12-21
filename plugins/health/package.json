@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
+    ".": "./src/health-plugin.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/health-contracts.ts",
     "./notification": "./src/notification.ts",

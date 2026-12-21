@@ -8,7 +8,10 @@ import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { usageDashboard, usageRequests } from '../src/usage-contracts.ts'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
-import { memoryUsageStore, sqlUsageStore, UsageDashboards, UsageStore, usagePlugin } from '../src/index.ts'
+import { memoryUsageStore, UsageStore } from '../src/usage-store.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { UsageDashboards } from '../src/usage-dashboard.ts'
+import { usagePlugin } from '../src/usage-plugin.ts'
 
 /**
  * `usage.dashboard` (the Usage overview, after dshfiles' Usage page): one read answers every chart, on both stores, from
