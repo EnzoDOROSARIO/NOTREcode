@@ -3,8 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { healthPlugin, healthReport, memoryUsageStore } from '../src/index.ts'
-import { makeTracingPlugin } from '../src/tracing-entry.ts'
+import { makeTracingPlugin } from '@notrecode/tracing'
+import { memoryUsageStore } from '@notrecode/usage'
+import { healthPlugin, healthReport } from '../src/index.ts'
 
 describe('tracing health reporting', () => {
   it.effect('never traces health.report, so a failing store cannot report its own failure in a loop', () =>
