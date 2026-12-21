@@ -12,7 +12,7 @@ import { CopyHint, HealthMessage, HealthNoDeps, LoadHealth, RunDoctor } from '..
  * command one tap to copy, so nobody retypes it from a screenshot, and a finding or the whole list can be read again
  * once its cause is fixed. A hint that names no command stays plain text — an empty copy button would be a dead end.
  *
- * The entries are written here rather than taken from a scene: the fixtures in `plugins/observability/ui/scenes.ts`
+ * The entries are written here rather than taken from a scene: the fixtures in `plugins/health/ui/scenes.ts`
  * (the values the screenshots and `health.effect.test.ts` render) carry the hints a captured moment shows, and a
  * command that a person fixes a failure with is what this file is about.
  */

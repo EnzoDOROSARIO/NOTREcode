@@ -2,67 +2,6 @@
   "plugin": "observability",
   "features": [
     {
-      "id": "health",
-      "title": "See the failures nobody was looking at",
-      "summary": "health.list folds repeated background failures (a trigger that cannot fire, a sync that fails, an export that cannot post) into one entry per source and problem, with the recovery hint, the count, the last error and whether the inbox was told. The notifyAfter-th failure sends one inbox notification, a recovery closes the streak, and health.dismiss clears an entry that only comes back if the failure happens again.",
-      "surfaces": ["web", "cli", "agent", "mcp"],
-      "evidence": {
-        "web": {
-          "scenes": ["health-populated", "health-phone"],
-          "screenshots": ["plugins/observability/artifacts/health-01-panel-desktop.png", "plugins/observability/artifacts/health-01-panel-phone.png"],
-          "recordings": []
-        },
-        "cli": {
-          "scenes": [],
-          "screenshots": [],
-          "recordings": ["plugins/observability/artifacts/health-list.txt", "plugins/observability/artifacts/health-inbox.txt"]
-        }
-      },
-      "evidenceVersion": 1,
-      "operations": ["health.list", "health.report", "health.dismiss"],
-      "settings": ["health.notifyAfter", "health.maxEntries"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/observability/test/health.test.ts",
-          "test": "folds repeated failures into one entry and publishes one finding, at the threshold"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/observability/test/health.test.ts",
-          "test": "a recovery closes the streak: it leaves the default list, and the next failures count and notify again"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/observability/test/health.test.ts",
-          "test": "reportHealth turns a swallowed failure into an entry, and never fails without a kernel or the plugin"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/observability/test/ui-health-instances.effect.test.ts",
-          "test": "folding a row and running the doctor in one leaves the other untouched"
-        },
-        {
-          "kind": "cli",
-          "recording": "plugins/observability/artifacts/health-list.txt"
-        },
-        {
-          "kind": "cli",
-          "recording": "plugins/observability/artifacts/health-inbox.txt"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "plugins/observability/artifacts/health-01-panel-desktop.png",
-          "phone": "plugins/observability/artifacts/health-01-panel-phone.png"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "plugins/observability/artifacts/health-02-doctor-desktop.png",
-          "phone": "plugins/observability/artifacts/health-02-doctor-phone.png"
-        }
-      ]
-    },
-    {
       "id": "traces",
       "title": "One span per call, a waterfall per trace",
       "summary": "With tracing on, every operation call gets one span carrying the participant, correlation and scope but never a payload; a nested call nests inside its parent's trace, a stream gets one span for its whole life, and an operation that extends nothing compiles to its implementation when tracing is off. traces.list searches by run, thread, operation, correlation, errors and time, and traces.get returns the depth-first tree with offsets, durations and statuses.",
@@ -123,7 +62,7 @@
     {
       "id": "usage",
       "title": "What the agents cost, and who spent it",
-      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe › Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
+      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe \u203a Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["usage.record", "usage.report", "usage.requests", "usage.dashboard", "usage.import"],
       "settings": ["usage.config"],
@@ -171,7 +110,7 @@
         {
           "kind": "unit",
           "file": "plugins/observability/test/usage.test.ts",
-          "test": "record takes the account and project it is given, and the caller’s project scope when it names none"
+          "test": "record takes the account and project it is given, and the caller\u2019s project scope when it names none"
         },
         {
           "kind": "unit",
@@ -191,7 +130,7 @@
         {
           "kind": "unit",
           "file": "plugins/observability/test/ui-usage.effect.test.ts",
-          "test": "“Where it went” splits the same window by account and by purpose without another read"
+          "test": "\u201cWhere it went\u201d splits the same window by account and by purpose without another read"
         },
         {
           "kind": "unit",
@@ -271,7 +210,7 @@
     {
       "id": "analytics",
       "title": "Which operation is slow, and which one fails",
-      "summary": "analytics.operations reads the local trace store as statistics, one row per operation, busiest first: calls, failures, failure rate and calls per caller kind (agent, human, service…) from hourly totals the store keeps for 400 days after the spans themselves are gone, and the nearest-rank p50/p95 of durations and answer sizes while the spans are kept; over an optional since window, narrowed to one plugin and cut to a limit (default 20). It also names the declared operations no call reached in the window (idle, prune candidates) and since when calls are counted. The plugin column is the plugin the live generation says serves the operation today. Observe › Usage › Tools draws the same rows with a Callers column and the idle operations at zero calls. No payload can reach the answer.",
+      "summary": "analytics.operations reads the local trace store as statistics, one row per operation, busiest first: calls, failures, failure rate and calls per caller kind (agent, human, service\u2026) from hourly totals the store keeps for 400 days after the spans themselves are gone, and the nearest-rank p50/p95 of durations and answer sizes while the spans are kept; over an optional since window, narrowed to one plugin and cut to a limit (default 20). It also names the declared operations no call reached in the window (idle, prune candidates) and since when calls are counted. The plugin column is the plugin the live generation says serves the operation today. Observe \u203a Usage \u203a Tools draws the same rows with a Callers column and the idle operations at zero calls. No payload can reach the answer.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["analytics.operations"],
       "settings": ["tracing.enabled", "tracing.store"],
@@ -307,7 +246,7 @@
     {
       "id": "skill-loads",
       "title": "Which skill is loaded most, and by whom",
-      "summary": "analytics.skills totals the skills.loaded events the trace store keeps as hourly totals, one row per skill, most loaded first: loads, how many of them an agent made rather than a person and the last load, over an optional since window and cut to a limit (default 20), plus since when loads are counted. The totals hold only the skill name and the caller kind, so no instructions, path or other input can reach the answer. Observe › Usage › Skills draws the same rows over the chosen range, with by agents and by people, and lists the installed skills nobody loaded.",
+      "summary": "analytics.skills totals the skills.loaded events the trace store keeps as hourly totals, one row per skill, most loaded first: loads, how many of them an agent made rather than a person and the last load, over an optional since window and cut to a limit (default 20), plus since when loads are counted. The totals hold only the skill name and the caller kind, so no instructions, path or other input can reach the answer. Observe \u203a Usage \u203a Skills draws the same rows over the chosen range, with by agents and by people, and lists the installed skills nobody loaded.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["analytics.skills"],
       "settings": ["tracing.enabled", "tracing.store"],
@@ -357,7 +296,7 @@
       "surfaces": ["web"],
       "evidence": {
         "web": {
-          "scenes": ["health-meter-populated", "health-meter-stats", "health-meter-tokens", "health-meter-phone"],
+          "scenes": ["usage-meter-populated", "usage-meter-stats", "usage-meter-tokens", "usage-meter-phone"],
           "screenshots": ["plugins/observability/artifacts/desktop-01-offer.png", "plugins/observability/artifacts/phone-01-offer.png"],
           "recordings": []
         }

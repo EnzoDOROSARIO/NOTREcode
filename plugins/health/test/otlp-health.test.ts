@@ -1,13 +1,53 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { makeTracingPlugin } from '@notrecode/observability/tracing'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { agent } from '@notrecode/kernel-test/invocation'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
-import { healthList, healthPlugin, memoryUsageStore, usagePlugin } from '../src/index.ts'
-import { makeTracingPlugin } from '../src/tracing-entry.ts'
-import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
+import { healthList, healthPlugin } from '../src/index.ts'
+
+const chatInvoke = defineOperation({
+  id: 'chat.invoke',
+  kind: 'mutation',
+  description: 'Send a prompt to a scripted model. Runs only when the user or an agent turn asked for it.',
+  input: Schema.Struct({ prompt: Schema.String, costMicros: Schema.Number }),
+  output: Schema.String,
+})
+
+/** A scripted model that records what each call consumed through `usage.record`, like a real model plugin would. */
+const chatPlugin = definePlugin({
+  id: 'chat',
+  version: '1.0.0',
+  operations: [chatInvoke],
+  setup: Effect.succeed([
+    contribute(chatInvoke).impl({
+      name: 'scripted',
+      run: input =>
+        invoke(usageRecord, {
+          provider: 'scripted',
+          model: 'scripted-1',
+          inputTokens: input.prompt.length,
+          outputTokens: 3,
+          cachedTokens: 0,
+          cacheWriteTokens: 0,
+          costMicros: input.costMicros,
+          measured: true,
+        }).pipe(Effect.as(`answer to: ${input.prompt}`)),
+    }),
+  ]),
+})
+
+const asBuilder = withInvocation(agent('agent:builder', { scope: { project: 'notrecode', thread: 'th-1' }, correlationId: 'turn-42' }))
 
 /** A loopback server, read and closed again: every request to this address is refused. */
 const deadEndpoint = Effect.gen(function* () {

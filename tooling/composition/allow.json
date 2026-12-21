@@ -47,11 +47,6 @@
     },
     {
       "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@notrecode/observability/health",
-      "reason": "Same composition: the health registry every plugin reports to."
-    },
-    {
-      "file": "packages/runtime/src/profiles.ts",
       "specifier": "@notrecode/observability/usage-store-sql",
       "reason": "Same composition: the usage store the runtime passes to the built-ins."
     },

@@ -7,7 +7,7 @@ import { runKind, runsPlugin, runsPrune, runsStart } from '@notrecode/runs'
 import { type NotificationEvent, notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Queue, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { healthPlugin, healthReport } from '../src/index.ts'
+import { healthPlugin, healthReport } from '@notrecode/health'
 
 type Report = typeof healthReport.output.Type
 

@@ -37,6 +37,7 @@
     "@notrecode/fleet": "workspace:*",
     "@notrecode/goals": "workspace:*",
     "@notrecode/handoff": "workspace:*",
+    "@notrecode/health": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/integration-queue": "workspace:*",

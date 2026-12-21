@@ -2,7 +2,7 @@
   "regenerate": "node tooling/composition/guards.ts --write fan-in",
   "offenders": {
     "(mean modules per unit test file)": 240.6,
-    "(unit test files)": 2832,
+    "(unit test files)": 2834,
     "packages/kernel/src/approval-claim.ts": 1329,
     "packages/kernel/src/approval.ts": 1329,
     "packages/kernel/src/arrangement.ts": 1314,
@@ -32,7 +32,7 @@
     "packages/kernel/src/when-loaded.ts": 1607,
     "packages/runtime-contracts/src/exposure-presentation.ts": 1251,
     "packages/runtime-contracts/src/exposure.ts": 1251,
-    "packages/runtime-contracts/src/notifications.ts": 1128,
+    "packages/runtime-contracts/src/notifications.ts": 1066,
     "packages/runtime-contracts/src/secret-reference.ts": 1038,
     "packages/runtime-contracts/src/settings.ts": 1036,
     "packages/runtime-contracts/src/text.ts": 1486,

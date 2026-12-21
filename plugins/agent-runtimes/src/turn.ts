@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { TerminalNotification } from '@notrecode/inbox/osc'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
-import { reportHealth } from '@notrecode/observability/health'
+import { reportHealth } from '@notrecode/health/contracts'
 import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
 import {
   type MessagePart,

@@ -13,7 +13,7 @@ import { Dismiss, HealthMessage, HealthNoDeps, LoadHealth, RunDoctor } from '../
  * each with its recovery hint and a Dismiss (`health.dismiss`), plus "Run doctor" (`installation.doctor`) and what each
  * check found. A failure that would only be in a log reaches the person who can fix it.
  *
- * The values are the plugin's scenes (`plugins/observability/ui/scenes.ts`): the same fixtures the browser showcase and
+ * The values are the plugin's scenes (`plugins/health/ui/scenes.ts`): the same fixtures the browser showcase and
  * the screenshots render, decoded through the operations' own Schemas by the scene's fake kernel. A migrated case asserts
  * the same text, the same commands and the same events as before — only where its data comes from changed.
  */

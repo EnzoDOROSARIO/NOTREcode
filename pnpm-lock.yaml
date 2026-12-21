@@ -726,6 +726,9 @@ importers:
       '@notrecode/handoff':
         specifier: workspace:*
         version: link:../../plugins/handoff
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../../plugins/health
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -1000,6 +1003,9 @@ importers:
       '@notrecode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../../plugins/health
       '@notrecode/host-monitor':
         specifier: workspace:*
         version: link:../../plugins/host-monitor
@@ -2610,6 +2616,9 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../health
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -2619,9 +2628,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../observability
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -4629,12 +4635,12 @@ importers:
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../fleet
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../health
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../observability
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -5936,6 +5942,81 @@ importers:
         specifier: workspace:*
         version: link:../../tools-core
 
+  plugins/health:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7))(effect@4.1.7)
+      '@notrecode/activity':
+        specifier: workspace:*
+        version: link:../activity
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/health/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.7(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.1.7)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@notrecode/observability':
+        specifier: workspace:*
+        version: link:../../observability
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
+
   plugins/host-monitor:
     dependencies:
       '@effect/ui':
@@ -6093,15 +6174,15 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../health
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../observability
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -6746,6 +6827,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../health
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -6843,12 +6927,12 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../health
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../observability
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -6931,9 +7015,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -6943,6 +7024,8 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+
+  plugins/observability/test:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -6950,18 +7033,51 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.7(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.1.7)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7))(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/activity':
+        specifier: workspace:*
+        version: link:../../activity
       '@notrecode/backup':
         specifier: workspace:*
-        version: link:../backup
+        version: link:../../backup
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../../health
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@notrecode/kernel-test':
         specifier: workspace:*
-        version: link:../../packages/kernel/test
-      '@notrecode/ui-scenes':
+        version: link:../../../packages/kernel/test
+      '@notrecode/observability':
         specifier: workspace:*
-        version: link:../../packages/ui-scenes
+        version: link:..
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

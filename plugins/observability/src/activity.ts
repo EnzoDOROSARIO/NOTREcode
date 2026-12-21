@@ -4,7 +4,6 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect } from 'effect'
 import { type DecisionEntry, decisionsRecent } from './decisions-contracts.ts'
-import { type HealthEntry, healthList } from './health-contracts.ts'
 import { type TraceSummary, tracesList } from './traces-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -42,19 +41,6 @@ const decisionEntry = (entry: DecisionEntry): ActivityEntry => ({
   inspect: 'notre decisions',
 })
 
-const healthEntry = (entry: HealthEntry): ActivityEntry => ({
-  id: `health:${entry.key}`,
-  kind: 'health',
-  at: entry.lastAt,
-  // A failure still failing is an error; a recovery closes the streak and is informational.
-  level: entry.state === 'failing' ? 'error' : 'info',
-  title: entry.state === 'failing' ? `${entry.source} keeps failing (${entry.count}×): ${entry.problem}` : `${entry.source} recovered: ${entry.problem}`,
-  detail: entry.hint,
-  thread: null,
-  project: null,
-  inspect: 'notre health list',
-})
-
 const scanDecisions = (input: ScanInput) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -76,14 +62,6 @@ const traceEntry = (trace: TraceSummary): ActivityEntry => ({
   inspect: `notre traces get ${trace.traceId}`,
 })
 
-const scanHealth = (input: ScanInput) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const { entries } = yield* kernel.invoke(healthList, { includeRecovered: true, limit: input.limit })
-
-    return inWindow(entries, input, entry => entry.lastAt).map(healthEntry)
-  }).pipe(Effect.mapError(activityFailure))
-
 /** `decision`: the guard verdicts this installation recorded, newest first. Host-only (see the module comment). */
 export const decisionsActivity = [whenLoaded(contribute(activityScan).impl({ name: 'activity-decisions', match: { keys: ['decision'] }, run: scanDecisions }))]
 
@@ -95,9 +73,6 @@ const scanTraces = (input: ScanInput) =>
 
     return inWindow(traces, input, trace => trace.startedAt).map(traceEntry)
   }).pipe(Effect.mapError(activityFailure))
-
-/** `health`: background failures that would otherwise only be logged, each with its recovery hint. */
-export const healthActivity = [whenLoaded(contribute(activityScan).impl({ name: 'activity-health', match: { keys: ['health'] }, run: scanHealth }))]
 
 /** `trace`: traces that hold an error span, so the timeline carries failures and not one row per successful call. */
 export const tracesActivity = [whenLoaded(contribute(activityScan).impl({ name: 'activity-traces', match: { keys: ['trace'] }, run: scanTraces }))]

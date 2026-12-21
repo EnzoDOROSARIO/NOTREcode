@@ -18,7 +18,7 @@ import { UsageSettings } from '@notrecode/observability/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 import { ObservabilityCatalog } from './observability-catalog.ts'
-import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
+import { tracingBuiltin } from './observability-builtin.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -183,7 +183,6 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // `plugin-manager` boots runtimes itself, so hosts append `@notrecode/plugin-manager/builtin` (like `@notrecode/config`).
   // One span per operation call costs about 5x a direct call (observability bench); off until someone wants traces.
   tracingBuiltin(),
-  healthBuiltin(),
   builtin(uiHostBuiltin),
   // Last: block uses and hooks attach to operations every other built-in defines.
 ]

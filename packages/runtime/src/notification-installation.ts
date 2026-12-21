@@ -11,14 +11,13 @@ import type { NotrecodeConfig } from './config.ts'
  * its kinds on its built-in entry instead (`BuiltinPlugin.notificationKinds`).
  */
 const producedNotificationKinds = async () => {
-  const [web, budgets, harness, queue, shell, agents, health, reviews, goals, clients, questions, mail, workspace] = await Promise.all([
+  const [web, budgets, harness, queue, shell, agents, reviews, goals, clients, questions, mail, workspace] = await Promise.all([
     importIfInstalled(() => import('@notrecode/web-auth/notification')),
     importIfInstalled(() => import('@notrecode/budgets/notification')),
     importIfInstalled(() => import('@notrecode/ai-accounts/notification')),
     importIfInstalled(() => import('@notrecode/integration-queue/notification')),
     importIfInstalled(() => import('@notrecode/tools-core/notification')),
     importIfInstalled(() => import('@notrecode/agent-runtimes/notification')),
-    importIfInstalled(() => import('@notrecode/observability/notification')),
     importIfInstalled(() => import('@notrecode/reviews/notification')),
     importIfInstalled(() => import('@notrecode/goals/notification')),
     importIfInstalled(() => import('@notrecode/server-clients/notification')),
@@ -38,7 +37,6 @@ const producedNotificationKinds = async () => {
     ...(queue?.queueNotificationKinds ?? []),
     ...(shell?.shellNotificationKinds ?? []),
     ...(agents?.agentRuntimeNotificationKinds ?? []),
-    ...(health?.healthNotificationKinds ?? []),
     ...(reviews?.reviewNotificationKinds ?? []),
     ...(goals?.goalNotificationKinds ?? []),
     ...(clients?.serverClientNotificationKinds ?? []),

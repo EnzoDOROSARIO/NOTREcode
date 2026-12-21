@@ -1,6 +1,5 @@
-import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { HealthSettings, TracingSettings } from '@notrecode/observability/settings'
+import { TracingSettings } from '@notrecode/observability/settings'
 import { Effect, Redacted } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
@@ -68,45 +67,6 @@ export const tracingBuiltin = (): BuiltinPlugin =>
                 Effect.map(secrets.resolve(ref), value => [name, Redacted.value(value)] as const),
               )
               return yield* makeTracingPlugin(options(Object.fromEntries(headers))).setup
-            }),
-          }),
-        ),
-      ]
-    },
-  })
-
-/**
- * Health (gap P-3): background failures that used to be only logged (usage records, inbox observers and deliveries,
- * trace exports) land in `health.list`, and a repeating one notifies the configured participant's inbox once. On by
- * default: it costs nothing until something fails.
- */
-export const healthBuiltin = (): BuiltinPlugin =>
-  builtin({
-    id: 'health',
-    description: 'health.list: background failures that would otherwise only be logged, each with a recovery hint; repeated ones notify the inbox.',
-    enabledByDefault: true,
-    config: HealthSettings,
-    manifest: { tags: ['observability'], area: 'advanced', capabilities: { operations: ['health.*'] } },
-    // Imported lazily: a boot never evaluates the health plugin's module.
-    load: async config => {
-      const { healthPlugin } = await loadPlugin('@notrecode/observability')
-      const { entries: healthRows } = await import('@notrecode/observability/health-exposures')
-      const declared = healthPlugin()
-      return [
-        ObservabilityCatalog.withRows(
-          'health',
-          healthRows,
-          definePlugin({
-            id: declared.id,
-            version: declared.version,
-            operations: declared.operations ?? [],
-            setup: Effect.gen(function* () {
-              const participant = (yield* RuntimeConfig).participant
-              return yield* healthPlugin({
-                participant,
-                ...(config.notifyAfter === undefined ? {} : { notifyAfter: config.notifyAfter }),
-                ...(config.maxEntries === undefined ? {} : { maxEntries: config.maxEntries }),
-              }).setup
             }),
           }),
         ),
