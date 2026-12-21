@@ -272,6 +272,7 @@ memory.digest
 memory.dismiss
 memory.forget
 memory.history
+memory.import
 memory.list
 memory.note
 memory.pin

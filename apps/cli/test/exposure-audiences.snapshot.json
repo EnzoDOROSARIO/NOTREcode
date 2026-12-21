@@ -580,6 +580,7 @@
     "memory.clean",
     "memory.dismiss",
     "memory.history",
+    "memory.import",
     "memory.list",
     "memory.note",
     "memory.pin",
