@@ -47,6 +47,22 @@ this folder run from that workspace's own `tooling/land-line`: `jj new` changes 
    through the same ledger intake as `landq.sh enqueue`, then returns: it never waits on the lander. `landq.sh wait <seq>`
    blocks until the verdict.
 
+## Megaland fold
+
+`fold.ts` folds a megaland's lines onto one tip, in order, and records for each row the status and the tip it took:
+
+```sh
+node tooling/land-line/fold.ts --repo <jj repo> --lines <lines.tsv> --base <rev> --out <fold.tsv> [--tips <tips.tsv>]
+```
+
+Each line is named by its snapshot tip commit id (`<seq>\t<bookmark>\t<tip>`, or a two-column lines file plus `--tips`
+mapping bookmark to commit id). Its revisions are selected by change id, never by the snapshot's raw commit ids: an
+earlier fold attempt or a branch rewrite leaves those commit ids hidden behind visible copies, and `jj rebase -r` of a
+chain whose non-root revisions are hidden rewrites only the root (megaland pass 3: l-summary-briefs-rest's first
+revision alone reached main). Every revision must appear in the new head; a line missing one is written as `partial`
+with its missing change ids and its operation restored, so the fold tip never carries half a line. A folded row records
+`tip=<full commit id>`.
+
 ## Exit codes
 
 0 queued, 1 bad tip, 2 conflicts left, 4 push refused, 64 usage.
