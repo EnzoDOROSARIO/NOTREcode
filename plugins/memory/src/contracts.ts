@@ -394,7 +394,7 @@ export const memoryImport = defineOperation({
   description:
     'Import notes from a DSH memory database, read only, into this installation’s store: each admitted note is redacted before storage and stores straight away. `projects` maps each DSH project to this installation’s project; rows of unmapped projects, archived or forgotten rows and rows with `valid = 0` are skipped. DSH `category` becomes `kind`, `global` scope becomes `personal`, `repo` and `path:<dir>` become `project`, `agent:<name>` becomes `role:<name>`, and `superseded_by` chains import as `replaces`. A rerun skips an unchanged row (same id and hash) and reports a row whose hash changed upstream in `changedUpstream` without overwriting its note; `dryRun` returns the same report and writes nothing. Only a person imports. Runs only when the user asked.',
   input: Schema.Struct({
-    source: Schema.Literal('dsh'),
+    source: Schema.Literal('dsh').annotate({ description: 'The store to import from: dsh, a DSH memory database.' }),
     path: Schema.optionalKey(
       Schema.String.annotate({ description: 'The DSH memory database to read, read only; default <DSH_HOME>/plugins/memory/memory.db.' }),
     ),
