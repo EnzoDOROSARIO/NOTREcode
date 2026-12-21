@@ -14,7 +14,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * row before every call on the connection it opened, so `web.revoke` cuts a live socket on its next call.
  */
 
-interface WebCredentialsOptions {
+export interface WebCredentialsOptions {
   readonly store: WebStore
   /** SHA-256 hex of the presented token: the same hash the store keyed the session by. */
   readonly hash: (value: string) => Effect.Effect<string>
@@ -63,7 +63,7 @@ const idleHint = (hours: number) => `signed out after ${TextKit.plural({ count: 
 type Resolution = { readonly _tag: 'Live'; readonly session: LiveSession } | { readonly _tag: 'Idle'; readonly hours: number } | { readonly _tag: 'Ended' }
 
 /** The session a token names, once it is revoked, expired or past its idle window it resolves to nothing. */
-const liveSession = Effect.fn('web session resolve')(function* (
+export const liveSession = Effect.fn('web session resolve')(function* (
   options: WebCredentialsOptions,
   token: string,
   presentation: Presentation | undefined,

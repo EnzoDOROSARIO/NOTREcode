@@ -330,6 +330,20 @@ export const webRedeem = defineOperation({
   error: WebFailure,
 })
 
+export const webResume = defineOperation({
+  id: 'web.resume',
+  kind: 'mutation',
+  description:
+    'Answer the live browser session a token names, so a page whose storage was cleared signs back in from its HttpOnly cookie. The /web/resume route calls it; a revoked, expired, idle or other-origin token resumes nothing.',
+  input: Schema.Struct({
+    token: Bounded(100),
+    /** The `Host` the cookie came back on: a session bound to another origin resumes nothing. */
+    host: Schema.optionalKey(Bounded(255)),
+  }),
+  output: webRedeem.output,
+  error: WebFailure,
+})
+
 /**
  * The invitation's browser link: one code, `maxUses` sessions, each the next `guest:<inviteId>:<n>` and each carrying the
  * `@guest` ceiling, so the members thread rule and the operation family both have to allow the call. The invites plugin
@@ -435,6 +449,7 @@ export const webExtend = defineOperation({
 export const operations = [
   webLogin,
   webRedeem,
+  webResume,
   webSessions,
   webRevoke,
   webExtend,

@@ -823,7 +823,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"web","enabled":true,"conditional":false,"operations":[]},
   {"id":"web-app","enabled":true,"conditional":false,"operations":[]},
   {"id":"paired-servers","enabled":true,"conditional":false,"operations":["web.servers","web.open","web.serverInvoke","web.serverTurns","web.serverStart","servers.*"]},
-  {"id":"web-auth","enabled":true,"conditional":false,"operations":["web.login","web.redeem","web.sessions","web.revoke","web.extend","web.guestLogin","web.guestSessions","web.guestRevoke","web.requestAccess","web.requestStatus","web.accessRequests","web.approveAccess","web.denyAccess"]},
+  {"id":"web-auth","enabled":true,"conditional":false,"operations":["web.login","web.redeem","web.resume","web.sessions","web.revoke","web.extend","web.guestLogin","web.guestSessions","web.guestRevoke","web.requestAccess","web.requestStatus","web.accessRequests","web.approveAccess","web.denyAccess"]},
   {"id":"notification-os","enabled":false,"conditional":false,"operations":[]},
   {"id":"invites","enabled":true,"conditional":false,"operations":["invites.*"]},
   {"id":"drop","enabled":false,"conditional":false,"operations":["drop.*"]},

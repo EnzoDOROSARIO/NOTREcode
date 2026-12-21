@@ -145,7 +145,7 @@ const unknownToken = () => Effect.fail(new Unauthenticated({ reason: 'unknown to
 
 /** The served page's sign-in endpoints, answered by `web-auth` while it is on. */
 const signsIn = (request: HttpServerRequest.HttpServerRequest, path: string): boolean =>
-  request.method === 'POST' && (path === '/web/login' || path === '/web/request' || path === '/web/request/status')
+  request.method === 'POST' && (path === '/web/login' || path === '/web/request' || path === '/web/request/status' || path === '/web/resume')
 
 /**
  * What the served page answers: its own files and routes (`GET`/`HEAD`). Never the transport's own paths or a WebSocket

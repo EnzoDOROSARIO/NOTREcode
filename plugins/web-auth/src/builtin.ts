@@ -28,6 +28,7 @@ export const webAuthBuiltin = {
       operations: [
         'web.login',
         'web.redeem',
+        'web.resume',
         'web.sessions',
         'web.revoke',
         'web.extend',

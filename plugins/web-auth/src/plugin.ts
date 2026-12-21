@@ -29,13 +29,14 @@ import {
   webGuestSessions,
   webLogin,
   webRedeem,
+  webResume,
   webRequestAccess,
   webRequestStatus,
   webRevoke,
   webSessions,
 } from './contracts.ts'
 import { resolveWebAuthOptions, WebAuthOptions, type WebAuthOptions as WebAuthSettings } from './settings.ts'
-import { WebSessions } from './resolver.ts'
+import { liveSession, WebSessions } from './resolver.ts'
 import { matchWords } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
 import { makeWebStore, migrationLedger, migrations } from './store.ts'
@@ -322,6 +323,7 @@ const exposures = exposeTools({
       render: { _tag: 'Text', lines: ['refused {request.id}: that request can never be approved.'] },
     },
     { _tag: 'Internal', operation: webRedeem.id, reason: 'pre-auth: the /web/login route calls it as a service, so it is not offered as a tool' },
+    { _tag: 'Internal', operation: webResume.id, reason: 'pre-auth: the /web/resume route calls it as a service, so it is not offered as a tool' },
     {
       _tag: 'Internal',
       operation: webRequestAccess.id,
@@ -358,6 +360,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
     operations: [
       webLogin,
       webRedeem,
+      webResume,
       webSessions,
       webRevoke,
       webExtend,
@@ -597,6 +600,15 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           // an extension from Settings › Session passes to `web.extend`.
           return { token, sessionId, participant: consumed.value.participant, expiresAt }
         }).pipe(Effect.withSpan('web redeem'))
+
+      /** The session a page's HttpOnly cookie names, under the same rules the transport applies to its token. */
+      const resumeSession = (input: { readonly token: string; readonly host?: string | undefined }) =>
+        Effect.gen(function* () {
+          const found = yield* liveSession({ store, hash, now, idleHours: settings.sessionIdleHours }, input.token, { host: input.host })
+          if (found._tag !== 'Live') return yield* failure('this browser session was revoked or expired', 'Sign in again with a link from `notre web login`.')
+
+          return { token: input.token, sessionId: found.session.id, participant: found.session.participant, expiresAt: found.session.expiresAt }
+        }).pipe(Effect.withSpan('web resume'))
 
       const listSessions = (input: { readonly includeRevoked?: boolean | undefined }) =>
         Effect.gen(function* () {
@@ -921,6 +933,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webListenOnLan).impl({ name: 'web', run: () => listenOnLan }),
         contribute(webPublicOrigin).impl({ name: 'web', run: () => Effect.succeed({ origin: settings.publicUrl?.replace(/\/+$/u, '') ?? null }) }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
+        contribute(webResume).impl({ name: 'web', strength: 'default', run: resumeSession }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
         contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),
         contribute(webExtend).impl({ name: 'sqlite', strength: 'default', run: extendSession }),

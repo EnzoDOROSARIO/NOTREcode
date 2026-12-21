@@ -33,6 +33,11 @@ class LoginFailed extends Schema.TaggedError<LoginFailed>()('LoginFailed', { mes
 
 const save = LoginStore.save
 
+const keptOf = (redeemed: typeof Redeemed.Type): StoredSession =>
+  redeemed.sessionId === undefined
+    ? { token: redeemed.token, participant: redeemed.participant, expiresAt: redeemed.expiresAt }
+    : { token: redeemed.token, sessionId: redeemed.sessionId, participant: redeemed.participant, expiresAt: redeemed.expiresAt }
+
 const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.optionalKey(Schema.String) })
 
 /**
@@ -204,14 +209,26 @@ const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<S
   const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Redeemed))(body)
   if (Option.isNone(decoded))
     return yield* Effect.fail(new LoginFailed({ message: 'the server answered a session this page cannot read', hint: freshLinkHint }))
-  const session: StoredSession =
-    decoded.value.sessionId === undefined
-      ? { token: decoded.value.token, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
-      : { token: decoded.value.token, sessionId: decoded.value.sessionId, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
+  const session = keptOf(decoded.value)
   yield* Effect.sync(() => save(session))
 
   return session
 })
+
+/**
+ * The session this origin's HttpOnly cookie still names, when the page's own storage lost it (Safari clears
+ * script-writable storage after seven days without a visit). Kept again on success; any other answer is `None` and the
+ * page signs in as before.
+ */
+const resume = (): Effect.Effect<Option.Option<StoredSession>> =>
+  Effect.tryPromise(async () => {
+    const response = await fetch('/web/resume', { method: 'POST' })
+    return response.ok ? Schema.decodeUnknownOption(Schema.fromJsonString(Redeemed))(await response.text()) : Option.none()
+  }).pipe(
+    Effect.orElseSucceed(() => Option.none()),
+    Effect.map(Option.map(keptOf)),
+    Effect.tap(Option.match({ onNone: () => Effect.void, onSome: session => Effect.sync(() => save(session)) })),
+  )
 
 /**
  * The page's credential when this server signs nobody in (`web-auth` off on loopback): `GET /web/local` answers it to the
@@ -358,6 +375,7 @@ export class LoginSession {
   static readonly stored = LoginStore.stored
   static readonly clear = LoginStore.clear
   static readonly signIn = signIn
+  static readonly resume = resume
   static readonly probe = probe
   static readonly check = check
   static readonly strictNext = strictNext
