@@ -21,6 +21,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   scope: '',
   threadId: 't1',
   draft: '',
+  draftReplaces: 0,
   recalling: false,
   busy: false,
   subagentWorking: false,

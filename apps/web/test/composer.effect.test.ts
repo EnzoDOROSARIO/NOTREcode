@@ -21,6 +21,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   scope: '',
   threadId: 't1',
   draft: '',
+  draftReplaces: 0,
   recalling: false,
   busy: false,
   subagentWorking: false,
@@ -286,6 +287,19 @@ describe('the draft the thread view draws back', () => {
       const s = yield* opened('p-command')
       s.subscription('facts', ComposerMessage.Received({ facts: facts({ draft: 'typed by page.composer.type' }) }))
       s.expect(field).toHaveValue('typed by page.composer.type')
+    }),
+  )
+
+  // Owner 2026-12-21: on thread dc75809d the message posted, the turn ran, and the same text stayed in the composer.
+  it.effect('a send clears the field although the person emptied the draft earlier', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-send-after-clear')
+      s.fireElement(Editor, field, 'draft-input', { value: 'first' }).emitted(ComposerEvents.Typed({ value: 'first' }))
+      s.fireElement(Editor, field, 'draft-input', { value: '' }).emitted(ComposerEvents.Typed({ value: '' }))
+      s.fireElement(Editor, field, 'draft-input', { value: 'the message' }).emitted(ComposerEvents.Typed({ value: 'the message' }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+      s.subscription('facts', ComposerMessage.Received({ facts: facts({ draft: '', draftReplaces: 1 }) }))
+      s.expect(field).toHaveValue('')
     }),
   )
 })

@@ -210,8 +210,13 @@ const ComposerDef = Html.component({
   events: ComposerEvents,
 })
 
-/** The field after the thread view drew `facts`: its own draft while the draw is one of its echoes, the drawn one otherwise. */
-export const receive = (model: Pick<ComposerModel, 'draft' | 'echoes'>, facts: ComposerFacts) => {
+/**
+ * The field after the thread view drew `facts`: its own draft while the draw is one of its echoes, the drawn one otherwise.
+ * A send, command or another thread replaced the draft (`draftReplaces`), so that draw is authoritative even when it equals
+ * an echo the person cleared long before (owner 2026-12-21: the sent text stayed in the composer).
+ */
+export const receive = (model: Pick<ComposerModel, 'facts' | 'draft' | 'echoes'>, facts: ComposerFacts) => {
+  if (facts.threadId !== model.facts.threadId || facts.draftReplaces !== model.facts.draftReplaces) return { facts, draft: facts.draft, echoes: [] }
   const field = adoptDrawn({ drawn: facts.draft, field: model.draft, echoes: model.echoes })
   return { facts, draft: field.field, echoes: field.echoes }
 }
