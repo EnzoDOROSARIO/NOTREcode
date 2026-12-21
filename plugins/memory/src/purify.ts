@@ -17,7 +17,7 @@ const namedPaths = (text: string): ReadonlyArray<string> => [...new Set(text.mat
 const inlineCode = (text: string): ReadonlyArray<string> => [...text.matchAll(/`([^`\n]+)`/gu)].map(match => match[1]?.trim() ?? '').filter(span => span !== '')
 
 const identifierPattern = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u
-const commandPattern = /^(?:node\s+--run|pnpm(?:\s+run)?)\s+(\S+)(?:\s.*)?$/u
+const commandPattern = /^(?:node\s+--run|pnpm\s+run)\s+([^\s-]\S*)(?:\s.*)?$/u
 
 /** The script an inline command span runs, or `undefined` when the span is not one of the checked commands. */
 const commandScript = (span: string): string | undefined => {
@@ -33,7 +33,7 @@ const namedSymbols = (text: string): ReadonlyArray<{ readonly symbol: string; re
     )
     .map(symbol => ({ symbol, name: symbol.split('.').at(-1) ?? symbol }))
 
-/** Script names the note runs with `node --run`, `pnpm` or `pnpm run`. */
+/** Script names the note runs with `node --run` or `pnpm run`: a bare `pnpm <word>` may be a pnpm command, not a script. */
 const namedCommands = (text: string): ReadonlyArray<string> => [
   ...new Set(
     inlineCode(text).flatMap(span => {
@@ -205,14 +205,12 @@ const readRepository = (input: {
     const missingScripts = new Set<string>()
     if (askedScripts.length > 0) {
       const manifest = yield* git(['show', `${commit}:package.json`])
-      const presentScripts = Option.isSome(manifest)
-        ? Option.match(Schema.decodeUnknownOption(PackageManifest)(manifest.value), {
-            onNone: () => new Set<string>(),
-            onSome: value => new Set(Object.keys(value.scripts ?? {})),
-          })
-        : new Set<string>()
-      for (const script of askedScripts) {
-        if (!presentScripts.has(script)) missingScripts.add(script)
+      const decoded = Option.isSome(manifest) ? Schema.decodeUnknownOption(PackageManifest)(manifest.value) : Option.none()
+      if (Option.isSome(decoded)) {
+        const presentScripts = new Set(Object.keys(decoded.value.scripts ?? {}))
+        for (const script of askedScripts) {
+          if (!presentScripts.has(script)) missingScripts.add(script)
+        }
       }
     }
 

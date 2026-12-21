@@ -9,36 +9,39 @@ import { memoryPlugin } from '../src/index.ts'
 import { addNote, alice, database } from './harness.ts'
 
 /** A repository whose history deletes `src/gone.ts` and renames `src/old-name.ts` to `src/new-name.ts`; removed with the scope. */
-const repository = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'memory-purify-' })
-  const git = (...args: ReadonlyArray<string>) =>
-    Effect.flatMap(
-      spawner.exitCode(
-        ChildProcess.make('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
-          cwd: root,
-          extendEnv: true,
-          stdin: 'ignore',
-        }),
-      ),
-      exitCode => (Number(exitCode) === 0 ? Effect.void : Effect.die(new Error(`git ${args.join(' ')} exited ${exitCode}`))),
-    )
-  yield* fs.makeDirectory(path.join(root, 'src'))
-  yield* fs.writeFileString(path.join(root, 'src/gone.ts'), 'export const gone = 1\n')
-  yield* fs.writeFileString(path.join(root, 'src/old-name.ts'), 'export const rule = "keep the parser pure"\n')
-  yield* fs.writeFileString(path.join(root, 'src/kept.ts'), 'export const kept = 1\nexport function keepMe() { return kept }\n')
-  yield* fs.writeFileString(path.join(root, 'package.json'), `${JSON.stringify({ scripts: { lint: 'x' } })}\n`)
-  yield* git('init', '--quiet', '--initial-branch=main')
-  yield* git('add', '.')
-  yield* git('commit', '--quiet', '-m', 'start')
-  yield* git('mv', 'src/old-name.ts', 'src/new-name.ts')
-  yield* git('rm', '--quiet', 'src/gone.ts')
-  yield* git('commit', '--quiet', '-m', 'move and delete')
+const makeRepository = (options: { readonly manifest: boolean }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'memory-purify-' })
+    const git = (...args: ReadonlyArray<string>) =>
+      Effect.flatMap(
+        spawner.exitCode(
+          ChildProcess.make('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+            cwd: root,
+            extendEnv: true,
+            stdin: 'ignore',
+          }),
+        ),
+        exitCode => (Number(exitCode) === 0 ? Effect.void : Effect.die(new Error(`git ${args.join(' ')} exited ${exitCode}`))),
+      )
+    yield* fs.makeDirectory(path.join(root, 'src'))
+    yield* fs.writeFileString(path.join(root, 'src/gone.ts'), 'export const gone = 1\n')
+    yield* fs.writeFileString(path.join(root, 'src/old-name.ts'), 'export const rule = "keep the parser pure"\n')
+    yield* fs.writeFileString(path.join(root, 'src/kept.ts'), 'export const kept = 1\nexport function keepMe() { return kept }\n')
+    if (options.manifest) yield* fs.writeFileString(path.join(root, 'package.json'), `${JSON.stringify({ scripts: { lint: 'x' } })}\n`)
+    yield* git('init', '--quiet', '--initial-branch=main')
+    yield* git('add', '.')
+    yield* git('commit', '--quiet', '-m', 'start')
+    yield* git('mv', 'src/old-name.ts', 'src/new-name.ts')
+    yield* git('rm', '--quiet', 'src/gone.ts')
+    yield* git('commit', '--quiet', '-m', 'move and delete')
 
-  return root
-}).pipe(Effect.orDie)
+    return root
+  }).pipe(Effect.orDie)
+
+const repository = makeRepository({ manifest: true })
 
 describe('memory.purify', () => {
   it.live('proposes archiving a note naming a deleted path and rewriting one naming a renamed path, and skips a pinned note', () =>
@@ -129,6 +132,11 @@ describe('memory.purify', () => {
       const kept = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run `node --run lint` before saving.' }, as)
       const pnpm = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run `pnpm run gone-script` before saving.' }, as)
       const pnpmShort = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run `pnpm gone-script` before saving.' }, as)
+      const builtins = yield* addNote(
+        kernel,
+        { scope: 'personal', kind: 'feedback', text: 'Run `pnpm install`, then `pnpm exec vitest` and `pnpm --filter web build`.' },
+        as,
+      )
 
       const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
       if (proposal === null) return assert.fail('a proposal')
@@ -138,7 +146,20 @@ describe('memory.purify', () => {
       assert.include(byNote.get(gone.id)?.reason ?? '', 'package.json')
       assert.isFalse(byNote.has(kept.id), 'a script package.json still has is fine')
       assert.strictEqual(byNote.get(pnpm.id)?.action, 'archive')
-      assert.strictEqual(byNote.get(pnpmShort.id)?.action, 'archive')
+      assert.isFalse(byNote.has(pnpmShort.id), 'a bare pnpm word may be a pnpm command, not a script')
+      assert.isFalse(byNote.has(builtins.id), 'pnpm commands and flags are not scripts')
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('calls no script missing when the repository has no root package.json', () =>
+    Effect.gen(function* () {
+      const root = yield* makeRepository({ manifest: false })
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const as = alice(root)
+      yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run `node --run lint` before saving.' }, as)
+
+      const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      assert.isNull(proposal, 'an unreadable manifest is no evidence a script is gone')
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
