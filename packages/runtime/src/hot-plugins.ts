@@ -602,6 +602,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       Effect.forkScoped,
     )
     yield* Deferred.await(ready).pipe(Effect.timeoutOption('30 seconds'))
+    if (options.gate !== undefined) yield* options.gate.watch({ directories: packages.map(hot => hot.source), sourceFiles: true })
     yield* options.report(`hot: watching the sources of ${packages.length} built-in plugin packages and ${cores.watched.length} core places`)
     // A takeover's successor: a save made since it started may have reached neither server (R4, B5). A core save hands
     // over once more (that server imports every built-in afresh); a built-in saved after this one imported it reloads here.

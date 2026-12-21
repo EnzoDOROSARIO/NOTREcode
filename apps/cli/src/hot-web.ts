@@ -36,6 +36,8 @@ export const watchHotWeb = (options: {
   readonly report: (line: string) => Effect.Effect<void>
   /** Where the rebuild stands, for the open pages (`serve.hot`). */
   readonly update: (next: HotUpdate) => Effect.Effect<void>
+  /** Records the web sources this watcher rebuilds so a land can tell whether hot covers it. */
+  readonly cover: (input: { readonly directories: ReadonlyArray<string>; readonly sourceFiles: boolean }) => Effect.Effect<void>
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -46,6 +48,10 @@ export const watchHotWeb = (options: {
     if (!(yield* fs.exists(script))) return yield* options.report('hot: this build has no web UI sources; web edits need a new build and notre serve --restart')
     const override = yield* Config.option(Config.String('NOTRECODE_WEB_DIST'))
     const outDir = Option.isSome(override) ? override.value : yield* path.fromFileUrl(new URL('../../web/dist', import.meta.url))
+    // Web sources are outside the runtime's built-in watch (`hot-plugins.ts`); the CLI checks and rebuilds them on saves.
+    const root = path.resolve(path.dirname(script), '..', '..', '..')
+    const webSources = path.join(root, 'apps', 'web', 'src')
+    if (yield* fs.exists(webSources)) yield* options.cover({ directories: [webSources], sourceFiles: false })
     yield* options.report(`hot: rebuilding the web UI into ${outDir} on every save`)
     /** The failure `notre health list` shows now, answered by the next build that completes. */
     let failing: string | undefined
@@ -57,10 +63,7 @@ export const watchHotWeb = (options: {
       readonly error?: string
       readonly status?: 'recovered'
     }) => options.kernel.invokeEncoded('health.report', input).pipe(Effect.ignore)
-    // Web sources are outside the runtime's built-in watch (`hot-plugins.ts`); the CLI checks the web package on its saves.
-    const root = path.resolve(path.dirname(script), '..', '..', '..')
     const typecheck = yield* startHotTypecheck({ root, report: options.report, reportHealth: health })
-    const webSources = path.join(root, 'apps', 'web', 'src')
     if (yield* fs.exists(webSources))
       yield* watchHotTypecheck({ root, directory: webSources, typecheck }).pipe(
         Effect.catch(error => options.report(`hot: apps/web/src type checks stopped (${error.message})`)),

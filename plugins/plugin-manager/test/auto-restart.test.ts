@@ -32,25 +32,34 @@ const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
 
 describe('auto-restart after an update', () => {
   it('restarts only after an update that moved the checkout and built', () => {
-    assert.isTrue(LandPolicy.restartsAfter({ applied: applied({}), hot: false }))
-    assert.isFalse(LandPolicy.restartsAfter({ applied: applied({ problem: 'node apps/cli/build.ts --no-binaries exited with 1' }), hot: false }))
-    assert.isFalse(LandPolicy.restartsAfter({ applied: applied({ to: 'a1b2c3d4' }), hot: false }))
+    assert.isTrue(LandPolicy.restartsAfter({ applied: applied({}), hot: false, covered: false }))
+    assert.isFalse(
+      LandPolicy.restartsAfter({ applied: applied({ problem: 'node apps/cli/build.ts --no-binaries exited with 1' }), hot: false, covered: false }),
+    )
+    assert.isFalse(LandPolicy.restartsAfter({ applied: applied({ to: 'a1b2c3d4' }), hot: false, covered: false }))
   })
 
   it('never restarts for a land that changed no code the server runs', () => {
     const docs = applied({ files: ['plans/31-deferred.md', 'plugins/runs/README.md', 'plugins/runs/test/runs.test.ts', 'verification/bench/x.ts'] })
-    assert.isFalse(LandPolicy.restartsAfter({ applied: docs, hot: false }))
-    assert.isFalse(LandPolicy.restartsAfter({ applied: docs, hot: true }))
-    assert.isTrue(LandPolicy.restartsAfter({ applied: applied({ files: null }), hot: true }), 'unlisted files count as touching everything')
+    assert.isFalse(LandPolicy.restartsAfter({ applied: docs, hot: false, covered: false }))
+    assert.isFalse(LandPolicy.restartsAfter({ applied: docs, hot: true, covered: false }))
+    assert.isTrue(LandPolicy.restartsAfter({ applied: applied({ files: null }), hot: true, covered: true }), 'unlisted files count as touching everything')
   })
 
   it('leaves a plugin or web land to a --hot server, and restarts a bundle or a core land', () => {
     const plugins = applied({ files: ['plugins/runs/src/runs-plugin.ts', 'apps/web/src/web/shell/root.ts', 'plans/x.md'] })
-    assert.equal(LandPolicy.reach({ files: plugins.files, hot: true }), 'in-place')
-    assert.isFalse(LandPolicy.restartsAfter({ applied: plugins, hot: true }))
-    assert.isTrue(LandPolicy.restartsAfter({ applied: plugins, hot: false }))
+    assert.equal(LandPolicy.reach({ files: plugins.files, hot: true, covered: true }), 'in-place')
+    assert.isFalse(LandPolicy.restartsAfter({ applied: plugins, hot: true, covered: true }))
+    assert.isTrue(LandPolicy.restartsAfter({ applied: plugins, hot: false, covered: true }))
     for (const core of ['packages/kernel/src/kernel.ts', 'apps/cli/src/main.ts', 'pnpm-lock.yaml', 'plugins/runs/package.json'])
-      assert.equal(LandPolicy.reach({ files: ['plugins/runs/src/runs-plugin.ts', core], hot: true }), 'restart', core)
+      assert.equal(LandPolicy.reach({ files: ['plugins/runs/src/runs-plugin.ts', core], hot: true, covered: true }), 'restart', core)
+  })
+
+  it('restarts for a plugin or web land a --hot server does not watch every file of', () => {
+    const plugins = applied({ files: ['plugins/runs/src/runs-plugin.ts', 'apps/web/src/web/shell/root.ts'] })
+    assert.equal(LandPolicy.reach({ files: plugins.files, hot: true, covered: false }), 'restart')
+    assert.isTrue(LandPolicy.restartsAfter({ applied: plugins, hot: true, covered: false }), 'a bundle with hot still restarts')
+    assert.isFalse(LandPolicy.restartsAfter({ applied: plugins, hot: true, covered: true }), 'a watcher that covers them serves in place')
   })
 
   it.effect('idle waits until no run is driving, then restarts once', () =>

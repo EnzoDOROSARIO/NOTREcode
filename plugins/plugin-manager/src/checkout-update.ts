@@ -390,7 +390,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    * server serves a plugin-only land from them without waiting for a bundle it does not run.
    */
   const apply = Effect.fn('checkout update apply')(function* (input?: {
-    readonly moved?: ((files: ReadonlyArray<string>) => Effect.Effect<void>) | undefined
+    readonly moved?: ((input: { readonly directory: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<void>) | undefined
   }) {
     if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre upgrade` for this kind of install.')
     const directory = options.checkout
@@ -411,7 +411,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       Effect.map((listing): ReadonlyArray<string> | null => listing.split('\n').filter(line => line !== '')),
       Effect.orElseSucceed(() => null),
     )
-    if (input?.moved !== undefined && files !== null) yield* input.moved(files)
+    if (input?.moved !== undefined && files !== null) yield* input.moved({ directory, files })
     const finished = yield* finish(directory, before.installs)
     const after = yield* statusIn(directory, false)
 
@@ -536,7 +536,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   return {
     status,
     fetch: () => touchingRefs(fetch()),
-    apply: (input?: { readonly moved?: ((files: ReadonlyArray<string>) => Effect.Effect<void>) | undefined }) => touchingRefs(apply(input)),
+    apply: (input?: { readonly moved?: ((input: { readonly directory: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<void>) | undefined }) =>
+      touchingRefs(apply(input)),
     keep: () => changingWorkingCopy(keep()),
     drop: (input: { readonly confirm?: boolean | undefined }) => changingWorkingCopy(drop(input)),
     changes,

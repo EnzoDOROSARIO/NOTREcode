@@ -93,16 +93,23 @@ const servedInPlace = (file: string) => /^(plugins\/[^/]+\/(src|ui)\/|apps\/web\
  * when a `--hot` server's watchers serve every change (a plugin or web land), `restart` otherwise: a core package, the
  * CLI, a manifest or the lockfile, any land under a bundle, and a land whose files could not be listed.
  */
-const landReach = (input: { readonly files: ReadonlyArray<string> | null; readonly hot: boolean }): 'nothing' | 'in-place' | 'restart' => {
+const landReach = (input: {
+  readonly files: ReadonlyArray<string> | null
+  readonly hot: boolean
+  /** Whether the hot server's watchers really cover every changed file (`HotSources.covers`). */
+  readonly covered: boolean
+}): 'nothing' | 'in-place' | 'restart' => {
   if (input.files === null) return 'restart'
   const served = input.files.filter(file => !inert(file))
   if (served.length === 0) return 'nothing'
-  return input.hot && served.every(servedInPlace) ? 'in-place' : 'restart'
+  return input.hot && input.covered && served.every(servedInPlace) ? 'in-place' : 'restart'
 }
 
 /** An update that moved the checkout, ran every step and changed code only a new process serves is worth restarting for. */
-const restartsAfter = (input: { readonly applied: UpdateApplied; readonly hot: boolean }) =>
-  input.applied.problem === null && input.applied.from !== input.applied.to && landReach({ files: input.applied.files, hot: input.hot }) === 'restart'
+const restartsAfter = (input: { readonly applied: UpdateApplied; readonly hot: boolean; readonly covered: boolean }) =>
+  input.applied.problem === null &&
+  input.applied.from !== input.applied.to &&
+  landReach({ files: input.applied.files, hot: input.hot, covered: input.covered }) === 'restart'
 
 /** How long `coalesce` lets runs hold a built update back, counted from the oldest land waiting for the restart. */
 const defaultCoalesceMinutes = 60

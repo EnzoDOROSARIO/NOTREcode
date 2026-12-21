@@ -212,6 +212,8 @@ export interface RuntimeShape {
   readonly info: Effect.Effect<RuntimeInfo>
   /** `notre serve --hot`: where its web rebuild stands, for `serve.hot` and `runtime.info`. Ignored when not hot. */
   readonly hotUpdate: (next: HotUpdate) => Effect.Effect<void>
+  /** Records the directories the CLI's hot web watcher serves (`watchHotWeb`). */
+  readonly hotCover: (input: { readonly directories: ReadonlyArray<string>; readonly sourceFiles: boolean }) => Effect.Effect<void>
   /** Waits for boot recovery, when enabled and the runs plugin is present. Workers never recover. */
   readonly recovery: Effect.Effect<Option.Option<RecoveryReport>, unknown>
   /** The address at boot (server profile). `address` follows a rebind after `server.host` / `server.port` change. */
@@ -1027,6 +1029,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           config,
           info: Ref.get(info),
           hotUpdate: next => (hotOn ? setHot(next) : Effect.void),
+          hotCover: input => (hotGate === null ? Effect.void : hotGate.watch(input)),
           recovery: recovery === undefined ? Effect.succeedNone : Effect.map(recovery.first, Option.some),
           server: bootAddress,
           address,

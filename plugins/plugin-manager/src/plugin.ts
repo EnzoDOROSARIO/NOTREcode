@@ -564,6 +564,7 @@ export const makePluginManagerPlugin = (options: {
       // so without this it would pull the next land and restart the successor (2026-12-19 06:50).
       const stillServes = Effect.zipWith(servingGeneration, control.holdsAddress, (serving, holds) => serving && holds)
       const hot = control.hotSources
+      const checkoutDirectory = options.updates.checkout ?? runningCheckout
       // A `--hot` server's watcher waits while the update rewrites its checkout: a plugin or web land is served in place as
       // soon as the checkout moved, anything else by the restart below, never by a takeover halfway through an install.
       const applyUpdate =
@@ -573,13 +574,22 @@ export const makePluginManagerPlugin = (options: {
               hot.hold,
               run(
                 checkoutUpdate.apply({
-                  moved: files => (LandPolicy.reach({ files, hot: true }) === 'in-place' ? hot.release({ reload: true }) : Effect.void),
+                  moved: ({ directory, files }) =>
+                    hot
+                      .covers({ root: directory, files })
+                      .pipe(
+                        Effect.flatMap(covered =>
+                          LandPolicy.reach({ files, hot: true, covered }) === 'in-place' ? hot.release({ reload: true }) : Effect.void,
+                        ),
+                      ),
                 }),
               ).pipe(Effect.ensuring(hot.release({ reload: false }))),
             )
       const scheduleRestart = (applied: UpdateApplied) =>
         Effect.gen(function* () {
-          if (autoRestart === 'off' || !LandPolicy.restartsAfter({ applied, hot: hot !== null })) return
+          const covered =
+            hot === null || applied.files === null || checkoutDirectory === null ? false : yield* hot.covers({ root: checkoutDirectory, files: applied.files })
+          if (autoRestart === 'off' || !LandPolicy.restartsAfter({ applied, hot: hot !== null, covered })) return
           const kernel = yield* Kernel
           const runsDriving = Effect.option(kernel.operation('runs.driving')).pipe(
             Effect.flatMap(found =>
