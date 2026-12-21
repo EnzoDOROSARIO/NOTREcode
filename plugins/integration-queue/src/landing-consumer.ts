@@ -167,6 +167,9 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
         row => ledger.append(row.seq, row.branch, 'queued', `requeued: consumer ${gone} gone`).pipe(Effect.ignore),
         { discard: true },
       )
+      // Its lane files still name the batches it ran: the picker reads them as running and skips those lines with no note
+      // (2026-12-21: 2889 sat at the queue front while a new batch took the four lines behind it).
+      yield* Effect.forEach(Array.range(1, Math.max(input.lanes, 1)), n => write(`lane${String(n)}`, 'idle\n'), { discard: true })
       yield* fs.remove(lock, { recursive: true }).pipe(Effect.ignore)
       const again = yield* fs.makeDirectory(lock).pipe(
         Effect.as(true),

@@ -127,11 +127,13 @@ describe('the landing consumer', () => {
       assert.notInclude(yield* Ref.get(t.calls), 'stop 123 there 0 landq run')
       const { seq } = yield* t.ledger.enqueue('a', 'me')
       yield* t.ledger.append(seq, 'a', 'running', 'batch of 1 on m1 (lane 1) mode=selected')
+      yield* t.fs.writeFileString(t.path.join(t.directory, 'lane2'), 'cachyos\t1797887482\t9:b\n')
       const dead = yield* t.consumer({})
       assert.isTrue(Option.isNone(yield* dead.run()))
       const rows = yield* t.details('a')
       assert.deepStrictEqual(rows.slice(2), ['queued requeued: consumer 123 there gone', 'running batch of 1 on m1 (lane 1) mode=selected', 'pushed abc'])
       assert.include(yield* Ref.get(t.calls), 'stop 123 there 0 landq run')
+      assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane2')), 'idle\n')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
