@@ -5,7 +5,6 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema, Stream } from 'effect'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
-import { type FinishedSpan, exportingTracer } from '../src/index.ts'
 import { agent } from '@notrecode/kernel-test/invocation'
 
 class ChatFailed extends Schema.TaggedError<ChatFailed>()('ChatFailed', { reason: Schema.String }) {}
@@ -56,8 +55,3 @@ export const chatPlugin = definePlugin({
 })
 
 export const asBuilder = withInvocation(agent('agent:builder', { scope: { project: 'notrecode', thread: 'th-1' }, correlationId: 'turn-42' }))
-
-export const recordingTracer = () => {
-  const spans: Array<FinishedSpan> = []
-  return { spans, tracer: exportingTracer({ export: span => void spans.push(span) }) }
-}

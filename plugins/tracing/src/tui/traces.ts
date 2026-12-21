@@ -1,5 +1,5 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
-import { tracesGet, tracesList } from '@notrecode/observability/traces'
+import { tracesGet, tracesList } from '../traces-contracts.ts'
 import { Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 

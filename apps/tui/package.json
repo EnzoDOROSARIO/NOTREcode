@@ -71,6 +71,7 @@
     "@notrecode/thread-notify": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/tracing": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/tui-mcp": "workspace:*",
     "@notrecode/ui-control": "workspace:*",

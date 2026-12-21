@@ -11,7 +11,7 @@ import { UsageDashboards } from '@notrecode/observability'
 import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@notrecode/observability/ui/usage'
 import { LoadPluginDetail, LoadPlugins, managerUrl, PluginManagerMessage, PluginManagerNoDeps } from '@notrecode/plugin-manager/ui/manager'
 import { PageUrl } from '../src/web/url-state.ts'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/observability/ui/traces'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/tracing/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@notrecode/team/ui/team'
 
 /**

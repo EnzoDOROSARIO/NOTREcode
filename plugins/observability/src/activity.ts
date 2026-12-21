@@ -4,17 +4,15 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect } from 'effect'
 import { type DecisionEntry, decisionsRecent } from './decisions-contracts.ts'
-import { type TraceSummary, tracesList } from './traces-contracts.ts'
-import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The observability kinds of the activity timeline, one bounded read each over a read this plugin already serves:
- * `decision` over `decisions.recent`, `health` over `health.list`, `trace` over `traces.list`. Nothing is stored for the
- * timeline; every scan asks its own operation and maps the rows field by field.
+ * `decision` over `decisions.recent`. Nothing is stored for the timeline; every scan asks its own operation and maps the
+ * rows field by field.
  *
- * `decision` and `trace` are host-only kinds (`activityHostOnlyKinds`): their rows name what other participants did
- * without recording which participant did it, so `activity.list` withholds them from a caller that reached the kernel
- * through a server. Attributing them would mean recording the participant on every verdict and every trace.
+ * `decision` is a host-only kind (`activityHostOnlyKinds`): its rows name what other participants did without recording
+ * which participant did it, so `activity.list` withholds them from a caller that reached the kernel through a server.
+ * Attributing them would mean recording the participant on every verdict.
  */
 
 type ScanInput = typeof activityScan.input.Type
@@ -50,29 +48,5 @@ const scanDecisions = (input: ScanInput) =>
     return inWindow(entries.toReversed(), input, entry => entry.at).map(decisionEntry)
   }).pipe(Effect.mapError(activityFailure))
 
-const traceEntry = (trace: TraceSummary): ActivityEntry => ({
-  id: `trace:${trace.traceId}`,
-  kind: 'trace',
-  at: trace.startedAt,
-  level: 'error',
-  title: `${trace.name} failed (${TextKit.plural({ count: trace.errors, one: 'error span' })})`,
-  detail: null,
-  thread: trace.thread,
-  project: null,
-  inspect: `notre traces get ${trace.traceId}`,
-})
-
 /** `decision`: the guard verdicts this installation recorded, newest first. Host-only (see the module comment). */
 export const decisionsActivity = [whenLoaded(contribute(activityScan).impl({ name: 'activity-decisions', match: { keys: ['decision'] }, run: scanDecisions }))]
-
-const scanTraces = (input: ScanInput) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const query = { errors: true, limit: input.limit }
-    const { traces } = yield* kernel.invoke(tracesList, input.since === null ? query : { ...query, since: input.since })
-
-    return inWindow(traces, input, trace => trace.startedAt).map(traceEntry)
-  }).pipe(Effect.mapError(activityFailure))
-
-/** `trace`: traces that hold an error span, so the timeline carries failures and not one row per successful call. */
-export const tracesActivity = [whenLoaded(contribute(activityScan).impl({ name: 'activity-traces', match: { keys: ['trace'] }, run: scanTraces }))]

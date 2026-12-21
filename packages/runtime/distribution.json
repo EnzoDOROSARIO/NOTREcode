@@ -124,6 +124,7 @@
     "@notrecode/timestamps",
     "@notrecode/toolchain",
     "@notrecode/tools-core",
+    "@notrecode/tracing",
     "@notrecode/triggers",
     "@notrecode/tui-mcp",
     "@notrecode/tunnel",

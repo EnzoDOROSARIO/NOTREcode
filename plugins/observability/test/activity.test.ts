@@ -10,7 +10,7 @@ import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { healthPlugin, healthReport } from '@notrecode/health'
 import { decisionRing, makeDecisionsPlugin } from '../src/index.ts'
-import { makeTracingPlugin } from '../src/tracing-plugin.ts'
+import { makeTracingPlugin } from '@notrecode/tracing/tracing'
 import { chatInvoke, chatPlugin } from './fixtures.ts'
 
 /**

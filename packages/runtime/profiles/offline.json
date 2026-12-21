@@ -19,6 +19,7 @@
     "@notrecode/terminal",
     "@notrecode/threads",
     "@notrecode/tools-core",
+    "@notrecode/tracing",
     "@notrecode/ui-kit",
     "@notrecode/web-app",
     "@notrecode/web-auth",

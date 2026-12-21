@@ -20,6 +20,7 @@
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/tracing": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"

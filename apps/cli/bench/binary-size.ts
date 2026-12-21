@@ -37,6 +37,7 @@ const offline = [
   '@notrecode/memory',
   '@notrecode/health',
   '@notrecode/observability',
+  '@notrecode/tracing',
   '@notrecode/inbox',
   '@notrecode/processes',
   '@notrecode/terminal',

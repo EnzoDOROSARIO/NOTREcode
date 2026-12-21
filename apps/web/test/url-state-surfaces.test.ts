@@ -12,7 +12,7 @@ import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usage
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, managerUrl, PluginManagerMessage, PluginManagerNoDeps } from '@notrecode/plugin-manager/ui/manager'
 import { DiscoverMessage, DiscoverNoDeps, discoverUrl, LoadCatalog, LoadSteps } from '@notrecode/plugin-manager/ui/discover'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/observability/ui/traces'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/tracing/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@notrecode/team/ui/team'
 import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@notrecode/memory/ui/memory'
 import { LoadSkills, SkillsMessage, SkillsNoDeps, skillsUrl } from '@notrecode/skills/ui/skills'

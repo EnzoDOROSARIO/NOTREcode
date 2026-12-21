@@ -6,12 +6,12 @@ the configured participant's inbox once (`health.finding`).
 
 ## What it provides
 
-| Export | Kind | What |
-| --- | --- | --- |
-| `healthPlugin({ notifyAfter?, participant?, maxEntries? })` | plugin (needs `SqlClient`) | `health.report`, `health.list`, `health.dismiss`; the `notifyAfter`-th failure of a streak sends one inbox notification. |
-| `reportHealth` (`@notrecode/health/contracts`) | helper | What a plugin calls where it used to only log a swallowed failure; never fails. |
-| `healthNotificationKinds` (`@notrecode/health/notification`) | notification kinds | The `health.finding` kind and its owner, registered by whoever composes it with the notification center. |
-| `health.list`, `health.dismiss`, `health.report` | operation contracts | The background failure rows: list, dismiss and report. |
+| Export                                                       | Kind                       | What                                                                                                                     |
+| ------------------------------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `healthPlugin({ notifyAfter?, participant?, maxEntries? })`  | plugin (needs `SqlClient`) | `health.report`, `health.list`, `health.dismiss`; the `notifyAfter`-th failure of a streak sends one inbox notification. |
+| `reportHealth` (`@notrecode/health/contracts`)               | helper                     | What a plugin calls where it used to only log a swallowed failure; never fails.                                          |
+| `healthNotificationKinds` (`@notrecode/health/notification`) | notification kinds         | The `health.finding` kind and its owner, registered by whoever composes it with the notification center.                 |
+| `health.list`, `health.dismiss`, `health.report`             | operation contracts        | The background failure rows: list, dismiss and report.                                                                   |
 
 ## Operations
 
