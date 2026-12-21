@@ -13,6 +13,7 @@
     "./content-hash": "./src/content-hash.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./distribution-entries": "./src/distribution-entries.ts",
+    "./hot-typecheck": "./src/hot-typecheck.ts",
     "./hosted": "./src/hosted.ts",
     "./plugin-api": "./src/plugin-api.ts",
     "./plugin-api-modules": "./src/plugin-api-modules.ts",
