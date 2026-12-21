@@ -965,7 +965,9 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           const listed = decodeChildren(yield* kernel.invokeEncoded('agent.children', { threadId, limit: 500 }))
 
           return Option.match(listed, { onNone: () => [], onSome: rows => rows.map(row => row.threadId) })
-        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug(`thread ${threadId}: agent.children failed; the brief lists only its own goal`, cause), [])))
+        }).pipe(
+          Effect.catchCause(cause => Effect.as(Effect.logDebug(`thread ${threadId}: agent.children failed; the brief lists only its own goal`, cause), [])),
+        )
 
       /**
        * The `<goals>` block a turn opens with: the thread's open goal and the open goals of the threads it delegated to,

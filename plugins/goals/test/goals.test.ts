@@ -345,10 +345,7 @@ describe('goals', () => {
               )
               assert.strictEqual(partial._tag, 'GoalsRefused')
               assert.strictEqual(partial.message, 'the evidence does not address done-when items (2), (3)')
-              assert.strictEqual(
-                partial.hint,
-                'Give the evidence for each numbered done-when item, citing it as (k), then call goals_complete again.',
-              )
+              assert.strictEqual(partial.hint, 'Give the evidence for each numbered done-when item, citing it as (k), then call goals_complete again.')
 
               const complete = yield* kernel
                 .invoke(goalsComplete, {
