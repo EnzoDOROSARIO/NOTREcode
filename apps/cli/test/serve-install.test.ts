@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { heapFlags } from '../src/node-flags.ts'
 
 /**

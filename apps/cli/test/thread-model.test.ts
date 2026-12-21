@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, type Scratch, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -49,8 +51,15 @@ describe('the model a thread runs on, from the CLI', () => {
         assert.include(model.stdout, `${thread}\tscripted/fast · scripted`)
         assert.match(model.stdout, /\tinitial\tscripted\/default\tby /u)
         assert.match(model.stdout, /\tselected\tscripted\/default → scripted\/fast\tby /u)
-        yield* recordOutput({ name: 'threads-model', command: 'notre threads model <thread>', text: model.output, replace: placeholders(dirs, model.output) })
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'threads-model',
+          command: 'notre threads model <thread>',
+          text: model.output,
+          replace: placeholders(dirs, model.output),
+        })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'threads-show-model',
           command: 'notre threads show <thread>',
           text: shown.output,

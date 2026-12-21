@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, startCli, withScript } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -156,6 +158,7 @@ describe('notre repl (line mode, scripted terminal)', () => {
         assert.include(result.stderr, '[steer applied (now)]')
         assert.isBelow(result.stderr.indexOf('[steer delivered (now)]'), result.stderr.indexOf('[steer applied (now)]'))
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'repl-steer',
           command: "notre repl  # then: 'Change hello…', '/steer --now keep the trailing newline', '/approve', '/exit'",
           text: result.output,

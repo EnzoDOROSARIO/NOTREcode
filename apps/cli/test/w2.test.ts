@@ -4,7 +4,8 @@ import { ConfigProvider, Deferred, Effect, Fiber, Layer, Ref, Stdio, Stream, Ter
 import { FetchHttpClient } from 'effect/http'
 import { runCli } from '../src/cli.ts'
 import { Output, type OutputShape } from '../src/output.ts'
-import { runCliIn, runMainIn, scratch, type CliRunOptions, withScript } from './harness.ts'
+import { type CliRunOptions, runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)

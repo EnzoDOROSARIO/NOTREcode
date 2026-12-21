@@ -3,7 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { messageText } from '@notrecode/threads/cli/message-text'
 import { Effect, Schema, type Scope } from 'effect'
 import { cellWidth } from '../../../packages/cli-plugin/src/cell-width.ts'
-import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The threads recordings no other test rewrites: search (a title hit, a message hit and an archived one only when
@@ -100,7 +102,13 @@ describe('notre threads: search, export/import, archive and purge', () => {
         assert.include(none.stdout, 'no thread matched.')
 
         const text = transcript.text()
-        yield* recordOutput({ name: 'threads-search', command: 'notre threads new|send|archive|search (one session)', text, replace: placeholders(text, dirs) })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'threads-search',
+          command: 'notre threads new|send|archive|search (one session)',
+          text,
+          replace: placeholders(text, dirs),
+        })
       }),
     45_000,
   )
@@ -208,6 +216,7 @@ describe('notre threads: search, export/import, archive and purge', () => {
 
         const text = transcript.text()
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'threads-export-import',
           command: 'notre threads new|send|export|import|list|tree (one session)',
           text,
@@ -253,6 +262,7 @@ describe('notre threads: search, export/import, archive and purge', () => {
 
         const text = transcript.text()
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'threads-archive-purge',
           command: 'notre threads new|send|archive|list|purgeable|purge (one session)',
           text,

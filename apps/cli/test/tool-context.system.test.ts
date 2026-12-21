@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { runChild } from '@notrecode/kernel-test/child'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 /**
  * The tool context each channel costs with the real harness catalog (plugins/mcp/README.md (tool surface)): `notre mcp serve` with the
@@ -171,6 +171,7 @@ describe('tool context per channel', () => {
           )
 
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'tool-context-mcp',
             command: 'notre mcp serve (profile full) as an MCP client without tool search, then as claude-code',
             text: transcript.join('\n\n'),
@@ -254,6 +255,7 @@ describe('tool context per channel', () => {
           assert.isTrue(ran.success, `tools.call ran the hidden tool through the page's own connection:\n${ran.output}`)
           transcript.push(`$ notre page call tools.call --input '{"operation":"runs.list","input":{}}' → ok`)
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'tool-context-webmcp',
             command: 'the dev app (default profile) in Chromium with WebMCP: what the page registers',
             text: transcript.join('\n\n'),

@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 /** One scripted turn that reads a file and answers: an `agent.turn` run with a model call, a tool call and usage. */
 const script = JSON.stringify([
@@ -77,11 +79,35 @@ describe('traces, run inspector and health on the CLI', () => {
             .replace(/\b[0-9a-f]{16}\b/gu, '<span>')
             .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27}\b/gu, '<id>')
             .replace(/ +\d+\.\d (?= )/gu, match => ' '.repeat(match.length - 3) + 'n.n')
-        yield* recordOutput({ name: 'traces-list', command: `notre traces list --run-id <run>`, text: ids(listed.output), replace })
-        yield* recordOutput({ name: 'traces-get', command: 'notre traces get <trace>', text: ids(trace.output), replace })
-        yield* recordOutput({ name: 'runs-inspect', command: 'notre runs inspect <run>', text: ids(inspected.output), replace })
-        yield* recordOutput({ name: 'health-list', command: 'notre health list   # after 3 reported usage.record failures', text: failing.output, replace })
-        yield* recordOutput({ name: 'health-inbox', command: 'notre inbox   # the third failure notified the inbox once', text: ids(inbox.output), replace })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'traces-list',
+          command: `notre traces list --run-id <run>`,
+          text: ids(listed.output),
+          replace,
+        })
+        yield* recordOutput({ directory: 'apps/cli/artifacts', name: 'traces-get', command: 'notre traces get <trace>', text: ids(trace.output), replace })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'runs-inspect',
+          command: 'notre runs inspect <run>',
+          text: ids(inspected.output),
+          replace,
+        })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'health-list',
+          command: 'notre health list   # after 3 reported usage.record failures',
+          text: failing.output,
+          replace,
+        })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'health-inbox',
+          command: 'notre inbox   # the third failure notified the inbox once',
+          text: ids(inbox.output),
+          replace,
+        })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     // Seven in-process CLI invocations, each booting the runtime on a fresh SQLite home.
     30_000,

@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { messageText } from '@notrecode/threads/cli/message-text'
 import { Effect, type Scope } from 'effect'
-import { recordOutput, runCliIn, runMainIn, scratch, startCli, withScript } from './harness.ts'
+import { runCliIn, runMainIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -69,6 +71,7 @@ describe.concurrent('threads messages, send and tail', () => {
         assert.include(restPage.stdout, '3\thuman:local\tthree from stdin')
         assert.notInclude(restPage.stdout, '1\thuman:local\tone')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'threads-messages',
           command: `notre threads messages <thread> --limit 2`,
           text: human.output,
@@ -229,6 +232,7 @@ describe.concurrent('threads digest', () => {
         assert.include(markdown.stdout, `- run \`${runId}\`: completed`)
         assert.notInclude(markdown.stdout, '## Attention')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'threads-digest',
           command: 'notre threads digest <thread>',
           text: markdown.stdout,

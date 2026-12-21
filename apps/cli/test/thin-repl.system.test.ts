@@ -5,7 +5,7 @@ import { connect } from '@notrecode/transport/client'
 import { Cause, Effect, FileSystem, Option, Path, Queue, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, ws } from './shared-server.ts'
 
 /**

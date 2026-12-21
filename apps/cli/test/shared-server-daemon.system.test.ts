@@ -7,7 +7,7 @@ import { runtimeInfo, trustGrant } from '@notrecode/runtime'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Ref, Schedule, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { serverBind, serverInfo, serverSession } from '../src/shared-server/server-plugin.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { type ServerSlot, dial, eventually, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /** The knobs the daemon reads at start: a short project idle window, and whatever idle window a test needs. */

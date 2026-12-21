@@ -3,7 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { webRedeem } from '@notrecode/web-auth/contracts'
 import { Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { recordOutput, runCliIn, runMainIn, scratch, startCli } from './harness.ts'
+import { runCliIn, runMainIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -48,7 +50,13 @@ describe('notre serve with an empty server.tokens', () => {
         assert.include(result.stderr, 'notre serve --host 127.0.0.1')
         assert.include(result.stderr, 'notre setup')
         assert.isFalse(yield* fs.exists(path.join(dirs.home, 'secrets')), 'no token was minted')
-        yield* recordOutput({ name: 'serve-public-refusal', command: 'notre serve --host 0.0.0.0', text: result.output, replace: [] })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'serve-public-refusal',
+          command: 'notre serve --host 0.0.0.0',
+          text: result.output,
+          replace: [],
+        })
       }),
     15_000,
   )
@@ -171,6 +179,7 @@ describe('notre serve with an empty server.tokens', () => {
         const minted = stderr.split('\n').find(line => line.includes('server: minted'))
         assert.isDefined(minted, stderr)
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'serve-owner-token',
           command: 'notre serve (loopback, empty server.tokens)',
           text: `${minted ?? ''}\nweb UI: <link printed on the terminal>\n`,
@@ -202,7 +211,13 @@ describe('notre serve with an empty server.tokens', () => {
         assert.match(line, /^web UI: http:\/\/127\.0\.0\.1:\d+ {2}\(this machine only; sign-in is off\)$/u)
         assert.notInclude(line, '#login=', 'nobody signs in, so there is no link to print')
         yield* cli.stop
-        yield* recordOutput({ name: 'serve-sign-in-off', command: 'notre serve --host 0.0.0.0 (web-auth off)', text: refused.output, replace: [] })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'serve-sign-in-off',
+          command: 'notre serve --host 0.0.0.0 (web-auth off)',
+          text: refused.output,
+          replace: [],
+        })
       }),
     // A refused start, then one runtime boot, plugin load and bind.
     60_000,
@@ -288,6 +303,7 @@ describe('notre serve with an empty server.tokens', () => {
         yield* cli.stop
         assert.notInclude(stderr, 'server.expose', 'no @ui hint on the path that now works out of the box')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'serve-owner-ui',
           command: 'notre serve --port 0 (fresh home)',
           text: `${stderr.split('\n').find(line => line.includes('server: minted')) ?? ''}\nweb UI: <link printed on the terminal>\nui.contributions: 200\nthreads.list: 200\n`,
@@ -365,6 +381,7 @@ describe('notre serve: the endpoints it bound, read by a person and by a script'
         // cannot point at a dead port.
         assert.isFalse(yield* fs.exists(path.join(dirs.home, 'servers', 'served.json')), 'an interrupted serve forgets its address')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'serve-json-endpoints',
           command: 'notre serve --port 0 --json',
           text: `${JSON.stringify(bound)}\n`,
@@ -464,6 +481,7 @@ describe('notre web login', () => {
         assert.include(result.failure?.message ?? '', 'no `notre serve` is running', 'the refusal says what is missing')
         assert.include(result.failure?.hint ?? '', 'notre serve', 'the hint names the command that starts the server')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'web-login-no-server',
           command: 'notre web login (no server)',
           text: `error: ${result.failure?.message ?? ''}\nhint: ${result.failure?.hint ?? ''}\n`,

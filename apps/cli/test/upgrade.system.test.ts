@@ -5,7 +5,8 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { version as cliVersion } from '../src/version.ts'
-import { recordOutput, runCliIn } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -80,6 +81,7 @@ describe('notre upgrade (built bundle)', () => {
           const show = (label: string, ran: typeof check) =>
             `$ ${label}\n${ran.output}${ran.failure === undefined ? '' : `error: ${ran.failure.message}\nhint: ${ran.failure.hint}\n`}[exit ${ran.exitCode}]\n`
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'upgrade',
             command: 'notre upgrade … (one session: check with a pending migration, promote through the LKG gate, refuse a build older than the data)',
             text: [

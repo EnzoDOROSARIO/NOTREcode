@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -73,6 +75,7 @@ describe('notre threads tree / diff / brief / handoff', () => {
 
         const text = transcript.join('\n')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'threads-tree-handoff',
           command: 'notre threads fork|tree|diff|brief|handoff, handoff list (one session)',
           text,
@@ -107,6 +110,7 @@ describe('notre threads tree / diff / brief / handoff', () => {
         // `/handoff` is the handoff plugin's: `continue` keeps this thread, and the target's turn is followed here.
         assert.include(repl.stdout, 'Continuing after the handoff.')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'repl-tree-handoff',
           command:
             "notre repl  (lines: 'Why does login fail after the deploy?', /fork --at-seq 1, /tree, /diff, /handoff --agent default --mode continue, /exit)",

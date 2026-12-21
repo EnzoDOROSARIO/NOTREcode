@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput, runCliIn, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 /**
  * PR3 (plans/17-verification-debt.md): what a channel offers is what a real client sees after a plugin lands. A fixture
@@ -189,6 +190,7 @@ describe('the installed surface reaches every channel', () => {
           assert.deepStrictEqual(unreached(owner), [], 'the served owner tools.list reaches both fixture operations')
 
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'surface-parity',
             command:
               'notre plugins install <fixture>, then notre --help --all, notre guide commands surfaceparity --json, notre mcp serve (claude-code) and notre serve + ops run tools.list',
