@@ -14,6 +14,7 @@ const guest = [
   'threads.list',
   'threads.watch',
   'threads.titles',
+  'threads.many',
   'threads.access',
   'messages.list',
   'messages.watch',

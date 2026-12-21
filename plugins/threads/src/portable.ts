@@ -54,6 +54,7 @@ import {
   threadsFork,
   threadsGet,
   threadsImport,
+  threadsMany,
   threadsTitles,
   threadsList,
   threadsPurge,
@@ -520,6 +521,31 @@ export const makePortableThreadsPlugin = (
 
               return { threads: read.flatMap(found => (Option.isSome(found) ? [found.value] : [])) }
             }).pipe(Effect.withSpan('threads titles read', { attributes: { threads: input.threads.length } })),
+        }),
+        // Through `threads.get`, so a paired server's or a shared thread reads as it does alone: one call for the
+        // threads a list names but holds none of instead of one per thread queued behind the server's other work.
+        contribute(threadsMany).impl({
+          name: 'threads.get',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const read = yield* Effect.forEach(
+                [...new Set(input.threads)],
+                id =>
+                  kernel.invoke(threadsGet, { thread: id }).pipe(
+                    Effect.map(thread => ({ _tag: 'found' as const, thread })),
+                    Effect.catchTag('ThreadNotFound', () => Effect.succeed({ _tag: 'missing' as const, id })),
+                    Effect.catch(() => Effect.succeed({ _tag: 'skipped' as const })),
+                  ),
+                { concurrency: 8 },
+              )
+
+              return {
+                threads: read.flatMap(entry => (entry._tag === 'found' ? [entry.thread] : [])),
+                missing: read.flatMap(entry => (entry._tag === 'missing' ? [entry.id] : [])),
+              }
+            }).pipe(Effect.withSpan('threads many read', { attributes: { threads: input.threads.length } })),
         }),
         // A reader's place in a thread: the participant is the caller, never an input, so no one moves another's place.
         contribute(threadsSeen).impl({

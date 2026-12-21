@@ -13,8 +13,8 @@ import {
   ThreadsEvent,
   threadsArchive,
   threadsFork,
-  threadsGet,
   threadsList,
+  threadsMany,
   threadsPurge,
   threadsRename,
   threadsSearch,
@@ -694,32 +694,28 @@ const readChildPage = (input: { readonly parent: string; readonly limit: number;
   ).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.ChildrenFailed({ parent: input.parent, message: describeError(error) }))))
 }
 
+/** The most threads one `threads.many` call takes (its input's max length). */
+const activeThreadsPerRead = 100
+
 /**
- * The threads no page loaded that the list names (`missingThreads`): read one by one, a thread gone since is left out
- * and its id is not asked for again. The read holds the key (`ReadingActiveSubagents`) until it answers, so a counts
- * change during it neither cancels it nor asks the same ids twice; a read that fails answers with none, so the first
- * paint never waits on it again.
+ * The threads no page loaded that the list names (`missingThreads`): read in calls of `activeThreadsPerRead`, a thread
+ * gone since is left out and its id is not asked for again. The read holds the key (`ReadingActiveSubagents`) until it
+ * answers, so a counts change during it neither cancels it nor asks the same ids twice; a read that fails answers with
+ * none, so the first paint never waits on it again.
  */
-const readActiveSubagents = (ids: string) =>
+export const readActiveSubagents = (ids: string) =>
   Stream.concat(
     Stream.succeed(ThreadListMessage.ReadingActiveSubagents({ ids })),
     Stream.fromEffect(
       KernelClient.use(client =>
-        Effect.forEach(
-          ids.split(','),
-          thread =>
-            client.invoke(threadsGet, { thread }).pipe(
-              Effect.map(found => ({ id: thread, found: Option.some(found), gone: false })),
-              Effect.catchTag('ThreadNotFound', () => Effect.succeed({ id: thread, found: Option.none(), gone: true })),
-              Effect.catch(() => Effect.succeed({ id: thread, found: Option.none(), gone: false })),
-            ),
-          { concurrency: 4 },
-        ),
+        Effect.forEach(Array.chunksOf(ids.split(','), activeThreadsPerRead), chunk => client.invoke(threadsMany, { threads: chunk }), {
+          concurrency: 1,
+        }),
       ).pipe(
         Effect.map(read =>
           ThreadListMessage.LoadedActiveSubagents({
-            threads: read.flatMap(entry => Option.toArray(entry.found)),
-            gone: read.filter(entry => entry.gone).map(entry => entry.id),
+            threads: read.flatMap(answer => answer.threads),
+            gone: read.flatMap(answer => answer.missing),
           }),
         ),
         // A read nobody asked a person for draws the section without it, as the facts read answers instead.
