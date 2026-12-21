@@ -11,7 +11,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { inboxSettled } from './inbox-feed.ts'
-import { emptyNotes, iconMask, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
+import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
 
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
@@ -164,6 +164,17 @@ export const bellChanges = inboxSettled.pipe(
   Stream.map(() => BellMessage.Changed()),
   Stream.catchCause(() => Stream.empty),
 )
+
+const iconMask = {
+  display: 'inline-flex',
+  flex: 'none',
+  width: '16px',
+  height: '16px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskPosition: 'center',
+  maskSize: 'contain',
+} as const
 
 const glyphs = {
   bell: css.class(iconMask, {
