@@ -129,7 +129,8 @@ export const migrations: ReadonlyArray<Migration> = [
   },
 ]
 
-const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at, archived_at, archive_reason, pinned'
+const noteColumns =
+  'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at, archived_at, archive_reason, pinned, uses, last_used_at'
 
 const TagsJson = Schema.fromJsonString(Schema.Array(Schema.String))
 const SupersedesJson = Schema.fromJsonString(Schema.Array(Schema.String))
@@ -149,6 +150,8 @@ const NoteFields = {
   archived_at: Schema.NullOr(Schema.Number),
   archive_reason: Schema.NullOr(Schema.String),
   pinned: Schema.Number,
+  uses: Schema.Number,
+  last_used_at: Schema.NullOr(Schema.Number),
 }
 
 const NoteRow = Schema.Struct(NoteFields)
@@ -214,10 +217,12 @@ const toNote = (row: typeof NoteRow.Type): Note => {
   const withSupersedes = row.supersedes.length === 0 ? note : { ...note, supersedes: row.supersedes }
   const withSupersededBy = row.superseded_by === null ? withSupersedes : { ...withSupersedes, supersededBy: row.superseded_by }
   const withPinned = row.pinned === 0 ? withSupersededBy : { ...withSupersededBy, pinned: true }
-  if (row.archived_at === null) return withPinned
+  const withUses = row.uses === 0 ? withPinned : { ...withPinned, uses: row.uses }
+  const withLastUsedAt = row.last_used_at === null ? withUses : { ...withUses, lastUsedAt: row.last_used_at }
+  if (row.archived_at === null) return withLastUsedAt
   return row.archive_reason === null
-    ? { ...withPinned, archivedAt: row.archived_at }
-    : { ...withPinned, archivedAt: row.archived_at, archiveReason: row.archive_reason }
+    ? { ...withLastUsedAt, archivedAt: row.archived_at }
+    : { ...withLastUsedAt, archivedAt: row.archived_at, archiveReason: row.archive_reason }
 }
 
 export interface NewNote {
@@ -363,6 +368,8 @@ export const makeStore = (options: {
           archived_at: null,
           archive_reason: null,
           pinned: 0,
+          uses: 0,
+          last_used_at: null,
         })
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
@@ -423,18 +430,6 @@ export const makeStore = (options: {
         : sql`UPDATE memory_notes SET uses = uses + 1, last_used_at = ${input.at}
             WHERE ${sql.in('id', ids)} AND archived_at IS NULL`.pipe(Effect.asVoid, Effect.catchTag('SqlError', failStorage))
     },
-
-    /** One note's use count and last use time (epoch millis), or null when it was never used. */
-    usesOf: (id: string) =>
-      sql<{ readonly uses: number; readonly last_used_at: number | null }>`SELECT uses, last_used_at FROM memory_notes WHERE id = ${id}`.pipe(
-        Effect.mapError(storageFailure),
-        Effect.flatMap(rows => {
-          const [row] = rows
-          if (row === undefined) return Effect.fail(storageFailure({ message: `note ${id} is missing from memory_notes` }))
-
-          return Effect.succeed({ uses: row.uses, lastUsedAt: row.last_used_at })
-        }),
-      ),
 
     /** Records one applied proposal row per note it touched, holding the proposal id and never a text. */
     recordApply: (input: { readonly noteIds: ReadonlyArray<string>; readonly proposalId: string; readonly actor: string; readonly at: number }) =>

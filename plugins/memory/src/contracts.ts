@@ -59,6 +59,10 @@ export const Note = Schema.Struct({
   archiveReason: Schema.optionalKey(Schema.String),
   /** True when a person pinned the note: purify passes leave it alone. Absent when not pinned. */
   pinned: Schema.optionalKey(Schema.Boolean),
+  /** How many times a digest showed the note or a search returned it. Absent when the note was never used. */
+  uses: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** When a digest showed the note or a search returned it, in epoch millis. Absent when the note was never used. */
+  lastUsedAt: Schema.optionalKey(Millis),
 })
 export type Note = typeof Note.Type
 
