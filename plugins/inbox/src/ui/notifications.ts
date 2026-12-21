@@ -16,7 +16,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { inboxAct, InboxActions, inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { unreadInbox } from './inbox-feed.ts'
+import { inboxSettled } from './inbox-feed.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
 
@@ -48,6 +48,12 @@ export const InboxMessage = UiSchema.TaggedEnum({
   Decided: { notice: Schema.String },
   Refused: { message: Schema.String },
 })
+
+/** The open panel's cue to read its rows again. */
+export const panelChanges = inboxSettled.pipe(
+  Stream.map(() => InboxMessage.Changed()),
+  Stream.catch(error => Stream.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
+)
 
 export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: { view: InboxFilter }, success: InboxMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -457,14 +463,7 @@ export const NotificationInboxNoDeps = Definition.make({
     // The answer in flight did not land: its row asks again (one decision runs at a time, so it is the last settled).
     Refused: ($, { message }) => $.evolve({ refusal: message, busy: false, settled: $.model.settled.slice(0, -1) }).run(Load.make({ view: $.model.view })),
   },
-  subscriptions: () => [
-    Subscription.make('notification-inbox', 'unread', () =>
-      unreadInbox.pipe(
-        Stream.map(() => InboxMessage.Changed()),
-        Stream.catch(error => Stream.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
-      ),
-    ),
-  ],
+  subscriptions: () => [Subscription.make('notification-inbox', 'unread', () => panelChanges)],
   view: (h, model) => {
     const now = WallClock.currentTimeMillis()
     const drawn = RepeatedRows.fold(model.items)
