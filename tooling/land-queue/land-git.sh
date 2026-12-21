@@ -676,7 +676,7 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
   rm -rf docs/site/src/generated apps/*/dist
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
-  MEMBERS=(); TESTS=""; REGEN=0; LOCKFILE=0; BUDGETS=0; BTOUCH=0
+  MEMBERS=(); TESTS=""; REGEN=0; LOCKFILE=0; LOCKWHY=""; LTOUCH=0; BUDGETS=0; BTOUCH=0
   local base
   for b in "$@"; do
     if ! git rev-parse -q --verify "origin/$b" >/dev/null; then echo "VERDICT agent-imp-$b NOT_PUSHED no origin/$b"; continue; fi
@@ -696,7 +696,7 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     while [ $ok = 0 ]; do
       out=$(lander rebase-resolve "$classify" "$W/tooling/land-line/merge-tool.ts" $BUDGET_FILES); rc=$?
       case $out in *REGEN=1*) REGEN=1 ;; esac
-      case $out in *LOCKFILE=1*) LOCKFILE=1 ;; esac
+      case $out in *LOCKFILE=1*) LOCKFILE=1 LOCKWHY=conflicted ;; esac
       case $out in *BUDGETS=1*) BUDGETS=1 ;; esac
       [ "$rc" = 0 ] || break
       GIT_EDITOR=true git rebase --continue >>/tmp/land-git-pick.log 2>&1 && ok=1
@@ -714,6 +714,11 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     MEMBERS+=("$b")
     git diff --name-only "origin/main...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
     [ "$BTOUCH" -ge 2 ] && BUDGETS=1
+    # Two lines that both change the lockfile can merge without a conflict into one that names a package neither tree
+    # installs (2026-12-21: #2861's batch kept `@effect/platform-node@4.1.7` entries after the effect 4.2 bump, and the
+    # frozen install refused it), so a lockfile two members touch is rebuilt like a conflicted one.
+    git diff --name-only "origin/main...origin/$b" | grep -qx pnpm-lock.yaml && LTOUCH=$((LTOUCH + 1))
+    [ "$LTOUCH" -ge 2 ] && { LOCKFILE=1; [ "$LOCKWHY" = conflicted ] || LOCKWHY="changed by $LTOUCH lines"; }
     for t in $(git diff --name-only "origin/main...origin/$b" | grep -E '\.test\.ts$'); do [ -f "$t" ] && TESTS="$TESTS $t"; done
   done
 }
@@ -835,15 +840,17 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   done
   if [ -n "$missing" ]; then FAILGATE=host; FAILLINE="missing gate scripts in the gated tree:$missing"; return 1; fi
   RERUN_ALONE=${LAND_RERUN_ALONE:-$(helper rerun-alone.ts tooling/land-shard)}
-  # A pnpm-lock.yaml conflict took main's lockfile (classify.ts `lockfile`): rebuild it from the batch's merged manifests
-  # before the frozen install reads it, so two lines that both bump a dependency land without a hand rebase (2026-12-21:
-  # the effect 4.2 bump was refused five times on this one file).
+  # A pnpm-lock.yaml conflict (classify.ts `lockfile`) or two members changing it (stage): rebuild main's lockfile from the
+  # batch's merged manifests before the frozen install reads it, so two lines that both bump a dependency land without a
+  # hand rebase (2026-12-21: the effect 4.2 bump was refused five times on this one file). A clean text merge can already
+  # be broken, so the rebuild starts from main's copy.
   LOCKNOTE=""
   if [ "${LOCKFILE:-0}" = 1 ]; then
+    git checkout -q origin/main -- pnpm-lock.yaml
     timeout 900 pnpm install --lockfile-only --prefer-offline >"$G/lockfile.log" 2>&1 || { FAILGATE=install; FAILLINE="pnpm install --lockfile-only: $(grep -m1 -E 'ERR|rror' "$G/lockfile.log" | cut -c1-180)"; return 1; }
-    LOCKNOTE="; pnpm-lock.yaml conflicted: took main's, rebuild left it unchanged"
-    [ -n "$(git status --porcelain -- pnpm-lock.yaml)" ] && git add -- pnpm-lock.yaml && git commit -q -m "build(deps): rebuild pnpm-lock.yaml from the batch's merged manifests" -m "The landing batch rebased lines whose lockfiles conflicted; main's lockfile rebuilt from the merged package.json files and catalog is the deterministic resolution." \
-      && LOCKNOTE="; pnpm-lock.yaml conflicted: rebuilt in $(git rev-parse --short=12 HEAD)"
+    LOCKNOTE="; pnpm-lock.yaml $LOCKWHY: rebuild left it unchanged"
+    [ -n "$(git status --porcelain -- pnpm-lock.yaml)" ] && git add -- pnpm-lock.yaml && git commit -q -m "build(deps): rebuild pnpm-lock.yaml from the batch's merged manifests" -m "The landing batch rebased lines whose lockfiles conflicted or both changed; the lockfile rebuilt from the merged package.json files and catalog is the deterministic resolution." \
+      && LOCKNOTE="; pnpm-lock.yaml $LOCKWHY: rebuilt in $(git rev-parse --short=12 HEAD)"
   fi
   timeout 900 pnpm install --frozen-lockfile --prefer-offline >"$G/install.log" 2>&1; IRC=$?; echo $(($(date +%s) - GATESTART)) >"$G/install.secs"
   [ "$IRC" = 0 ] || { FAILGATE=install; FAILLINE=$(grep -m1 -E 'ERR|rror' "$G/install.log" | cut -c1-200); return 1; }
