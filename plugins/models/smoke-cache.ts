@@ -13,7 +13,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { memoryUsageStore, usagePlugin } from '@notrecode/usage/testing'
 import { Config, Console, Effect, Layer, Option, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import {

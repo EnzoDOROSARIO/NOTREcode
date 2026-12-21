@@ -3,7 +3,7 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
 /**
  * The Usage plugin's meter line scenes (`src/ui/thread-meter.ts`, owner round 38): dshfiles' two pills, Thread
  * statistics and Token usage opened, and a phone. The thread-meter feature in `features.json` names them; the file lives
- * in the observability folder because that folder owns the usage plugin and its scenes.
+ * in the usage plugin folder that owns them.
  */
 
 const now = 1_796_490_000_000

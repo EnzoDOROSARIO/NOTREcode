@@ -1,6 +1,6 @@
 # @notrecode/models
 
-Language-model access as operations on top of Effect AI (`effect/ai` `LanguageModel`, `Prompt`, `Response`, `Tool`, `Toolkit`). Providers are plugins; fallback chains, usage metering and the scripted test provider are contributions to the same two operations. Fallback attribution and micro-dollar costing come from the retired `poc/observability` spike, whose product replacement is [`plugins/observability`](../observability/README.md); this package keeps them in `src/models-plugin.ts` (fallback) and `src/provider.ts` (cost).
+Language-model access as operations on top of Effect AI (`effect/ai` `LanguageModel`, `Prompt`, `Response`, `Tool`, `Toolkit`). Providers are plugins; fallback chains, usage metering and the scripted test provider are contributions to the same two operations. Fallback attribution and micro-dollar costing come from the retired `poc/observability` spike, whose product replacement is [`plugins/usage`](../usage/README.md); this package keeps them in `src/models-plugin.ts` (fallback) and `src/provider.ts` (cost).
 
 ## What it provides
 
@@ -66,7 +66,7 @@ The preset offers `mistral-large-latest` (the default), `mistral-small-latest`, 
 
 ```ts
 import { layer as kernelLayer } from '@notrecode/kernel/kernel'
-import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { memoryUsageStore, usagePlugin } from '@notrecode/usage'
 import { anthropicProvider, deepseekProvider, envSecrets, modelsConfig, modelsInvoke, modelsPlugin } from '@notrecode/models'
 import { Layer, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'

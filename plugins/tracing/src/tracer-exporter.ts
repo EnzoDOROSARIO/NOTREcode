@@ -1,4 +1,4 @@
-import { Cause, type Exit, Layer, Option, Tracer } from 'effect'
+import { Cause, type Exit, Option, Tracer } from 'effect'
 
 /** What an exporter receives once a span ends: identities, timing and attributes, never the span object itself. */
 export interface FinishedSpan {
@@ -61,5 +61,3 @@ export const exportingTracer = (exporter: SpanExporter): Tracer.Tracer =>
       return new ExportingSpan(foreign ? { ...options, parent: Option.none() } : options, exporter)
     },
   })
-
-export const tracerLayer = (exporter: SpanExporter): Layer.Layer<never> => Layer.succeed(Tracer.Tracer, exportingTracer(exporter))

@@ -7,8 +7,7 @@ const Source = Schema.NonEmptyString.check(Schema.isMaxLength(120))
 const Problem = Schema.NonEmptyString.check(Schema.isMaxLength(500))
 const Hint = Schema.NonEmptyString.check(Schema.isMaxLength(500))
 
-export const HealthState = Schema.Literals(['failing', 'recovered'])
-export type HealthState = typeof HealthState.Type
+const HealthState = Schema.Literals(['failing', 'recovered'])
 
 /** One background failure, folded by `source` + `problem`: repeated failures raise `count`, never add rows. */
 export const HealthEntry = Schema.Struct({

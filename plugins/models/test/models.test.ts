@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { usageRequests } from '@notrecode/observability/usage'
+import { usageRequests } from '@notrecode/usage/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect, Stream, Tracer } from 'effect'
 import { modelsAccount, modelsInvoke, modelsList, modelsRecommend, type ModelRequest } from '../src/contracts.ts'

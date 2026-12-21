@@ -1,26 +1,25 @@
 {
-  "name": "@notrecode/observability",
+  "name": "@notrecode/usage",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/usage-contracts.ts",
     "./settings": "./src/settings.ts",
-    "./usage": "./src/usage-contracts.ts",
-    "./usage-lines": "./src/usage-lines.ts",
-    "./usage-store-sql": "./src/usage-store-sql.ts",
-    "./cli/usage": "./src/cli/usage.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/usage": "./src/ui/usage.ts",
     "./ui/thread-meter": "./src/ui/thread-meter.ts",
     "./tui/usage": "./src/tui/usage.ts",
-    "./usage-exposures": "./src/usage-exposures.ts"
+    "./cli/usage": "./src/cli/usage.ts",
+    "./usage-lines": "./src/usage-lines.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@notrecode/activity": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -32,9 +31,9 @@
     "effect": "catalog:"
   },
   "notrecode": {
-    "id": "observability",
+    "id": "usage",
     "extends": [
-      "./usage"
+      "./testing"
     ],
     "cli": [
       {

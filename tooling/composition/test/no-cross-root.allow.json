@@ -177,7 +177,6 @@
     "tooling/our-free-model/test/catalog.system.test.ts → ../../../plugins/models/src/contracts.ts",
     "tooling/our-free-model/test/catalog.system.test.ts → ../../../plugins/models/src/providers.ts",
     "tooling/our-free-model/test/catalog.system.test.ts → ../../../plugins/models/src/secrets.ts",
-    "tooling/our-free-model/test/catalog.system.test.ts → ../../../plugins/observability/src/index.ts",
     "tooling/plans-check/main.ts → ../../plugins/workstream/src/check.ts",
     "tooling/plans-check/main.ts → ../../plugins/workstream/src/repo.ts",
     "tooling/plugin-islands/generate.ts → ../../packages/web-plugin/src/shared-modules.ts",

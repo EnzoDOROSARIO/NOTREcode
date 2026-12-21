@@ -141,11 +141,11 @@ const drawn = {
         if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
       }),
   },
-  // The usage plugin's meter line (`plugins/observability/ui/scenes.ts`): the composer pills and their popovers.
+  // The usage plugin's meter line (`plugins/usage/ui/scenes.ts`): the composer pills and their popovers.
   usage: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const meter = yield* loading(() => import('@notrecode/observability/ui/thread-meter'))
+        const meter = yield* loading(() => import('@notrecode/usage/ui/thread-meter'))
         yield* mountIsland({
           component: meter.default.component,
           events: meter.default.events,

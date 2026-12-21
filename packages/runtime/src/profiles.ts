@@ -25,7 +25,6 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type ObserverFailureHandler } from '@notrecode/kernel/plan'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { reportHealth } from '@notrecode/runtime-contracts/health'
-import { sqlUsageStore } from '@notrecode/observability/usage-store-sql'
 import { makeRelayCarriers, RelayCarriers } from '@notrecode/relay/carrier'
 import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
 import { RelayPeerApp } from '@notrecode/relay/config'
@@ -537,7 +536,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
         envSecrets,
-        sqlUsageStore,
         // An idempotency key answered before a restart still answers the first result instead of running the write again.
         sqlIdempotencyStore,
         Layer.succeed(FederationMount, federationMount),

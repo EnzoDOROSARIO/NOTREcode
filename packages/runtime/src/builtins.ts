@@ -5,7 +5,6 @@ import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import type { NotificationInstallation, ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import type { ContributionOffer, Contributions } from '@notrecode/runtime-contracts/contributions'
-import type { UsageStore } from '@notrecode/observability'
 import { Effect, type FileSystem, type Layer, type Path, Record, Result, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -14,17 +13,14 @@ import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import type { ServerConnections } from '@notrecode/server-clients'
 import type { Secrets } from './secrets.ts'
 import { RelayPortals } from '@notrecode/relay/config'
-import { UsageSettings } from '@notrecode/observability/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
-import { ObservabilityCatalog } from './observability-catalog.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
   | SqlClient.SqlClient
   | FileSystem.FileSystem
   | Path.Path
-  | UsageStore
   | Secrets
   | RuntimeConfig
   | FederationMount
@@ -127,31 +123,9 @@ declare module '@notrecode/runtime-contracts/services' {
 export { builtin } from './builtin.ts'
 import { builtin, type BuiltinNotInstalled } from './builtin.ts'
 import { carriedBuiltins, distributedBuiltinIds } from './distribution-entries.ts'
-import { loadPlugin } from './plugin-loader.ts'
-
 
 /** The entries this package still declares itself; the distribution's plugin packages carry the rest (`distribution-entries.ts`). */
 const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
-  builtin({
-    id: 'usage',
-    description: 'usage.record and usage.report over SQLite.',
-    enabledByDefault: true,
-    manifest: { tags: ['observability'], area: 'data' },
-    config: UsageSettings,
-    // Imported lazily: a boot never evaluates the observability store's module.
-    load: async config => {
-      const { makeUsagePlugin } = await loadPlugin('@notrecode/observability')
-      const { entries } = await import('@notrecode/observability/usage-exposures')
-
-      return [
-        ObservabilityCatalog.withRows(
-          'usage',
-          entries,
-          makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays, archiveDaily: config.archive?.daily, requireBackup: true }),
-        ),
-      ]
-    },
-  }),
   builtin(uiHostBuiltin),
   // Last: block uses and hooks attach to operations every other built-in defines.
 ]

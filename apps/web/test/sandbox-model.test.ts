@@ -50,7 +50,7 @@ describe('the viewer lists every declared scene', () => {
           'health-populated-doctor',
         ])
         const usage = listed.find(plugin => plugin.plugin === 'usage')
-        assert.isDefined(usage, 'the meter line declares scenes in plugins/observability/ui/scenes.ts')
+        assert.isDefined(usage, 'the meter line declares scenes in plugins/usage/ui/scenes.ts')
         assert.deepStrictEqual(
           usage.scenes.map(scene => scene.id),
           ['usage-empty', 'usage-loading', 'usage-error', 'usage-meter-populated', 'usage-meter-stats', 'usage-meter-tokens', 'usage-meter-phone'],

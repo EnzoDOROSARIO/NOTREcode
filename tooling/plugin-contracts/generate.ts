@@ -46,7 +46,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/threads', subpath: 'contracts' },
   { package: '@notrecode/spaces', subpath: 'contracts' },
   { package: '@notrecode/runs', subpath: 'contracts' },
-  { package: '@notrecode/observability', subpath: 'usage', array: 'usageOperations' },
+  { package: '@notrecode/usage', subpath: 'contracts', array: 'usageOperations' },
   { package: '@notrecode/decisions', subpath: 'contracts', array: 'decisionsOperations' },
   { package: '@notrecode/activity', subpath: 'contracts', values: ['activityList'] },
   { package: '@notrecode/budgets', subpath: 'contracts' },

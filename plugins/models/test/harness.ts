@@ -1,7 +1,7 @@
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
-import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { memoryUsageStore, usagePlugin } from '@notrecode/usage'
 import { Effect, Layer, Stream, Tracer } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { modelsConfig } from '../src/config.ts'

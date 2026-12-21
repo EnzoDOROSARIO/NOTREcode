@@ -7,8 +7,8 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { agent } from '@notrecode/kernel-test/invocation'
-import { sqlUsageStore, usagePlugin } from '@notrecode/observability'
-import { usageDashboard, usageRequests } from '@notrecode/observability/usage'
+import { sqlUsageStore, usagePlugin } from '@notrecode/usage'
+import { usageDashboard, usageRequests } from '@notrecode/usage/contracts'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -29,7 +29,7 @@ import {
 import { defaultFilters } from '../src/ui/usage-model.ts'
 
 /**
- * Observe › Usage after dshfiles' Usage page (owner round 28, `plugins/observability/README.md`). The store is
+ * Observe › Usage after dshfiles' Usage page (owner round 28, `plugins/usage/README.md`). The store is
  * real: `usage.record` writes rows into SQLite, and each screen is built from what `usage.dashboard` and
  * `usage.requests` answer there. No fixture stands in for a number.
  */

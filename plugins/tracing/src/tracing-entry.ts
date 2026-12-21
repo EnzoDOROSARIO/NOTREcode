@@ -1,3 +1,3 @@
-export { makeTracingPlugin, type TracingOptions } from './tracing-plugin.ts'
-export { makeOtlpExporter, type OtlpExporterOptions, type OtlpOutcome } from './otlp.ts'
-export { makeTraceStore, type TraceStoreOptions, type TraceStoreOutcome } from './trace-store.ts'
+export { makeTracingPlugin } from './tracing-plugin.ts'
+export { makeOtlpExporter } from './otlp.ts'
+export { makeTraceStore } from './trace-store.ts'

@@ -13,7 +13,6 @@
     "@notrecode/leftovers",
     "@notrecode/memory",
     "@notrecode/models",
-    "@notrecode/observability",
     "@notrecode/paired-servers",
     "@notrecode/processes",
     "@notrecode/runs",
@@ -22,6 +21,7 @@
     "@notrecode/tools-core",
     "@notrecode/tracing",
     "@notrecode/ui-kit",
+    "@notrecode/usage",
     "@notrecode/web-app",
     "@notrecode/web-auth",
     "@notrecode/web-preferences"

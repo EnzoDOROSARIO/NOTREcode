@@ -77,7 +77,7 @@ describe('the usage contract’s home', () => {
       for (const producer of producers) {
         const specifiers = specifiersOf(yield* fs.readFileString(path.join(repository, producer)))
         assert.include(specifiers, contractPath, `${producer} records usage through the contract`)
-        for (const rejected of ['@notrecode/observability', '@notrecode/observability/usage'])
+        for (const rejected of ['@notrecode/usage', '@notrecode/usage/contracts'])
           assert.notInclude(specifiers, rejected, `${producer} must not reach the usage contract through ${rejected}`)
       }
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -91,7 +91,7 @@ describe('the usage contract’s home', () => {
       for (const consumer of typeConsumers) {
         const specifiers = specifiersOf(yield* fs.readFileString(path.join(repository, consumer)))
         assert.include(specifiers, contractPath, `${consumer} reads the receipt type from the contract`)
-        for (const rejected of ['@notrecode/observability', '@notrecode/observability/usage'])
+        for (const rejected of ['@notrecode/usage', '@notrecode/usage/contracts'])
           assert.notInclude(specifiers, rejected, `${consumer} must not reach the receipt type through ${rejected}`)
       }
     }).pipe(Effect.provide(NodeServices.layer)),

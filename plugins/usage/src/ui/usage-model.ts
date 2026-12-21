@@ -10,7 +10,7 @@ import { QuotaReading, QuotaRise, UsageDashboard, usageDashboard, UsageDimension
 import { TableSort } from './usage-sort.ts'
 
 /**
- * The Usage page's state, URL and reads (dshfiles' Usage page, `plugins/observability/README.md`): four tabs,
+ * The Usage page's state, URL and reads (dshfiles' Usage page, `plugins/usage/README.md`): four tabs,
  * a range preset or a custom window, the grain, the group and the purpose, all in the address bar, so a link opens the
  * same view. The reads are `usage.dashboard`, `usage.requests`, `analytics.operations` and `accounts.list`.
  */
