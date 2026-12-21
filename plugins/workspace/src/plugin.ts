@@ -15,6 +15,7 @@ import { makeGit } from './git.ts'
 import { gitGuardContributions } from './git-guard.ts'
 import { localMainGuardContributions } from './local-main-guard.ts'
 import { tscMemoryGuardContributions } from './tsc-memory-guard.ts'
+import { liveStoreGuardContributions } from './live-store-guard.ts'
 import { landingContributions } from './landing.ts'
 import { messageAnchorContributions } from './message-anchor.ts'
 import { makeJj } from './jj.ts'
@@ -86,6 +87,8 @@ export interface WorkspaceOptions {
    * temporary directory.
    */
   readonly trailerDirectory?: string
+  /** The installation home and the user's `HOME`: a shell command that removes one of the home's live stores is refused. */
+  readonly liveStores?: { readonly home: string; readonly userHome: string } | undefined
   /**
    * Extra environment for the `jj` and `git` child processes, for example `JJ_USER` / `JJ_EMAIL` or `GIT_AUTHOR_NAME`.
    * Merged over the host's.
@@ -231,6 +234,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         ...localMainGuardContributions({ fs, path }),
         // TypeScript 7's tsc grows past 15 GB uncapped: a shell command that starts it without GOMEMLIMIT is refused.
         ...tscMemoryGuardContributions,
+        // An agent's cleanup once took `~/.notrecode/artifacts` for a cache: removing a live store is refused.
+        ...(options.liveStores === undefined ? [] : liveStoreGuardContributions(options.liveStores)),
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
         ...messageAnchorContributions.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
