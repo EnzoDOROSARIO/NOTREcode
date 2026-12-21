@@ -44,7 +44,9 @@ export const webOpen = defineOperation({
   exposure: ['admin'],
   description:
     'Ask a configured server to mint a login link and return it, so the browser can navigate there. The stored token never leaves the server. Runs only when the user asked.',
-  input: Schema.Struct({ server: Bounded(80) }),
+  input: Schema.Struct({
+    server: Bounded(80).annotate({ description: 'The configured server name, as `notre web servers` lists it.' }),
+  }),
   output: Schema.Struct({ link: Schema.String, expiresAt: Millis }),
   error: WebServerFailure,
 })

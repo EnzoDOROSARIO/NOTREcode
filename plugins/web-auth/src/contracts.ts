@@ -277,7 +277,11 @@ export const webLogin = defineOperation({
     /** How long the session it trades for lives. Default `sessionDays` (7). */
     sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
     /** The origin the browser reaches (`https://worker-a.tail1234.ts.net:3000`). Default `publicUrl`, the bound address. */
-    origin: Schema.optionalKey(WebUrl),
+    origin: Schema.optionalKey(
+      WebUrl.annotate({
+        description: 'The origin the browser reaches (`https://worker-a.tail1234.ts.net:3000`). Default `publicUrl`, the bound address.',
+      }),
+    ),
     /**
      * Pair the browser that opens it as a device: it stays signed in until it goes `deviceDays` (90) unused or is
      * revoked, with no idle window of hours. `sessionDays` does not apply to it.
@@ -395,7 +399,10 @@ export const webRevoke = defineOperation({
   exposure: ['admin'],
   description:
     'End a browser session: its next call is refused and it can no longer list threads. Cannot be undone (mint a new link). Runs only when the user asked.',
-  input: Schema.Struct({ id: Bounded(100), confirm: Schema.Literal(true) }),
+  input: Schema.Struct({
+    id: Bounded(100).annotate({ description: 'The browser session id `notre web sessions` lists, or the session this browser signed in with.' }),
+    confirm: Schema.Literal(true),
+  }),
   output: WebSession,
   error: WebFailure,
 })
