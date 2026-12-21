@@ -24,7 +24,7 @@ cat >"$S/bin/ssh" <<'EOF'
 while [ $# -gt 0 ]; do case $1 in -n) shift ;; -o | -p) shift 2 ;; *) break ;; esac; done
 target=$1; shift; home=$FAKE_ROOT/hosts/$target
 [ -f "$home/load" ] || exit 255
-case "$*" in *loadavg*) echo "$(cat "$home/load") 8000"; exit 0 ;; esac
+case "$*" in *loadavg*) echo "$(cat "$home/load") 8000 0 $(cat "$home/landing" 2>/dev/null || echo 0)"; exit 0 ;; esac
 cmd=$(printf '%s' "$*" | sed -E 's/(^|[; ])timeout [0-9]+ /\1/g')
 cd "$home" && FAKE_HOST=$(cat "$home/name" 2>/dev/null || basename "$home") PATH=$FAKE_ROOT/bin:$PATH bash -c "pnpm() { \"\$FAKE_ROOT/bin/pnpm\" \"\$@\"; }; $cmd"
 EOF
@@ -77,5 +77,13 @@ mv "$S/wsl-box.load" "$S/hosts/wsl-box@wsl-box/load"
 printf 'emi wsl-box@wsl-box 2222 16 1 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
 out=$S/run3; : >"$S/calls"; node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
 check "a one-worker host runs at 1w, never taken back at 2w" '[ "$rc" = 0 ] && grep -q " emi 1w " "$out/shards.note" && ! grep -q "emi 2w\|emi taken back" "$out/shards.note"'
+# A host gating its own landing is no shard for another lander's gate (2026-12-22: m1's shards on cachyos while cachyos
+# gated 2898+2899 put its floor at 218 s), unless the rest of the fleet is under the minimum capacity.
+printf 'emi wsl-box@wsl-box 2222 16 2 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+echo 1 >"$S/hosts/me@build-box/landing"
+out=$S/run4; : >"$S/calls"; SHARD_MIN_CAPACITY=2 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+check "a host running its own gate gets no files, and the note says landing" '[ "$rc" = 0 ] && ! grep -q "^build-box " "$S/calls" && grep -q "build-box skipped (landing)" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 6 ]'
+out=$S/run5; : >"$S/calls"; node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+check "under the minimum capacity the landing host is taken back" '[ "$rc" = 0 ] && grep -q "build-box taken back at 2w" "$out/shards.note"'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

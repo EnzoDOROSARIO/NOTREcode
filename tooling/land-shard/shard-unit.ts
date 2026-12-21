@@ -43,7 +43,9 @@ const promotion =
 const probeCommand =
   'echo $(cut -d" " -f1 /proc/loadavg) ' +
   '$(awk "/MemAvailable/{print int(\\$2/1048576)}" /proc/meminfo) ' +
-  '$(ps -eLo cls=,stat= | awk "\\$1 == \\"IDL\\" && \\$2 ~ /^R/ {n++} END {print n+0}")'
+  '$(ps -eLo cls=,stat= | awk "\\$1 == \\"IDL\\" && \\$2 ~ /^R/ {n++} END {print n+0}") ' +
+  // 1 while the host runs its own landing gate (land-git.sh holds /tmp/land-git.lock with a live pid).
+  '$(kill -0 $(cat /tmp/land-git.lock/pid 2>/dev/null) 2>/dev/null && echo 1 || echo 0)'
 
 const readsDirectory = 'node_modules/.vitest/reads'
 const cacheDirectory = 'node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709'
@@ -241,6 +243,8 @@ const program = Effect.gen(function* () {
       if (loadRaw === undefined || loadRaw === '') return { workers: 0, why: 'unreachable' }
       const memRaw = fields[1] ?? '0'
       const idleRaw = fields[2] ?? '0'
+      // 2026-12-22: m1's shards on cachyos while cachyos gated its own batch put its floor at 218 s and timed it out.
+      if (fields[3] === '1') return { workers: 0, why: 'landing' }
       let loadText = loadRaw
       let loadNumber = Number(loadRaw)
       if (promote) {
