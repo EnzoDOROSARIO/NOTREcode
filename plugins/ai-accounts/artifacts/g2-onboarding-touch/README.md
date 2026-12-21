@@ -7,7 +7,7 @@ desktop page had already spent the one detected login, so whether a phone could 
 Each width now runs on its own pristine installation (its own scratch home, dev process and browser), so the phone
 adopts on a fixture no other page has touched, and the test reads the account back from that home through
 `notre accounts list --json` instead of trusting the card's text. Proven by
-`apps/web/test/first-view.system.test.ts` (case 2 of "the first screen").
+`plugins/ai-accounts/test/first-view.system.test.ts` (case 2 of "the first screen").
 
 | File                            | Viewport | Scheme | What it shows                                                                                                                |
 | ------------------------------- | -------- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -23,7 +23,7 @@ variable inside the scratch dir, and the ai-accounts fake CLI as `codex`/`claude
 Refresh them with:
 
 ```sh
-NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/first-view.system.test.ts
+NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run plugins/ai-accounts/test/first-view.system.test.ts
 ```
 
 What the same run asserts, per width: the store is empty before the control is used; after it, exactly one

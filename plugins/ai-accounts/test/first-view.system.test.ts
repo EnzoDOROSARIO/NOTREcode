@@ -3,7 +3,7 @@ import { AccountView } from '@notrecode/ai-accounts/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { clearApprovalsChoice, openSession, platform, seeAttached, seeGone, seeText, type Viewport } from '@notrecode/web-testing'
+import { checkout, clearApprovalsChoice, openSession, platform, seeAttached, seeGone, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The first screen (`plans/onboarding.md`, chunk F): a fresh installation home holding one CLI login, so the first-run
@@ -33,7 +33,7 @@ const fakeClis = (directory: string) =>
     const path = yield* Path.Path
     yield* fs.makeDirectory(directory, { recursive: true })
     const fixture = JSON.stringify({ '.codex': { loggedIn: true } })
-    const fake = path.join(import.meta.dirname, '..', '..', '..', 'plugins', 'ai-accounts', 'test', 'fixtures', 'fake-cli.mjs')
+    const fake = path.join(import.meta.dirname, 'fixtures', 'fake-cli.mjs')
     for (const kind of ['claude', 'codex']) {
       const file = path.join(directory, kind)
       yield* fs.writeFileString(file, `#!/bin/sh\nexec '${process.execPath}' '${fake}' --as ${kind} --fixture '${fixture}' "$@"\n`)
@@ -72,14 +72,13 @@ const pristineInstallation = (name: string) =>
     return { ...session, env, loginHome }
   })
 
-const cli = `${import.meta.dirname}/../../cli/src/main.ts`
-
 /**
  * The accounts this installation holds, read back through `notre accounts list --json` against the same home: the store
  * the card's control wrote, not the page's text about it. Decoded with the operation's own output schema.
  */
 const storedAccounts = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
+    const cli = (yield* checkout).cliMain
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {
@@ -143,6 +142,7 @@ describe('the first screen', () => {
               // A fresh home has no model: the scripted one would connect it and complete the card's required steps.
               NOTRECODE_SCRIPTED_MODEL: undefined,
             },
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
 
           for (const viewport of viewports) {

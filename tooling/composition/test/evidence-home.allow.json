@@ -2,7 +2,7 @@
   "regenerate": "node tooling/composition/guards.ts --write evidence-home",
   "offenders": {
     "plugins/agent-loop": 1,
-    "plugins/ai-accounts": 3,
+    "plugins/ai-accounts": 2,
     "plugins/annotations": 3,
     "plugins/backlog": 2,
     "plugins/checkpoints": 1,
