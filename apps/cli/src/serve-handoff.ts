@@ -5,7 +5,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape } from '@notrecode/runtime'
-import { RecoveryReport, runsStart } from '@notrecode/runs/contracts'
+import { RecoveryReport, runsRecover, runsStart } from '@notrecode/runs/contracts'
 import { ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -51,7 +51,8 @@ const lockPoll = Schedule.spaced('1 second')
  * While a server is handed off it starts nothing: its successor already runs the home's triggers, schedules and chat,
  * and two servers starting the same work would run it twice. One guard on `runs.start` covers every way new work
  * starts (a turn, a trigger, a chat message, a backlog dispatch); a run it already drives keeps going, children included,
- * because those start inside the run.
+ * because those start inside the run. Nor does it recover: a pass adopts runs the successor now owns and starts the turns
+ * that read unread input, each one refused here (2026-12-21: 231 refusals in one drain). A rollback recovers again.
  */
 const drainGate = (draining: Ref.Ref<boolean>) =>
   definePlugin({
@@ -65,6 +66,17 @@ const drainGate = (draining: Ref.Ref<boolean>) =>
             Effect.map(Ref.get(draining), handedOff =>
               handedOff
                 ? Verdict.deny('this `notre serve` handed its port to a successor and starts no new run; call the server at the same address again')
+                : Verdict.allow,
+            ),
+        }),
+      ),
+      whenLoaded(
+        contribute(runsRecover).admit({
+          name: 'handed-off',
+          guard: () =>
+            Effect.map(Ref.get(draining), handedOff =>
+              handedOff
+                ? Verdict.deny('this `notre serve` handed its port to a successor, which recovers the runs; call it at the same address')
                 : Verdict.allow,
             ),
         }),
