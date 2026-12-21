@@ -240,7 +240,7 @@ const threadFactsContribution = whenLoaded(
 
 /** Of these threads, the ones in `project` (every one when no project is asked). */
 const inProject = Effect.fn('threads count in project')(function* (threads: ReadonlyArray<string>, project: string | undefined) {
-  if (project === undefined) return threads.length
+  if (project === undefined) return threads
   const kernel = yield* Kernel
   const inside = yield* Effect.forEach(
     threads,
@@ -252,21 +252,44 @@ const inProject = Effect.fn('threads count in project')(function* (threads: Read
     { concurrency: 8 },
   )
 
-  return inside.filter(Boolean).length
+  return threads.filter((_, index) => inside[index] === true)
 })
 
 /**
- * The thread list's Working count (`threads.counts`): threads with a run the list draws working or waiting
+ * Of these threads, how many the caller has unread among the unarchived ones (the ones `unread` counts): a thread still
+ * working with news the caller has not read is unread, not answered yet.
+ */
+const unreadAmong = (threads: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const chunks = Array.from({ length: Math.ceil(threads.length / 100) }, (_, index) => threads.slice(index * 100, index * 100 + 100))
+    const pages = yield* Effect.forEach(chunks, chunk => kernel.invoke(threadsFacts, { threads: chunk }))
+    const unread = pages.flatMap(page => page.facts.flatMap(fact => (fact.unread ? [fact.thread] : [])))
+    const listed = yield* Effect.forEach(
+      unread,
+      thread =>
+        kernel.invoke(threadsGet, { thread }).pipe(
+          Effect.map(found => found.archivedAt === null),
+          Effect.orElseSucceed(() => false),
+        ),
+      { concurrency: 8 },
+    )
+
+    return listed.filter(Boolean).length
+  }).pipe(Effect.orElseSucceed(() => 0))
+
+/**
+ * The thread list's Working threads (`threads.counts`): threads with a run the list draws working or waiting
  * (`ThreadSections.runRowState`: a turn, ours or an external CLI's, queued, running, waiting or parked, or any run parked
  * on work that still goes on), or waiting on the person.
  */
-const workingCount = (project: string | undefined) =>
+const workingThreads = (project: string | undefined) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const active = yield* kernel.invoke(runsList, { states: goingOn, limit: 500 })
     const moving = active.filter(run => ThreadSections.runRowState(run) !== null)
     return yield* inProject([...new Set(moving.flatMap(run => (run.threadId === null ? [] : [run.threadId])))], project)
-  }).pipe(Effect.orElseSucceed(() => 0))
+  }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
 /**
  * Threads blocked on the caller (`threads.counts` attention, the rail's red badge): a turn waiting for an approval, or a
@@ -281,22 +304,24 @@ const attentionCount = (project: string | undefined) =>
       ...approvals.flatMap(run => (run.threadId === null ? [] : [run.threadId])),
       ...questions.flatMap(question => [question.relayThreadId ?? question.threadId ?? ''].filter(thread => thread !== '')),
     ])
-    return yield* inProject([...threads], project)
+    return (yield* inProject([...threads], project)).length
   }).pipe(Effect.orElseSucceed(() => 0))
 
 const threadCountsContribution = whenLoaded(
   contribute(threadsCounts).finalize({
     name: 'agent-loop-working',
     map: (output, input) =>
-      Effect.map(Effect.all([workingCount(input.project), attentionCount(input.project)], { concurrency: 2 }), ([working, attention]) => ({
-        ...output,
-        working,
-        attention,
-      })),
+      Effect.gen(function* () {
+        const [working, attention] = yield* Effect.all([workingThreads(input.project), attentionCount(input.project)], { concurrency: 2 })
+        // A thread still working is not answered yet, even when the caller has not read its last messages.
+        const answered = working.length === 0 ? output.answered : Math.max(0, output.answered - (yield* unreadAmong(working)))
+
+        return { ...output, answered, working: working.length, attention }
+      }),
   }),
 )
 
-/** A run starting, parking or settling moves `working` and `attention`, so `threads.countsWatch` counts again. */
+/** A run starting, parking or settling moves `working`, `answered` and `attention`, so `threads.countsWatch` counts again. */
 const countsChangesContribution = whenLoaded(
   contribute(threadsCountsChanges).around({
     name: 'agent-loop-runs',

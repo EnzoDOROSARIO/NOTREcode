@@ -589,6 +589,8 @@ export const makePortableThreadsPlugin = (
 
               return {
                 ...counts,
+                // Nothing runs without the agent loop: every unread thread is answered until it says otherwise.
+                answered: counts.unread,
                 working: 0,
                 attention: 0,
                 settleAfter: settleMillis,
