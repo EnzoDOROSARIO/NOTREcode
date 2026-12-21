@@ -3738,11 +3738,13 @@ const makeThreadList = (compact: boolean) =>
       },
       RemotePinned: ($, { threadId, pinned }) => {
         const current = $.model.facts[threadId]
-        if (current === undefined || current.pinned === pinned) return $.evolve({ factsVersion: $.model.factsVersion + 1 })
+        // Only the pinned row reads its facts again: the other rows did not move.
+        const factsAt = { ...$.model.factsAt, [threadId]: factsStale }
+        if (current === undefined || current.pinned === pinned) return $.evolve({ factsAt })
         const facts = { ...$.model.facts, [threadId]: { ...current, pinned } }
         const from = sectionOfModel($.model, threadId)
         const to = sectionOfModel({ activity: $.model.activity, facts }, threadId)
-        return $.evolve({ facts, counts: adjustCounts($.model.counts, from, to), factsVersion: $.model.factsVersion + 1 })
+        return $.evolve({ facts, factsAt, counts: adjustCounts($.model.counts, from, to) })
       },
       CopyLink: ($, { threadId }) => $.evolve({ menu: '' }).run(CopyLink.make({ threadId })),
       CopiedLink: ($, { copied }) => {
@@ -3847,12 +3849,16 @@ const makeThreadList = (compact: boolean) =>
               LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project, $.model.layoutProjects)),
               WaitSlowMore.make({ cursor: $.model.next }),
             ),
-      // A row that just aged past the settle delay reads its facts again.
-      Ticked: ($, { now }) =>
-        $.evolve({
+      // A row that just aged past the settle delay reads its facts again, and only it: a new version read every drawn row
+      // again (100 and 29 rows on :7340 2026-12-21 for one aged row).
+      Ticked: ($, { now }) => {
+        const before = new Set(agedRows($.model).map(facts => facts.thread))
+        const aged = agedRows({ ...$.model, now }).filter(facts => !before.has(facts.thread))
+        return $.evolve({
           now,
-          factsVersion: agedRows({ ...$.model, now }).length > agedRows($.model).length ? $.model.factsVersion + 1 : $.model.factsVersion,
-        }),
+          factsAt: aged.length === 0 ? $.model.factsAt : { ...$.model.factsAt, ...Object.fromEntries(aged.map(facts => [facts.thread, factsStale])) },
+        })
+      },
       TurnProgress: ($, { step }) => {
         const changed = (step.state ?? '') !== runStateOf($.model.activity, step.threadId)
         // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft. Only its
