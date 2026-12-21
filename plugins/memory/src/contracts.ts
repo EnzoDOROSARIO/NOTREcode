@@ -371,7 +371,7 @@ export const memoryPurify = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Check notes against the repository without a model and store a proposal: archive a note naming a path, symbol or package.json script the default branch no longer has, rewrite one naming a path that was renamed, and merge two notes of one scope and kind that share most of their words. Pinned notes and notes in an open proposal are skipped. With `purifyModel: decide` and a `purifyMaxBytes` cap in config, a judge (`decide.ask`) is asked once per residue note — the active notes the deterministic pass proposed nothing for — and a fail becomes an archive item; the `modelPass` preview always reports its notes, redacted bytes, route and state, and a missing cap or a residue over the cap refuses the whole pass. `dryRun` returns the preview, stores nothing and calls no judge. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
+    'Check notes against the repository without a model and store a proposal: archive a note naming a path, symbol or package.json script the default branch no longer has, rewrite one naming a path that was renamed, and merge two notes of one scope and kind that share most of their words. Pinned notes and notes in an open proposal are skipped. With `purifyModel: decide` and a `purifyMaxBytes` cap in config, a judge (`decide.ask`) is asked once per residue note — the active notes the deterministic pass proposed nothing for — and a fail becomes an archive item; the `modelPass` preview always reports its notes, redacted bytes, route and state, and a missing cap or a residue over the cap refuses the whole pass. `dryRun` returns the preview (state `preview` when the pass would run), stores nothing and calls no judge. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({
       description:
@@ -396,7 +396,7 @@ export const memoryPurify = defineOperation({
       bytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
       /** The configured route (`purifyModelName`), or `decide default` when unset. */
       route: Schema.String,
-      state: Schema.Literals(['off', 'ran', 'refused-over-cap', 'refused-no-cap', 'nothing']),
+      state: Schema.Literals(['off', 'preview', 'ran', 'refused-over-cap', 'refused-no-cap', 'nothing']),
     }),
   }),
   error: proposalErrors,

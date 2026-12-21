@@ -89,8 +89,8 @@ guidance. It is off by default: every note costs one judge call, and the byte ca
 
 - **Preview first.** Every `memory.purify` answer carries `modelPass: { notes, bytes, route, state }`: the residue note
   count and redacted UTF-8 bytes that would leave, the configured `purifyModelName` route (or `decide default`), and why
-  the pass ran or refused (`off`, `ran`, `refused-no-cap`, `refused-over-cap`, `nothing`). `dryRun` returns the preview
-  and stores nothing without calling the judge.
+  the pass ran or refused (`off`, `preview`, `ran`, `refused-no-cap`, `refused-over-cap`, `nothing`). `dryRun` returns the preview
+  (state `preview` when the pass would run) and stores nothing without calling the judge.
 - **No cap, no spend; no partial batch.** Without `purifyMaxBytes` the pass refuses (`refused-no-cap`), and residue over
   the cap refuses the whole pass (`refused-over-cap`). The deterministic items still store either way.
 - **Redacted before counting.** Each residue note is redacted (the shared credential shapes plus `redactLiterals`) before

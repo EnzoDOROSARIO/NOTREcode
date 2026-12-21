@@ -254,7 +254,7 @@ describe('memory.purify model pass', () => {
       yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Keep the parser pure and the reply short.' }, as)
 
       const { modelPass, proposal } = yield* kernel.invoke(memoryPurify, { dryRun: true }).pipe(withInvocation(as))
-      assert.strictEqual(modelPass.state, 'off')
+      assert.strictEqual(modelPass.state, 'preview', 'a dry run that would run says so, unlike a pass turned off')
       assert.strictEqual(modelPass.notes, 1, 'the dry run previews the residue the judge would read')
       assert.isAbove(modelPass.bytes, 0)
       assert.strictEqual((yield* asked(calls)).length, 0, 'dryRun calls no judge')

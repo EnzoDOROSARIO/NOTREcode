@@ -132,12 +132,12 @@ const modelPassState = (input: {
   readonly maxBytes: number | undefined
   readonly bytes: number
   readonly dryRun: boolean
-}): 'off' | 'ran' | 'refused-over-cap' | 'refused-no-cap' | 'nothing' => {
+}): 'off' | 'preview' | 'ran' | 'refused-over-cap' | 'refused-no-cap' | 'nothing' => {
   if (input.mode !== 'decide') return 'off'
   if (input.residue === 0) return 'nothing'
   if (input.maxBytes === undefined) return 'refused-no-cap'
   if (input.bytes > input.maxBytes) return 'refused-over-cap'
-  if (input.dryRun) return 'off'
+  if (input.dryRun) return 'preview'
   return 'ran'
 }
 
