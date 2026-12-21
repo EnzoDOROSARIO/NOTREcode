@@ -172,7 +172,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/generated/invites.reset.txt"
+          "recording": "plugins/invites/artifacts/generated/invites.reset.txt"
         }
       ],
       "evidence": {

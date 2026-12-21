@@ -7,14 +7,12 @@
     "plugins/backlog": 2,
     "plugins/comments": 4,
     "plugins/config": 6,
-    "plugins/delegation": 2,
-    "plugins/disk": 2,
     "plugins/inbox": 1,
-    "plugins/invites": 6,
+    "plugins/invites": 5,
     "plugins/participants": 9,
     "plugins/plugin-manager": 14,
     "plugins/runs": 1,
-    "plugins/threads": 4,
+    "plugins/threads": 3,
     "plugins/web-auth": 14,
     "plugins/workstream": 1
   }

@@ -432,7 +432,8 @@ Every user-visible surface owes evidence (golden rule 9). `features:check` count
 
 `node --run proofs:generate` (`src/proofs/`) fills what it can derive, on one scratch instance with the scripted model:
 
-1. **cli**: `apps/cli/artifacts/generated/<operation>.txt` for each operation an owing feature names: `notre <cmd> --help`,
+1. **cli**: `plugins/<plugin>/artifacts/generated/<operation>.txt` for each operation an owing feature names, under the first plugin
+   whose feature names it: `notre <cmd> --help`,
    then one invocation when the operation is a read-only query with no required input, or when
    `src/proofs/inputs.json` declares safe argv for it. Mutations never run undeclared.
 2. **web** (`NOTRECODE_SCREENSHOTS=1`): `apps/web/artifacts/generated/<panel|settings>-<id>-{desktop,phone}.png` for each

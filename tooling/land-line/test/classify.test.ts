@@ -34,6 +34,7 @@ const rows: ReadonlyArray<{ readonly path: string; readonly expected: string }> 
   { path: 'research/README.md', expected: 'main-regen' },
   { path: 'packages/ui-scenes/index.json', expected: 'main-regen' },
   { path: 'packages/sdk/src/generated/operations.ts', expected: 'main-regen' },
+  { path: 'plugins/disk/artifacts/generated/disk.scan.txt', expected: 'main-regen' },
   { path: 'apps/cli/src/exposed/builtin-operations.gen.ts', expected: 'main-regen' },
   { path: 'plans/31-deferred.md', expected: 'merge' },
   { path: 'plans/work/README.md', expected: 'merge' },
