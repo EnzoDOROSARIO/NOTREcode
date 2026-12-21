@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { checkout } from '@notrecode/cli-plugin/testing/checkout'
+import { checkout } from '@notrecode/cli-testing/checkout'
 
 /**
  * The recorded session the five commands print: rewritten by `plugins/compute/test/render.test.ts` with

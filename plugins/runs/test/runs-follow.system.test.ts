@@ -2,8 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { checkout } from '@notrecode/cli-plugin/testing/checkout'
-import { scrub, writeRecording } from '@notrecode/cli-plugin/testing/scrub'
+import { checkout } from '@notrecode/cli-testing/checkout'
+import { scrub, writeRecording } from '@notrecode/cli-testing/scrub'
 
 interface Spawned {
   readonly stdout: string

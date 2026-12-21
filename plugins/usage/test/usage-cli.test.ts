@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { Effect, type Scope } from 'effect'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>

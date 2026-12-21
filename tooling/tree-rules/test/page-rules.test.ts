@@ -122,6 +122,7 @@ describe('serve owner', () => {
     assert.isUndefined(serveOwner.scan({ path, text: spawn(`${ownerVariable}: owner`) }))
     assert.isUndefined(serveOwner.scan({ path, text: spawn('PATH: path').replace('false', 'true') }))
     assert.isTrue(serveOwner.reads('packages/web-testing/src/a.ts'))
+    assert.isTrue(serveOwner.reads('packages/cli-testing/src/a.ts'))
     assert.isFalse(serveOwner.reads('plugins/x/src/a.ts'))
   })
 })

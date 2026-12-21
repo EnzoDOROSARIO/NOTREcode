@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
-/** The CLI from source: a plugin test cannot import `apps/cli/test/harness.ts`, so it spawns the entry itself. */
+/** The CLI from source, spawned as its own process: this test drives the binary, not the in-process boot. */
 const main = new URL('../../../apps/cli/src/main.ts', import.meta.url)
 const transcript = new URL('../artifacts/cli-session.txt', import.meta.url)
 

@@ -5,6 +5,9 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    ".": "./src/boot.ts",
+    "./scratch": "./src/scratch.ts",
+    "./recording": "./src/recording.ts",
     "./scrub": "./src/scrub.ts",
     "./clock": "./src/clock.ts",
     "./checkout": "./src/checkout.ts",

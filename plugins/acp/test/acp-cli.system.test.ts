@@ -3,9 +3,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { checkout } from '@notrecode/cli-plugin/testing/checkout'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
-import { writeRecording } from '@notrecode/cli-plugin/testing/scrub'
+import { checkout } from '@notrecode/cli-testing/checkout'
+import { scratch } from '@notrecode/cli-testing/scratch'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * `notre acp` end to end: the real CLI as an ACP agent on a pipe, driven by the official ACP client so every wire shape is

@@ -11,10 +11,10 @@ import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Option, Pat
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
-import { checkout } from '@notrecode/cli-plugin/testing/checkout'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { type CliResult, type CliStream, runCliIn, startCli } from '@notrecode/cli-plugin/testing'
-import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { type CliResult, type CliStream, runCliIn, startCli } from '@notrecode/cli-testing'
+import { checkout } from '@notrecode/cli-testing/checkout'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre assist` and `notre get-help --join` together: the helper starts a session for a machine with nothing installed, the

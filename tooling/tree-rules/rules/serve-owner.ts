@@ -11,7 +11,7 @@ export const ownerVariable = 'NOTRECODE_TEST_OWNER_PID'
 const cleanSpawn = /\bextendEnv:\s*false\b/u
 const serveArgv = /['"]serve['"]\s*[\],]/u
 
-const sources = /^(?:(?:apps|plugins)\/[^/]+\/test|packages\/web-testing\/src)\/.*\.ts$/u
+const sources = /^(?:(?:apps|plugins)\/[^/]+\/test|packages\/(?:cli|web)-testing\/src)\/.*\.ts$/u
 
 /** The line of the clean spawn in a file that starts a server nobody owns. */
 export const serveOwner = treeRule({
