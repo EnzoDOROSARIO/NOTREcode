@@ -401,7 +401,9 @@ const httpStoreOf = Effect.fn('fleet landing store http open')(function* (leases
       message: `the fleet’s landing store token ${leases.token} cannot be resolved: no Secrets service is loaded`,
       hint: 'Run the landing operations on a `notre serve` host, which provides Secrets at boot.',
     })
-  const token = yield* secrets.value.resolve(leases.token).pipe(Effect.mapError(error => new LandingQueueUnavailable({ message: error.message, hint: error.hint })))
+  const token = yield* secrets.value
+    .resolve(leases.token)
+    .pipe(Effect.mapError(error => new LandingQueueUnavailable({ message: error.message, hint: error.hint })))
   return yield* makeHttpLandingStore({ url: leases.url, token }).pipe(Effect.provide(FetchHttpClient.layer))
 })
 

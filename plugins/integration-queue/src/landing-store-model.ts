@@ -15,7 +15,7 @@ const LineState = Schema.Literals(['queued', 'held', 'running', 'pushed', 'refus
 type LineState = typeof LineState.Type
 
 const StoreLine = Schema.Struct({ seq: Seq, branch: Schema.String, state: LineState, detail: Schema.String })
-export type StoreLine = typeof StoreLine.Type
+type StoreLine = typeof StoreLine.Type
 
 const Lease = Schema.Struct({ id: Schema.String, host: Schema.String, seqs: Schema.Array(Seq), expiresAt: Schema.Int })
 const PushTurn = Schema.Struct({ lease: Schema.String, fence: Schema.Int })
@@ -47,7 +47,7 @@ export interface StoreEvent {
 const ledgerLine = (row: { readonly seq: number; readonly at: string; readonly branch: string; readonly state: string; readonly detail: string }) =>
   `${String(row.seq)}\t${row.at}\t${row.branch}\t${row.state}\t${row.detail.replace(/[\t\r\n]+/gu, ' ')}\n`
 
-export const Verdict = Schema.Literals(['pushed', 'refused', 'host-failed'])
+const Verdict = Schema.Literals(['pushed', 'refused', 'host-failed'])
 
 export const EnqueueInput = Schema.Struct({ branch: Schema.NonEmptyString, by: Schema.String })
 export const ClaimInput = Schema.Struct({
@@ -69,10 +69,7 @@ export const SettleInput = Schema.Struct({
 })
 export const CancelInput = Schema.Struct({ key: Schema.String, by: Schema.String })
 
-export const EnqueueResult = Schema.Union([
-  Schema.TaggedStruct('Queued', { seq: Seq }),
-  Schema.TaggedStruct('Already', { seq: Seq, state: LineState }),
-])
+export const EnqueueResult = Schema.Union([Schema.TaggedStruct('Queued', { seq: Seq }), Schema.TaggedStruct('Already', { seq: Seq, state: LineState })])
 export const ClaimResult = Schema.Union([
   Schema.TaggedStruct('Claimed', { lease: Schema.String, lines: Schema.Array(StoreLine), expiresAt: Schema.Int }),
   Schema.TaggedStruct('Empty', {}),
@@ -136,7 +133,12 @@ const recover = (state: StoreState, now: number): Step<void> => {
   const expired = state.book.leases.filter(lease => lease.expiresAt <= now)
   if (expired.length === 0) return { state, events: [], result: undefined }
   const events = expired.flatMap(lease =>
-    runningOf(state, lease.seqs).map(line => ({ seq: line.seq, branch: line.branch, state: 'queued' as const, detail: `requeued: lease ${lease.id} on ${lease.host} expired` })),
+    runningOf(state, lease.seqs).map(line => ({
+      seq: line.seq,
+      branch: line.branch,
+      state: 'queued' as const,
+      detail: `requeued: lease ${lease.id} on ${lease.host} expired`,
+    })),
   )
   const gone = new Set(expired.map(lease => lease.id))
   const book: LeaseBook = {

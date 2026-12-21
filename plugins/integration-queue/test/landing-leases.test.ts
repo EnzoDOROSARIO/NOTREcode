@@ -19,7 +19,10 @@ import { LedgerFormat } from '../src/landing-ledger.ts'
 const worker = human('worker', { correlationId: 'test' })
 
 const withLeases = <A, E>(
-  body: (context: { readonly kernel: KernelShape; readonly ledger: Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem> }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
+  body: (context: {
+    readonly kernel: KernelShape
+    readonly ledger: Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem>
+  }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
   options: { readonly leases: LandingFleet['leases'] },
 ) =>
   Effect.gen(function* () {
@@ -29,10 +32,16 @@ const withLeases = <A, E>(
     const fleet = { queue: path.join(directory, 'land-queue.txt'), ledger: path.join(directory, 'ledger.tsv') }
     yield* fs.writeFileString(fleet.queue, '')
     yield* fs.writeFileString(fleet.ledger, ['1\t2026-12-20 10:00:00\ta\tqueued\tby=me', '2\t2026-12-20 10:00:01\tb\tqueued\tby=me', ''].join('\n'))
-    const kernel = yield* makeKernel([runsPlugin(), integrationQueuePlugin({ paused: true, fleet: options.leases === undefined ? fleet : { queue: fleet.queue, ledger: fleet.ledger, leases: options.leases } })]).pipe(
-      Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
+    const kernel = yield* makeKernel([
+      runsPlugin(),
+      integrationQueuePlugin({
+        paused: true,
+        fleet: options.leases === undefined ? fleet : { queue: fleet.queue, ledger: fleet.ledger, leases: options.leases },
+      }),
+    ]).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
+    const ledger = Effect.map(fs.readFileString(fleet.ledger), text =>
+      LedgerFormat.rows(text).map(row => `${row.seq} ${row.branch} ${row.state} ${row.detail}`),
     )
-    const ledger = Effect.map(fs.readFileString(fleet.ledger), text => LedgerFormat.rows(text).map(row => `${row.seq} ${row.branch} ${row.state} ${row.detail}`))
 
     return yield* body({ kernel, ledger })
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -47,7 +56,9 @@ describe('landing leases', () => {
           const renewed = yield* kernel.invoke(landingRenew, { lease: 'L1', host: 'm1', leaseMillis: 60_000 }).pipe(withInvocation(worker))
           assert.strictEqual(renewed._tag, 'Renewed')
           assert.deepStrictEqual(yield* kernel.invoke(landingPushTurn, { lease: 'L1', host: 'm1' }).pipe(withInvocation(worker)), { _tag: 'Granted', fence: 1 })
-          const settled = yield* kernel.invoke(landingSettle, { lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'pushed 0123456789ab', fence: 1 }).pipe(withInvocation(worker))
+          const settled = yield* kernel
+            .invoke(landingSettle, { lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'pushed 0123456789ab', fence: 1 })
+            .pipe(withInvocation(worker))
           assert.deepStrictEqual(settled, { _tag: 'Settled' })
           assert.deepStrictEqual((yield* ledger).slice(2), ['1 a running batch of 1 on m1 (lease L1)', '1 a pushed pushed 0123456789ab'])
         }),

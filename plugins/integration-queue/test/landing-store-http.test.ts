@@ -42,7 +42,10 @@ describe('landing store (HTTP)', () => {
       assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'late', fence: 1 }), { _tag: 'Lost' })
       assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
       const snapshot = yield* store.snapshot
-      assert.deepStrictEqual(snapshot.leases.map(lease => [lease.id, lease.host, lease.seqs]), [['L2', 'cachyos', [1, 2]]])
+      assert.deepStrictEqual(
+        snapshot.leases.map(lease => [lease.id, lease.host, lease.seqs]),
+        [['L2', 'cachyos', [1, 2]]],
+      )
     }).pipe(Effect.provide(remote.layer))
   })
 

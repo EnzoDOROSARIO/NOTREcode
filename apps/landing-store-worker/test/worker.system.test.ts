@@ -71,7 +71,10 @@ describe('landing store Worker in workerd', () => {
           assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'pushed abc', fence: 1 }), { _tag: 'Settled' })
 
           assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
-          assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', verdict: 'pushed', detail: 'late', fence: 1 }), { _tag: 'Fenced', fence: 2 })
+          assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', verdict: 'pushed', detail: 'late', fence: 1 }), {
+            _tag: 'Fenced',
+            fence: 2,
+          })
         }),
       ),
     60_000,
@@ -94,7 +97,10 @@ describe('landing store Worker in workerd', () => {
             return response.text()
           })
           assert.deepStrictEqual(
-            ledger.trim().split('\n').map(line => line.split('\t').filter((_, column) => column !== 1)),
+            ledger
+              .trim()
+              .split('\n')
+              .map(line => line.split('\t').filter((_, column) => column !== 1)),
             [
               ['1', 'a', 'queued', 'by=me'],
               ['1', 'a', 'cancelled', 'by me'],

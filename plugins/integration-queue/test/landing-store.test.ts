@@ -87,9 +87,15 @@ describe('landing store (local ledger)', () => {
         assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'PUSHED x', fence: 1 }), { _tag: 'Lost' })
         // The expired holder's turn went with its lease: the new holder gets the next fence, never the old one.
         assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
-        assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', verdict: 'pushed', detail: 'PUSHED y', fence: 1 }), { _tag: 'Fenced', fence: 2 })
+        assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', verdict: 'pushed', detail: 'PUSHED y', fence: 1 }), {
+          _tag: 'Fenced',
+          fence: 2,
+        })
         const rows = yield* ledger
-        assert.include(rows.map(row => `${row.state} ${row.detail}`), 'queued requeued: lease L1 on m1 expired')
+        assert.include(
+          rows.map(row => `${row.state} ${row.detail}`),
+          'queued requeued: lease L1 on m1 expired',
+        )
       }),
     ),
   )
@@ -133,7 +139,10 @@ describe('landing store (local ledger)', () => {
     run(
       Effect.gen(function* () {
         const { fs, directory, store } = yield* fixture
-        yield* fs.writeFileString(`${directory}/ledger.tsv`, '7\t2026-12-20 10:00:00\tx\tqueued\tby=me\n7\t2026-12-20 10:01:00\tx\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n')
+        yield* fs.writeFileString(
+          `${directory}/ledger.tsv`,
+          '7\t2026-12-20 10:00:00\tx\tqueued\tby=me\n7\t2026-12-20 10:01:00\tx\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n',
+        )
         yield* TestClock.adjust(86_400_000)
         assert.strictEqual((yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 1_000 }))._tag, 'Empty')
         assert.deepStrictEqual(yield* store.enqueue({ branch: 'y', by: 'me' }), { _tag: 'Queued', seq: 8 })

@@ -41,7 +41,14 @@ export class LandingStoreObject {
     save: input => {
       this.sql.exec("INSERT INTO state (key, value) VALUES ('store', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", input.state)
       for (const event of input.events)
-        this.sql.exec('INSERT INTO events (at, seq, branch, state, detail) VALUES (?, ?, ?, ?, ?)', input.now, event.seq, event.branch, event.state, event.detail)
+        this.sql.exec(
+          'INSERT INTO events (at, seq, branch, state, detail) VALUES (?, ?, ?, ?, ?)',
+          input.now,
+          event.seq,
+          event.branch,
+          event.state,
+          event.detail,
+        )
     },
   }
 
@@ -53,7 +60,9 @@ export class LandingStoreObject {
     }
     if (path === '/ledger' && request.method === 'GET') {
       const rows = decodeEventRows(this.sql.exec('SELECT at, seq, branch, state, detail FROM events ORDER BY id').toArray())
-      const text = rows.map(row => StoreModel.ledgerLine({ seq: row.seq, at: ledgerTime(row.at), branch: row.branch, state: row.state, detail: row.detail })).join('')
+      const text = rows
+        .map(row => StoreModel.ledgerLine({ seq: row.seq, at: ledgerTime(row.at), branch: row.branch, state: row.state, detail: row.detail }))
+        .join('')
       return new Response(text, { headers: { 'content-type': 'text/tab-separated-values; charset=utf-8' } })
     }
     return Response.json({ message: 'not found' }, { status: 404 })
