@@ -26,7 +26,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schedule, Schema, Stream } from 'effect'
+import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -44,6 +44,7 @@ import {
   type ChildStatus,
   delegationActivity,
   delegationChildCounts,
+  delegationFill,
   DelegationFailure,
   DelegationRefused,
   delegationReport,
@@ -62,6 +63,7 @@ import {
 } from './contracts.ts'
 import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './turn-children.ts'
 import { CallSubagents } from './call-subagents.ts'
+import { planFill } from './fill.ts'
 import { Redos } from './redos.ts'
 import {
   callSubagentItems,
@@ -308,6 +310,16 @@ const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly
 /** The model a run names in its input (an agent turn's `model`). */
 const decodeRunModel = Schema.decodeUnknownOption(Schema.Struct({ model: Schema.String }))
 
+const FillRun = Schema.Struct({
+  threadId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  pendingWait: Schema.optionalKey(Schema.Unknown),
+  pendingApproval: Schema.optionalKey(Schema.Unknown),
+})
+const decodeFillRuns = Schema.decodeUnknownEffect(Schema.Array(FillRun))
+const decodeFillLoad = Schema.decodeUnknownOption(Schema.Struct({ load: Schema.optionalKey(Schema.NullOr(Schema.Struct({ one: Schema.Number }))) }))
+const decodeFillItems = Schema.decodeUnknownEffect(Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+const decodeFillStart = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))
+
 /** The run states a run never leaves: a child in one of them is done working. */
 
 /** Pages of a child thread `delegation.activity` reads for its tool calls: 20 × 500 messages, a bound on one read. */
@@ -348,6 +360,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const limitResume = options.limitResume ?? {}
       const limitResumeAfterMillis = (limitResume.afterMinutes ?? 30) * 60_000
       const limitResumeEveryMillis = limitResume.checkEveryMillis ?? 60_000
+      const fillLock = yield* Semaphore.make(1)
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
@@ -1908,6 +1921,79 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           ),
         )
       })
+      /**
+       * Serialized process-wide: two fills never see the same deficit, and active turns are read again after the lock
+       * is held. A load reading that failed or answered no load is unknown and starts nothing.
+       */
+      const fill = (input: typeof delegationFill.input.Type) =>
+        Semaphore.withPermit(fillLock)(
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const excluded = new Set(input.exclude ?? [])
+            const active = yield* kernel.invokeEncoded('runs.list', { states: ['running'], kind: 'agent.turn', limit: 1000 }).pipe(
+              Effect.flatMap(decodeFillRuns),
+              Effect.mapError(failure('reading active turns')),
+              Effect.map(
+                runs =>
+                  runs.filter(run => {
+                    const thread = run.threadId ?? null
+                    return (run.pendingWait ?? null) === null && (run.pendingApproval ?? null) === null && (thread === null || !excluded.has(thread))
+                  }).length,
+              ),
+            )
+            const load = yield* kernel.invokeEncoded('host.metrics', {}).pipe(
+              Effect.map(encoded => Option.getOrNull(Option.map(decodeFillLoad(encoded), view => view.load?.one ?? null))),
+              Effect.orElseSucceed(() => null),
+            )
+            const items = yield* kernel.invokeEncoded('backlog.list', { ready: true, ...(input.tag === undefined ? {} : { tag: input.tag }) }).pipe(
+              Effect.flatMap(decodeFillItems),
+              Effect.map(list => list.items),
+              Effect.mapError(failure('reading the ready queue')),
+            )
+            const plan = planFill({
+              active,
+              target: input.target,
+              load,
+              loadBelow: input.loadBelow,
+              ready: items.length,
+              max: input.max,
+            })
+            const outcomes = yield* Effect.forEach(
+              items.slice(0, plan.start),
+              item =>
+                kernel
+                  .invokeEncoded('backlog.start', {
+                    id: item.id,
+                    agent: input.agent,
+                    ...(input.project === undefined ? {} : { project: input.project }),
+                  })
+                  .pipe(
+                    Effect.result,
+                    Effect.map(outcome => ({ item, outcome })),
+                  ),
+              { concurrency: 1 },
+            )
+            const started: Array<{ readonly itemId: string; readonly threadId: string }> = []
+            const failed: Array<{ readonly itemId: string; readonly message: string }> = []
+            for (const { item, outcome } of outcomes) {
+              if (Result.isFailure(outcome)) {
+                failed.push({
+                  itemId: item.id,
+                  message: describeFailure('backlog.start', outcome.failure, 'Check the item and the backlog plugin, then retry.').message,
+                })
+                continue
+              }
+              const read = decodeFillStart(outcome.success)
+              if (Option.isNone(read)) {
+                failed.push({ itemId: item.id, message: 'backlog.start answered without a thread id' })
+                continue
+              }
+              started.push({ itemId: item.id, threadId: read.value.threadId })
+            }
+
+            return { active, load, ready: items.length, started, refused: plan.refused, failed }
+          }),
+        )
       const handle = yield* KernelHandle
       yield* Effect.forkScoped(
         Effect.flatMap(handle.ready, kernel =>
@@ -1963,6 +2049,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         whenLoaded(exposeTools({ name: 'delegation-catalog', defaults: true, entries: catalogRows })),
         contribute(delegationCallSubagents).impl({ name: 'threads', run: callSubagents }),
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
+        contribute(delegationFill).impl({ name: 'threads', run: fill }),
         contribute(delegationRunning).impl({ name: 'threads', run: running }),
         contribute(delegationThreadSubagents).impl({ name: 'threads', run: input => threadSubagentsAnswer(input.threadId) }),
         contribute(delegationSubagentsWatch).impl({ name: 'threads', run: subagentsWatch }),
