@@ -2230,14 +2230,13 @@ const content = (h: H, model: FilesModel) => {
         .children(
           icon(h, iconMasks.file),
           h.p.class(styles.note).children(opener === undefined ? 'Binary file: it has no text to show.' : `Binary file: open it in ${opener.title}.`),
-          opener === undefined
-            ? null
-            : h.button
-                .attr('type', 'button')
-                .attr('data-files-action', 'binary-opener')
-                .class(buttonClasses.primarySm)
-                .on('click', FilesMessage.ClickedOpener())
-                .children(opener.title),
+          opener !== undefined &&
+            h.button
+              .attr('type', 'button')
+              .attr('data-files-action', 'binary-opener')
+              .class(buttonClasses.primarySm)
+              .on('click', FilesMessage.ClickedOpener())
+              .children(opener.title),
         )
     }
     case 'image':

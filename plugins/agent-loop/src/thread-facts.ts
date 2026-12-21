@@ -304,6 +304,7 @@ const attentionCount = (project: string | undefined) =>
       ...approvals.flatMap(run => (run.threadId === null ? [] : [run.threadId])),
       ...questions.flatMap(question => [question.relayThreadId ?? question.threadId ?? ''].filter(thread => thread !== '')),
     ])
+
     return (yield* inProject([...threads], project)).length
   }).pipe(Effect.orElseSucceed(() => 0))
 
