@@ -25,8 +25,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/memory-01-empty-desktop.png",
-          "phone": "apps/web/artifacts/memory-01-empty-phone.png"
+          "desktop": "plugins/memory/artifacts/memory-01-empty-desktop.png",
+          "phone": "plugins/memory/artifacts/memory-01-empty-phone.png"
         }
       ]
     },
@@ -49,8 +49,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/memory-02-note-desktop.png",
-          "phone": "apps/web/artifacts/memory-02-note-phone.png"
+          "desktop": "plugins/memory/artifacts/memory-02-note-desktop.png",
+          "phone": "plugins/memory/artifacts/memory-02-note-phone.png"
         }
       ]
     },

@@ -36,8 +36,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
-          "phone": "apps/web/artifacts/phone-02-conversation.png"
+          "desktop": "plugins/threads/artifacts/desktop-02-conversation.png",
+          "phone": "plugins/threads/artifacts/phone-02-conversation.png"
         }
       ]
     },
@@ -80,12 +80,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-messages.txt"
+          "recording": "plugins/threads/artifacts/threads-messages.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
-          "phone": "apps/web/artifacts/phone-02-conversation.png"
+          "desktop": "plugins/threads/artifacts/desktop-02-conversation.png",
+          "phone": "plugins/threads/artifacts/phone-02-conversation.png"
         }
       ]
     },
@@ -118,12 +118,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
+          "recording": "plugins/threads/artifacts/threads-tree-handoff.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-branches-01-tree.png",
-          "phone": "apps/web/artifacts/phone-branches-01-tree.png"
+          "desktop": "plugins/threads/artifacts/desktop-branches-01-tree.png",
+          "phone": "plugins/threads/artifacts/phone-branches-01-tree.png"
         }
       ]
     },
@@ -151,12 +151,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-search.txt"
+          "recording": "plugins/threads/artifacts/threads-search.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-09-search.png",
-          "phone": "apps/web/artifacts/phone-09-search.png"
+          "desktop": "plugins/threads/artifacts/desktop-09-search.png",
+          "phone": "plugins/threads/artifacts/phone-09-search.png"
         }
       ]
     },
@@ -189,7 +189,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-export-import.txt"
+          "recording": "plugins/threads/artifacts/threads-export-import.txt"
         }
       ]
     },
@@ -228,7 +228,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-archive-purge.txt"
+          "recording": "plugins/threads/artifacts/threads-archive-purge.txt"
         },
         {
           "kind": "unit",
@@ -281,7 +281,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
+          "recording": "plugins/threads/artifacts/threads-tree-handoff.txt"
         }
       ]
     },
@@ -343,7 +343,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-model.txt"
+          "recording": "plugins/threads/artifacts/threads-model.txt"
         },
         {
           "kind": "system",
@@ -352,8 +352,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/model-change-desktop-02-failover.png",
-          "phone": "apps/web/artifacts/model-change-phone-02-failover.png"
+          "desktop": "plugins/threads/artifacts/model-change-desktop-02-failover.png",
+          "phone": "plugins/threads/artifacts/model-change-phone-02-failover.png"
         }
       ]
     },
@@ -406,16 +406,16 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-replay-desktop-01-edit.png",
-          "phone": "apps/web/artifacts/thread-replay-phone-01-dock.png"
+          "desktop": "plugins/threads/artifacts/thread-replay-desktop-01-edit.png",
+          "phone": "plugins/threads/artifacts/thread-replay-phone-01-dock.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-replay-desktop-02-following.png"
+          "desktop": "plugins/threads/artifacts/thread-replay-desktop-02-following.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-replay-desktop-03-detached.png"
+          "desktop": "plugins/threads/artifacts/thread-replay-desktop-03-detached.png"
         },
         {
           "kind": "cli",
@@ -447,8 +447,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/timestamps/artifacts/long-message-folded-desktop.png",
-          "phone": "plugins/timestamps/artifacts/long-message-folded-phone.png"
+          "desktop": "plugins/threads/artifacts/long-message-folded-desktop.png",
+          "phone": "plugins/threads/artifacts/long-message-folded-phone.png"
         },
         {
           "kind": "unit",
@@ -501,12 +501,12 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/project-picker/folder-chip-desktop.png",
-          "phone": "apps/web/artifacts/project-picker/folder-chip-phone.png"
+          "desktop": "plugins/threads/artifacts/project-picker/folder-chip-desktop.png",
+          "phone": "plugins/threads/artifacts/project-picker/folder-chip-phone.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/projects-session.txt"
+          "recording": "plugins/threads/artifacts/projects-session.txt"
         }
       ]
     },
@@ -529,8 +529,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/new-thread-r13/desktop-04-plain-chat-pick-folder.png",
-          "phone": "plugins/web-app/artifacts/new-thread-r13/phone-01-empty-page.png"
+          "desktop": "plugins/threads/artifacts/new-thread-r13/desktop-04-plain-chat-pick-folder.png",
+          "phone": "plugins/threads/artifacts/new-thread-r13/phone-01-empty-page.png"
         }
       ]
     }

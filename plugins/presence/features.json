@@ -154,8 +154,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-desktop-02-following.png",
-          "phone": "apps/web/artifacts/multiplayer-phone-02-following.png"
+          "desktop": "plugins/presence/artifacts/multiplayer-desktop-02-following.png",
+          "phone": "plugins/presence/artifacts/multiplayer-phone-02-following.png"
         }
       ]
     },

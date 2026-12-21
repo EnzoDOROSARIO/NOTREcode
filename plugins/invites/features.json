@@ -26,7 +26,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/invites-session.txt"
+          "recording": "plugins/invites/artifacts/invites-session.txt"
         },
         {
           "kind": "system",
@@ -35,14 +35,14 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/invite-desktop-01-invite.png",
-          "phone": "apps/web/artifacts/invite-phone-02-joined.png"
+          "desktop": "plugins/invites/artifacts/invite-desktop-01-invite.png",
+          "phone": "plugins/invites/artifacts/invite-phone-02-joined.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
-          "screenshots": ["apps/web/artifacts/invite-desktop-01-invite.png", "apps/web/artifacts/invite-phone-02-joined.png"],
+          "screenshots": ["plugins/invites/artifacts/invite-desktop-01-invite.png", "plugins/invites/artifacts/invite-phone-02-joined.png"],
           "recordings": []
         }
       }
@@ -61,7 +61,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/invites-session.txt"
+          "recording": "plugins/invites/artifacts/invites-session.txt"
         }
       ]
     },
@@ -89,7 +89,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/invites-session.txt"
+          "recording": "plugins/invites/artifacts/invites-session.txt"
         }
       ]
     },
@@ -122,8 +122,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-share/desktop-03-kept-link.png",
-          "phone": "apps/web/artifacts/multiplayer-share/phone-03-kept-link.png"
+          "desktop": "plugins/invites/artifacts/multiplayer-share/desktop-03-kept-link.png",
+          "phone": "plugins/invites/artifacts/multiplayer-share/phone-03-kept-link.png"
         },
         {
           "kind": "cli",
@@ -133,7 +133,10 @@
       "evidence": {
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
-          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-03-kept-link.png", "apps/web/artifacts/multiplayer-share/phone-03-kept-link.png"],
+          "screenshots": [
+            "plugins/invites/artifacts/multiplayer-share/desktop-03-kept-link.png",
+            "plugins/invites/artifacts/multiplayer-share/phone-03-kept-link.png"
+          ],
           "recordings": []
         }
       }
@@ -158,7 +161,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/invites-session.txt"
+          "recording": "plugins/invites/artifacts/invites-session.txt"
         }
       ]
     },
@@ -250,14 +253,14 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-share/desktop-01-share.png",
-          "phone": "apps/web/artifacts/multiplayer-share/phone-01-share.png"
+          "desktop": "plugins/invites/artifacts/multiplayer-share/desktop-01-share.png",
+          "phone": "plugins/invites/artifacts/multiplayer-share/phone-01-share.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
-          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-01-share.png", "apps/web/artifacts/multiplayer-share/phone-01-share.png"],
+          "screenshots": ["plugins/invites/artifacts/multiplayer-share/desktop-01-share.png", "plugins/invites/artifacts/multiplayer-share/phone-01-share.png"],
           "recordings": []
         }
       }

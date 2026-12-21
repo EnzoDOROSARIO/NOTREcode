@@ -25,8 +25,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/04-list-desktop.png",
-          "phone": "apps/web/artifacts/annotations/04-list-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/04-list-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/04-list-phone.png"
         }
       ]
     },
@@ -64,18 +64,18 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/05-sent-quote-desktop.png",
-          "phone": "apps/web/artifacts/annotations/05-sent-quote-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/05-sent-quote-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/05-sent-quote-phone.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/06-quote-only-draft-desktop.png",
-          "phone": "apps/web/artifacts/annotations/06-quote-only-draft-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/06-quote-only-draft-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/06-quote-only-draft-phone.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/06-quote-only-sent-desktop.png",
-          "phone": "apps/web/artifacts/annotations/06-quote-only-sent-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/06-quote-only-sent-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/06-quote-only-sent-phone.png"
         },
         {
           "kind": "unit",
@@ -93,8 +93,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r49-comments/code-comments-desktop.png",
-          "phone": "apps/web/artifacts/r49-comments/code-comments-phone.png"
+          "desktop": "plugins/annotations/artifacts/r49-comments/code-comments-desktop.png",
+          "phone": "plugins/annotations/artifacts/r49-comments/code-comments-phone.png"
         }
       ]
     },
@@ -133,13 +133,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/03-marked-desktop.png",
-          "phone": "apps/web/artifacts/annotations/03-marked-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/03-marked-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/03-marked-phone.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/05-sent-quote-desktop.png",
-          "phone": "apps/web/artifacts/annotations/05-sent-quote-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/05-sent-quote-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/05-sent-quote-phone.png"
         }
       ]
     }

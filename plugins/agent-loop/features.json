@@ -41,8 +41,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
-          "phone": "apps/web/artifacts/phone-02-conversation.png"
+          "desktop": "plugins/agent-loop/artifacts/desktop-02-conversation.png",
+          "phone": "plugins/agent-loop/artifacts/phone-02-conversation.png"
         }
       ]
     },
@@ -76,17 +76,17 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/repl-steer.txt"
+          "recording": "plugins/agent-loop/artifacts/repl-steer.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-10-steer-queued.png",
-          "phone": "apps/web/artifacts/phone-10-steer-queued.png"
+          "desktop": "plugins/agent-loop/artifacts/desktop-10-steer-queued.png",
+          "phone": "plugins/agent-loop/artifacts/phone-10-steer-queued.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-11-steer-applied.png",
-          "phone": "apps/web/artifacts/phone-11-steer-applied.png"
+          "desktop": "plugins/agent-loop/artifacts/desktop-11-steer-applied.png",
+          "phone": "plugins/agent-loop/artifacts/phone-11-steer-applied.png"
         }
       ]
     },
@@ -278,11 +278,11 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/questions-list.txt"
+          "recording": "plugins/agent-loop/artifacts/questions-list.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/questions-ask-expired.txt"
+          "recording": "plugins/agent-loop/artifacts/questions-ask-expired.txt"
         }
       ]
     },
@@ -346,7 +346,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/turns-summary.txt"
+          "recording": "plugins/agent-loop/artifacts/turns-summary.txt"
         }
       ]
     },

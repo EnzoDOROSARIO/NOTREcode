@@ -51,7 +51,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/delegation-chain.txt"
+          "recording": "plugins/delegation/artifacts/delegation-chain.txt"
         },
         {
           "kind": "screenshot",
@@ -89,8 +89,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/stack-banners/desktop-02-open.png",
-          "phone": "apps/web/artifacts/stack-banners/phone-02-subagent-open.png"
+          "desktop": "plugins/delegation/artifacts/stack-banners/desktop-02-open.png",
+          "phone": "plugins/delegation/artifacts/stack-banners/phone-02-subagent-open.png"
         }
       ]
     },
@@ -262,8 +262,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/timeline-groups/desktop-04-subagent.png",
-          "phone": "apps/web/artifacts/timeline-groups/phone-04-subagent.png"
+          "desktop": "plugins/delegation/artifacts/timeline-groups/desktop-04-subagent.png",
+          "phone": "plugins/delegation/artifacts/timeline-groups/phone-04-subagent.png"
         }
       ]
     }
