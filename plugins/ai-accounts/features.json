@@ -516,7 +516,7 @@
         {
           "kind": "unit",
           "file": "plugins/ai-accounts/test/panel.effect.test.ts",
-          "test": "scene: the Usage tab reads the rules on the account as sentences, and Budgets opens their settings"
+          "test": "scene: the Usage tab reads the rules on the account as sentences, and Budgets opens the Budgets panel"
         },
         {
           "kind": "unit",
