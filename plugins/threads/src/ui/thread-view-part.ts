@@ -1822,7 +1822,7 @@ const liveItemsOf = (model: ThreadViewModel) => {
     steers: model.steers,
     names: new Map(Object.entries(model.names)),
     expanded: model.expanded,
-    pinned: tool => pageRegistry.of().hasItems(`timeline.card:${tool}`),
+    pinned: tool => pageRegistry.of().hasItems(`timeline.card:${TimelineRead.kernelTool(tool)}`),
     partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
     partGroups: kind => pageRegistry.of().groups(`timeline.part:${kind}`),
     foldsOpen: model.foldsOpen,
@@ -3564,7 +3564,7 @@ export const pendingCall = (
     (item): item is ToolRow & { readonly key: string; readonly at: number } => item._tag === 'Tool' && item.callId === model.approvalCallId,
   )
   if (row === undefined) return null
-  const view = pageRegistry.of().toolView(row.tool)
+  const view = pageRegistry.of().toolView(TimelineRead.kernelTool(row.tool))
   return {
     tool: Format.toolLabel(row.tool),
     summary: Format.summarizeInput(row.input),
