@@ -40,8 +40,9 @@ states; [plans/15-inspiration.md](../../plans/15-inspiration.md) HA3, TA1, CM2):
    posted, and the next model call's prompt holds the message after that result.
 2. **`now`**. The model call in flight is cut (its partial text is kept as the step's message, its unfinished tool calls
    are dropped) and the next step starts at once with the message. A tool call in flight is cancelled when it is
-   interruptible (every query, plus `steering.interruptibleTools`); a mutation in flight finishes first. Tool calls the
-   step had not started are skipped. Cancelled and skipped calls get an error result telling the model why, so the
+   interruptible (every query, plus `steering.interruptibleTools`, which defaults to `['shell.run']`); a mutation in
+   flight finishes first. Tool calls the
+   step had not started are skipped. Interrupted and skipped calls get an error result telling the model why, so the
    prompt never has a call without its result. A `now` steer is not an interrupt: the run keeps going.
 
 Each steering message reports its delivery on `agent.events` as `SteerDelivery { messageId, messageSeq, mode, state }`:

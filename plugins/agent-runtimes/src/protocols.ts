@@ -381,10 +381,12 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       }
       const block = decodedBlock.value
       if (block.type !== 'tool_result' || launched) continue
+      const output = claudeToolOutput(block.content)
+      const stopped = typeof block.content === 'string' && block.content.includes('stopped while running')
       const result: Extract<ExternalEvent, { readonly _tag: 'ToolResult' }> = {
         _tag: 'ToolResult',
         callId: block.tool_use_id,
-        output: claudeToolOutput(block.content),
+        output: stopped && typeof output === 'object' && output !== null && !Array.isArray(output) ? { ...output, status: 'interrupted' } : output,
         isError: block.is_error ?? false,
       }
       events.push(parent === null ? result : { _tag: 'Subagent', parent, activity: result })

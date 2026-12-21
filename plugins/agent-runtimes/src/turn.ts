@@ -153,6 +153,9 @@ const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Jso
  */
 const remoteReportDirectory = '.notrecode-report'
 
+const isInterruptedOutput = (output: Schema.Json): boolean =>
+  typeof output === 'object' && output !== null && !Array.isArray(output) && Object.getOwnPropertyDescriptor(output, 'status')?.value === 'interrupted'
+
 const partOf = (event: ExternalEvent): MessagePart | undefined => {
   return Match.value(event).pipe(
     Match.withReturnType<MessagePart | undefined>(),
@@ -1039,8 +1042,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
           }
           if (event._tag === 'ToolResult') {
-            yield* effect(scope.progress({ key: event.callId, label: null, phase: event.isError ? 'failed' : 'succeeded' }))
-            yield* effect(deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError }))
+            const interrupted = isInterruptedOutput(event.output)
+            yield* effect(scope.progress({ key: event.callId, label: null, phase: event.isError && !interrupted ? 'failed' : 'succeeded' }))
+            yield* effect(
+              deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError, ...(interrupted ? { interrupted: true } : {}) }),
+            )
           }
           // A live reader (`notre chat`, `-p`) renders text from deltas only: without one the answer never reaches it.
           if (event._tag === 'Text' && event.text.trim() !== '') yield* effect(deps.publish({ _tag: 'TextDelta', ...base, delta: event.text }))

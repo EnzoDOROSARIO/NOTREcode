@@ -31,7 +31,7 @@ import { RunningWork } from './running-work.ts'
  * `delegation.threadBackgroundJobs`, `runs.list`), read on mount and every 2 s while the row works.
  */
 
-const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
+const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'interrupted'])
 
 /** One tool call of the running turn, timed by this page's clock when its event arrived. */
 const Step = Schema.Struct({
@@ -64,7 +64,13 @@ export const LiveWorkMessage = UiSchema.TaggedEnum({
     command: Schema.optionalKey(Schema.String),
     at: Schema.Number,
   },
-  Finished: { runId: Schema.String, callId: Schema.String, failed: Schema.Boolean, at: Schema.Number },
+  Finished: {
+    runId: Schema.String,
+    callId: Schema.String,
+    failed: Schema.Boolean,
+    interrupted: Schema.optionalKey(Schema.Boolean),
+    at: Schema.Number,
+  },
   Parked: { runId: Schema.String, callId: Schema.String },
   /** Once a second while the turn runs: the durations move. */
   Ticked: { now: Schema.Number },
@@ -169,7 +175,14 @@ const watchCalls = ([threadId]: readonly [string]) =>
             at,
           })
         }
-        if (event._tag === 'ToolFinished') return LiveWorkMessage.Finished({ runId, callId: event.callId, failed: event.isError, at })
+        if (event._tag === 'ToolFinished')
+          return LiveWorkMessage.Finished({
+            runId,
+            callId: event.callId,
+            failed: event.isError,
+            ...(event.interrupted === true ? { interrupted: true } : {}),
+            at,
+          })
         if (event._tag === 'ApprovalNeeded') return LiveWorkMessage.Parked({ runId, callId: event.callId })
         return null
       }),
@@ -350,6 +363,7 @@ const stepMarks = {
   approval: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'warning' }),
   done: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'success' }),
   failed: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'danger' }),
+  interrupted: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'fg-subtle' }),
 } satisfies Record<Step['status'], string>
 
 const LiveWorkDef = Html.component({ name: 'LiveWork', model: LiveWorkModel, message: LiveWorkMessage, events: IslandEvents })
@@ -403,10 +417,17 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       // A turn of hundreds of calls keeps its last 200 in the fold: the timeline holds them all.
       return $.evolve({ turn: { ...turn, steps: [...turn.steps, next].slice(-200) }, now: Math.max($.model.now, step.at) })
     },
-    Finished: ($, { runId, callId, failed, at }) =>
+    Finished: ($, { runId, callId, failed, interrupted, at }) =>
       runId === $.model.turn.runId
         ? $.evolve({
-            turn: { ...$.model.turn, steps: withStep($.model.turn.steps, callId, step => ({ ...step, endedAt: at, status: failed ? 'failed' : 'done' })) },
+            turn: {
+              ...$.model.turn,
+              steps: withStep($.model.turn.steps, callId, step => ({
+                ...step,
+                endedAt: at,
+                status: interrupted === true ? 'interrupted' : failed ? 'failed' : 'done',
+              })),
+            },
           })
         : $,
     Parked: ($, { runId, callId }) =>
