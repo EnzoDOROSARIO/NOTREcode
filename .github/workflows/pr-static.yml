@@ -38,14 +38,5 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
-        run: node --run typecheck
-
-      - name: Lint
-        run: node --run lint
-
-      - name: Check formatting
-        run: node --run fmt:check
-
-      - name: Check generated files are current
-        run: node --run regen -- --check
+      - name: Preflight
+        run: node --run preflight

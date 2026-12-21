@@ -2,6 +2,10 @@
 
 Plugin-first coding and multi-agent harness. Every piece of business logic is an operation that plugins replace, guard, decorate or observe. Read [README.md](README.md) and [plans/README.md](plans/README.md) before architectural work; the plans hold the status-tagged decisions. The global contract (`$DSH_HOME/AGENTS.md`) holds harness-neutral defaults; this file holds notrecode rules.
 
+## Before you push or open a pull request
+
+Run `node --run preflight` (static only, no tests: every static landing check, one verdict, typecheck of the affected packages like the gate) and `node --run check` (scoped checks and the related tests) on the branch head after its last rebase on main. Both must be green; if a red is already red on main, run it on main to confirm and name that red in the pull request. They run locally with no secrets or extra setup. Paste both verdict lines into the pull request's Verification section.
+
 ## Baseline rules
 
 These apply even without the global contract.
