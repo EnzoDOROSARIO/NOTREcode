@@ -785,12 +785,16 @@ const opensByItself = (model: ChildFolds, threadId: string) => !model.expandedPa
 const childPageLimit = (model: ChildFolds & { readonly runningSubagentsOnly: boolean; readonly subagentsShown: number }, threadId: string) =>
   !opensByItself(model, threadId) || model.runningSubagentsOnly ? childPageMax : model.subagentsShown
 
-/** The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. */
-const openedParents = (model: ChildFolds & { readonly threads: ReadonlyArray<Thread> }): ReadonlyArray<string> => {
-  const withChildren = new Set(model.threads.flatMap(thread => [model.facts[thread.id]?.parent ?? null].filter(parent => parent !== null)))
-  return model.threads
-    .map(thread => thread.id)
-    .filter(id => ((model.facts[id]?.subagents ?? 0) > 0 || withChildren.has(id) || model.expandedParents.includes(id)) && opensChildren(model, id))
+/**
+ * The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. The list
+ * pages root threads only, so a sub-thread comes from its parent's subagent page and opens from there too.
+ */
+const openedParents = (
+  model: ChildFolds & { readonly threads: ReadonlyArray<Thread>; readonly childPages: ActiveInput['childPages'] },
+): ReadonlyArray<string> => {
+  const ids = [...new Set([...model.threads, ...Object.values(model.childPages).flatMap(page => page.threads)].map(thread => thread.id))]
+  const withChildren = new Set(ids.flatMap(id => [model.facts[id]?.parent ?? null].filter(parent => parent !== null)))
+  return ids.filter(id => ((model.facts[id]?.subagents ?? 0) > 0 || withChildren.has(id) || model.expandedParents.includes(id)) && opensChildren(model, id))
 }
 
 /** The picker's \"No project\" (`?project=none`, never a path): `threads.list` reads `''` as the threads with none. */

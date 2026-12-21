@@ -2641,6 +2641,39 @@ describe("a thread's sub-threads in the list", () => {
     }).pipe(Effect.scoped),
   )
 
+  // Owner 2026-12-17 (^qqr0hvsg): the list pages root threads only, so a sub-thread comes from its parent's subagent page;
+  // its chevron flipped to "Hide finished" and never read its own subagents.
+  it.effect("scene: a sub-thread read from its parent's subagent page opens its own subagents", () =>
+    Effect.gen(function* () {
+      yield* foldedSubagents
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 1 }] }))
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: [thread('sub', 2)],
+          next: null,
+          facts: [{ ...fact('sub', false), parent: 'lead', subagents: 1 }],
+        }),
+      )
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.click(Locator.attr('data-row-children', 'sub')).resolve(RememberListFolds, Component.noop)
+      s.subscription(
+        Subscription.keyOf('children:sub', ['sub', 200]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'sub',
+          threads: [thread('grandchild', 1)],
+          next: null,
+          facts: [{ ...fact('grandchild', false), parent: 'sub' }],
+        }),
+      )
+      s.click(Locator.attr('data-row-children-finished', 'sub'))
+      s.expect(Locator.attr('data-child-of', 'sub')).toHaveAttribute('data-thread', 'grandchild')
+    }).pipe(Effect.scoped),
+  )
+
   // Owner 2026-12-17: a subagent archived while its parent was open stayed under it until the page was reloaded.
   it.effect('scene: an archived subagent leaves its opened parent, from the watch feed and from its own row menu', () =>
     Effect.gen(function* () {
