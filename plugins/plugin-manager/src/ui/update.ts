@@ -56,6 +56,8 @@ export const UpdateMessage = UiSchema.TaggedEnum({
   Restarted: { restarted: ServeRestarted },
   /** `serve.restartFailure`: the last restart whose next server stopped before it served, or `null`. */
   LoadedRestartFailure: { failure: Schema.NullOr(RestartFailure) },
+  /** The page reconnected to a new server (a restart or takeover): version and uptime are read again. */
+  Reconnected: {},
 })
 
 type Message = typeof UpdateMessage.Type
@@ -84,6 +86,19 @@ const decodeFailure = Schema.decodeUnknownOption(Schema.NullOr(RestartFailure))
 const failureAnswers = queryAnswers({ operation: 'serve.restartFailure' }).pipe(
   Stream.flatMap(answer => Stream.fromIterable(Option.toArray(decodeFailure(answer)))),
   Stream.map(failure => UpdateMessage.LoadedRestartFailure({ failure })),
+)
+
+/** The page reconnected to a new server: its version and uptime are read again. */
+const reconnectAnswers = Stream.unwrap(
+  KernelClient.use(client =>
+    Effect.succeed(
+      client.status.pipe(
+        Stream.drop(1),
+        Stream.filter(status => status === 'connected'),
+        Stream.map(() => UpdateMessage.Reconnected()),
+      ),
+    ),
+  ),
 )
 
 /** `installation.updates`: what the checkout is behind, as last fetched. */
@@ -762,8 +777,13 @@ export const UpdateNotrecodeNoDeps = UpdateDef.make({
     Restarted: ($, { restarted }) => $.evolve({ restarted, busy: '', error: '', restartFailure: null }),
     // A new failure clears the "took over" line it contradicts.
     LoadedRestartFailure: ($, { failure }) => (failure === null ? $.evolve({ restartFailure: null }) : $.evolve({ restartFailure: failure, restarted: null })),
+    Reconnected: $ => $.run(LoadVersion.make(), LoadUptime.make()),
   },
-  subscriptions: () => [Subscription.make('status', statusAnswers), Subscription.make('restart-failure', failureAnswers)],
+  subscriptions: () => [
+    Subscription.make('status', statusAnswers),
+    Subscription.make('restart-failure', failureAnswers),
+    Subscription.make('reconnect', reconnectAnswers),
+  ],
   view: (h, model) =>
     h.div.children(
       h.section

@@ -587,6 +587,26 @@ describe('Update NOTREcode', () => {
     }),
   )
 
+  it.effect('panel: re-reads version and uptime when the page reconnects to a new server', () =>
+    Effect.gen(function* () {
+      const newer: InstallationVersion = {
+        ...installed,
+        commit: `b4d5e6f7${'0'.repeat(32)}`,
+        commitUrl: `https://github.com/astahmer/notrecode/commit/b4d5e6f7${'0'.repeat(32)}`,
+      }
+      const s = yield* panel({ uptime: { since: now - 42_000, restarts: 0, reloads: 0 } })
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .subscription('reconnect', UpdateMessage.Reconnected())
+        .expectExact(LoadVersion.make(), LoadUptime.make())
+        .resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: newer }))
+        .resolve(LoadUptime, UpdateMessage.LoadedUptime({ uptime: { since: now - 42_000, restarts: 2, reloads: 0 } }))
+        .expect(Locator.attr('id', 'update-version'))
+        .toHaveText(/b4d5e6f7/)
+        .expect(Locator.attr('id', 'update-uptime'))
+        .toHaveText('up 42s · 2 restarts')
+    }),
+  )
+
   /** The scenes the viewer photographs decode as the operations' own outputs and draw through the panel's messages. */
   it.effect('scene fixtures: the populated scene leads with its version and lists its four revisions', () =>
     Effect.gen(function* () {
