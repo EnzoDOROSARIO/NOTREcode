@@ -4,7 +4,8 @@ import { cliBundle } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { DiscoverAnswer, DiscoverListing } from '@notrecode/plugin-manager/cli/discover'
-import { recordOutput, scratch } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -96,6 +97,7 @@ describe('notre plugins discover from the build', () => {
           }
 
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'plugins-discover-bundle',
             command: 'notre plugins discover out of the bundle, from a home outside the checkout',
             text: `${[

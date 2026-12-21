@@ -6,7 +6,8 @@ import { cliTree } from '../src/cli.ts'
 import { commandGroups } from '../src/command-table.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
-import { runCliIn, type Scratch, scratch, sharingScratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { type Scratch, scratch, sharingScratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The obvious-or-guided rule (AGENTS.md 11) for the `notre` command line: every command group answers when run bare, a

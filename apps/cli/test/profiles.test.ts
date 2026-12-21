@@ -3,7 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { UserProfileFile } from '@notrecode/runtime'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -157,6 +159,7 @@ describe('notre profiles', () => {
         assert.include(back.stdout, 'profile.default = (defaults)')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'profiles-session',
           command: 'pnpm exec vitest run apps/cli/test/profiles.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file',
           text: transcript.join('\n'),
@@ -294,6 +297,7 @@ describe('notre profiles', () => {
         assert.include(afterCommand.stderr, 'safe mode: core plugins only')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'safe-mode',
           command: 'pnpm exec vitest run apps/cli/test/profiles.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file',
           text: transcript.join('\n'),

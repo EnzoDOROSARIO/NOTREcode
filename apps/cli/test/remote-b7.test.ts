@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import type { CliResult, Scratch } from './harness.ts'
+import type { CliResult } from '@notrecode/cli-testing'
+import type { Scratch } from '@notrecode/cli-testing/scratch'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 

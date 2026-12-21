@@ -4,7 +4,7 @@ import { runsList } from '@notrecode/runs/contracts'
 import { Cause, Effect, FileSystem, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serverInfo } from '../src/shared-server/server-plugin.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { cli, daemonKnobs, dial, eventually, killDaemons, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /**

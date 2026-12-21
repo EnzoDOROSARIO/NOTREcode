@@ -11,7 +11,7 @@ import './cli-boot.ts'
  * recording directory under `apps/cli/artifacts`). Keep the surface here re-exported, not re-implemented.
  */
 export { runCliIn, runMainIn, startCli } from '@notrecode/cli-plugin/testing'
-export type { CliResult, CliRunOptions, CliStream } from '@notrecode/cli-plugin/testing'
+export type { CliResult, CliRunOptions } from '@notrecode/cli-plugin/testing'
 export { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
 export type { Scratch } from '@notrecode/cli-plugin/testing/scratch'
 

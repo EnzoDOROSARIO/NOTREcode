@@ -3,7 +3,7 @@ import { LastQueryRoute } from '@notrecode/runtime-contracts/cli-settings'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, spawnDaemon } from './shared-server.ts'
 
 /**
