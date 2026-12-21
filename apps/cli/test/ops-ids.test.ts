@@ -127,12 +127,16 @@ decisions.recent
 delegation.activity
 delegation.callSubagents
 delegation.childCounts
+delegation.pageTurnChildren
 delegation.report
+delegation.resolve
 delegation.running
 delegation.settled
+delegation.subagentsWatch
 delegation.threadBackgroundJobs
 delegation.threadSubagents
 delegation.turnChildren
+delegation.unresolved
 devices.confirm
 devices.list
 devices.pair
@@ -483,6 +487,7 @@ threads.rename
 threads.replay
 threads.search
 threads.setProject
+threads.titles
 threads.tree
 threads.unarchive
 threads.watch
