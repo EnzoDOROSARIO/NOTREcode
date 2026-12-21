@@ -59,7 +59,7 @@ export type BackupManifest = typeof BackupManifest.Type
 export const BackupInput = Schema.Struct({
   /** Archive file to write. Default `<home>/backups/notrecode-<UTC timestamp>.tar.gz`. */
   out: Schema.optionalKey(Schema.NonEmptyString),
-  /** Also store `<home>/artifacts` (attachments, screenshots). Off by default: they can be large and are re-creatable. */
+  /** Also store `<home>/artifacts` (attachments, screenshots). Off by default because they can be large, yet they are not re-creatable: the database keeps only their hashes, so a backup without them restores rows whose content is gone. */
   artifacts: Schema.optionalKey(Schema.Boolean),
 })
 
