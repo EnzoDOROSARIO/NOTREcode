@@ -44,13 +44,24 @@ describe('the Goal card', () => {
     assert.strictEqual(view?.summary, '4/20 rounds · active')
     assert.deepStrictEqual(
       view?.facts.map(fact => [fact.label, fact.value]),
-      [['Objective', 'Ship the panel review']],
+      [
+        ['Objective', 'Ship the panel review'],
+        ['Rounds', '4 of 20'],
+      ],
     )
   })
 
   it('needs the person when the goal is paused or blocked, and says why', () => {
-    const blocked = { ...running, goal: { ...running.goal, phase: 'blocked', reason: 'the tests fail on main' } }
+    const blocked = { ...running, goal: { ...running.goal, phase: 'blocked', reason: { code: 'reported', message: 'the tests fail on main' } } }
     const view = ContextCards.view({ card: goalCard, answer: blocked, threadId: 'th-1', now: 0 })
-    assert.strictEqual(view?.needs, 'blocked · the tests fail on main')
+    assert.strictEqual(view?.needs, 'blocked')
+    assert.deepStrictEqual(
+      view?.facts.map(fact => [fact.label, fact.value]),
+      [
+        ['Objective', 'Ship the panel review'],
+        ['Rounds', '4 of 20'],
+        ['Why it stopped', 'reported: the tests fail on main'],
+      ],
+    )
   })
 })

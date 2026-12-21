@@ -106,7 +106,8 @@ describe('islands registry', () => {
   it('lists only views the core answers: a plugin’s view is its plugin’s own panel kind or Settings section', () => {
     assert.deepStrictEqual(
       islands.map(each => each.id),
-      [],
+      ['sync-inspector'],
+      'the core answers only the dev-only sync inspector; a production build ships no island',
     )
   })
 

@@ -111,6 +111,7 @@ describe('command palette rows', () => {
         ['Actions', 'action:theme.choose:page:pick'],
         ['Actions', 'action:theme.choose:page:appearance'],
         ['Actions', 'action:shortcuts.open'],
+        ['Actions', 'action:island.sync-inspector'],
       ],
     )
     assert.deepStrictEqual(rows[5]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
@@ -584,8 +585,10 @@ describe('command palette rows', () => {
     assert.strictEqual(PaletteRows.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
     assert.strictEqual(PaletteRows.nextKey(rows, 'action:theme.choose:page:appearance', 1), 'action:shortcuts.open')
-    assert.strictEqual(PaletteRows.nextKey(rows, 'action:shortcuts.open', 1), 'action:thread.new')
-    assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.new', -1), 'action:shortcuts.open')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.sync-inspector')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:island.sync-inspector', 1), 'action:thread.new')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.new', -1), 'action:island.sync-inspector')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:island.sync-inspector', -1), 'action:shortcuts.open')
   })
 })
 

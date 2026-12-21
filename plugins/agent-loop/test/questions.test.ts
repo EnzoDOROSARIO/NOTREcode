@@ -323,7 +323,8 @@ describe('questions (ask the user)', () => {
         const pending = yield* pendingOf(kernel)
 
         assert.strictEqual(pending.relayThreadId, parent.id)
-        const [call] = yield* relayedCallsIn(kernel, parent.id)
+        // The relay climbs every agent of the chain before it is posted: wait for it rather than read once.
+        const [call] = yield* relayedCallsIn(kernel, parent.id).pipe(Effect.repeat({ until: calls => calls.length > 0 }))
         assert.strictEqual(call?.callId, `question:${pending.id}`)
         assert.deepNestedInclude(call?.input ?? {}, { question: 'Ship it today?', questionId: pending.id, askedIn: grandchild.id })
         assert.deepStrictEqual(
@@ -331,7 +332,6 @@ describe('questions (ask the user)', () => {
           [pending.id],
         )
         assert.strictEqual((yield* kernel.invoke(questionsGet, { threadId: parent.id, callId: call?.callId ?? '' }).pipe(withInvocation(alice))).id, pending.id)
-        // The relay climbs every agent of the chain before the notice is written: wait for it rather than read once.
         const item = yield* kernel.invoke(inboxList, {}).pipe(
           withInvocation(alice),
           Effect.map(inbox => inbox.items.find(each => each.title === 'Ship it today?')),

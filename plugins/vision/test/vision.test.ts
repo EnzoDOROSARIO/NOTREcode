@@ -132,7 +132,7 @@ describe('vision.look', () => {
       assert.isTrue(same.cached, 'questions differing only in case and spacing share an answer')
 
       const usage = yield* kernel.invoke(usageReport, { groupBy: 'model' })
-      const seer = usage.groups.find(group => group.key === 'seer/eye')
+      const seer = usage.groups.find(group => group.key === 'eye')
       assert.strictEqual(seer?.calls, 2)
       assert.strictEqual(seer?.costMicros, first.costMicros + asked.costMicros)
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),

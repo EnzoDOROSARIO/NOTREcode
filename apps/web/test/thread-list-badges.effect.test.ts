@@ -30,14 +30,56 @@ const thread = (id: string, title: string): Thread => ({
   importedFrom: null,
 })
 
+const counts = {
+  all: 2,
+  archived: 0,
+  pinned: 0,
+  done: 0,
+  unread: 0,
+  answered: 0,
+  working: 0,
+  attention: 0,
+  settleAfter: 21_600_000,
+  sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 2, done: 0 },
+  activeSubagents: [],
+}
+
+const fact = (each: Thread) => ({
+  thread: each.id,
+  unread: false,
+  state: 'idle',
+  activity: '',
+  notified: 0,
+  jobs: 0,
+  subagents: 0,
+  pinned: false,
+  done: false,
+  snoozedUntil: null,
+  settled: false,
+  parent: null,
+  empty: false,
+  host: '',
+  waitingOn: '',
+  resumesAt: null,
+  startedAt: null,
+  endedAt: null,
+  model: '',
+  account: '',
+})
+
+/** The reads the list holds its first paint for: the page, its rows' facts and the counts push. */
+const fixturesOf = (rows: ReadonlyArray<Thread>) => [
+  { operation: 'threads.list', reply: { ok: true as const, output: { threads: rows.map(each => ({ ...each })), next: null, empty: [] } } },
+  { operation: 'threads.facts', reply: { ok: true as const, output: { facts: rows.map(fact) } } },
+  { operation: 'threads.countsWatch', reply: { ok: true as const, output: counts } },
+]
+
 describe('a thread row draws the badges plugins put in thread.row.badges', () => {
   it.effect('each row mounts the item with its own thread, and a late registration redraws the rows', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({
         scene: 'thread-list-badges',
-        fixtures: [
-          { operation: 'threads.list', reply: { ok: true, output: { threads: [thread('t1', 'First'), thread('t2', 'Second')], next: null, empty: [] } } },
-        ],
+        fixtures: fixturesOf([thread('t1', 'First'), thread('t2', 'Second')]),
       })
       const element = yield* Effect.acquireRelease(
         Effect.sync(() => document.body.appendChild(document.createElement('div'))),
@@ -70,9 +112,7 @@ describe('a thread row draws the badges plugins put in thread.row.badges', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({
         scene: 'thread-list-badges-when',
-        fixtures: [
-          { operation: 'threads.list', reply: { ok: true, output: { threads: [thread('t1', 'First'), thread('t2', 'Second')], next: null, empty: [] } } },
-        ],
+        fixtures: fixturesOf([thread('t1', 'First'), thread('t2', 'Second')]),
       })
       const element = yield* Effect.acquireRelease(
         Effect.sync(() => document.body.appendChild(document.createElement('div'))),
