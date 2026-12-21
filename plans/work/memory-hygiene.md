@@ -47,7 +47,8 @@ Plus: transfer DSH memory and threads to notrecode easily, cherry-picking memory
 | MH22 | Staleness is existence checks at the recorded commit: a named path, a symbol (`git grep -w`), a command (a `package.json` script or a `PATH` binary); the evidence hashes the cited file (sha256); duplicates use clean's 55% rule; age only ranks the residue, never proposes | DECIDED | Owner 2026-12-21 (Q4); refines MH4 |
 | MH23 | A use is a note shown in a digest or returned as a search hit; `memory.stats` lists per note its use count, last used date and creation date | DECIDED | Owner 2026-12-21 (Q5): "we definitely need memories stats! with last used date" |
 | MH24 | `memory.forget` also deletes the note's history rows (MH12 rows hold no text, but forget leaves no trace) | DECIDED | Owner 2026-12-21 (Q6), per MH1 |
-| MH25 | DSH import quarantine and admit (MH9, MH10) | OPEN | Owner asked what quarantine buys; slice 4 waits |
+| MH25 | `memory.import` admits rows straight away (secret-scanned and redacted, keyed and idempotent per MH9, mapped per MH10); quarantine is a later setting, off by default, whose admission a `decide.ask` judge can do in bulk (rules first) | DECIDED | Owner 2026-12-21 (Q1): "i dont want to have to review one more thing" |
+| MH26 | Import quarantine as a setting (off by default): quarantined rows stay out of search and the digest until admitted, by a person or in bulk by a `decide.ask` judge after deterministic rules | DEFERRED | Owner 2026-12-21: configurable or not at all; more than a small slice (new status, setting, judge, bulk admit) |
 | MH19 | Settings › Memory has three tabs, Notes, Archived and Review (with the pending count), in its URL state (`p.memory.view`); Review draws each item as a removed and an added line with Apply / Skip, and the card head has Apply all N / Skip all | DECIDED   | GitHub suggested changes, Linear triage count; visual council in research/memory-review-2026-12-07.md                                 |
 
 ## 3. Operations (every channel, from one declaration)
@@ -82,7 +83,7 @@ council scores it before it lands. TUI: `/memory review`.
 | 1 | `archived_at`, `pinned`, `uses`/`last_used_at`, history table; `memory.archive`/`restore`/`pin`; digest and search skip archived | an archived note leaves `memory.search` and `memory.digest` and comes back on restore; history holds no note text |
 | 2 | Reviews store and `memory.apply` with hash checks and the human-only gate                   | apply after the note changed refuses that row; an agent caller is refused                                                 |
 | 3 | `memory.purify` deterministic pre-pass                                                      | a note naming a deleted path is proposed for archive; a renamed path is proposed for rewrite; a pinned note is skipped   |
-| 4 | `memory.import { source: 'dsh' }` on a fixture DB with DSH's `notes` schema                  | quarantined rows stay out of the digest; a rerun is idempotent; a changed source row shows "changed upstream"           |
+| 4 | `memory.import { source: 'dsh' }` on a fixture DB with DSH's `notes` schema                  | a secret in a row is redacted on import; a rerun is idempotent; a changed source row shows "changed upstream"           |
 | 5 | `memory.distill` and the reconciling job                                                    | archived only when the content is on main; an abandoned revision returns the notes to active                             |
 | 6 | Model pass on the residue, redaction and the egress preview                                 | the preview counts notes and bytes; over the budget cap it refuses                                                       |
 | 7 | Settings › Memory Review tab, `/memory review`, scenes and sheets                           | keyboard-only apply of two picks                                                                                          |
@@ -94,7 +95,7 @@ council scores it before it lands. TUI: `/memory review`.
 | 13 | TUI `/memory` Review section (MH21)                                                        | `a` on an item applies it after confirm; `s` dismisses it                                                                |
 
 Executor slices (2026-12-21): each of 8–13 is one line for an `executor` child, stacked on `l-memory-purify-workspaces`;
-8 and 11 first, then 9 → 10 (same store), 12, 13. Slices 5 and 6 (MH20) are briefed after 8–13 land; slice 4 waits on MH25.
+8 and 11 first, then 9 → 10 (same store), 12, 13. Slices 5 and 6 (MH20) are briefed after 8–13 land; slice 4 follows MH25 (no quarantine, MH26 deferred).
 
 Resume here: slices 1 (archive, no use counts yet) and 2 (proposals and apply, MH15–MH19) landed in r66; slice 3 landed
 2026-12-21: `memory.pin` (slice 1's pin) and `memory.purify`'s path check (`plugins/memory/src/purify.ts`: a named
