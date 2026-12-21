@@ -92,7 +92,7 @@ import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
-import { makeMessageArchive } from './message-archive.ts'
+import type { makeMessageArchive, MessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -174,6 +174,11 @@ export interface ThreadsOptions {
    * reused or taken first, and refuses without one. Default false; an installation turns it on.
    */
   readonly requireBackup?: boolean
+  /**
+   * The archive over the database file; the Node entry passes `makeMessageArchive()` and a Worker leaves it absent, so
+   * the archive module and its `node:zlib` import stay out of the Worker bundle.
+   */
+  readonly messageArchive?: ReturnType<typeof makeMessageArchive> | undefined
 }
 
 const toRef = (participant: Participant): ParticipantRef => ({
@@ -290,7 +295,7 @@ export const makePortableThreadsPlugin = (
           Effect.catchCause(cause => Effect.logWarning('threads: the search backfill stopped; the next start resumes it', cause)),
         ),
       )
-      const messageArchive = yield* makeMessageArchive()
+      const messageArchive = options.messageArchive === undefined ? Option.none<MessageArchive>() : yield* options.messageArchive
       // Every page and unarchive goes through this: an archived thread whose messages moved to a segment gets them back first.
       const store = Option.match(messageArchive, {
         onNone: () => makeStore({ sql, fullTextSearch }),
