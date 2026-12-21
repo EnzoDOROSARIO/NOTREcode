@@ -116,6 +116,17 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Usage signals: a note shown in a digest or returned as a search hit counts one use and stamps its last use time.
+    id: '008-memory-uses',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(memory_notes)`
+      if (columns.some(column => column.name === 'uses')) return
+      yield* sql`ALTER TABLE memory_notes ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`
+      yield* sql`ALTER TABLE memory_notes ADD COLUMN last_used_at INTEGER`
+    }),
+  },
 ]
 
 const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at, archived_at, archive_reason, pinned'
@@ -403,6 +414,27 @@ export const makeStore = (options: {
 
         return note
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** Counts one use for each active note: an archived note is never counted. */
+    recordUses: (input: { readonly ids: ReadonlyArray<string>; readonly at: number }) => {
+      const ids = [...new Set(input.ids)]
+      return ids.length === 0
+        ? Effect.void
+        : sql`UPDATE memory_notes SET uses = uses + 1, last_used_at = ${input.at}
+            WHERE ${sql.in('id', ids)} AND archived_at IS NULL`.pipe(Effect.asVoid, Effect.catchTag('SqlError', failStorage))
+    },
+
+    /** One note's use count and last use time (epoch millis), or null when it was never used. */
+    usesOf: (id: string) =>
+      sql<{ readonly uses: number; readonly last_used_at: number | null }>`SELECT uses, last_used_at FROM memory_notes WHERE id = ${id}`.pipe(
+        Effect.mapError(storageFailure),
+        Effect.flatMap(rows => {
+          const [row] = rows
+          if (row === undefined) return Effect.fail(storageFailure({ message: `note ${id} is missing from memory_notes` }))
+
+          return Effect.succeed({ uses: row.uses, lastUsedAt: row.last_used_at })
+        }),
+      ),
 
     /** Records one applied proposal row per note it touched, holding the proposal id and never a text. */
     recordApply: (input: { readonly noteIds: ReadonlyArray<string>; readonly proposalId: string; readonly actor: string; readonly at: number }) =>

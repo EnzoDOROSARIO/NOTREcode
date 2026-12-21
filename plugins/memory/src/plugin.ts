@@ -393,16 +393,21 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const ranked = store.fullTextSearch
                 ? yield* searchFullText(input.scope, terms, now, limit, includeSuperseded, input.role, input.includeArchived)
                 : yield* searchLike(input.scope, terms, now, limit, includeSuperseded, input.role, input.includeArchived)
-              if ((options.rerank ?? 'off') === 'off' || ranked.length < 2) return ranked
-              const kernel = yield* Kernel
-              if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return ranked
-              const verdicts = yield* Effect.forEach(
-                ranked.slice(0, Math.min(ranked.length, rerankBudget)),
-                hit => judgeRelevant(kernel, input.query, hit.note),
-                { concurrency: 1 },
-              )
+              let hits = ranked
+              if ((options.rerank ?? 'off') !== 'off' && ranked.length >= 2) {
+                const kernel = yield* Kernel
+                if (Option.isSome(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) {
+                  const verdicts = yield* Effect.forEach(
+                    ranked.slice(0, Math.min(ranked.length, rerankBudget)),
+                    hit => judgeRelevant(kernel, input.query, hit.note),
+                    { concurrency: 1 },
+                  )
+                  hits = MemoryScoring.applyRerank(ranked, verdicts)
+                }
+              }
+              yield* store.recordUses({ ids: hits.map(hit => hit.note.id), at: now })
 
-              return MemoryScoring.applyRerank(ranked, verdicts)
+              return hits
             }),
         }),
 
@@ -625,7 +630,14 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const roleScope = input.role === undefined ? undefined : `role:${input.role}`
               const ordered =
                 roleScope === undefined ? ranked : [...ranked.filter(note => note.scope === roleScope), ...ranked.filter(note => note.scope !== roleScope)]
-              return MemoryScoring.renderDigest({ notes: ordered, maxBytes: input.maxBytes ?? defaultDigestBytes, role: input.role })
+              const rendered = MemoryScoring.renderDigestWithIds({
+                notes: ordered,
+                maxBytes: input.maxBytes ?? defaultDigestBytes,
+                role: input.role,
+              })
+              yield* store.recordUses({ ids: rendered.used, at: now })
+
+              return rendered.digest
             }),
         }),
       ]
