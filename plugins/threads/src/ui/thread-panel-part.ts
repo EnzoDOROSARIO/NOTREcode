@@ -1039,7 +1039,7 @@ const styles = {
     // A phone never pans the conversation sideways: a long unbroken line wraps.
     phoneLayout: { overflowX: 'hidden' },
   }),
-  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 2, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
+  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0.75, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
   composerColumn: css.class(columnBase, {
     position: 'relative',
     flex: 'none',
@@ -1235,14 +1235,13 @@ const styles = {
   }),
   /** The run's state in the phone's pill (`bottomStatus`); a wider screen keeps the bare arrow. */
   toBottomStatus: css.class({ display: 'none', phoneLayout: { display: 'inline', fontSize: 'sm', fontWeight: 'medium', whiteSpace: 'nowrap' } }),
-  // The Working row and its line's items (`thread.composer.working`) as one card: the row's own card gives its frame to it.
+  // The Working row and its line's items (`thread.composer.working`) as one row of the stack: the Working card draws
+  // its own shared banner frame.
   live: css.class({
     display: 'flex',
     alignItems: 'flex-start',
     minWidth: 0,
     '& [data-part="live-work"]': { flex: 1, minWidth: 0 },
-    '&:has([data-part="working"])': { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md' },
-    '& [data-part="working"]': { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
     // With an item on the line, it is the line's only arrow-link: "Working 7s  Open in Runs · 3 subagents ↗".
     // Open in Runs keeps its words and drops its arrow; on a phone, where only its arrow fits, the item takes its place.
     '&:has([data-ui-item]:not([data-ui-item="agent-loop.live-work"]) button) [data-live-action="runs"] > [aria-hidden="true"]': { display: 'none' },
