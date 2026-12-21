@@ -4,8 +4,6 @@ export {
   leftoversDisown,
   leftoversOwn,
   leftoversReap,
-  leftoversRelease,
-  leftoversReleaseCheck,
   leftoversScan,
   type Outcome,
   type OwnedRecord,

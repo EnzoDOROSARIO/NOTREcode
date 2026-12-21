@@ -97,6 +97,8 @@
         "tooling/plugin-contracts/main.ts",
         // `node tooling/composition/inventory.ts` prints the CLI's @notrecode imports by kind, and its bundle's graph.
         "tooling/composition/inventory.ts",
+        // boot-set.system.test.ts spawns this probe by path.
+        "tooling/composition/test/boot-set-probe.ts",
         // `node tooling/release-sign/main.ts sign <dist>` writes the release's `SHA256SUMS.sig`; `.github/workflows/release-cli.yml`
         // is the only caller, so nothing in the repository imports it.
         "tooling/release-sign/main.ts",
@@ -241,8 +243,9 @@
     },
     "deploy": {
       // `alchemy deploy alchemy.<target>.ts`; build-worker.ts bundles src/worker.ts (which imports the relay object) by
-      // path, and wrangler.cache.jsonc names src/cache-worker.ts' bundle as the cache Worker's entry.
-      "entry": ["alchemy.*.ts", "src/worker.ts", "src/cache-worker.ts"],
+      // path, and wrangler.cache.jsonc names src/cache-worker.ts' bundle as the cache Worker's entry; bundle.ts aliases
+      // `sharp` to src/workerd-sharp.ts by path.
+      "entry": ["alchemy.*.ts", "src/worker.ts", "src/cache-worker.ts", "src/workerd-sharp.ts"],
     },
     "docs": {
       // The Starlight site runs with `astro dev --root site`; the hello-panel guide plugin registers ui/*.js by path;

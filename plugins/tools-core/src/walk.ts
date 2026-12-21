@@ -46,7 +46,7 @@ export interface WalkOptions {
 }
 
 /** What a walk listed, and whether it stopped at its file cap before seeing the whole tree. */
-export interface Walked {
+interface Walked {
   readonly files: ReadonlyArray<string>
   readonly complete: boolean
 }

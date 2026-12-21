@@ -112,6 +112,6 @@ export const SyncInspectorNoDeps = SyncInspectorDef.make({
       ),
 })
 
-export const SyncInspector = SyncInspectorNoDeps.pipe(Component.provide([ReadSync.layer], { local: true }))
+const SyncInspector = SyncInspectorNoDeps.pipe(Component.provide([ReadSync.layer], { local: true }))
 
 export default { component: SyncInspector, events: IslandEvents } satisfies IslandModule<typeof IslandEvents.Type>

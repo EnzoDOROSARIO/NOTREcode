@@ -1,1 +1,1 @@
-export { SceneIndex, type SceneIndexEntry, type SceneIndexError } from '@notrecode/ui-scenes/discovery'
+export { SceneIndex, type SceneIndexEntry } from '@notrecode/ui-scenes/discovery'

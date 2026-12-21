@@ -1,1 +1,1 @@
-export type { PluginScenes, SceneFixtureEntry, SceneReply } from '@notrecode/ui-scenes/contracts'
+export type { PluginScenes } from '@notrecode/ui-scenes/contracts'

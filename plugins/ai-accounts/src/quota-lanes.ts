@@ -74,7 +74,7 @@ const spentLabels = (quota: Quota): ReadonlyArray<string> => {
 }
 
 /** A route routing must skip, and the lanes that spent it. */
-export interface QuotaBlock {
+interface QuotaBlock {
   readonly lanes: ReadonlyArray<string>
   /** The provider's own names of the windows that spent them (`API credit`), in the order the reading lists them. */
   readonly windows: ReadonlyArray<string>
