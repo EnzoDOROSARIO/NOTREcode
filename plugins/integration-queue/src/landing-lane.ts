@@ -346,7 +346,9 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       const why = Option.getOrElse(verified.why, () => 'push-failed')
       if (why === 'fetch-failed' || why === 'token-mismatch') yield* forget
       yield* appendLog(out)
-      if (why === 'main-moved' && !regated) {
+      // A bisected batch whose later half pushed: the pushed lines are on main, the rest requeue without a retry spent.
+      const partial = verified.pushed.length > 0
+      if (why === 'main-moved' && !regated && !partial) {
         regated = true
         yield* each(lines, line =>
           ledger.append(line.seq, line.branch, 'running', `re-gating on new main (lane ${String(input.lane)}, the other lane pushed first)`),
@@ -356,13 +358,16 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         continue
       }
       // Two verify failures in a row refuse instead of spinning on a lander whose output never matches the batch.
-      const before = Number((yield* fs.readFileString(verifyFails).pipe(Effect.orElseSucceed(() => '0'))).trim())
-      const failures = (Number.isInteger(before) && before > 0 ? before : 0) + 1
-      yield* fs.writeFileString(verifyFails, `${String(failures)}\n`).pipe(Effect.ignore)
-      if (failures >= 2) {
-        yield* remove(verifyFails)
-        yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `verified commit not pushed twice (${why})`))
-        break
+      if (partial) yield* remove(verifyFails)
+      else {
+        const before = Number((yield* fs.readFileString(verifyFails).pipe(Effect.orElseSucceed(() => '0'))).trim())
+        const failures = (Number.isInteger(before) && before > 0 ? before : 0) + 1
+        yield* fs.writeFileString(verifyFails, `${String(failures)}\n`).pipe(Effect.ignore)
+        if (failures >= 2) {
+          yield* remove(verifyFails)
+          yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `verified commit not pushed twice (${why})`))
+          break
+        }
       }
       result = yield* record(verified.output, lines, why, ran.over, trailer)
       break

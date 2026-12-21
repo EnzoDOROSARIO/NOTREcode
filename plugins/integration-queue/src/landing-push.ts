@@ -183,17 +183,16 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     if (LandedOutput.token(output) !== token) return { code: 1, pushed: [], why: Option.some('token-mismatch'), output }
     if (!(yield* ours(token))) return { code: 1, pushed: [], why: Option.some('lock-taken'), output }
     const pushed: Array<string> = []
-    let last: Option.Option<PushWhy> = Option.none()
+    // The first failure names the batch: a later half that pushed must not hide an earlier half it left unpushed.
+    let failed: Option.Option<PushWhy> = Option.none()
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
     for (const sha of shas) {
-      if (yield* fetchVerified(remote, sha)) {
-        const why = yield* pushVerified(sha)
-        if (Option.isNone(why)) pushed.push(sha)
-        last = why
-      } else last = Option.some('fetch-failed')
+      const why = (yield* fetchVerified(remote, sha)) ? yield* pushVerified(sha) : Option.some<PushWhy>('fetch-failed')
+      if (Option.isNone(why)) pushed.push(sha)
+      else if (Option.isNone(failed)) failed = why
     }
 
-    return { code: Option.isNone(last) ? 0 : 1, pushed, why: last, output: LandedOutput.promote(output, pushed) }
+    return { code: Option.isNone(failed) ? 0 : 1, pushed, why: failed, output: LandedOutput.promote(output, pushed) }
   })
 
   return { begin, ours, end, acquire, release, fetchVerified, pushVerified, verify }

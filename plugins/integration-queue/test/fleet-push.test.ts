@@ -142,6 +142,10 @@ describe('fleet push', () => {
         assert.strictEqual(yield* originMain, moved)
         const failed = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}`, token, lander)
         assert.deepStrictEqual([failed.code, failed.why], [1, Option.some('fetch-failed')])
+        // A bisected batch: the first half's commit fails, the second half's pushes; the batch still names the failure.
+        const next = yield* verified('e.txt')
+        const half = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}\nLANDED ${token} ${next}`, token, lander)
+        assert.deepStrictEqual([half.code, half.why, half.pushed], [1, Option.some('fetch-failed'), [next]])
       }),
     ),
   )

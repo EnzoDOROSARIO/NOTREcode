@@ -60,6 +60,9 @@ const fixture = Effect.gen(function* () {
       '  green|mismatch) git checkout -qB _lander main && date +%s%N >"f-$1" && git add -A && git commit -qm "$1" && sha=$(git rev-parse HEAD)',
       '    tok=$LANDQ_TOKEN; [ "$(cat ' + `'${root}/scenario'` + ')" = mismatch ] && tok=foreign',
       '    echo "LANDED $tok $sha"; echo \'GATE_RECORD {"v":1,"verdict":"READY"}\'; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m" ;;',
+      '  half) echo "BATCH_FAILED gate=tests {}"; echo "LANDED $LANDQ_TOKEN ffffffffffffffffffffffffffffffffffffffff"; echo "VERDICT agent-imp-$1 READY (git batch of 1) ffff gate 1m"',
+      '    git checkout -qB _lander main && date +%s%N >"f-$2" && git add -A && git commit -qm "$2" && sha=$(git rev-parse HEAD)',
+      '    echo "LANDED $LANDQ_TOKEN $sha"; echo "VERDICT agent-imp-$2 READY (git batch of 1) $sha gate 1m" ;;',
       '  refused) echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$1 NOT_PUSHED agent-imp-$1 gate=tests first=reds" ;;',
       '  bisect-slow) echo "BATCH_FAILED gate=tests {}"; sleep 2',
       '    for b in "$@"; do echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$b NOT_PUSHED agent-imp-$b gate=tests first=reds"; sleep 2; done ;;',
@@ -341,6 +344,22 @@ describe('fleet lane', () => {
         ])
         assert.deepStrictEqual(yield* events(11), ['refused NOT_PUSHED (full reds: landq.sh log 11) agent-imp-l-k gate=tests first=reds'])
         assert.deepStrictEqual(yield* events(12), ['refused NOT_PUSHED (full reds: landq.sh log 12) agent-imp-l-l gate=tests first=reds'])
+      }),
+    ),
+  )
+
+  it.live('a bisected batch that pushed its second half requeues the first half it could not push, never as a lander fault', () =>
+    live(
+      Effect.gen(function* () {
+        const { git, origin, lane, scenario, events } = yield* fixture
+        yield* scenario('half')
+        yield* (yield* lane()).land('selected', [
+          { seq: 13, branch: 'l-m' },
+          { seq: 14, branch: 'l-n' },
+        ])
+        assert.deepStrictEqual(yield* events(13), ['queued verified commit not pushed: fetch-failed; re-gating'])
+        const pushed = yield* git(origin, ['rev-parse', 'main'])
+        assert.deepStrictEqual(yield* events(14), [`pushed (git batch of 1) ${pushed} gate 1m`])
       }),
     ),
   )
