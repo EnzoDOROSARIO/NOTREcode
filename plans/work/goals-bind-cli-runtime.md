@@ -62,11 +62,11 @@ and a burst of non-goal turn ends never moves `rounds` past the goal-started one
    names every item (`(k)`); the refusal lists the missing ones. A person still completes at once.
 3. The S2 brief prints the item count. Red tests: the parser, and a refused then accepted completion.
 
-## Status against `main` (2026-12-20, `main` = `f3db3b7c`)
+## Status against `main` (2026-12-21, `main` = `f680f472`)
 
 | Slice | Revision on `l-goals-bind`                                  | On `main` | Proof                                                                                   |
 | ----- | ----------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------- |
-| S1    | `fix(goals): count a CLI runtime's turns as goal turns`     | queued    | `external-turns.test.ts`, fleet unit green                                              |
+| S1    | `fix(goals): count a CLI runtime's turns as goal turns`     | ✓ (main's own fix: turn kinds from the run-kind registry) | `external-turns.test.ts`, queued with this line            |
 | S1b   | `fix(goals): only a turn the goal started uses a round`     | queued    | `external-turns.test.ts` joined-turn case, `rules.test.ts` `roundUsed`                  |
 | S2    | `feat(goals): open every CLI-runtime turn with the thread's goals` | queued    | `brief.test.ts`, `external.system.test.ts` "a claude-code turn opens with the thread's goals" |
 | S3    | `feat(goals): an agent cites every done-when item before it completes a goal` | queued    | `rules.test.ts` parser cases, `goals.test.ts` refused-then-accepted completion          |

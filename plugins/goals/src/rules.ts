@@ -10,13 +10,6 @@ import type { Message } from '@notrecode/threads/contracts'
 /** The message kind a round prompt carries, so a UI or a stall check can tell a round from a person's message. */
 const roundPartKind = 'goals.round'
 
-/**
- * Whether a run of a thread is one of its turns: the agent loop's own (`agent.turn`) or a CLI runtime's
- * (`agent.external.<agent>`), never the background work a warm CLI session keeps going after its turn settled. The same
- * rule the thread list reads its rows with (`threads/src/thread-sections.ts`), so a goal and a row agree on what a turn is.
- */
-const isTurnKind = (kind: string) => kind === 'agent.turn' || (kind.startsWith('agent.external.') && !kind.endsWith('.background'))
-
 /** What the last probe of a goal's conditions left in the way, carried into the next round's prompt. */
 interface RoundResidual {
   readonly status: 'unmet' | 'unknown'
@@ -271,7 +264,6 @@ const brief = (input: { readonly now: number; readonly afterMinutes: number; rea
 
 /** The goal state machine's pure decisions, in one place: the round prompt, what a round produced, the stall and block rules. */
 export class GoalRules {
-  static readonly isTurnKind = isTurnKind
   static readonly roundUsed = roundUsed
   static readonly agentMayComplete = agentMayComplete
   static readonly stallMessage = stallMessage

@@ -7,7 +7,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { runKind, runsList, runsStart, runsWatch, RunStates } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Ref, Schema, type Scope, Stream } from 'effect'
-import { type Goal, GoalRules, goalsComplete, goalsContinue, goalsCreate, goalsGet } from '../src/index.ts'
+import { type Goal, goalsComplete, goalsContinue, goalsCreate, goalsGet } from '../src/index.ts'
 import { goalWhere, session, supervise } from './harness.ts'
 
 /**
@@ -36,7 +36,7 @@ const externalRuntime = (gate?: Deferred.Deferred<void>) =>
           description: `A fixture CLI run of kind ${kind}.`,
           input: Schema.Struct({}),
           output: Schema.Struct({}),
-          startOperation: null,
+          startOperation: kind.endsWith('.background') ? null : 'agent.run',
           run: () => (gate === undefined ? Effect.succeed({}) : Deferred.await(gate).pipe(Effect.as({}))),
         }),
       ),
@@ -70,7 +70,7 @@ const joiningRuntime = (input: { readonly started: Ref.Ref<number>; readonly gat
         description: 'A fixture CLI turn, held open while `gate` is unanswered.',
         input: Schema.Struct({}),
         output: Schema.Struct({}),
-        startOperation: null,
+        startOperation: 'agent.run',
         run: () => (input.gate === undefined ? Effect.succeed({}) : Deferred.await(input.gate).pipe(Effect.as({}))),
       }),
       contribute(agentRun).impl({
@@ -81,7 +81,7 @@ const joiningRuntime = (input: { readonly started: Ref.Ref<number>; readonly gat
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const runs = yield* kernel.invoke(runsList, { threadId: request.threadId, limit: 20 }).pipe(Effect.orDie)
-            const running = runs.find(run => GoalRules.isTurnKind(run.kind) && !RunStates.isTerminal(run.state))
+            const running = runs.find(run => run.kind === 'agent.external.test' && !RunStates.isTerminal(run.state))
             if (running !== undefined) return { runId: running.runId, started: false, state: running.state }
             const count = yield* Ref.getAndUpdate(input.started, started => started + 1)
             const runId = `goal-round-${count + 1}`
@@ -180,10 +180,6 @@ describe('a CLI runtime’s turn is a goal turn', () => {
             use: Effect.gen(function* () {
               const kernel = yield* Kernel
               yield* supervise(kernel)
-              assert.isTrue(GoalRules.isTurnKind('agent.turn'), 'the agent loop’s own turn')
-              assert.isTrue(GoalRules.isTurnKind('agent.external.claude-code'), 'a CLI runtime’s turn')
-              assert.isFalse(GoalRules.isTurnKind('agent.external.claude-code.background'), 'the background work of a warm session')
-              assert.isFalse(GoalRules.isTurnKind('checks.run'), 'a run that is not a turn at all')
 
               const thread = yield* kernel.invoke(threadsCreate, { title: 'cli background' })
               const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Ship the CLI runtime.', start: false })
