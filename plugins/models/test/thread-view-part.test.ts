@@ -792,7 +792,8 @@ describe('the bounded first page', () => {
     const stale = send(back, { _tag: 'ReceivedEarlier', threadId: 't1', opened: first.opened, cursor: 41, messages: page(41), next: null })
     assert.strictEqual(stale.model.shown, timelinePage, 'the open that asked is gone: its answer draws nothing')
     assert.deepStrictEqual(stale.model.messages, back.messages, 'and nothing joins the reopened transcript')
-    assert.strictEqual(stale.model.earlier, null, 'the reopened tab still waits for its own snapshot')
+    // The rows it remembered keep their page cursor: a long thread left and reopened still pages back to its first message.
+    assert.strictEqual(stale.model.earlier, 41, 'the reopened tab keeps the cursor of the rows it remembered')
     // The reopened view asks for itself, and its own answer lands: the older page prepends once, by id.
     const opened = ThreadViewPart.update(back, received({ _tag: 'Snapshot', thread: 't1', messages: page(121), cursor: 200, earlier: 121 })).model
     const fresh = send(opened, { _tag: 'ShowedEarlier' })
