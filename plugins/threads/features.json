@@ -361,6 +361,7 @@
       "id": "replay",
       "title": "Replay what happened in a thread",
       "summary": "threads.replay folds a thread's messages, read as the caller through messages.list and its redactions, into replay markers: turns, tool calls as spans that stay open until their result, file edits (a mutation tool naming a path), model switches, and the approvals its runs waited on; `through` freezes the end. The web thread's Replay mode draws them on a scrubber and shows the transcript as it was at the playhead.",
+      "tags": ["shell"],
       "surfaces": ["web", "cli", "agent"],
       "operations": ["threads.replay"],
       "proof": [
@@ -381,17 +382,17 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-replay.test.ts",
+          "file": "plugins/threads/test/thread-replay.test.ts",
           "test": "follows a presenter, detaches on a local seek, and rejoins where the presenter is now"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view-replay.test.ts",
+          "file": "plugins/threads/test/thread-view-replay.test.ts",
           "test": "draws the transcript as it was at the playhead, and the live thread again once it closes"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/replay-scrub.test.ts",
+          "file": "plugins/threads/test/replay-scrub.test.ts",
           "test": "collapses an idle gap with nothing running into one band labelled with its real length, and keeps gaps a span covers"
         },
         {

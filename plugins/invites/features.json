@@ -30,7 +30,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/invite-collab.system.test.ts",
+          "file": "plugins/invites/test/invite-collab.system.test.ts",
           "test": "the owner invites Bea, both share the thread and its composer, the guest is capped, and a revoke ends its access"
         },
         {

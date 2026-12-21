@@ -185,7 +185,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/backlog-open.system.test.ts",
+          "file": "plugins/backlog/test/backlog-open.system.test.ts",
           "test": "a click opens the page over the board, Space peeks over its right, the columns never move, and the boxes are the thread composer"
         },
         {

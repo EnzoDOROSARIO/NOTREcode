@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -21,7 +21,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * (`plugins/invites/src/plugin.ts` `reachableOrigin`), mapped to this machine's loopback for Chromium. The port comes
  * from a server this test binds and releases, so `publicUrl` names the port `notre serve` really serves.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/invite-{desktop,phone}-0{1-invite,2-joined,3-typing,4-revoked}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/invites/artifacts/invite-{desktop,phone}-0{1-invite,2-joined,3-typing,4-revoked}.png`.
  */
 
 const ownerViewport = { width: 1280, height: 800 }

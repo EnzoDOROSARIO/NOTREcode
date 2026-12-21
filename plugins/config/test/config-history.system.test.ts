@@ -7,7 +7,7 @@ import { openPanel, openSession, platform, seeText, type Viewport } from '@notre
 /**
  * Owner ask 2026-12-07 (r66): "do we have a history of changes? easy revert would be nice." On the real app, Settings ›
  * History lists the settings changes newest first with before and after, and Revert puts one back as a new change that
- * the history keeps. `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/r66-memory/history-*.png`.
+ * the history keeps. `NOTRECODE_SCREENSHOTS=1` writes `plugins/config/artifacts/r66-memory/history-*.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -46,7 +46,7 @@ describe('the History panel lists settings changes and reverts one (r66)', () =>
       'every change has its key, before and after and who; Revert is a new change and the history keeps both',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/${dir}`, { recursive: true })
           for (const viewport of viewports) {
