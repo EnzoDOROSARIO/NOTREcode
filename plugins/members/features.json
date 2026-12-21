@@ -113,6 +113,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "making a thread private removes it from other members’ live lists and refuses their reads"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/policy.test.ts",
           "test": "a project role overrides the organization role in that project only"
         },

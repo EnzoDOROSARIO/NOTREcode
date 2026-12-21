@@ -253,44 +253,6 @@
       ]
     },
     {
-      "id": "share-and-handoff",
-      "title": "Share a thread and hand it off",
-      "summary": "A shared thread is readable by the members it is shared with and read-only to a viewer, a member works in shared threads but makes private only the ones it created, and making a thread private removes it from other members lists and refuses their reads. A handoff summarize starts a new linked thread with the brief and continue moves the same thread to another agent, later turns following it.",
-      "surfaces": ["agent", "server", "cli"],
-      "operations": ["threads.share", "threads.unshare", "threads.access", "threads.handoff"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/members/test/members.test.ts",
-          "test": "a viewer can read a shared thread but not send to it"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/members/test/members.test.ts",
-          "test": "a non-member gets nothing: refused watch, empty lists, no upserts of threads it cannot read"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/members/test/members.test.ts",
-          "test": "making a thread private removes it from other members’ live lists and refuses their reads"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/handoff/test/handoff.test.ts",
-          "test": "summarize: a new linked thread starts with the brief, the target agent answers it, the source is untouched"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/handoff/test/handoff.test.ts",
-          "test": "continue: the same thread goes to the new agent and model, later agent.run calls without an agent follow it, and handing back reverses it"
-        },
-        {
-          "kind": "cli",
-          "recording": "plugins/threads/artifacts/threads-tree-handoff.txt"
-        }
-      ]
-    },
-    {
       "id": "agent-redaction",
       "title": "Agents read a redacted thread",
       "summary": "An agent watching or paging a thread sees its text, tool inputs, tool outputs and extension data redacted, while humans and storage keep the original; explain shows where the projection applied for an agent and where it was skipped for a human.",

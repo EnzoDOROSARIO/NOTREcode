@@ -14,7 +14,7 @@
     "plugins/invites": 3,
     "plugins/launcher": 11,
     "plugins/plugin-manager": 6,
-    "plugins/threads": 9,
+    "plugins/threads": 4,
     "plugins/web-auth": 17,
     "plugins/workstream": 1
   }
