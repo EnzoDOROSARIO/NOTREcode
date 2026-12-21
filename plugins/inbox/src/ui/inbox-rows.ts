@@ -30,7 +30,7 @@ export const emptyNotes = {
   agents: 'No finished turns.',
 } as const satisfies Record<InboxFilter, string>
 
-const countOf = (counts: TabCounts, filter: InboxFilter) =>
+export const countOf = (counts: TabCounts, filter: InboxFilter) =>
   filter === 'for-you' ? counts.forYou : filter === 'needs-action' ? counts.needsAction : counts.agents
 
 /** What each kind asks, as a mark and its tone: the ones that need the person in the status inks. */
@@ -227,10 +227,10 @@ export class InboxRows {
     return [...groups.entries()]
   }
 
-  /** The person's own writes: read some rows, archive some, or read them all. */
-  static readonly write = (input: { readonly write: typeof InboxWrite.Type; readonly ids: ReadonlyArray<string> }) =>
+  /** The person's own writes: read some rows, archive some, or read them all (one tab when `view` names it). */
+  static readonly write = (input: { readonly write: typeof InboxWrite.Type; readonly ids: ReadonlyArray<string>; readonly view?: InboxFilter | undefined }) =>
     Effect.flatMap(KernelClient, client => {
-      if (input.write === 'readAll') return Effect.asVoid(client.invoke(inboxMarkAllRead, {}))
+      if (input.write === 'readAll') return Effect.asVoid(client.invoke(inboxMarkAllRead, input.view === undefined ? {} : { view: input.view }))
       if (!Array.isReadonlyArrayNonEmpty(input.ids)) return Effect.void
       if (input.write === 'archive') return Effect.asVoid(client.invoke(inboxArchive, { ids: input.ids }))
       return Effect.asVoid(client.invoke(inboxMarkRead, { ids: input.ids }))

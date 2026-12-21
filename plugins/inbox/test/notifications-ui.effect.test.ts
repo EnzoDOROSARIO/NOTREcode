@@ -313,7 +313,7 @@ describe('the Notifications panel', () => {
     }),
   )
 
-  it.effect('rows sit under their day, a day heading reads its unread rows, and Mark all read reads every row', () =>
+  it.effect('rows sit under their day, a day heading reads its unread rows, and Mark all read reads only the open tab', () =>
     Effect.gen(function* () {
       const today = WallClock.currentTimeMillis()
       const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
@@ -335,7 +335,7 @@ describe('the Notifications panel', () => {
       s.expect(Locator.attr('data-inbox-read-day')).toHaveCount(1)
       s.expectExact(Write.make({ write: 'read', ids: ['f-1'] })).resolve(Write, InboxMessage.Written())
       s.click(Locator.attr('data-inbox-read-all'))
-      s.expectExact(Write.make({ write: 'readAll', ids: [] })).resolve(Write, InboxMessage.Written())
+      s.expectExact(Write.make({ write: 'readAll', ids: [], view: 'for-you' })).resolve(Write, InboxMessage.Written())
       s.expect(Locator.attr('data-inbox-read-all')).toBeAbsent()
     }),
   )

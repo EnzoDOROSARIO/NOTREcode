@@ -1387,7 +1387,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             return Effect.gen(function* () {
               const committed = yield* withWrites(
                 Effect.gen(function* () {
-                  const filter = { ...(yield* filterFor({})), thread: input.thread }
+                  const filter = { ...(yield* filterFor({})), thread: input.thread, view: input.view }
                   const items = yield* visible(yield* store.list(filter))
                   const changes = yield* store
                     .changeRecipientState({ participant: filter.participant, ids: items.map(item => item.id), change, now: filter.now })

@@ -347,6 +347,32 @@ describe('attention inbox', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.live('markAllRead with a view marks only that tab read and leaves the others unread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus(plugins())
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+      yield* send(kernel, thread.id, '@alice can you look', bob)
+      yield* takeUntil(inbox.next, upsertedByKind('mentioned'))
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id })
+      yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
+
+      const first = yield* kernel.invoke(inboxMarkAllRead, { view: 'for-you' }).pipe(withInvocation(alice))
+      assert.strictEqual(first.marked, 1)
+      assert.deepInclude(yield* countsInbox(kernel), { forYou: 0, needsAction: 1, unread: 1 })
+      const kept = yield* listInbox(kernel, { status: 'all' })
+      assert.deepStrictEqual(kept.items.map(item => [item.kind, item.status]).toSorted(), [
+        ['mentioned', 'read'],
+        ['needsApproval', 'unread'],
+      ])
+
+      const rest = yield* kernel.invoke(inboxMarkAllRead, { view: 'needs-action' }).pipe(withInvocation(alice))
+      assert.strictEqual(rest.marked, 1)
+      assert.strictEqual((yield* countsInbox(kernel)).unread, 0)
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('list orders needs-you rows first, then newest; counts reports every kind', () =>
     Effect.gen(function* () {
       const capture = yield* deliveryCapture

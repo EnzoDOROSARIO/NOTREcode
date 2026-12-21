@@ -436,8 +436,9 @@ export const inboxMarkAllRead = defineOperation({
   id: 'inbox.markAllRead',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Mark every unread inbox row read, or only the rows of one `thread`. Runs only when the user asked.',
-  input: Schema.Struct({ thread: Schema.optionalKey(Schema.String) }),
+  description:
+    'Mark every unread inbox row read, or only the rows of one `thread` or one `view` (the same views as `inbox.list`). Runs only when the user asked.',
+  input: Schema.Struct({ thread: Schema.optionalKey(Schema.String), view: Schema.optionalKey(InboxView) }),
   output: Schema.Struct({ marked: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   error: InboxStorageFailure,
 })

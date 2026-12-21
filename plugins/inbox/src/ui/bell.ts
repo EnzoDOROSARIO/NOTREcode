@@ -143,7 +143,7 @@ export class List extends Command.Service<List>()('inbox-bell/List', { args: { f
 
 /** The person's own writes: read some rows (one, or a day's), archive one, or read them all. Each answers Done; the watch redraws the rest. */
 export class Write extends Command.Service<Write>()('inbox-bell/Write', {
-  args: { write: InboxWrite, ids: Schema.Array(Schema.String) },
+  args: { write: InboxWrite, ids: Schema.Array(Schema.String), view: Schema.optionalKey(InboxFilter) },
   success: BellMessage,
 }) {
   static readonly layer = this.toLayer(
