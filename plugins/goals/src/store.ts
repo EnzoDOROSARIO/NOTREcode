@@ -168,6 +168,7 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 /** Stored rows go through the contract, so a hand-edited row cannot enter the state machine. */
 const decodeGoal = Schema.decodeUnknownEffect(Goal)
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(GoalEventSchema))
+const decodeLastRounds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ goal_id: Schema.String, at: Schema.Number })))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new GoalsStorageFailure({
@@ -280,7 +281,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       ? Effect.succeed(new Map<string, number>())
       : sql`SELECT goal_id, MAX(at) AS at FROM goal_events WHERE ${sql.in('goal_id', goalIds)}
           AND ${sql.in('kind', [...roundEvents])} GROUP BY goal_id`.pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ goal_id: Schema.String, at: Schema.Number })))),
+          Effect.flatMap(decodeLastRounds),
           Effect.map(rows => new Map(rows.map(row => [row.goal_id, row.at] as const))),
           Effect.mapError(error => storageFailure({ message: error instanceof Error ? error.message : String(error) })),
         )

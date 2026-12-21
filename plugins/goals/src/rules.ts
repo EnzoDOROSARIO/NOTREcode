@@ -175,7 +175,7 @@ const missingItems = (input: { readonly items: ReadonlyArray<number>; readonly e
   input.items.filter(item => !input.evidence.includes(`(${item})`))
 
 /** A goal as the brief prints it: plain data, so the block is rendered and tested with no store and no clock. */
-export interface BriefGoal {
+interface BriefGoal {
   readonly threadId: string
   readonly objective: string
   readonly rounds: number
