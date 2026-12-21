@@ -263,6 +263,7 @@ memory.clean
 memory.digest
 memory.dismiss
 memory.forget
+memory.history
 memory.list
 memory.note
 memory.pin

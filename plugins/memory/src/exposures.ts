@@ -25,6 +25,8 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'memory.list' },
 
+  { _tag: 'Tool', operation: 'memory.history' },
+
   { _tag: 'Tool', operation: 'memory.forget', destructive: true },
 
   {

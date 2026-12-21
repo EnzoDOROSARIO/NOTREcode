@@ -188,6 +188,25 @@
       ]
     },
     {
+      "id": "history",
+      "title": "Keep a content-free history of what happened to each note",
+      "summary": "Every note action writes an append-only row with the action, who did it, when, the proposal that applied it and the sha256 of its text at that moment; the text itself is never stored, `memory.history { id }` reads the rows newest first, and `memory.forget` erases them with the note.",
+      "surfaces": ["agent"],
+      "operations": ["memory.history"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/history.test.ts",
+          "test": "records a content-free row for every action, newest first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/history.test.ts",
+          "test": "forget erases the history with the note"
+        }
+      ]
+    },
+    {
       "id": "digest",
       "title": "A bounded digest the agent can paste into a prompt",
       "summary": "`memory.digest` renders the notes in scope as one prompt-ready block inside a byte budget, keeping whole lines and never splitting a multi-byte code point, and reports how many notes it dropped; a fresh project gets an empty digest instead of a fabricated one.",

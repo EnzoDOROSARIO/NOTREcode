@@ -563,6 +563,7 @@
     "memory.archive",
     "memory.clean",
     "memory.dismiss",
+    "memory.history",
     "memory.list",
     "memory.note",
     "memory.pin",

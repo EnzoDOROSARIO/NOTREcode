@@ -11,6 +11,7 @@ cheaply rediscover, searches it when a task touches earlier work, and appends a 
 | `memory.note`                         | mutation | `{ scope, kind, text, tags?, replaces? }`                                | the stored `Note`, after redaction                     |
 | `memory.search`                       | query    | `{ query, scope?, role?, limit?, includeSuperseded?, includeArchived? }` | ranked `{ note, score }` hits                          |
 | `memory.list`                         | query    | `{ status?, scope?, kind?, project?, limit? }`                           | notes, newest first (`status`: active, archived, all)  |
+| `memory.history`                      | query    | `{ id }`                                                                 | `{ entries }`: content-free actions, newest first      |
 | `memory.archive` / `memory.unarchive` | mutation | `{ ids, reason? }` / `{ ids }`                                           | the notes, archived or back                            |
 | `memory.propose`                      | mutation | `{ title, source?, items: [{ action, notes, text?, reason }] }`          | the stored `Proposal`; changes no note                 |
 | `memory.clean`                        | mutation | `{ project? }`                                                           | `{ proposal \| null, hint }`: a deterministic proposal |

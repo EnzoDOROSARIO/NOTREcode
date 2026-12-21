@@ -1,8 +1,20 @@
 import type { Migration } from '@notrecode/storage'
-import { Effect, Schema } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
-import { type Note, NoteKind, type NoteStatus, AnyNoteScope, MemoryNoteNotFound, MemoryStorageFailure, Proposal, ProposalItem } from './contracts.ts'
+import {
+  type Note,
+  NoteKind,
+  type NoteStatus,
+  AnyNoteScope,
+  HistoryAction,
+  type HistoryEntry,
+  MemoryNoteNotFound,
+  MemoryStorageFailure,
+  Proposal,
+  ProposalItem,
+} from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -84,6 +96,26 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE memory_notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`
     }),
   },
+  {
+    // Append-only and content-free: actions, actors, proposal ids and a text hash, never the text; forget deletes its rows.
+    id: '007-memory-history',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE IF NOT EXISTS memory_history (
+            id TEXT PRIMARY KEY,
+            note_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            proposal_id TEXT,
+            text_sha256 TEXT,
+            at INTEGER NOT NULL
+          )`,
+          sql`CREATE INDEX IF NOT EXISTS memory_history_by_note ON memory_history (note_id, at)`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at, archived_at, archive_reason, pinned'
@@ -129,6 +161,24 @@ const ProposalRow = Schema.Struct({
 const decodeProposals = Schema.decodeUnknownEffect(Schema.Array(ProposalRow))
 const encodeItems = Schema.encodeEffect(ItemsJson)
 const encodeProposer = Schema.encodeEffect(ProposerJson)
+
+const HistoryRow = Schema.Struct({
+  action: HistoryAction,
+  actor: Schema.String,
+  proposal_id: Schema.NullOr(Schema.String),
+  text_sha256: Schema.NullOr(Schema.String),
+  at: Schema.Number,
+})
+const decodeHistory = Schema.decodeUnknownEffect(Schema.Array(HistoryRow))
+
+interface HistoryWrite {
+  readonly noteId: string
+  readonly action: HistoryAction
+  readonly actor: string
+  readonly proposalId?: string | undefined
+  readonly textSha256?: string | undefined
+  readonly at: number
+}
 
 const storageFailure = (cause: { readonly message: string }) =>
   new MemoryStorageFailure({
@@ -210,7 +260,11 @@ export const prepareFullTextSearch = (sql: SqlClient.SqlClient) =>
   }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
 
 /** SQL for the memory plugin. Errors are the contract's: storage and row-shape failures become `MemoryStorageFailure`. */
-export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly fullTextSearch: boolean }) => {
+export const makeStore = (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly fullTextSearch: boolean
+  readonly sha256: (text: string) => Effect.Effect<string>
+}) => {
   const sql = options.sql
   const noteFields = sql.literal(noteColumns)
   // The FTS join exposes `text` and `tags` twice, so every selected note column is qualified there.
@@ -239,14 +293,29 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const writeIndex = (note: NewNote, tags: string) =>
     options.fullTextSearch ? sql`INSERT INTO memory_notes_fts (note_id, text, tags) VALUES (${note.id}, ${note.text}, ${tags})` : Effect.void
 
+  const recordHistory = (entries: ReadonlyArray<HistoryWrite>) =>
+    entries.length === 0
+      ? Effect.void
+      : Effect.forEach(
+          entries,
+          entry =>
+            sql`INSERT INTO memory_history (id, note_id, action, actor, proposal_id, text_sha256, at)
+              VALUES (${WallClock.randomId()}, ${entry.noteId}, ${entry.action}, ${entry.actor}, ${entry.proposalId ?? null}, ${entry.textSha256 ?? null}, ${entry.at})`,
+          { discard: true },
+        )
+
   return {
     fullTextSearch: options.fullTextSearch,
 
-    insertNote: (note: NewNote, replaces: ReadonlyArray<string>) =>
+    insertNote: (input: { readonly note: NewNote; readonly replaces: ReadonlyArray<string>; readonly actor: string }) =>
       Effect.gen(function* () {
+        const { note, replaces } = input
         const tags = yield* encodeTags(note.tags).pipe(Effect.mapError(storageFailure))
+        const found =
+          replaces.length === 0
+            ? []
+            : yield* sql<{ readonly id: string; readonly text: string }>`SELECT id, text FROM memory_notes WHERE ${sql.in('id', replaces)}`
         if (replaces.length > 0) {
-          const found = yield* sql<{ readonly id: string }>`SELECT id FROM memory_notes WHERE ${sql.in('id', replaces)}`
           const missing = replaces.find(id => !found.some(row => row.id === id))
           if (missing !== undefined)
             return yield* Effect.fail(
@@ -256,11 +325,17 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               }),
             )
         }
+        const noteHash = yield* options.sha256(note.text)
+        const replaced = yield* Effect.forEach(found, row => Effect.map(options.sha256(row.text), textSha256 => ({ id: row.id, textSha256 })))
         yield* sql`INSERT INTO memory_notes (id, scope, kind, text, tags, project, thread, redactions, created_at)
           VALUES (${note.id}, ${note.scope}, ${note.kind}, ${note.text}, ${tags}, ${note.project}, ${note.thread}, ${note.redactions}, ${note.createdAt})`
         yield* writeIndex(note, tags)
         // The correction lands with the correcting note: an id that turns out to be missing fails the whole transaction.
         if (replaces.length > 0) yield* sql`UPDATE memory_notes SET superseded_by = ${note.id} WHERE ${sql.in('id', replaces)}`
+        yield* recordHistory([
+          { noteId: note.id, action: 'note', actor: input.actor, textSha256: noteHash, at: note.createdAt },
+          ...replaced.map(row => ({ noteId: row.id, action: 'replace' as const, actor: input.actor, textSha256: row.textSha256, at: note.createdAt })),
+        ])
 
         return toNote({
           id: note.id,
@@ -300,23 +375,53 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ids.length === 0 ? Effect.succeed<ReadonlyArray<Note>>([]) : notes(sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.in('n.id', ids)}`),
 
     /** Sets or clears `archived_at` on every id, or fails with the first unknown id and changes nothing. */
-    setArchived: (input: { readonly ids: ReadonlyArray<string>; readonly at: number | null; readonly reason: string | null }) =>
+    setArchived: (input: { readonly ids: ReadonlyArray<string>; readonly at: number | null; readonly reason: string | null; readonly actor: string }) =>
       Effect.gen(function* () {
-        const found = yield* sql<{ readonly id: string }>`SELECT id FROM memory_notes WHERE ${sql.in('id', input.ids)}`
+        const found = yield* sql<{ readonly id: string; readonly text: string }>`SELECT id, text FROM memory_notes WHERE ${sql.in('id', input.ids)}`
         const missing = input.ids.find(id => !found.some(row => row.id === id))
         if (missing !== undefined)
           return yield* Effect.fail(new MemoryNoteNotFound({ id: missing, hint: 'check the id; `notre memory list --status all` lists every note' }))
-        return yield* notes(
+        const updated = yield* notes(
           sql`UPDATE memory_notes SET archived_at = ${input.at}, archive_reason = ${input.reason} WHERE ${sql.in('id', input.ids)} RETURNING ${noteFields}`,
         )
+        const at = input.at ?? (yield* Clock.currentTimeMillis)
+        const action: HistoryAction = input.at === null ? 'unarchive' : 'archive'
+        const hashed = yield* Effect.forEach(found, row => Effect.map(options.sha256(row.text), textSha256 => ({ id: row.id, textSha256 })))
+        yield* recordHistory(hashed.map(row => ({ noteId: row.id, action, actor: input.actor, textSha256: row.textSha256, at })))
+
+        return updated
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
-    setPinned: (input: { readonly id: string; readonly pinned: boolean }) =>
-      Effect.flatMap(notes(sql`UPDATE memory_notes SET pinned = ${input.pinned ? 1 : 0} WHERE id = ${input.id} RETURNING ${noteFields}`), ([note]) =>
-        note === undefined
-          ? Effect.fail(new MemoryNoteNotFound({ id: input.id, hint: 'check the id; `notre memory list --status all` lists every note' }))
-          : Effect.succeed(note),
-      ),
+    setPinned: (input: { readonly id: string; readonly pinned: boolean; readonly actor: string }) =>
+      Effect.gen(function* () {
+        const [note] = yield* notes(sql`UPDATE memory_notes SET pinned = ${input.pinned ? 1 : 0} WHERE id = ${input.id} RETURNING ${noteFields}`)
+        if (note === undefined)
+          return yield* Effect.fail(new MemoryNoteNotFound({ id: input.id, hint: 'check the id; `notre memory list --status all` lists every note' }))
+        const at = yield* Clock.currentTimeMillis
+        const textSha256 = yield* options.sha256(note.text)
+        yield* recordHistory([{ noteId: note.id, action: input.pinned ? 'pin' : 'unpin', actor: input.actor, textSha256, at }])
+
+        return note
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** Records one applied proposal row per note it touched, holding the proposal id and never a text. */
+    recordApply: (input: { readonly noteIds: ReadonlyArray<string>; readonly proposalId: string; readonly actor: string; readonly at: number }) =>
+      Effect.gen(function* () {
+        const ids = [...new Set(input.noteIds)]
+        if (ids.length === 0) return
+        const found = yield* sql<{ readonly id: string; readonly text: string }>`SELECT id, text FROM memory_notes WHERE ${sql.in('id', ids)}`
+        const hashed = yield* Effect.forEach(found, row => Effect.map(options.sha256(row.text), textSha256 => ({ id: row.id, textSha256 })))
+        yield* recordHistory(
+          hashed.map(row => ({
+            noteId: row.id,
+            action: 'apply' as const,
+            actor: input.actor,
+            proposalId: input.proposalId,
+            textSha256: row.textSha256,
+            at: input.at,
+          })),
+        )
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     insertProposal: (proposal: Proposal) =>
       Effect.gen(function* () {
@@ -373,9 +478,25 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             }),
           )
         if (options.fullTextSearch) yield* sql`DELETE FROM memory_notes_fts WHERE note_id = ${id}`
+        yield* sql`DELETE FROM memory_history WHERE note_id = ${id}`
 
         return { id, forgotten: true }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    history: (id: string) =>
+      sql`SELECT action, actor, proposal_id, text_sha256, at FROM memory_history WHERE note_id = ${id} ORDER BY at DESC, rowid DESC`.pipe(
+        Effect.flatMap(decodeHistory),
+        Effect.mapError(storageFailure),
+        Effect.map(rows =>
+          rows.map((row): HistoryEntry => ({
+            action: row.action,
+            actor: row.actor,
+            ...(row.proposal_id === null ? {} : { proposal: row.proposal_id }),
+            ...(row.text_sha256 === null ? {} : { textSha256: row.text_sha256 }),
+            at: row.at,
+          })),
+        ),
+      ),
 
     searchFullText: (input: SearchOptions & { readonly match: string }) =>
       sql`SELECT ${rankedFields}, bm25(memory_notes_fts) AS bm25

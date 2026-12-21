@@ -229,6 +229,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "memory.clean",
   "memory.dismiss",
   "memory.forget",
+  "memory.history",
   "memory.list",
   "memory.note",
   "memory.pin",
@@ -1152,6 +1153,7 @@ export interface ExposedOperations {
   readonly "memory.clean": { readonly kind: "mutation"; readonly input: { readonly project?: string }; readonly output: MemoryCleanOutput }
   readonly "memory.dismiss": { readonly kind: "mutation"; readonly input: { readonly proposal: string; readonly items?: ReadonlyArray<string> }; readonly output: Proposal2 }
   readonly "memory.forget": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly id: string; readonly forgotten: boolean } }
+  readonly "memory.history": { readonly kind: "query"; readonly input: { readonly id: string }; readonly output: { readonly entries: ReadonlyArray<{ readonly action: "note" | "archive" | "unarchive" | "pin" | "unpin" | "apply" | "replace"; readonly actor: string; readonly proposal?: string; readonly textSha256?: string; readonly at: number }> } }
   readonly "memory.list": { readonly kind: "query"; readonly input: { readonly status?: "active" | "archived" | "all"; readonly scope?: "personal" | "project" | "team" | string; readonly kind?: "user" | "feedback" | "project" | "reference"; readonly project?: string; readonly limit?: number }; readonly output: ReadonlyArray<MemoryArchiveOutputItem> }
   readonly "memory.note": { readonly kind: "mutation"; readonly input: { readonly scope: "personal" | "project" | "team" | string; readonly kind: "user" | "feedback" | "project" | "reference"; readonly text: string; readonly tags?: ReadonlyArray<string>; readonly replaces?: ReadonlyArray<string> }; readonly output: MemoryArchiveOutputItem }
   readonly "memory.pin": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly pinned: boolean }; readonly output: MemoryArchiveOutputItem }

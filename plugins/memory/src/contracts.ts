@@ -84,6 +84,25 @@ export const Digest = Schema.Struct({
 })
 export type Digest = typeof Digest.Type
 
+/** What happened to a note, as the append-only, content-free history records it. */
+const historyActions = ['note', 'archive', 'unarchive', 'pin', 'unpin', 'apply', 'replace'] as const
+export const HistoryAction = Schema.Literals(historyActions)
+export type HistoryAction = typeof HistoryAction.Type
+
+export const HistoryEntry = Schema.Struct({
+  action: HistoryAction,
+  /** The invocation participant's id that did it, or `unknown` when there was none. */
+  actor: Schema.String,
+  /** The proposal whose application made the change; absent otherwise. */
+  proposal: Schema.optionalKey(Schema.String),
+  /** SHA-256 (hex) of the note text at that moment; the text itself is never stored. */
+  textSha256: Schema.optionalKey(Schema.String),
+  at: Millis,
+})
+export type HistoryEntry = typeof HistoryEntry.Type
+
+export const MemoryHistory = Schema.Struct({ entries: Schema.Array(HistoryEntry) })
+
 export class MemoryNoteNotFound extends Schema.TaggedError<MemoryNoteNotFound>()('MemoryNoteNotFound', {
   id: Schema.String,
   hint: Schema.String,
@@ -171,6 +190,17 @@ export const memoryList = defineOperation({
   }),
   output: Schema.Array(Note),
   error: MemoryStorageFailure,
+})
+
+export const memoryHistory = defineOperation({
+  id: 'memory.history',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'The content-free history of one note, newest first: each action (note, archive, unarchive, pin, unpin, apply, replace), who did it, when, the proposal that applied it and the sha256 of its text at that moment. Never the text itself, and forgotten with the note.',
+  input: Schema.Struct({ id: Schema.String }),
+  output: MemoryHistory,
+  error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
 })
 
 export const memoryForget = defineOperation({
@@ -394,6 +424,7 @@ export const operations = [
   memoryNote,
   memorySearch,
   memoryList,
+  memoryHistory,
   memoryForget,
   memoryDigest,
   memoryArchive,
