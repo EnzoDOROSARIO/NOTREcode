@@ -52,6 +52,7 @@ import { agentsDomain } from './contributions/agents.ts'
 import { inventoryDomain } from './contributions/inventory.ts'
 import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
 import { backgroundStepFailed } from './background-step-failed.ts'
+import { unreadNotResumed } from './unread-not-resumed.ts'
 import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
 import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
@@ -843,11 +844,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id })
 
           return run.started
-        }).pipe(
-          Effect.catchCause(cause =>
-            Effect.as(Effect.logWarning('input a turn never read was not resumed after a handover', { threadId: latest.threadId, cause }), false),
-          ),
-        )
+        }).pipe(Effect.catchCause(cause => Effect.as(unreadNotResumed({ threadId: latest.threadId, cause }), false)))
       /**
        * A handed-off server refuses every `runs.start` while its own turns still settle (serve-handoff's drain gate), so the
        * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the
