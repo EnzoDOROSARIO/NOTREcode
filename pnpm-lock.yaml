@@ -2482,6 +2482,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/web-testing':
+        specifier: workspace:*
+        version: link:../../../packages/web-testing
       effect:
         specifier: 'catalog:'
         version: 4.2.1
