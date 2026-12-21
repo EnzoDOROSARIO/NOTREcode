@@ -28,7 +28,8 @@ const repository = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(root, 'src'))
   yield* fs.writeFileString(path.join(root, 'src/gone.ts'), 'export const gone = 1\n')
   yield* fs.writeFileString(path.join(root, 'src/old-name.ts'), 'export const rule = "keep the parser pure"\n')
-  yield* fs.writeFileString(path.join(root, 'src/kept.ts'), 'export const kept = 1\n')
+  yield* fs.writeFileString(path.join(root, 'src/kept.ts'), 'export const kept = 1\nexport function keepMe() { return kept }\n')
+  yield* fs.writeFileString(path.join(root, 'package.json'), `${JSON.stringify({ scripts: { lint: 'x' } })}\n`)
   yield* git('init', '--quiet', '--initial-branch=main')
   yield* git('add', '.')
   yield* git('commit', '--quiet', '-m', 'start')
@@ -91,6 +92,53 @@ describe('memory.purify', () => {
       )
       const missing = yield* Effect.flip(kernel.invoke(memoryPin, { id: 'nope', pinned: true }))
       assert.strictEqual(missing._tag, 'MemoryNoteNotFound')
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('proposes archiving a note naming a symbol no longer in the repository, and leaves one the repository still defines alone', () =>
+    Effect.gen(function* () {
+      const root = yield* repository
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const as = alice(root)
+      const gone = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Call `goneSymbol` to build the reply.' }, as)
+      const kept = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Call `keepMe` to build the reply.' }, as)
+      const pinned = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Call `goneSymbol` when debugging.' }, as)
+      const both = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Check `src/gone.ts` before calling `goneSymbol`.' }, as)
+      yield* kernel.invoke(memoryPin, { id: pinned.id, pinned: true }).pipe(withInvocation(as))
+
+      const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      if (proposal === null) return assert.fail('a proposal')
+      const byNote = new Map(proposal.items.flatMap(item => item.before.map(before => [before.id, item] as const)))
+      assert.strictEqual(byNote.get(gone.id)?.action, 'archive', 'a note naming a vanished symbol is proposed for archive')
+      assert.include(byNote.get(gone.id)?.reason ?? '', 'goneSymbol')
+      assert.isFalse(byNote.has(kept.id), 'a symbol the repository still defines is fine')
+      assert.isFalse(byNote.has(pinned.id), 'a pinned note is skipped')
+      assert.strictEqual(byNote.get(both.id)?.action, 'archive')
+      assert.include(byNote.get(both.id)?.reason ?? '', 'src/gone.ts', 'a path proposal keeps its place over a symbol')
+      assert.notInclude(byNote.get(both.id)?.reason ?? '', 'goneSymbol')
+      assert.strictEqual(proposal.items.filter(item => item.before.some(before => before.id === both.id)).length, 1, 'one note gets at most one item')
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('proposes archiving a note naming a script package.json no longer has, and leaves a present script alone', () =>
+    Effect.gen(function* () {
+      const root = yield* repository
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const as = alice(root)
+      const gone = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run `node --run gone-script` before saving.' }, as)
+      const kept = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run `node --run lint` before saving.' }, as)
+      const pnpm = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run `pnpm run gone-script` before saving.' }, as)
+      const pnpmShort = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run `pnpm gone-script` before saving.' }, as)
+
+      const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      if (proposal === null) return assert.fail('a proposal')
+      const byNote = new Map(proposal.items.flatMap(item => item.before.map(before => [before.id, item] as const)))
+      assert.strictEqual(byNote.get(gone.id)?.action, 'archive', 'a note naming a missing script is proposed for archive')
+      assert.include(byNote.get(gone.id)?.reason ?? '', 'gone-script')
+      assert.include(byNote.get(gone.id)?.reason ?? '', 'package.json')
+      assert.isFalse(byNote.has(kept.id), 'a script package.json still has is fine')
+      assert.strictEqual(byNote.get(pnpm.id)?.action, 'archive')
+      assert.strictEqual(byNote.get(pnpmShort.id)?.action, 'archive')
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

@@ -352,7 +352,7 @@ export const memoryPurify = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Check notes against the repository without a model and store a proposal: archive a note naming a path the default branch no longer has, rewrite one naming a path that was renamed. Pinned notes and notes in an open proposal are skipped. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
+    'Check notes against the repository without a model and store a proposal: archive a note naming a path, symbol or package.json script the default branch no longer has, rewrite one naming a path that was renamed. Pinned notes and notes in an open proposal are skipped. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({
       description:

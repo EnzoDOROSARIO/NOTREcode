@@ -509,13 +509,20 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const notes = active.filter(
                 note => (note.project === null || Purify.repositoryOf(note.project) === root) && kinds.includes(note.kind) && !exclude.has(note.id),
               )
-              const state = yield* Purify.readRepository({ spawner, root, paths: [...new Set(notes.flatMap(note => Purify.namedPaths(note.text)))] })
+              const texts = notes.map(note => note.text)
+              const state = yield* Purify.readRepository({
+                spawner,
+                root,
+                paths: [...new Set(texts.flatMap(text => Purify.namedPaths(text)))],
+                symbols: [...new Set(texts.flatMap(text => Purify.namedSymbols(text).map(symbol => symbol.name)))],
+                scripts: [...new Set(texts.flatMap(text => Purify.namedCommands(text)))],
+              })
               if (Option.isNone(state)) return { proposal: null, hint: `${root} is not a git working tree git can read; nothing was checked.` }
               const changes = Purify.changes({ notes, busy: yield* busyNotes, state: state.value })
               if (changes.length === 0)
                 return {
                   proposal: null,
-                  hint: `Nothing to purify: no unpinned note outside an open proposal names a path ${state.value.commit.slice(0, 12)} deleted or renamed.`,
+                  hint: `Nothing to purify: no unpinned note outside an open proposal names a path, symbol or script ${state.value.commit.slice(0, 12)} no longer has.`,
                 }
               const proposal = yield* storeProposal({ title: 'Purify notes against the repository', source: 'purify', items: changes })
 

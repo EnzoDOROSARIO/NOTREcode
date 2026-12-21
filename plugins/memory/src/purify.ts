@@ -1,5 +1,5 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
-import { Duration, Effect, Option } from 'effect'
+import { Duration, Effect, Option, Schema } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { Note, ProposedChange } from './contracts.ts'
 import { Utf8 } from './utf8.ts'
@@ -13,6 +13,39 @@ const pathPattern = /(?<=^|[\s`'"(])(?:[\w@-][\w.@-]*\/)+[\w@-][\w.@-]*\.[A-Za-z
 
 const namedPaths = (text: string): ReadonlyArray<string> => [...new Set(text.match(pathPattern) ?? [])]
 
+/** Inline code spans on one line: how notes name paths, symbols and commands. */
+const inlineCode = (text: string): ReadonlyArray<string> => [...text.matchAll(/`([^`\n]+)`/gu)].map(match => match[1]?.trim() ?? '').filter(span => span !== '')
+
+const identifierPattern = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u
+const commandPattern = /^(?:node\s+--run|pnpm(?:\s+run)?)\s+(\S+)(?:\s.*)?$/u
+
+/** The script an inline command span runs, or `undefined` when the span is not one of the checked commands. */
+const commandScript = (span: string): string | undefined => {
+  const match = commandPattern.exec(span)
+  return match?.[1]
+}
+
+/** Inline identifiers of four characters or more, with the last dotted segment `git grep` checks. */
+const namedSymbols = (text: string): ReadonlyArray<{ readonly symbol: string; readonly name: string }> =>
+  [...new Set(inlineCode(text))]
+    .filter(
+      span => span.length >= 4 && identifierPattern.test(span) && !(span.match(pathPattern)?.includes(span) ?? false) && commandScript(span) === undefined,
+    )
+    .map(symbol => ({ symbol, name: symbol.split('.').at(-1) ?? symbol }))
+
+/** Script names the note runs with `node --run`, `pnpm` or `pnpm run`. */
+const namedCommands = (text: string): ReadonlyArray<string> => [
+  ...new Set(
+    inlineCode(text).flatMap(span => {
+      const script = commandScript(span)
+      return script === undefined ? [] : [script]
+    }),
+  ),
+]
+
+/** Root package.json read at the commit: only `scripts` matters to purify. */
+const PackageManifest = Schema.fromJsonString(Schema.Struct({ scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)) }))
+
 /**
  * The repository a project folder belongs to: a thread workspace (`<parent>/<name>-threads/thread-<id>`, the workspace
  * plugin's default) is a workspace of `<parent>/<name>`. Read from the path alone, since a finished thread's folder is gone.
@@ -25,7 +58,7 @@ const repositoryOf = (project: string): string => {
   return [...parts.slice(0, -2), threads[1]].join('/')
 }
 
-/** What the default branch holds, read for the paths the notes name. */
+/** What the default branch holds, read for the paths, symbols and scripts the notes name. */
 interface RepositoryState {
   /** The commit the check ran against: the reason quotes it, so a reviewer can look. */
   readonly commit: string
@@ -35,6 +68,10 @@ interface RepositoryState {
   readonly present: ReadonlySet<string>
   /** Old path → new path, from the renames in the commit's history. */
   readonly renames: ReadonlyMap<string, string>
+  /** Symbols the notes name whose last dotted segment `git grep -w` did not find in the commit. */
+  readonly missingSymbols: ReadonlySet<string>
+  /** Scripts the notes run that the commit's root package.json does not list. */
+  readonly missingScripts: ReadonlySet<string>
 }
 
 const renameHops = 16
@@ -56,8 +93,9 @@ const resolved = (path: string, state: RepositoryState): string | undefined =>
 
 /**
  * The deterministic pre-pass behind `memory.purify`: a note naming a path the default branch deleted is proposed for
- * archive, one naming a renamed path for a rewrite to the new path. Pinned notes and notes in a pending item (`busy`)
- * are left alone. A proposal, never a write.
+ * archive, one naming a renamed path for a rewrite to the new path. A note whose path check proposes nothing and that
+ * names a vanished symbol or a missing package script is proposed for archive. Pinned notes and notes in a pending item
+ * (`busy`) are left alone. A proposal, never a write.
  */
 const purifyChanges = (input: {
   readonly notes: ReadonlyArray<Note>
@@ -72,10 +110,30 @@ const purifyChanges = (input: {
     const gone = moves.filter(move => move.now === undefined).map(move => move.path)
     if (gone.length > 0) return [{ action: 'archive', notes: [note.id], reason: Utf8.clip(`Names ${gone.join(', ')}, gone at ${commit}.`, 300) }]
     const renamed = moves.flatMap(move => (move.now === undefined || move.now === move.path ? [] : [{ path: move.path, now: move.now }]))
-    if (renamed.length === 0) return []
-    const text = renamed.reduce((sum, move) => sum.replaceAll(move.path, move.now), note.text)
-    const reason = Utf8.clip(`${renamed.map(move => `${move.path} is now ${move.now}`).join('; ')} at ${commit}.`, 300)
-    return [{ action: 'rewrite', notes: [note.id], text, reason }]
+    if (renamed.length > 0) {
+      const text = renamed.reduce((sum, move) => sum.replaceAll(move.path, move.now), note.text)
+      const reason = Utf8.clip(`${renamed.map(move => `${move.path} is now ${move.now}`).join('; ')} at ${commit}.`, 300)
+      return [{ action: 'rewrite', notes: [note.id], text, reason }]
+    }
+    const symbol = namedSymbols(note.text).find(candidate => input.state.missingSymbols.has(candidate.name))
+    if (symbol !== undefined)
+      return [
+        {
+          action: 'archive',
+          notes: [note.id],
+          reason: Utf8.clip(`names ${symbol.symbol}, which is no longer in the repository at ${commit}`, 300),
+        },
+      ]
+    const script = namedCommands(note.text).find(name => input.state.missingScripts.has(name))
+    if (script !== undefined)
+      return [
+        {
+          action: 'archive',
+          notes: [note.id],
+          reason: Utf8.clip(`runs ${script}, which package.json no longer has at ${commit}`, 300),
+        },
+      ]
+    return []
   })
 }
 
@@ -86,15 +144,18 @@ const output = boundedOutput({ maxBytes: 4 * 1024 * 1024 })
 
 /**
  * Reads the default branch (`origin/HEAD`, else `HEAD`) of the repository at `root` with the installed `git`, never a
- * shell: the commit, its top-level entries, which of `paths` it holds, and its renames. `None` when `root` is not a git
- * working tree or git fails, so purify proposes nothing rather than calling every path deleted.
+ * shell: the commit, its top-level entries, which of `paths` it holds, its renames, the symbols `git grep -w` cannot
+ * find and the root package scripts that are absent. `None` when `root` is not a git working tree or git fails, so
+ * purify proposes nothing rather than calling every path deleted.
  */
 const readRepository = (input: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly root: string
   readonly paths: ReadonlyArray<string>
+  readonly symbols: ReadonlyArray<string>
+  readonly scripts: ReadonlyArray<string>
 }): Effect.Effect<Option.Option<RepositoryState>> => {
-  const git = (args: ReadonlyArray<string>) =>
+  const run = (args: ReadonlyArray<string>): Effect.Effect<Option.Option<{ readonly exitCode: number; readonly stdout: string }>> =>
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* input.spawner.spawn(
@@ -102,14 +163,15 @@ const readRepository = (input: {
         )
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, output.capture(handle.stdout)], { concurrency: 'unbounded' })
 
-        return Number(exitCode) === 0 ? Option.some(stdout) : Option.none()
+        return { exitCode: Number(exitCode), stdout }
       }),
     ).pipe(
       Effect.timeoutOption(Duration.seconds(30)),
-      Effect.map(Option.flatten),
-      Effect.orElseSucceed(() => Option.none<string>()),
+      Effect.orElseSucceed(() => Option.none<{ readonly exitCode: number; readonly stdout: string }>()),
       Effect.withSpan('memory purify git', { attributes: { command: args[0] ?? 'git' } }),
     )
+  const git = (args: ReadonlyArray<string>): Effect.Effect<Option.Option<string>> =>
+    run(args).pipe(Effect.map(result => (Option.isSome(result) && result.value.exitCode === 0 ? Option.some(result.value.stdout) : Option.none<string>())))
   const fields = (text: string) => text.split('\u0000').filter(field => field !== '')
 
   return Effect.gen(function* () {
@@ -131,13 +193,45 @@ const readRepository = (input: {
     const present = asked.length === 0 ? Option.some('') : yield* git(['ls-tree', '-z', '-r', '--name-only', commit, '--', ...asked])
     if (Option.isNone(present)) return Option.none()
 
-    return Option.some({ commit, top: new Set(fields(top.value)), present: new Set(fields(present.value)), renames })
+    const askedSymbols = [...new Set(input.symbols)]
+    const missingSymbols = new Set<string>()
+    if (askedSymbols.length > 0) {
+      const greps = yield* Effect.forEach(askedSymbols, name => run(['grep', '-w', '-q', '-e', name, commit]).pipe(Effect.map(result => ({ name, result }))))
+      for (const { name, result } of greps) {
+        if (Option.isSome(result) && result.value.exitCode === 1) missingSymbols.add(name)
+      }
+    }
+    const askedScripts = [...new Set(input.scripts)]
+    const missingScripts = new Set<string>()
+    if (askedScripts.length > 0) {
+      const manifest = yield* git(['show', `${commit}:package.json`])
+      const presentScripts = Option.isSome(manifest)
+        ? Option.match(Schema.decodeUnknownOption(PackageManifest)(manifest.value), {
+            onNone: () => new Set<string>(),
+            onSome: value => new Set(Object.keys(value.scripts ?? {})),
+          })
+        : new Set<string>()
+      for (const script of askedScripts) {
+        if (!presentScripts.has(script)) missingScripts.add(script)
+      }
+    }
+
+    return Option.some({
+      commit,
+      top: new Set(fields(top.value)),
+      present: new Set(fields(present.value)),
+      renames,
+      missingSymbols,
+      missingScripts,
+    })
   })
 }
 
-/** The `memory.purify` pre-pass: the paths a note names, what the repository holds, and the changes they propose. */
+/** The `memory.purify` pre-pass: the paths, symbols and commands a note names, what the repository holds, and the changes they propose. */
 export class Purify {
   static readonly namedPaths = namedPaths
+  static readonly namedSymbols = namedSymbols
+  static readonly namedCommands = namedCommands
   static readonly repositoryOf = repositoryOf
   static readonly changes = purifyChanges
   static readonly readRepository = readRepository
