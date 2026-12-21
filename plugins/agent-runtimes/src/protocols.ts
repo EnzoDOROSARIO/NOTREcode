@@ -28,6 +28,7 @@ import { piProtocol } from './protocol-pi.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { cliAnswerWords } from '@notrecode/agent-runtime-contracts/protocol'
 import { cliActivity, codexToolViews } from './tool-views.ts'
 
 export { antigravityProtocol, copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
@@ -801,8 +802,7 @@ const claudePermissionPrompt: ExternalPermissionPrompt = {
       if (question.question.trim() === '') continue
       const answer = answers[answerIndex]
       answerIndex += 1
-      answersByQuestion[question.question] =
-        answer === undefined ? '' : [...answer.selected, ...(answer.custom === null || answer.custom === '' ? [] : [answer.custom])].join(', ')
+      answersByQuestion[question.question] = answer === undefined ? '' : [...cliAnswerWords(answer)].join(', ')
     }
     const decodedInput = decodeJsonRecord(asked.input)
     const base: { [key: string]: Schema.Json } = Option.isSome(decodedInput) ? { ...decodedInput.value } : {}

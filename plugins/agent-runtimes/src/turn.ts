@@ -581,12 +581,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const blank = questions.map((): CliAnswer => unanswered)
             const answer = yield* Deferred.make<ReadonlyArray<CliAnswer>>()
             const stored = yield* Deferred.make<void>()
+            const storedQuestions = yield* Ref.make<ReadonlyArray<{ readonly id: string }>>([])
             const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
-              Effect.provideService(QuestionStored, () => Deferred.succeed(stored, undefined)),
+              Effect.provideService(QuestionStored, question =>
+                Ref.update(storedQuestions, rows => [...rows, { id: question.id }]).pipe(Effect.andThen(Deferred.succeed(stored, undefined))),
+              ),
               Effect.provideService(AskedOnRunCard, true),
               Effect.provideService(AskedForCall, callId),
               withInvocation(as),
-              Effect.map((outcome): ReadonlyArray<CliAnswer> => outcome.answers.map(entry => ({ selected: entry.selected, custom: entry.custom }))),
+              Effect.map((outcome): ReadonlyArray<CliAnswer> => {
+                // A wholly withdrawn ask reads as no answer (the person skipped it); in a partly answered batch the rest are named.
+                const given = outcome.answers.some(entry => entry.status === 'answered')
+                return outcome.answers.map(entry =>
+                  entry.status === 'withdrawn'
+                    ? given
+                      ? { selected: [], custom: null, withdrawn: true }
+                      : unanswered
+                    : { selected: entry.selected, custom: entry.custom },
+                )
+              }),
               Effect.catch(() => Effect.succeed(blank)),
               Effect.flatMap(answered => Deferred.succeed(answer, answered)),
               Effect.forkChild,
@@ -623,8 +636,27 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // first (a first already answered elsewhere leaves its siblings open).
             for (const left of open.filter(row => specs.some(spec => spec.question === row.question)))
               yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
+            // What was already answered stands: the rest read as withdrawn, never as an empty answer that hides the answer given.
+            const rows = yield* kernel.invoke(questionsList, { threadId: input.threadId, status: 'all' }).pipe(
+              withInvocation(as),
+              Effect.orElseSucceed(() => []),
+            )
+            const storedIds = yield* Ref.get(storedQuestions)
 
-            return blank
+            const byId = new Map(rows.map(row => [row.id, row] as const))
+            const settled = storedIds.map((storedRow): CliAnswer => {
+              const row = byId.get(storedRow.id)
+              if (row?.status === 'answered') return { selected: row.answer?.selected ?? [], custom: row.answer?.custom ?? null }
+              if (row?.status === 'skipped') return { selected: [], custom: null }
+              if (row === undefined) return { selected: [], custom: null, withdrawn: true }
+              return { selected: [], custom: null, withdrawn: row.status === 'withdrawn' }
+            })
+            const given = settled.some(entry => entry.selected.length > 0 || entry.custom !== null)
+            return specs.map((_, index) => {
+              const entry = settled[index] ?? unanswered
+              // A wholly withdrawn ask reads as no answer; in a partly answered batch the rest are named `withdrawn`.
+              return given ? entry : entry.withdrawn === true ? unanswered : entry
+            })
           })
       : undefined
     const sessionId = yield* Ref.make<string | null>(input.sessionId)

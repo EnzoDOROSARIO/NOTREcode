@@ -627,6 +627,16 @@ describe('claude code arguments', () => {
         'Which runtimes?': 'Node, deno',
       })
       assert.deepStrictEqual(answer.response.response.updatedInput.questions, JSON.parse(JSON.stringify(asked.input)).questions)
+      const withdrawn = JSON.parse(
+        prompt?.answerQuestion?.(asked, [
+          { selected: ['SQLite'], custom: null },
+          { selected: [], custom: null, withdrawn: true },
+        ]) ?? 'null',
+      )
+      assert.deepStrictEqual(withdrawn.response.response.updatedInput.answers, {
+        'Which database?': 'SQLite',
+        'Which runtimes?': 'withdrawn',
+      })
       const permission = Option.getOrThrow(prompt?.request(JSON.stringify(recorded)) ?? Option.none())
       assert.isTrue(Option.isNone(prompt?.question?.(permission) ?? Option.none()), 'a permission ask is not a question')
     })
