@@ -226,13 +226,6 @@
     },
     {
       "kind": "panel",
-      "plugin": "threads",
-      "id": "threads.holds",
-      "title": "Archive holds",
-      "threadView": true
-    },
-    {
-      "kind": "panel",
       "plugin": "usage",
       "id": "usage",
       "title": "Usage",
@@ -2583,20 +2576,6 @@
         ]
       }
     },
-    "threads/archive-holds-panel": {
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
-        ],
-        "from": [
-          "panel:threads",
-          "panel:threads.holds"
-        ]
-      }
-    },
     "threads/branches": {
       "cli": {
         "files": [
@@ -2613,13 +2592,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },
@@ -2627,13 +2603,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },
@@ -2653,13 +2626,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },
@@ -2677,13 +2647,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },
@@ -2699,13 +2666,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },
@@ -2713,13 +2677,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },
@@ -2741,13 +2702,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },
@@ -2763,13 +2721,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },
@@ -2785,13 +2740,10 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-threads-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-phone.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-desktop.webp",
-          "apps/web/artifacts/generated/panel-threads-holds-phone.webp"
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
         ],
         "from": [
-          "panel:threads",
-          "panel:threads.holds"
+          "panel:threads"
         ]
       }
     },

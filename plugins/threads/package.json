@@ -24,7 +24,6 @@
     "./projects": "./src/projects-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
     "./thread-feed": "./src/ui/thread-feed.ts",
-    "./ui/holds": "./src/ui/holds.ts",
     "./header-measures": "./src/ui/header-measures.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
@@ -115,7 +114,6 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

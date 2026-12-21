@@ -7,8 +7,6 @@ import {
   searchMessagesFallback,
   setupProjectPicker,
   threadBreadcrumb,
-  threadHoldsCommand,
-  threadHoldsPanel,
   threadListPanel,
   threadRowKind,
   threadsMentionSource,
@@ -353,8 +351,6 @@ export const makePortableThreadsPlugin = (
             phoneLandingThreads,
             setupProjectPicker,
             threadBreadcrumb,
-            threadHoldsPanel,
-            threadHoldsCommand,
             threadsPaletteScope,
             messagesPaletteScope,
             // A query nothing matched: draft it in a new thread, or search the messages for it.

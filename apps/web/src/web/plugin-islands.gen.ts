@@ -146,7 +146,6 @@ export const pluginIslands = {
   '@notrecode/team/ui/team': () => import('@notrecode/team/ui/team'),
   '@notrecode/terminal/ui/terminal': () => import('@notrecode/terminal/ui/terminal'),
   '@notrecode/threads/ui/breadcrumb': () => import('@notrecode/threads/ui/breadcrumb'),
-  '@notrecode/threads/ui/holds': () => import('@notrecode/threads/ui/holds'),
   '@notrecode/threads/ui/setup-project': () => import('@notrecode/threads/ui/setup-project'),
   '@notrecode/threads/ui/thread-list': () => import('@notrecode/threads/ui/thread-list'),
   '@notrecode/threads/ui/thread-list-landing': () => import('@notrecode/threads/ui/thread-list-landing'),
