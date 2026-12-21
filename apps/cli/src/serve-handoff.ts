@@ -94,10 +94,14 @@ const driving = (kernel: KernelShape) =>
  * the agent runtimes are off. With `warmOnly` (a plain stop, not a take-over), only a warm session's turn is marked: the
  * keeper keeps that CLI, while a turn's own keeper still stops its CLI when the server leaves.
  */
-const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } = {}) =>
+const handOverOnce = (kernel: KernelShape, options: { readonly warmOnly?: boolean } = {}) =>
   kernel.invokeEncoded('agent.external.handover', options.warmOnly === true ? { warmOnly: true } : {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
     Effect.map(answer => new Set(answer.runIds)),
+  )
+
+const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } = {}) =>
+  handOverOnce(kernel, options).pipe(
     Effect.catch(error =>
       error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
         ? Effect.succeed(new Set<string>())
@@ -115,15 +119,29 @@ const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } 
 
 /**
  * Waits until this server drives nothing but the CLI turns it handed over, or the cap passed (`capped`): the caller's
- * scope then closes, which stops every CLI whose turn was not handed over. `handed` names the runs handed over.
+ * scope then closes, which stops every CLI whose turn was not handed over. A keeper turn can start after the first
+ * handover (a recovery watch adopting a released run), so each read hands over again, and so does the end of the drain.
+ * `handed` names the runs handed over.
  */
-const drain = (options: { readonly kernel: KernelShape; readonly handed: ReadonlySet<string>; readonly cap: Duration.Duration }) =>
-  driving(options.kernel).pipe(
-    Effect.map(ids => ids.filter(id => !options.handed.has(id))),
+const drain = Effect.fn('serve drain')(function* (options: {
+  readonly kernel: KernelShape
+  readonly handed: ReadonlySet<string>
+  readonly cap: Duration.Duration
+}) {
+  const handed = new Set(options.handed)
+  const mark = (ids: ReadonlySet<string>) => ids.forEach(id => handed.add(id))
+  const left = yield* handOverOnce(options.kernel).pipe(
+    Effect.orElseSucceed(() => new Set<string>()),
+    Effect.tap(ids => Effect.sync(() => mark(ids))),
+    Effect.andThen(driving(options.kernel)),
+    Effect.map(ids => ids.filter(id => !handed.has(id))),
     Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
     Effect.timeoutOption(options.cap),
-    Effect.map(left => ({ capped: Option.isNone(left), handed: options.handed })),
   )
+  mark(yield* handOver(options.kernel))
+
+  return { capped: Option.isNone(left), handed }
+})
 
 const portOf = (url: string) => new URL(url).port
 
