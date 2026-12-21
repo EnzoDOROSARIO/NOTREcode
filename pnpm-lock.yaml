@@ -9929,6 +9929,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
