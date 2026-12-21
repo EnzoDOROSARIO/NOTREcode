@@ -528,7 +528,13 @@ describe('background tasks of a warm Claude Code session', () => {
           )
           const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
           // While the task ran the thread had a run of its own saying so; the task's end settled it.
-          const background = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code.background', threadId: thread.id })
+          const background = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code.background', threadId: thread.id }).pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced('50 millis'),
+              until: runs => runs.length > 0 && runs.every(run => run.state !== 'running'),
+            }),
+            Effect.timeout('20 seconds'),
+          )
           const settledFirst = (yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id })).find(
             run => run.runId === first.runId,
           )
