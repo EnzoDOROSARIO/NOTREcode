@@ -24,7 +24,6 @@ import { layer as kernelLayer } from '@notrecode/kernel/kernel'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type ObserverFailureHandler } from '@notrecode/kernel/plan'
 import { type Plugin } from '@notrecode/kernel/plugin'
-import { sqlDecisionRing } from '@notrecode/observability/decisions-sql'
 import { reportHealth } from '@notrecode/runtime-contracts/health'
 import { sqlUsageStore } from '@notrecode/observability/usage-store-sql'
 import { makeRelayCarriers, RelayCarriers } from '@notrecode/relay/carrier'
@@ -350,6 +349,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
       const catalog = lastEntryPerId(options.builtins === undefined ? distribution : options.builtins(distribution))
+      // Root service layers a built-in entry provides through its own package (decisions' SQL ring, usage's SQL store).
+      const providedLayers = yield* Effect.forEach(catalog, entry => {
+        const provides = entry.provides
+        return provides === undefined
+          ? Effect.succeed<ReadonlyArray<Layer.Layer<never, unknown, never>>>([])
+          : Effect.map(
+              Effect.promise(() => provides()),
+              layer => [layer],
+            )
+      }).pipe(Effect.map(layers => layers.flat()))
       // Ids the distribution names that no entry of this build declares: a core-only build that left their package out.
       const uncarried = distributedBuiltinIds.filter(id => !distribution.some(entry => entry.id === id))
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
@@ -524,11 +533,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           : undefined
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
+        ...providedLayers,
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
         envSecrets,
-        // Persisted, so `decisions.recent` (and `notre decisions`) also lists what another process recorded.
-        sqlDecisionRing(),
         sqlUsageStore,
         // An idempotency key answered before a restart still answers the first result instead of running the write again.
         sqlIdempotencyStore,

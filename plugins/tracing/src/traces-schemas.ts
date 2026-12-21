@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { UsageGroup } from '@notrecode/runtime-contracts/usage'
-import { DecisionEntry } from '@notrecode/observability/contracts'
+import { DecisionEntry } from '@notrecode/decisions/contracts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 

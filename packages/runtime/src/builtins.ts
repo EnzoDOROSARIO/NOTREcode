@@ -5,8 +5,8 @@ import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import type { NotificationInstallation, ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import type { ContributionOffer, Contributions } from '@notrecode/runtime-contracts/contributions'
-import type { DecisionRing, UsageStore } from '@notrecode/observability'
-import { Effect, type FileSystem, type Path, Record, Result, Schema } from 'effect'
+import type { UsageStore } from '@notrecode/observability'
+import { Effect, type FileSystem, type Layer, type Path, Record, Result, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { distributionProfile, invalidConfig, type NotrecodeConfig } from './config.ts'
@@ -25,7 +25,6 @@ export type RuntimeServices =
   | FileSystem.FileSystem
   | Path.Path
   | UsageStore
-  | DecisionRing
   | Secrets
   | RuntimeConfig
   | FederationMount
@@ -96,6 +95,11 @@ export interface BuiltinPlugin {
    * is enabled, before any setup, so the owner of the point imports no package that offers to it.
    */
   readonly offers?: () => Promise<ReadonlyArray<ContributionOffer>>
+  /**
+   * Root service layers the entry provides while the runtime composes its services (decisions' SQL ring, usage's SQL
+   * store): loaded through the entry's own package, so the runtime names no plugin dependency.
+   */
+  readonly provides?: () => Promise<Layer.Layer<never, unknown, never>>
 }
 
 /** A runtime profile, as `BuiltinPlugin.profiles` names it. */
@@ -122,25 +126,9 @@ declare module '@notrecode/runtime-contracts/services' {
 
 export { builtin } from './builtin.ts'
 import { builtin, type BuiltinNotInstalled } from './builtin.ts'
-import { settingUnitKey } from './settings.ts'
 import { carriedBuiltins, distributedBuiltinIds } from './distribution-entries.ts'
 import { loadPlugin } from './plugin-loader.ts'
 
-const DecisionsConfig = Schema.Struct({
-  /** Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row. */
-  allowed: Schema.optionalKey(
-    Schema.Struct({
-      /** Percent of calls whose admissions are kept, decided per call. Default 100. */
-      samplePercent: Schema.optionalKey(
-        Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 })).annotate({
-          description: 'Percent of guarded calls whose admissions are kept, decided per call.',
-          default: 100,
-          [settingUnitKey]: '%',
-        }),
-      ),
-    }),
-  ).annotate({ description: 'Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row.' }),
-})
 
 /** The entries this package still declares itself; the distribution's plugin packages carry the rest (`distribution-entries.ts`). */
 const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
@@ -162,21 +150,6 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
           makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays, archiveDaily: config.archive?.daily, requireBackup: true }),
         ),
       ]
-    },
-  }),
-  builtin({
-    id: 'decisions',
-    description: 'decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.',
-    enabledByDefault: true,
-    // Settings names it apart from the judge's section (Decisions, the decide plugin): this one is the guard log.
-    manifest: { tags: ['observability', 'security'], name: 'Decision log', area: 'data', capabilities: { operations: ['decisions.recent'] } },
-    config: DecisionsConfig,
-    load: async config => {
-      const { makeDecisionsPlugin } = await loadPlugin('@notrecode/observability')
-      const { entries } = await import('@notrecode/observability/decisions-exposures')
-      const plugin = makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: (config.allowed.samplePercent ?? 100) / 100 } })
-
-      return [ObservabilityCatalog.withRows('decisions', entries, plugin)]
     },
   }),
   builtin(uiHostBuiltin),

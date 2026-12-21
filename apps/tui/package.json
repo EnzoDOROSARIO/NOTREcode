@@ -28,6 +28,7 @@
     "@notrecode/code-intel": "workspace:*",
     "@notrecode/compute": "workspace:*",
     "@notrecode/config": "workspace:*",
+    "@notrecode/decisions": "workspace:*",
     "@notrecode/delegation": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/drafts": "workspace:*",

@@ -43,7 +43,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@notrecode/spaces', operations: () => import('@notrecode/spaces/contracts').then(module => module.operations) },
   { package: '@notrecode/runs', operations: () => import('@notrecode/runs/contracts').then(module => module.operations) },
   { package: '@notrecode/observability', operations: () => import('@notrecode/observability/usage').then(module => module.usageOperations) },
-  { package: '@notrecode/observability', operations: () => import('@notrecode/observability/decisions').then(module => module.decisionsOperations) },
+  { package: '@notrecode/decisions', operations: () => import('@notrecode/decisions/contracts').then(module => module.decisionsOperations) },
   { package: '@notrecode/activity', operations: () => import('@notrecode/activity/contracts').then(module => [module.activityList]) },
   { package: '@notrecode/budgets', operations: () => import('@notrecode/budgets/contracts').then(module => module.operations) },
   { package: '@notrecode/models', operations: () => import('@notrecode/models/contracts').then(module => module.operations) },

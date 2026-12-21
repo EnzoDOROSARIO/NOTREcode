@@ -1,6 +1,3 @@
-export { type AllowedPolicy, DecisionRing, decisionRing, type DecisionRingShape } from './decisions.ts'
-export { type DecisionsOptions, makeDecisionsPlugin } from './decisions-plugin.ts'
-export { sqlDecisionRing } from './decisions-sql.ts'
 export { UsageDashboards } from './usage-dashboard.ts'
 export { makeUsagePlugin, usagePlugin } from './usage-plugin.ts'
 export { memoryUsageStore, UsageStore, type UsageStoreShape } from './usage-store.ts'

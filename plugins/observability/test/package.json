@@ -10,7 +10,6 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@effect/vitest": "catalog:",
-    "@notrecode/activity": "workspace:*",
     "@notrecode/backup": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/health": "workspace:*",
@@ -20,7 +19,6 @@
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
-    "@notrecode/tracing": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"

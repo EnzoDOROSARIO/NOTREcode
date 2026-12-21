@@ -6,10 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./decisions": "./src/decisions-contracts.ts",
-    "./decisions-sql": "./src/decisions-sql.ts",
     "./settings": "./src/settings.ts",
-    "./tui/decisions": "./src/tui/decisions.ts",
     "./usage": "./src/usage-contracts.ts",
     "./usage-lines": "./src/usage-lines.ts",
     "./usage-store-sql": "./src/usage-store-sql.ts",
@@ -18,9 +15,7 @@
     "./ui/usage": "./src/ui/usage.ts",
     "./ui/thread-meter": "./src/ui/thread-meter.ts",
     "./tui/usage": "./src/tui/usage.ts",
-    "./decisions-exposures": "./src/decisions-exposures.ts",
-    "./usage-exposures": "./src/usage-exposures.ts",
-    "./contracts": "./src/decisions-contracts.ts"
+    "./usage-exposures": "./src/usage-exposures.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -39,9 +34,7 @@
   "notrecode": {
     "id": "observability",
     "extends": [
-      "./usage",
-      "./decisions",
-      "./health"
+      "./usage"
     ],
     "cli": [
       {
@@ -73,15 +66,6 @@
       }
     ],
     "tui": [
-      {
-        "screen": "decisions",
-        "title": "Decisions",
-        "slash": "decisions",
-        "module": "./tui/decisions",
-        "operations": [
-          "decisions.recent"
-        ]
-      },
       {
         "screen": "usage",
         "title": "Usage",

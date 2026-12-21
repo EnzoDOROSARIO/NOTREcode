@@ -5,9 +5,22 @@
       "id": "usage",
       "title": "What the agents cost, and who spent it",
       "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe \u203a Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
-      "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["usage.record", "usage.report", "usage.requests", "usage.dashboard", "usage.import"],
-      "settings": ["usage.config"],
+      "surfaces": [
+        "web",
+        "cli",
+        "agent",
+        "mcp"
+      ],
+      "operations": [
+        "usage.record",
+        "usage.report",
+        "usage.requests",
+        "usage.dashboard",
+        "usage.import"
+      ],
+      "settings": [
+        "usage.config"
+      ],
       "proof": [
         {
           "kind": "unit",
@@ -92,49 +105,32 @@
       ]
     },
     {
-      "id": "decisions",
-      "title": "Why a call was refused",
-      "summary": "decisions.recent returns the newest guard verdicts, oldest first, each with the operation, the contribution that judged it and the correlation id; a gap in the sequence means entries were dropped. A refusal is always recorded and explains itself, while allowed verdicts are opt-in and sampled per call because every guarded call would write a row; the ring survives a restart through its SQLite writer.",
-      "surfaces": ["agent", "mcp"],
-      "operations": ["decisions.recent"],
-      "settings": ["decisions.allowed"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/observability/test/decisions.test.ts",
-          "test": "persists verdicts, so a later process (a second layer on the same file) reads them through decisions.recent"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/observability/test/decisions.test.ts",
-          "test": "is the DecisionLog and keeps only the newest entries, oldest first"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/observability/test/decisions.test.ts",
-          "test": "are not recorded by default: decisions.recent explains refusals"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/observability/test/decisions.test.ts",
-          "test": "are sampled per call, deterministically, and stop when the plugin unloads"
-        }
-      ]
-    },
-    {
       "id": "thread-meter",
       "title": "See what a thread ran and cost, and where its time went",
       "summary": "The meter line under the composer reads dshfiles' two quiet pills: turns and steps open Thread statistics (LLM time, tool time from the run journal, average time to first token, tokens per second, read by usage.threadTiming when it opens), and tokens, cache hit and cost open Token usage (the exact total, cache hit, uncached input, cached input, cache write, output, cost, from usage.thread). A figure nothing measured is left out; a phone keeps turns, tokens and cost on the line.",
-      "surfaces": ["web"],
+      "surfaces": [
+        "web"
+      ],
       "evidence": {
         "web": {
-          "scenes": ["usage-meter-populated", "usage-meter-stats", "usage-meter-tokens", "usage-meter-phone"],
-          "screenshots": ["plugins/observability/artifacts/desktop-01-offer.png", "plugins/observability/artifacts/phone-01-offer.png"],
+          "scenes": [
+            "usage-meter-populated",
+            "usage-meter-stats",
+            "usage-meter-tokens",
+            "usage-meter-phone"
+          ],
+          "screenshots": [
+            "plugins/observability/artifacts/desktop-01-offer.png",
+            "plugins/observability/artifacts/phone-01-offer.png"
+          ],
           "recordings": []
         }
       },
       "evidenceVersion": 1,
-      "operations": ["usage.thread", "usage.threadTiming"],
+      "operations": [
+        "usage.thread",
+        "usage.threadTiming"
+      ],
       "proof": [
         {
           "kind": "screenshot",

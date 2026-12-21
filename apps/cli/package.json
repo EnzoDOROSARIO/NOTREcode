@@ -32,6 +32,7 @@
     "@notrecode/compute": "workspace:*",
     "@notrecode/compute-microvm": "workspace:*",
     "@notrecode/config": "workspace:*",
+    "@notrecode/decisions": "workspace:*",
     "@notrecode/delegation": "workspace:*",
     "@notrecode/drafts": "workspace:*",
     "@notrecode/drop": "workspace:*",

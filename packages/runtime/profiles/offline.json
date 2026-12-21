@@ -6,6 +6,7 @@
   "packages": [
     "@notrecode/agent-loop",
     "@notrecode/cli-repl",
+    "@notrecode/decisions",
     "@notrecode/health",
     "@notrecode/inbox",
     "@notrecode/instructions",

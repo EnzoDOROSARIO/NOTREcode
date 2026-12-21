@@ -14,7 +14,7 @@
     },
     {
       "package": "@notrecode/observability",
-      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/observability/decisions-sql; packages/runtime/src/profiles.ts \u2192 @notrecode/observability/usage-store-sql (+2)"
+      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/observability/usage-store-sql (+2)"
     },
     {
       "package": "@notrecode/relay",

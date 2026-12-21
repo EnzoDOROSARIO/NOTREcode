@@ -45,6 +45,7 @@
     "@notrecode/compute-ssh",
     "@notrecode/config",
     "@notrecode/decide",
+    "@notrecode/decisions",
     "@notrecode/delegation",
     "@notrecode/diagrams",
     "@notrecode/disk",
