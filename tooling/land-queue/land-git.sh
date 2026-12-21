@@ -1059,13 +1059,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt'
+GATE_KEEP_FILES='select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt tests.host shards.out'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
   mkdir -p "$a" || return 0
   cp "$G"/*.log "$a"/ 2>/dev/null
   for f in $GATE_KEEP_FILES; do [ -f "$G/$f" ] && cp "$G/$f" "$a/"; done
+  [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/rc "$G"/shards/*.log "$a/shards/" 2>/dev/null
   printf '%s\n' "${MEMBERS[@]}" >"$a/members"
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
