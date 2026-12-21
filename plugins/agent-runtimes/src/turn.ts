@@ -311,6 +311,8 @@ export interface TurnDeps {
   readonly auth: 'cli' | 'oidc'
   /** Park a turn with no usable account as a durable wait for sign-in instead of failing. */
   readonly waitForSignIn: boolean
+  /** Refuse a turn when no account plugin answers `accounts.list`, instead of running the CLI's own login. */
+  readonly requiresAccountPlugin: boolean
   /**
    * Called once a drive settles a turn on a quota refusal no account was left to answer, before the turn fails: the
    * runtime decides there whether a strict follow-up waits for the reset (`quotaResume`).
@@ -711,6 +713,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ? `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`
                 : `${input.agent} was bound to ${binding.account} on ${binding.workerId}, and no account plugin is loaded, so that account cannot be leased`,
             hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
+          })
+        if (deps.requiresAccountPlugin)
+          return yield* new ExternalAgentFailure({
+            message: `${input.agent} needs an account plugin that answers accounts.list, and none is loaded, so it does not run on the CLI's own login`,
+            hint: 'Load the account plugin (`notre plugins enable ai-accounts`), add an account (`notre accounts add`), then call agent.run again.',
           })
 
         return noAccount
