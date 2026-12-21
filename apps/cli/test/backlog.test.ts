@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { recordOutput as recordOutputIn } from '@notrecode/cli-plugin/testing/recording'
-import { runCliIn, scratch, withScript } from './harness.ts'
-import { scrub } from './scrub.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
+import { scrub } from '@notrecode/cli-testing/scrub'
 
 /**
  * One recorded transcript (golden rule 9): `NOTRECODE_SCREENSHOTS=1` writes `artifacts/<name>.txt`, and a normal run
@@ -19,15 +20,19 @@ const recording = (options: {
 }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const directory = ['backlog-list', 'backlog-move', 'backlog-sync'].includes(options.name)
-      ? path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'backlog', 'artifacts')
-      : path.resolve(import.meta.dirname, '..', 'artifacts')
-    yield* recordOutputIn({ ...options, directory })
+    const directory = ['backlog-list', 'backlog-move', 'backlog-sync'].includes(options.name) ? 'plugins/backlog/artifacts' : 'apps/cli/artifacts'
+    yield* recordOutput({
+      directory,
+      name: options.name,
+      command: options.command,
+      text: options.text,
+      replace: options.replace,
+    })
     const capture = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
     if (capture === '1') return
     const fs = yield* FileSystem.FileSystem
     const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none())))
-    const committed = yield* fs.readFileString(path.join(directory, `${options.name}.txt`))
+    const committed = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', '..', '..', directory, `${options.name}.txt`))
     assert.strictEqual(
       committed,
       `$ ${options.command}\n${scrub({ text: options.text, replace: options.replace, home })}`,

@@ -6,7 +6,7 @@ import { Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { version as cliVersion } from '../src/version.ts'
-import { recordOutput } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 interface Ran {
   readonly stdout: string
@@ -257,6 +257,7 @@ describe('notre lkg (built bundle, real processes)', () => {
           const transcripts = yield* Effect.all([main, refusals, fallback, outgrown].map(one => one.transcript))
 
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'lkg',
             command:
               'notre lkg … (promote, refuse, rollback, launcher; then, each on a copy of that home: refused builds, autoFallback, data newer than the LKG)',

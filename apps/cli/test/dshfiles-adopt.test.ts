@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** The dshfiles `vitest-default.txt` fixture's file lines, first failure block, and summary. */
 const vitestReport = [
@@ -54,6 +56,7 @@ describe('notre checks, questions, turns: adopted from dshfiles', () => {
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: `notre ${args.map(arg => (/[\s[{"]/.test(arg) ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>'),
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,

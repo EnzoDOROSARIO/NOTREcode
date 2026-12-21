@@ -4,7 +4,7 @@ import { messagesList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /**

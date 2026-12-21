@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { runCliIn, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 /**
  * One scripted turn, one line of text: a chat finishes without parking on a tool approval, so the only thing these tests

@@ -3,7 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { ConfigExport, DiffGroup, ImportResult } from '@notrecode/config/contracts'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, runMainIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -109,6 +111,7 @@ describe('notre config', () => {
         assert.include(after.stdout, '"value": 9090')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'config-session',
           command: 'notre config … (one session: two installations, the second imports the first)',
           text: transcript.join('\n'),

@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
@@ -120,6 +122,7 @@ describe.concurrent('checkpoints CLI', () => {
         assert.include(sinceFirst.stdout, '+turn two')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'checkpoints-diff',
           command: 'notre checkpoints diff <thread> --since-message <message>',
           text: `${sinceMessage.stdout.trimEnd()}\n\n$ notre checkpoints diff <thread> --since-turn <turn>\n${sinceTurn.stdout.trimEnd()}\n`,

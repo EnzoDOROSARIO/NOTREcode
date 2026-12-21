@@ -1,6 +1,7 @@
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { type CliResult, type CliRunOptions, runCliIn, type Scratch, startCli } from './harness.ts'
-import { scrub, writeRecording } from './scrub.ts'
+import { type CliResult, type CliRunOptions, runCliIn, startCli } from '@notrecode/cli-testing'
+import type { Scratch } from '@notrecode/cli-testing/scratch'
+import { scrub, writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * Recording helpers shared by the parity tests: `NOTRECODE_RENDER_BASELINE=1` captures the expected transcript under

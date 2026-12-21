@@ -6,7 +6,7 @@ import { connect } from '@notrecode/transport/client'
 import { Config, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { writeRecording } from './scrub.ts'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 const root = new URL('../../../', import.meta.url)
 

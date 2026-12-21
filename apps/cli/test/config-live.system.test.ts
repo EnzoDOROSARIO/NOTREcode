@@ -6,7 +6,8 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput, runCliIn } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -108,6 +109,7 @@ describe('notre config against a running notre serve', () => {
         note(`still pid ${child.pid}: nothing restarted`)
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'config-live',
           command: 'notre serve --port 0 (running) while another shell runs notre config set …',
           text: transcript.join('\n'),
@@ -182,6 +184,7 @@ describe('notre config against a running notre serve', () => {
         assert.include(after.plugins.builtin, 'backlog')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'profile-live',
           command: 'notre serve --port 0 (running) while a profile file is edited by hand',
           text: transcript.join('\n'),
@@ -274,6 +277,7 @@ describe('notre config against a running notre serve', () => {
         transcript.push(`$ notre profile list\n${listed.stdout.split('\n').slice(0, 2).join('\n')}`)
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'profile-switch-live',
           command: 'notre serve --port 0 (running, a thread open) while another shell runs notre profile use mine',
           text: transcript.join('\n'),

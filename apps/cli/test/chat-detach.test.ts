@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { runMainIn, scratch } from './harness.ts'
+import { runMainIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre chat --detach "hello"` answered "Unrecognized flag: --detach in command notre chat … Did you mean this? --attach"

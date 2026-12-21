@@ -4,7 +4,9 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { DiscoverAnswer, DiscoverListing } from '@notrecode/plugin-manager/cli/discover'
-import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre plugins discover` reads `plugins.catalog` (marketplace-plan D2, chunk M5): the built-ins the build carries, this
@@ -99,6 +101,7 @@ describe.concurrent('notre plugins discover', () => {
         return { ...result, output: `${lines.slice(0, count).join('\n')}\n  …\n${result.stderr}` }
       }
       yield* recordOutput({
+        directory: 'apps/cli/artifacts',
         name: 'plugins-discover',
         command: 'notre plugins discover (one session: every plugin, a query, a built-in turned off, an index plugin, no match)',
         text: [
@@ -206,6 +209,7 @@ describe.concurrent('notre plugins discover', () => {
 
       const line = (command: string, result: CliResult) => [`$ ${command}`, ...(result.output.trimEnd() === '' ? [] : [result.output.trimEnd()])].join('\n')
       yield* recordOutput({
+        directory: 'apps/cli/artifacts',
         name: 'plugins-catalog-sources',
         command: 'notre plugins catalog sources (one session: preview an address, add a source that is down, list, refresh one, remove it, list)',
         text: [

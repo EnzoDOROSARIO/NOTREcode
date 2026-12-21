@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, PlatformError, Schema, Stream, type Scope } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * Dogfood J28 (plans/17 T11): an agent asked to recover a scratch installation into a second scratch home, the way a
@@ -211,6 +213,7 @@ describe('an agent recovers a scratch installation from its own backup', () => {
           [thread, '<thread>'],
         ]
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'backup-recovery-dogfood',
           command:
             'notre -p "Copy my thread and my setting into the second home, check the preview, then apply it" --yes (one turn: create, preview, restore, reopen)',

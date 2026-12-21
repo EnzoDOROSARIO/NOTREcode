@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Path } from 'effect'
-import { runCliIn, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { spawnPty } from './pty.ts'
 import { platform, stopDaemonOnClose } from './shared-server.ts'
 

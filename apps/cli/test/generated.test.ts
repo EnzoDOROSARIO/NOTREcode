@@ -12,7 +12,9 @@ import { exposedPlan } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { generatedInput } from '../src/exposed/call.ts'
 import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
-import { type CliResult, recordOutput, runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const exposed = (operation: string, inputSchema: Schema.Json, extra: Partial<ExposedOperation> = {}): ExposedOperation => ({
@@ -638,6 +640,7 @@ describe('a third-party plugin appears in notre with no CLI edit', () => {
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: `notre ${args.map(arg => (/[\s"]/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
@@ -715,6 +718,7 @@ describe('a third-party plugin appears in notre with no CLI edit', () => {
         assert.match(refused.stderr, /needs a confirmation/u)
         assert.match(refused.stderr, /--yes/u)
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'generated-destructive',
           command: 'notre notes remove n1',
           text: `${refused.output}[exit ${refused.exitCode}]\n`,

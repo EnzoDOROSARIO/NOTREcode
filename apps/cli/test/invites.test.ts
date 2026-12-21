@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -84,6 +86,7 @@ describe('invites in the CLI', () => {
 
         const text = session.join('\n')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'invites-session',
           command:
             'notre invites … (one session: name the public URL, create a thread, invite Bea as a member, list the invitation, revoke it, read its audit trail)',
