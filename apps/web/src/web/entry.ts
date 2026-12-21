@@ -17,6 +17,7 @@ import { pageRoutes } from './page-routes.gen.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
 import { pageRegistry } from './shell/page-registry.ts'
 import { makeShellRoot } from './shell/root.ts'
+import { TabMenu } from './shell/tab-menu.ts'
 import { ThemePart } from './shell/theme-part.ts'
 import { PageTheme } from '@notrecode/web-plugin/theme'
 import { loadShellActions } from './views/palette.ts'
@@ -133,6 +134,8 @@ const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<
  * `connected` runs beside the shell once its connection is welcomed (the served page checks its kept session there).
  */
 const mountShellRoot = (resources: Layer.Layer<KernelClient | PageThemeHost>, connected: Effect.Effect<void, never, KernelClient>) => {
+  // A thread's ⋯ opens its menu at the first press: start the menu's lazy chunk without waiting for that press.
+  TabMenu.preload()
   const { ShellRoot } = makeShellRoot({
     registry: pageRegistry,
     loadShellActions,
