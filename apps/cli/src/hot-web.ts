@@ -1,7 +1,7 @@
 import { Host } from '@notrecode/host'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { startHotTypecheck, watchHotTypecheck } from '@notrecode/runtime/hot-typecheck'
-import type { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
+import type { HotUpdatePatch } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -34,8 +34,8 @@ export const webWatchArgs = (input: { readonly script: string; readonly outDir: 
 export const watchHotWeb = (options: {
   readonly kernel: KernelShape
   readonly report: (line: string) => Effect.Effect<void>
-  /** Where the rebuild stands, for the open pages (`serve.hot`). */
-  readonly update: (next: HotUpdate) => Effect.Effect<void>
+  /** Where the rebuild stands and its last change, for the open pages (`serve.hot`). */
+  readonly update: (next: HotUpdatePatch) => Effect.Effect<void>
   /** Records the web sources this watcher rebuilds so a land can tell whether hot covers it. */
   readonly cover: (input: { readonly directories: ReadonlyArray<string>; readonly sourceFiles: boolean }) => Effect.Effect<void>
 }) =>
@@ -69,19 +69,30 @@ export const watchHotWeb = (options: {
         Effect.catch(error => options.report(`hot: apps/web/src type checks stopped (${error.message})`)),
         Effect.forkScoped,
       )
-    const fail = (input: { readonly problem: string; readonly shown: string; readonly hint: string }) => {
-      // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `failing` is replaced on the next line
-      const previous = failing
-      failing = input.problem
-      return Effect.all([
-        options.report(`hot: ${input.problem}`),
-        options.update({ phase: 'failed', problem: input.shown }),
-        previous === undefined || previous === input.problem
-          ? Effect.void
-          : health({ source: 'hot:web build', problem: previous, hint: 'A later save failed differently.', status: 'recovered' }),
-        health({ source: 'hot:web build', problem: input.problem, hint: input.hint }),
-      ])
+    /** The file a build error names at the start of its line, when it names one. */
+    const errorFileOf = (text: string): string | null => {
+      const file = (text.split(' ')[0] ?? '').replace(/:\d+:\d+$/u, '')
+      return /\.(?:[cm]?[jt]sx?|css|json|html|md)$/u.test(file) ? file : null
     }
+    const fail = (input: { readonly problem: string; readonly shown: string; readonly hint: string }) =>
+      Effect.gen(function* () {
+        // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `failing` is replaced on the next line
+        const previous = failing
+        failing = input.problem
+        const at = yield* Clock.currentTimeMillis
+        yield* Effect.all([
+          options.report(`hot: ${input.problem}`),
+          options.update({
+            phase: 'failed',
+            problem: input.shown,
+            last: { at, kind: 'web', what: 'Web UI', file: errorFileOf(input.shown), result: 'failed', detail: input.shown },
+          }),
+          previous === undefined || previous === input.problem
+            ? Effect.void
+            : health({ source: 'hot:web build', problem: previous, hint: 'A later save failed differently.', status: 'recovered' }),
+          health({ source: 'hot:web build', problem: input.problem, hint: input.hint }),
+        ])
+      })
     /** One watch child, from its spawn until it exits: says how it ended. */
     const watchOnce = Effect.gen(function* () {
       const child = yield* spawner.spawn(
@@ -117,15 +128,29 @@ export const watchHotWeb = (options: {
           failing = undefined
           const recovered =
             answered === undefined ? Effect.void : health({ source: 'hot:web build', problem: answered, hint: 'A later save built.', status: 'recovered' })
+          const millis = line.slice('web build ready '.length).trim()
           return Effect.andThen(recovered, options.kernel.refresh()).pipe(
             Effect.flatMap(() =>
-              Effect.andThen(options.update({ phase: 'idle', problem: null }), options.report(`hot: ${line} ms, the open pages swap the views that changed`)),
+              Effect.gen(function* () {
+                const at = yield* Clock.currentTimeMillis
+                yield* options.update({
+                  phase: 'idle',
+                  problem: null,
+                  last: { at, kind: 'web', what: 'Web UI', file: null, result: 'built', detail: `${millis} ms` },
+                })
+                yield* options.report(`hot: ${line} ms, the open pages swap the views that changed`)
+              }),
             ),
             Effect.catch(error =>
-              Effect.andThen(
-                options.update({ phase: 'failed', problem: `the new build was not served: ${error.message}` }),
-                options.report(`hot: the new web build was not served: ${error.message}`),
-              ),
+              Effect.gen(function* () {
+                const at = yield* Clock.currentTimeMillis
+                yield* options.update({
+                  phase: 'failed',
+                  problem: `the new build was not served: ${error.message}`,
+                  last: { at, kind: 'web', what: 'Web UI', file: null, result: 'failed', detail: error.message },
+                })
+                yield* options.report(`hot: the new web build was not served: ${error.message}`)
+              }),
             ),
           )
         }),
