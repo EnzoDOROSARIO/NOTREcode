@@ -803,6 +803,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"members","enabled":true,"conditional":false,"operations":["orgs.*","members.*","threads.access","threads.share","threads.unshare"]},
   {"id":"team","enabled":false,"conditional":false,"operations":["team.*"]},
   {"id":"chat-bridge","enabled":false,"conditional":false,"operations":["chatBridge.*"]},
+  {"id":"chat-discord","enabled":false,"conditional":false,"operations":[]},
   {"id":"backup","enabled":true,"conditional":false,"operations":["installation.backup","installation.restore*"]},
   {"id":"doctor","enabled":true,"conditional":false,"operations":["installation.doctor","toolchain.*"]},
   {"id":"secrets","enabled":true,"conditional":false,"operations":["secrets.list"]},

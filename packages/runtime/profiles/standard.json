@@ -201,6 +201,9 @@
         "chat-bridge": {
           "source": "notrecode:standard"
         },
+        "chat-discord": {
+          "source": "notrecode:standard"
+        },
         "backup": {
           "source": "notrecode:standard"
         },

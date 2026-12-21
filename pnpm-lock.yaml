@@ -1627,27 +1627,15 @@ importers:
       '@notrecode/cache':
         specifier: workspace:*
         version: link:../../plugins/cache
-      '@notrecode/chat-bridge':
-        specifier: workspace:*
-        version: link:../../plugins/chat-bridge
-      '@notrecode/chat-discord':
-        specifier: workspace:*
-        version: link:../../plugins/chat-discord
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../plugins/comments
-      '@notrecode/compositions':
-        specifier: workspace:*
-        version: link:../../plugins/compositions
       '@notrecode/docklayout':
         specifier: workspace:*
         version: link:../../plugins/docklayout
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../plugins/events-bus
-      '@notrecode/external-hooks':
-        specifier: workspace:*
-        version: link:../../plugins/external-hooks
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
@@ -1724,6 +1712,9 @@ importers:
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../../plugins/activity
+      '@notrecode/chat-bridge':
+        specifier: workspace:*
+        version: link:../../plugins/chat-bridge
       '@notrecode/compute':
         specifier: workspace:*
         version: link:../../plugins/compute
@@ -3870,6 +3861,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

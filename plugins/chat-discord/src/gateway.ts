@@ -3,7 +3,7 @@ import { Socket } from 'effect/socket'
 import { DiscordMessagePayload, isHumanMessage } from './message.ts'
 
 /** Discord's Gateway address, version 10 with JSON frames. */
-export const gatewayUrl = 'wss://gateway.discord.gg/?v=10&encoding=json'
+const gatewayUrl = 'wss://gateway.discord.gg/?v=10&encoding=json'
 
 /**
  * The intents a mirror asks for, and nothing more: guilds (to see threads), guild messages, and the privileged Message
@@ -99,7 +99,7 @@ const autocomplete = 4
  * A slash command in a guild channel or thread, sent (`run`) or still being typed (`suggest`), or a button pressed under
  * a bot message (`press`, whose `name` is the button's `custom_id`).
  */
-export interface DiscordInteraction {
+interface DiscordInteraction {
   readonly id: string
   readonly token: string
   readonly kind: 'run' | 'suggest' | 'press'

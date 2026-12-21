@@ -4,6 +4,7 @@ import { BootTrace } from '@notrecode/kernel/boot-trace'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import type { NotificationInstallation, ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
+import type { ContributionOffer, Contributions } from '@notrecode/runtime-contracts/contributions'
 import type { DecisionRing, UsageStore } from '@notrecode/observability'
 import { Effect, type FileSystem, type Path, Record, Result, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -14,9 +15,7 @@ import type { ServerConnections } from '@notrecode/server-clients'
 import type { Secrets } from './secrets.ts'
 import { RelayPortals } from '@notrecode/relay/config'
 import { UsageSettings } from '@notrecode/observability/settings'
-import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
-import { compositionsBuiltin } from './compositions-builtin.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 import { webBuiltin } from './web-builtin.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
@@ -42,6 +41,7 @@ export type RuntimeServices =
   | RelayPortals
   | EventBus
   | NotificationInstallation
+  | Contributions
 
 /** What a built-in says about itself beyond its id, description and config: requirements, capabilities, onboarding. */
 export type BuiltinManifest = Omit<PluginManifest, 'id' | 'entry' | 'config'>
@@ -93,6 +93,11 @@ export interface BuiltinPlugin {
    * or not the entry is enabled, so the package declares them and the runtime names no plugin package.
    */
   readonly notificationKinds?: () => Promise<ReadonlyArray<ProducedNotificationKind>>
+  /**
+   * What the entry's package hands another package's contribution point (`Contributions`): read whether or not the entry
+   * is enabled, before any setup, so the owner of the point imports no package that offers to it.
+   */
+  readonly offers?: () => Promise<ReadonlyArray<ContributionOffer>>
 }
 
 /** A runtime profile, as `BuiltinPlugin.profiles` names it. */
@@ -180,12 +185,9 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // One span per operation call costs about 5x a direct call (observability bench); off until someone wants traces.
   tracingBuiltin(),
   healthBuiltin(),
-  // Off by default: when on it holds a resident Discord Gateway connection under the installation's bot token.
-  chatBridgeBuiltin(),
   builtin(uiHostBuiltin),
   webBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
-  compositionsBuiltin(),
 ]
 
 /**

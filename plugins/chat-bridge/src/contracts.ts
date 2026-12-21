@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Effect, Schema, type Scope, Stream } from 'effect'
+import { contributionPoint } from '@notrecode/runtime-contracts/contributions'
+import { Effect, type Redacted, Schema, type Scope, Stream } from 'effect'
 
 /** A chat request this installation will not do as asked; `hint` is the one next step, in the user's words. */
 export class ChatBridgeRefused extends Schema.TaggedError<ChatBridgeRefused>()('ChatBridgeRefused', {
@@ -73,7 +74,7 @@ export interface ChatInbound {
 
 /** A slash command the platform could carry: each sets one part of the thread's route for the next turns. */
 export const chatCommandNames = ['model', 'effort', 'profile'] as const
-export type ChatCommandName = (typeof chatCommandNames)[number]
+type ChatCommandName = (typeof chatCommandNames)[number]
 
 /**
  * A slash command typed in a mirrored chat thread: `run` when it is sent, `suggest` while its value is being typed (the
@@ -166,6 +167,27 @@ export interface ChatAdapter {
   /** Make this server the one that listens, whichever held the bot; `previous` names the server that did. */
   readonly takeover: Effect.Effect<{ readonly previous: string | null }, ChatAdapterFailed>
 }
+
+/** What the bridge's settings give a platform to connect with: its resolved token, where to mirror, and this server. */
+interface ChatPlatformInput {
+  readonly token: Redacted.Redacted<string>
+  readonly guildId: string
+  readonly channelId: string
+  readonly lockChannelId?: string | undefined
+  readonly baseUrl?: string | undefined
+  /** `chat-bridge.transport: relay`: the Worker's address and resolved token. */
+  readonly relay?: { readonly url: string; readonly token: Redacted.Redacted<string> } | undefined
+  /** This server, as the platform's single-listener lock names it. */
+  readonly instance: { readonly host: string; readonly home: string; readonly id: string }
+}
+
+/** A chat platform a `chat-<platform>` package offers the bridge (its entry's `offers`), so the bridge imports none. */
+export interface ChatPlatform {
+  readonly platform: string
+  readonly make: (input: ChatPlatformInput) => Effect.Effect<ChatAdapter>
+}
+
+export const chatPlatforms = contributionPoint<ChatPlatform>('chat-bridge.platforms')
 
 /** An adapter for an installation that enabled the bridge without configuring a platform: every call says how to. */
 export const unconfiguredAdapter = (input: { readonly problem: string; readonly hint: string }): ChatAdapter => {
