@@ -34,6 +34,8 @@ export interface WebResolverOptions {
   readonly now?: Effect.Effect<number> | undefined
   /** The idle window to enforce, in hours; defaults to `webAuthDefaults.sessionIdleHours`. */
   readonly idleHours?: number | undefined
+  /** Days a paired device may go unused; defaults to `webAuthDefaults.deviceDays`. */
+  readonly deviceDays?: number | undefined
   /** Reuse the host's digest instead of building another WebCrypto one. */
   readonly digest?: PlatformCrypto['digest'] | undefined
   /** The ceiling a session's stored name maps to (the `@guest` group), read per call like the exposure it caps. */
@@ -137,7 +139,7 @@ export class WebSessions {
 
       const idleHours = options.idleHours ?? webAuthDefaults.sessionIdleHours
       const credentials: MutableCredentials = {
-        store: makeWebStore(options.sql, idleHours),
+        store: makeWebStore(options.sql, { idleHours, deviceDays: options.deviceDays ?? webAuthDefaults.deviceDays }),
         hash: WebSessions.hash(digest),
         now: options.now ?? Clock.currentTimeMillis,
         idleHours,

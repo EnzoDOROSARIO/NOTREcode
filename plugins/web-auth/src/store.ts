@@ -199,12 +199,16 @@ const dayMillis = 24 * hourMillis
 export const idleAtOf = (session: { readonly createdAt: number; readonly lastSeenAt: number | null }, hours: number): number =>
   (session.lastSeenAt ?? session.createdAt) + hours * hourMillis
 
-const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession => ({
+/**
+ * A paired device ends `deviceDays` past its last use under today's setting too: its row slid its end under the setting
+ * it was paired with, and lowering the setting must shorten the phones already paired, not only the next ones.
+ */
+const sessionOf = (row: SessionRow, participant: WebParticipant, deviceDays: number): LiveSession => ({
   id: row.id,
   participant,
   createdAt: row.created_at,
   lastSeenAt: row.last_seen_at,
-  expiresAt: row.expires_at,
+  expiresAt: row.device_days === null ? row.expires_at : Math.min(row.expires_at, (row.last_seen_at ?? row.created_at) + deviceDays * dayMillis),
   revokedAt: row.revoked_at,
   userAgent: row.user_agent,
   address: row.address,
@@ -212,7 +216,7 @@ const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession =>
   ceiling: row.ceiling,
 })
 
-export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
+export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idleHours: number; readonly deviceDays: number }) => {
   const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address, device_days')
 
   /**
@@ -220,13 +224,15 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
    */
   const publicSession = (row: SessionRow) =>
     Effect.map(decodeParticipant(row.participant), (participant): WebSession => {
-      const { ceiling: _ceiling, ...shown } = sessionOf(row, participant)
-      return shown.paired ? shown : { ...shown, idleAt: idleAtOf(shown, idleHours) }
+      const { ceiling: _ceiling, ...shown } = sessionOf(row, participant, lifetimes.deviceDays)
+      return shown.paired ? shown : { ...shown, idleAt: idleAtOf(shown, lifetimes.idleHours) }
     }).pipe(Effect.mapError(corrupt))
 
   /** The same row as the resolver needs it, ceiling name included. */
   const liveSessionOf = (row: SessionRow) =>
-    Effect.map(decodeParticipant(row.participant), (participant): LiveSession => sessionOf(row, participant)).pipe(Effect.mapError(corrupt))
+    Effect.map(decodeParticipant(row.participant), (participant): LiveSession => sessionOf(row, participant, lifetimes.deviceDays)).pipe(
+      Effect.mapError(corrupt),
+    )
 
   const insertLogin = (input: {
     readonly codeHash: string
@@ -351,11 +357,12 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
 
   /**
    * Writes `last_seen_at` only when it is older than the window, so a chatty page costs one row write a minute; the same
-   * write slides a paired device's end to `device_days` past this use, never backwards.
+   * write slides a paired device's end to `device_days` past this use, never backwards, and never past today's `deviceDays`.
    */
   const touchSession = (input: { readonly id: string; readonly at: number; readonly staleBefore: number }) =>
     sql`UPDATE web_sessions SET last_seen_at = ${input.at},
-        expires_at = CASE WHEN device_days IS NULL THEN expires_at ELSE MAX(expires_at, ${input.at} + device_days * ${dayMillis}) END
+        expires_at = CASE WHEN device_days IS NULL THEN expires_at
+          ELSE MIN(MAX(expires_at, ${input.at} + device_days * ${dayMillis}), ${input.at} + ${lifetimes.deviceDays * dayMillis}) END
       WHERE id = ${input.id} AND (last_seen_at IS NULL OR last_seen_at <= ${input.staleBefore})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   /** One session by id, revoked or expired included: the extension reads its creation and expiry before deciding. */

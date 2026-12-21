@@ -377,8 +377,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const settings = resolveWebAuthOptions(yield* Schema.decodeUnknownEffect(WebAuthOptions)(options))
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: migrationLedger, migrations })
-      // The idle window lives in the store, so the list and the resolver agree on when one session goes idle.
-      const store = makeWebStore(sql, settings.sessionIdleHours)
+      // The idle window and device lifetime live in the store, so the list and the resolver agree on when a session ends.
+      const store = makeWebStore(sql, { idleHours: settings.sessionIdleHours, deviceDays: settings.deviceDays })
       const { digest, random } = yield* WebSessions.crypto
       const now = options.now ?? Clock.currentTimeMillis
       const notreCommand = options.notreCommand ?? 'notre'
