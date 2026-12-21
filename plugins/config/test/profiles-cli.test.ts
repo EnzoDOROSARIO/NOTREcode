@@ -159,9 +159,9 @@ describe('notre profiles', () => {
         assert.include(back.stdout, 'profile.default = (defaults)')
 
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/config/artifacts',
           name: 'profiles-session',
-          command: 'pnpm exec vitest run apps/cli/test/profiles.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file',
+          command: 'pnpm exec vitest run plugins/config/test/profiles-cli.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file',
           text: transcript.join('\n'),
           replace: [
             [share, 'notreprofile1.<share>'],
@@ -299,7 +299,7 @@ describe('notre profiles', () => {
         yield* recordOutput({
           directory: 'apps/cli/artifacts',
           name: 'safe-mode',
-          command: 'pnpm exec vitest run apps/cli/test/profiles.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file',
+          command: 'pnpm exec vitest run plugins/config/test/profiles-cli.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file',
           text: transcript.join('\n'),
           replace: [
             [dirs.home, '<home>'],

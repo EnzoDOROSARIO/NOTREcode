@@ -52,14 +52,14 @@ describe('the model a thread runs on, from the CLI', () => {
         assert.match(model.stdout, /\tinitial\tscripted\/default\tby /u)
         assert.match(model.stdout, /\tselected\tscripted\/default → scripted\/fast\tby /u)
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/threads/artifacts',
           name: 'threads-model',
           command: 'notre threads model <thread>',
           text: model.output,
           replace: placeholders(dirs, model.output),
         })
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/threads/artifacts',
           name: 'threads-show-model',
           command: 'notre threads show <thread>',
           text: shown.output,

@@ -19,10 +19,8 @@ const recording = (options: {
   readonly replace: ReadonlyArray<readonly [string, string]>
 }) =>
   Effect.gen(function* () {
-    const path = yield* Path.Path
-    const directory = ['backlog-list', 'backlog-move', 'backlog-sync'].includes(options.name) ? 'plugins/backlog/artifacts' : 'apps/cli/artifacts'
     yield* recordOutput({
-      directory,
+      directory: 'plugins/backlog/artifacts',
       name: options.name,
       command: options.command,
       text: options.text,
@@ -31,8 +29,9 @@ const recording = (options: {
     const capture = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
     if (capture === '1') return
     const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
     const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none())))
-    const committed = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', '..', '..', directory, `${options.name}.txt`))
+    const committed = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'artifacts', `${options.name}.txt`))
     assert.strictEqual(
       committed,
       `$ ${options.command}\n${scrub({ text: options.text, replace: options.replace, home })}`,

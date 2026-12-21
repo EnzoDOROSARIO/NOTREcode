@@ -86,7 +86,7 @@ describe('invites in the CLI', () => {
 
         const text = session.join('\n')
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/invites/artifacts',
           name: 'invites-session',
           command:
             'notre invites … (one session: name the public URL, create a thread, invite Bea as a member, list the invitation, revoke it, read its audit trail)',

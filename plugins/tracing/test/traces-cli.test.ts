@@ -80,29 +80,35 @@ describe('traces, run inspector and health on the CLI', () => {
             .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27}\b/gu, '<id>')
             .replace(/ +\d+\.\d (?= )/gu, match => ' '.repeat(match.length - 3) + 'n.n')
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/tracing/artifacts',
           name: 'traces-list',
           command: `notre traces list --run-id <run>`,
           text: ids(listed.output),
           replace,
         })
-        yield* recordOutput({ directory: 'apps/cli/artifacts', name: 'traces-get', command: 'notre traces get <trace>', text: ids(trace.output), replace })
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/tracing/artifacts',
+          name: 'traces-get',
+          command: 'notre traces get <trace>',
+          text: ids(trace.output),
+          replace,
+        })
+        yield* recordOutput({
+          directory: 'plugins/tracing/artifacts',
           name: 'runs-inspect',
           command: 'notre runs inspect <run>',
           text: ids(inspected.output),
           replace,
         })
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/health/artifacts',
           name: 'health-list',
           command: 'notre health list   # after 3 reported usage.record failures',
           text: failing.output,
           replace,
         })
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/health/artifacts',
           name: 'health-inbox',
           command: 'notre inbox   # the third failure notified the inbox once',
           text: ids(inbox.output),

@@ -75,7 +75,7 @@ describe('notre threads tree / diff / brief / handoff', () => {
 
         const text = transcript.join('\n')
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/threads/artifacts',
           name: 'threads-tree-handoff',
           command: 'notre threads fork|tree|diff|brief|handoff, handoff list (one session)',
           text,

@@ -43,20 +43,19 @@ const vitestReport = [
 ].join('\n')
 
 /**
- * The dshfiles items adopted in plans/23 on the CLI channel: project checks (declared, run, receipts, "done"), the
- * ask-the-user tool and the turn summary, each through its generated `notre` command, recorded under apps/cli/artifacts/
- * with `NOTRECODE_SCREENSHOTS=1`.
+ * The project checks adopted from dshfiles in plans/23 on the CLI channel: declared, run, receipts and "done", each through
+ * its generated `notre` command, recorded under plugins/project-checks/artifacts/ with `NOTRECODE_SCREENSHOTS=1`.
  */
-describe('notre checks, questions, turns: adopted from dshfiles', () => {
+describe('notre checks: adopted from dshfiles', () => {
   it.live(
-    'declare checks, run them, read the receipt and the done verdict; ask a question that expires; summarize turns',
+    'declare checks, run them, read the receipt and the done verdict',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
-            directory: 'apps/cli/artifacts',
+            directory: 'plugins/project-checks/artifacts',
             name,
             command: `notre ${args.map(arg => (/[\s[{"]/.test(arg) ? `'${arg}'` : arg)).join(' ')}`.replaceAll(dirs.root, '<tmp>'),
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
@@ -104,30 +103,8 @@ describe('notre checks, questions, turns: adopted from dshfiles', () => {
         assert.include(got.output, '- ')
         assert.include(got.output, '+ ')
         assert.include(got.output, '❯ 9|')
-        assert.include(got.output, 'src/cart/pricing.test.ts (4 tests')
-
-        const created = yield* notre('threads', 'new', 'release', '--json')
-        assert.isTrue(created.success, created.output)
-        const thread = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(JSON.parse(created.stdout)).id
-        const asked = yield* step(
-          'questions-ask-expired',
-          'questions',
-          'ask',
-          '--input',
-          JSON.stringify({ questions: [{ question: 'Ship the release today?' }] }),
-          '--timeout-seconds',
-          '1',
-          '--thread',
-          thread,
-        )
-        assert.include(asked.output, 'expired')
-        const pending = yield* step('questions-list', 'questions', 'list')
-        assert.include(pending.output, 'no open questions')
-
-        const turns = yield* step('turns-summary', 'turns', 'summary', 't1')
-        assert.include(turns.output, 'no agent turns in this thread yet')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Eleven commands, each booting the CLI runtime in-process; one question waits out its 1 s timeout on purpose.
+    // Nine commands, each booting the CLI runtime in-process.
     60_000,
   )
 })

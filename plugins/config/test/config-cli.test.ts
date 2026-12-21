@@ -111,7 +111,7 @@ describe('notre config', () => {
         assert.include(after.stdout, '"value": 9090')
 
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/config/artifacts',
           name: 'config-session',
           command: 'notre config … (one session: two installations, the second imports the first)',
           text: transcript.join('\n'),

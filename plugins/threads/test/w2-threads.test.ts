@@ -71,7 +71,7 @@ describe.concurrent('threads messages, send and tail', () => {
         assert.include(restPage.stdout, '3\thuman:local\tthree from stdin')
         assert.notInclude(restPage.stdout, '1\thuman:local\tone')
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/threads/artifacts',
           name: 'threads-messages',
           command: `notre threads messages <thread> --limit 2`,
           text: human.output,
@@ -232,7 +232,7 @@ describe.concurrent('threads digest', () => {
         assert.include(markdown.stdout, `- run \`${runId}\`: completed`)
         assert.notInclude(markdown.stdout, '## Attention')
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/threads/artifacts',
           name: 'threads-digest',
           command: 'notre threads digest <thread>',
           text: markdown.stdout,

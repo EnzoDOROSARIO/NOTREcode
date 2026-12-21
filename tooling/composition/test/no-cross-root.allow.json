@@ -24,7 +24,6 @@
     "apps/cli/test/sessions.test.ts → ../../../plugins/sessions/test/fixtures.ts",
     "apps/cli/test/setup-pty.system.test.ts → ../../../plugins/sessions/test/fixtures.ts",
     "apps/cli/test/setup.test.ts → ../../../plugins/sessions/test/fixtures.ts",
-    "apps/cli/test/threads-records.test.ts → ../../../packages/cli-plugin/src/cell-width.ts",
     "apps/cli/test/upgrade.test.ts → ../../../packages/cli-plugin/src/presentation.ts",
     "apps/tui/bench/bundle.ts → ../../../tooling/build-externals.ts",
     "apps/tui/bench/bundle.ts → ../../../tooling/composition/distribution-entries.ts",

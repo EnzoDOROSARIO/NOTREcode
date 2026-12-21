@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { messageText } from '@notrecode/threads/cli/message-text'
 import { Effect, Schema, type Scope } from 'effect'
-import { cellWidth } from '../../../packages/cli-plugin/src/cell-width.ts'
+import { cellWidth } from '@notrecode/cli-plugin/cell-width'
 import { type CliResult, runCliIn } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
 import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
@@ -103,7 +103,7 @@ describe('notre threads: search, export/import, archive and purge', () => {
 
         const text = transcript.text()
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/threads/artifacts',
           name: 'threads-search',
           command: 'notre threads new|send|archive|search (one session)',
           text,
@@ -216,7 +216,7 @@ describe('notre threads: search, export/import, archive and purge', () => {
 
         const text = transcript.text()
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/threads/artifacts',
           name: 'threads-export-import',
           command: 'notre threads new|send|export|import|list|tree (one session)',
           text,
@@ -262,7 +262,7 @@ describe('notre threads: search, export/import, archive and purge', () => {
 
         const text = transcript.text()
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/threads/artifacts',
           name: 'threads-archive-purge',
           command: 'notre threads new|send|archive|list|purgeable|purge (one session)',
           text,
