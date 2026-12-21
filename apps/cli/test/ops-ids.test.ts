@@ -265,8 +265,10 @@ memory.dismiss
 memory.forget
 memory.list
 memory.note
+memory.pin
 memory.proposals
 memory.propose
+memory.purify
 memory.search
 memory.unarchive
 messages.list

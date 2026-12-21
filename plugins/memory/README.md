@@ -14,6 +14,8 @@ cheaply rediscover, searches it when a task touches earlier work, and appends a 
 | `memory.archive` / `memory.unarchive` | mutation | `{ ids, reason? }` / `{ ids }`                                           | the notes, archived or back                            |
 | `memory.propose`                      | mutation | `{ title, source?, items: [{ action, notes, text?, reason }] }`          | the stored `Proposal`; changes no note                 |
 | `memory.clean`                        | mutation | `{ project? }`                                                           | `{ proposal \| null, hint }`: a deterministic proposal |
+| `memory.pin`                          | mutation | `{ id, pinned }`                                                         | the note; purify skips a pinned one                    |
+| `memory.purify`                       | mutation | `{ project?, kinds?, exclude?, scope? }`                                 | `{ proposal \| null, hint }`: paths checked with git   |
 | `memory.proposals`                    | query    | `{ state?: open \| all }`                                                | proposals, newest first                                |
 | `memory.apply`                        | mutation | `{ proposal, items? , all? }` (person only)                              | `{ proposal, preview, applied, stale }`                |
 | `memory.dismiss`                      | mutation | `{ proposal, items? }`                                                   | the proposal, picked items skipped                     |

@@ -74,9 +74,19 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A pinned note is one a person keeps whatever a purify pass finds; 0 is unpinned.
+    id: '006-memory-pin',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(memory_notes)`
+      if (columns.some(column => column.name === 'pinned')) return
+      yield* sql`ALTER TABLE memory_notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`
+    }),
+  },
 ]
 
-const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at, archived_at, archive_reason'
+const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at, archived_at, archive_reason, pinned'
 
 const TagsJson = Schema.fromJsonString(Schema.Array(Schema.String))
 const SupersedesJson = Schema.fromJsonString(Schema.Array(Schema.String))
@@ -95,6 +105,7 @@ const NoteFields = {
   created_at: Schema.Number,
   archived_at: Schema.NullOr(Schema.Number),
   archive_reason: Schema.NullOr(Schema.String),
+  pinned: Schema.Number,
 }
 
 const NoteRow = Schema.Struct(NoteFields)
@@ -141,10 +152,11 @@ const toNote = (row: typeof NoteRow.Type): Note => {
   }
   const withSupersedes = row.supersedes.length === 0 ? note : { ...note, supersedes: row.supersedes }
   const withSupersededBy = row.superseded_by === null ? withSupersedes : { ...withSupersedes, supersededBy: row.superseded_by }
-  if (row.archived_at === null) return withSupersededBy
+  const withPinned = row.pinned === 0 ? withSupersededBy : { ...withSupersededBy, pinned: true }
+  if (row.archived_at === null) return withPinned
   return row.archive_reason === null
-    ? { ...withSupersededBy, archivedAt: row.archived_at }
-    : { ...withSupersededBy, archivedAt: row.archived_at, archiveReason: row.archive_reason }
+    ? { ...withPinned, archivedAt: row.archived_at }
+    : { ...withPinned, archivedAt: row.archived_at, archiveReason: row.archive_reason }
 }
 
 export interface NewNote {
@@ -264,6 +276,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           created_at: note.createdAt,
           archived_at: null,
           archive_reason: null,
+          pinned: 0,
         })
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
@@ -297,6 +310,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           sql`UPDATE memory_notes SET archived_at = ${input.at}, archive_reason = ${input.reason} WHERE ${sql.in('id', input.ids)} RETURNING ${noteFields}`,
         )
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    setPinned: (input: { readonly id: string; readonly pinned: boolean }) =>
+      Effect.flatMap(notes(sql`UPDATE memory_notes SET pinned = ${input.pinned ? 1 : 0} WHERE id = ${input.id} RETURNING ${noteFields}`), ([note]) =>
+        note === undefined
+          ? Effect.fail(new MemoryNoteNotFound({ id: input.id, hint: 'check the id; `notre memory list --status all` lists every note' }))
+          : Effect.succeed(note),
+      ),
 
     insertProposal: (proposal: Proposal) =>
       Effect.gen(function* () {

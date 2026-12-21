@@ -231,8 +231,10 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "memory.forget",
   "memory.list",
   "memory.note",
+  "memory.pin",
   "memory.proposals",
   "memory.propose",
+  "memory.purify",
   "memory.search",
   "memory.unarchive",
   "messages.list",
@@ -702,7 +704,8 @@ export type MembersInvitationsOutputItem = { readonly id: string; readonly org: 
 export type BeforeItem = { readonly id: string; readonly kind: "user" | "feedback" | "project" | "reference"; readonly scope: "personal" | "project" | "team" | string; readonly text: string }
 export type ItemsItem = { readonly id: string; readonly action: "archive" | "rewrite" | "shorten" | "merge"; readonly before: ReadonlyArray<BeforeItem>; readonly text: string | null; readonly reason: string; readonly state: "pending" | "applied" | "skipped" | "stale"; readonly result: string | null; readonly decidedAt: number | null }
 export type Proposal2 = { readonly id: string; readonly title: string; readonly source: string; readonly proposedBy: { readonly id: string; readonly kind: string }; readonly createdAt: number; readonly items: ReadonlyArray<ItemsItem> }
-export type MemoryArchiveOutputItem = { readonly id: string; readonly scope: "personal" | "project" | "team" | string; readonly kind: "user" | "feedback" | "project" | "reference"; readonly text: string; readonly tags: ReadonlyArray<string>; readonly project: string | null; readonly thread: string | null; readonly redactions: number; readonly supersedes?: ReadonlyArray<string>; readonly supersededBy?: string; readonly createdAt: number; readonly archivedAt?: number; readonly archiveReason?: string }
+export type MemoryArchiveOutputItem = { readonly id: string; readonly scope: "personal" | "project" | "team" | string; readonly kind: "user" | "feedback" | "project" | "reference"; readonly text: string; readonly tags: ReadonlyArray<string>; readonly project: string | null; readonly thread: string | null; readonly redactions: number; readonly supersedes?: ReadonlyArray<string>; readonly supersededBy?: string; readonly createdAt: number; readonly archivedAt?: number; readonly archiveReason?: string; readonly pinned?: boolean }
+export type MemoryCleanOutput = { readonly proposal: Proposal2 | null; readonly hint: string }
 export type MessagesItem = { readonly id: string; readonly thread: string; readonly seq: number; readonly parts: ReadonlyArray<Text | ToolCall | ToolResult | AttachmentRef | Extension>; readonly author: Participant; readonly onBehalfOf: Participant | null; readonly chain?: ReadonlyArray<Participant>; readonly correlationId: string; readonly at: number }
 export type Thread = { readonly _tag: "Thread"; readonly thread: string }
 export type NotificationsMuteInput = { readonly kind?: string; readonly subject?: { readonly kind: string; readonly id: string }; readonly device?: string }
@@ -1146,13 +1149,15 @@ export interface ExposedOperations {
   readonly "members.withdraw": { readonly kind: "mutation"; readonly input: { readonly request: string }; readonly output: Request }
   readonly "memory.apply": { readonly kind: "mutation"; readonly input: { readonly proposal: string; readonly items?: ReadonlyArray<string>; readonly all?: true }; readonly output: { readonly proposal: Proposal2; readonly preview: boolean; readonly applied: number; readonly stale: number } }
   readonly "memory.archive": { readonly kind: "mutation"; readonly input: { readonly ids: ReadonlyArray<string>; readonly reason?: string }; readonly output: ReadonlyArray<MemoryArchiveOutputItem> }
-  readonly "memory.clean": { readonly kind: "mutation"; readonly input: { readonly project?: string }; readonly output: { readonly proposal: Proposal2 | null; readonly hint: string } }
+  readonly "memory.clean": { readonly kind: "mutation"; readonly input: { readonly project?: string }; readonly output: MemoryCleanOutput }
   readonly "memory.dismiss": { readonly kind: "mutation"; readonly input: { readonly proposal: string; readonly items?: ReadonlyArray<string> }; readonly output: Proposal2 }
   readonly "memory.forget": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly id: string; readonly forgotten: boolean } }
   readonly "memory.list": { readonly kind: "query"; readonly input: { readonly status?: "active" | "archived" | "all"; readonly scope?: "personal" | "project" | "team" | string; readonly kind?: "user" | "feedback" | "project" | "reference"; readonly project?: string; readonly limit?: number }; readonly output: ReadonlyArray<MemoryArchiveOutputItem> }
   readonly "memory.note": { readonly kind: "mutation"; readonly input: { readonly scope: "personal" | "project" | "team" | string; readonly kind: "user" | "feedback" | "project" | "reference"; readonly text: string; readonly tags?: ReadonlyArray<string>; readonly replaces?: ReadonlyArray<string> }; readonly output: MemoryArchiveOutputItem }
+  readonly "memory.pin": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly pinned: boolean }; readonly output: MemoryArchiveOutputItem }
   readonly "memory.proposals": { readonly kind: "query"; readonly input: { readonly state?: "open" | "all" }; readonly output: ReadonlyArray<Proposal2> }
   readonly "memory.propose": { readonly kind: "mutation"; readonly input: { readonly title: string; readonly source?: string; readonly items: ReadonlyArray<{ readonly action: "archive" | "rewrite" | "shorten" | "merge"; readonly notes: ReadonlyArray<string>; readonly text?: string; readonly reason: string }> }; readonly output: Proposal2 }
+  readonly "memory.purify": { readonly kind: "mutation"; readonly input: { readonly project?: string; readonly kinds?: ReadonlyArray<"user" | "feedback" | "project" | "reference">; readonly exclude?: ReadonlyArray<string>; readonly scope?: "personal" | "project" | "team" | string }; readonly output: MemoryCleanOutput }
   readonly "memory.search": { readonly kind: "query"; readonly input: { readonly query: string; readonly scope?: "personal" | "project" | "team" | string; readonly role?: string; readonly limit?: number; readonly includeSuperseded?: boolean; readonly includeArchived?: boolean }; readonly output: ReadonlyArray<{ readonly note: MemoryArchiveOutputItem; readonly score: number | "Infinity" | "-Infinity" | "NaN" }> }
   readonly "memory.unarchive": { readonly kind: "mutation"; readonly input: { readonly ids: ReadonlyArray<string> }; readonly output: ReadonlyArray<MemoryArchiveOutputItem> }
   readonly "messages.list": { readonly kind: "query"; readonly input: { readonly thread: string; readonly cursor?: number; readonly order?: "asc" | "desc"; readonly limit?: number; readonly maxBytes?: number; readonly correlationId?: string; readonly extension?: string; readonly view?: "full" | "text" }; readonly output: { readonly messages: ReadonlyArray<MessagesItem>; readonly next: number | null } }

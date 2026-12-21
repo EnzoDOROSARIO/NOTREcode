@@ -1,0 +1,131 @@
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
+import { Duration, Effect, Option } from 'effect'
+import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import type { Note, ProposedChange } from './contracts.ts'
+import { Utf8 } from './utf8.ts'
+
+/**
+ * A repository-relative file path as notes write it: folders, a file name with an extension, optionally `:line`. A path
+ * starting with `/`, `~` or a URL scheme is not this repository's, so the match must start the text or follow a space,
+ * quote, backtick or parenthesis.
+ */
+const pathPattern = /(?<=^|[\s`'"(])(?:[\w@-][\w.@-]*\/)+[\w@-][\w.@-]*\.[A-Za-z0-9]+(?![\w/])/gu
+
+const namedPaths = (text: string): ReadonlyArray<string> => [...new Set(text.match(pathPattern) ?? [])]
+
+/** What the default branch holds, read for the paths the notes name. */
+interface RepositoryState {
+  /** The commit the check ran against: the reason quotes it, so a reviewer can look. */
+  readonly commit: string
+  /** The repository's top-level entries: a path under another folder belongs to another repository and is not judged. */
+  readonly top: ReadonlySet<string>
+  /** The named paths (and their rename targets) the commit still has. */
+  readonly present: ReadonlySet<string>
+  /** Old path → new path, from the renames in the commit's history. */
+  readonly renames: ReadonlyMap<string, string>
+}
+
+const renameHops = 16
+
+/** Every path a rename chain passes through after `path`, oldest first. */
+const chain = (path: string, renames: ReadonlyMap<string, string>): ReadonlyArray<string> => {
+  const seen: Array<string> = []
+  let next = renames.get(path)
+  while (next !== undefined && seen.length < renameHops && !seen.includes(next)) {
+    seen.push(next)
+    next = renames.get(next)
+  }
+  return seen
+}
+
+/** Where a path lives now: itself, the first later name the commit holds, or `undefined` when it no longer has it. */
+const resolved = (path: string, state: RepositoryState): string | undefined =>
+  [path, ...chain(path, state.renames)].find(candidate => state.present.has(candidate))
+
+/**
+ * The deterministic pre-pass behind `memory.purify`: a note naming a path the default branch deleted is proposed for
+ * archive, one naming a renamed path for a rewrite to the new path. Pinned notes and notes in a pending item (`busy`)
+ * are left alone. A proposal, never a write.
+ */
+const purifyChanges = (input: {
+  readonly notes: ReadonlyArray<Note>
+  readonly busy: ReadonlySet<string>
+  readonly state: RepositoryState
+}): ReadonlyArray<ProposedChange> => {
+  const commit = input.state.commit.slice(0, 12)
+  return input.notes.flatMap((note): ReadonlyArray<ProposedChange> => {
+    if (note.pinned === true || input.busy.has(note.id)) return []
+    const judged = namedPaths(note.text).filter(path => input.state.top.has(path.split('/')[0] ?? ''))
+    const moves = judged.map(path => ({ path, now: resolved(path, input.state) }))
+    const gone = moves.filter(move => move.now === undefined).map(move => move.path)
+    if (gone.length > 0) return [{ action: 'archive', notes: [note.id], reason: Utf8.clip(`Names ${gone.join(', ')}, gone at ${commit}.`, 300) }]
+    const renamed = moves.flatMap(move => (move.now === undefined || move.now === move.path ? [] : [{ path: move.path, now: move.now }]))
+    if (renamed.length === 0) return []
+    const text = renamed.reduce((sum, move) => sum.replaceAll(move.path, move.now), note.text)
+    const reason = Utf8.clip(`${renamed.map(move => `${move.path} is now ${move.now}`).join('; ')} at ${commit}.`, 300)
+    return [{ action: 'rewrite', notes: [note.id], text, reason }]
+  })
+}
+
+/** Renames in this many commits of history are followed; older ones read as deletions. */
+const renameHistory = 5_000
+
+const output = boundedOutput({ maxBytes: 4 * 1024 * 1024 })
+
+/**
+ * Reads the default branch (`origin/HEAD`, else `HEAD`) of the repository at `root` with the installed `git`, never a
+ * shell: the commit, its top-level entries, which of `paths` it holds, and its renames. `None` when `root` is not a git
+ * working tree or git fails, so purify proposes nothing rather than calling every path deleted.
+ */
+const readRepository = (input: {
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  readonly root: string
+  readonly paths: ReadonlyArray<string>
+}): Effect.Effect<Option.Option<RepositoryState>> => {
+  const git = (args: ReadonlyArray<string>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* input.spawner.spawn(
+          ChildProcess.make('git', args, { cwd: input.root, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
+        )
+        const [exitCode, stdout] = yield* Effect.all([handle.exitCode, output.capture(handle.stdout)], { concurrency: 'unbounded' })
+
+        return Number(exitCode) === 0 ? Option.some(stdout) : Option.none()
+      }),
+    ).pipe(
+      Effect.timeoutOption(Duration.seconds(30)),
+      Effect.map(Option.flatten),
+      Effect.orElseSucceed(() => Option.none<string>()),
+      Effect.withSpan('memory purify git', { attributes: { command: args[0] ?? 'git' } }),
+    )
+  const fields = (text: string) => text.split('\u0000').filter(field => field !== '')
+
+  return Effect.gen(function* () {
+    const fromRemote = yield* git(['rev-parse', '--verify', '--quiet', 'origin/HEAD^{commit}'])
+    const head = Option.isSome(fromRemote) ? fromRemote : yield* git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
+    if (Option.isNone(head)) return Option.none()
+    const commit = head.value.trim()
+    const top = yield* git(['ls-tree', '-z', '--name-only', commit])
+    const log = yield* git(['log', '-z', '-M', '--diff-filter=R', '--name-status', '--format=', `--max-count=${renameHistory}`, commit])
+    if (Option.isNone(top) || Option.isNone(log)) return Option.none()
+    // -z rename records are `R<score>`, old path, new path; the log runs newest first, so the first rename of a path wins.
+    const renames = new Map<string, string>()
+    const records = fields(log.value)
+    for (let index = 0; index + 2 < records.length; index += 3) {
+      const [, from, to] = records.slice(index, index + 3)
+      if (from !== undefined && to !== undefined && !renames.has(from)) renames.set(from, to)
+    }
+    const asked = [...new Set([...input.paths, ...input.paths.flatMap(path => chain(path, renames))])]
+    const present = asked.length === 0 ? Option.some('') : yield* git(['ls-tree', '-z', '-r', '--name-only', commit, '--', ...asked])
+    if (Option.isNone(present)) return Option.none()
+
+    return Option.some({ commit, top: new Set(fields(top.value)), present: new Set(fields(present.value)), renames })
+  })
+}
+
+/** The `memory.purify` pre-pass: the paths a note names, what the repository holds, and the changes they propose. */
+export class Purify {
+  static readonly namedPaths = namedPaths
+  static readonly changes = purifyChanges
+  static readonly readRepository = readRepository
+}

@@ -11,6 +11,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Option } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
   type AnyNoteScope,
@@ -30,12 +31,15 @@ import {
   memoryForget,
   memoryList,
   memoryNote,
+  memoryPin,
   memoryProposals,
   memoryPropose,
+  memoryPurify,
   memorySearch,
   memoryUnarchive,
   operations,
 } from './contracts.ts'
+import { Purify } from './purify.ts'
 import { cleanChanges } from './review.ts'
 import { redactText } from '@notrecode/runtime-contracts/text'
 import { MemoryScoring } from './scoring.ts'
@@ -110,6 +114,8 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
       const fullTextSearch = options.search === 'like' ? false : yield* prepareFullTextSearch(sql)
       const store = makeStore({ sql, fullTextSearch })
       const redactLiterals = options.redactLiterals ?? []
+      // Purify reads the repository with git; a host without a process runner keeps every other memory operation.
+      const spawner = Option.getOrUndefined(yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner))
 
       /** Full-text retrieval order: BM25's ranked candidates, scored and cut to the caller's page. */
       const searchFullText = (
@@ -242,6 +248,13 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           }
           return yield* store.insertProposal(proposal)
         })
+
+      /** The notes a pending proposal item already holds: a pass never proposes them twice. */
+      const busyNotes = Effect.map(
+        store.proposals({}),
+        open =>
+          new Set(open.flatMap(proposal => proposal.items.filter(item => item.state === 'pending').flatMap(item => item.before.map(before => before.id)))),
+      )
 
       /** What the archived note says about why: an archive's own reason, or what replaced it. */
       const reasonOf = (item: ProposalItem) =>
@@ -417,13 +430,44 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const active = yield* store.listNotes({ status: 'active', project: input.project, limit: 500 })
-              const open = yield* store.proposals({})
-              const busy = new Set(
-                open.flatMap(proposal => proposal.items.filter(item => item.state === 'pending').flatMap(item => item.before.map(before => before.id))),
-              )
-              const changes = cleanChanges(active, busy)
+              const changes = cleanChanges(active, yield* busyNotes)
               if (changes.length === 0) return { proposal: null, hint: 'Nothing to clean: no replaced, repeated or overlong note outside an open proposal.' }
               const proposal = yield* storeProposal({ title: 'Clean up notes', source: 'clean', items: changes })
+
+              return {
+                proposal,
+                hint: `Review the ${changes.length} suggested change(s) in the Memory panel’s Review tab, or \`notre memory apply ${proposal.id} --yes\`.`,
+              }
+            }),
+        }),
+
+        contribute(memoryPin).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => store.setPinned({ id: input.id, pinned: input.pinned }),
+        }),
+
+        contribute(memoryPurify).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const root = input.project ?? (yield* CurrentInvocation).scope.project
+              if (root === undefined) return { proposal: null, hint: 'Nothing to check against: pass project, the repository folder.' }
+              if (spawner === undefined) return { proposal: null, hint: 'This host cannot run git, so purify cannot read the repository.' }
+              const kinds = input.kinds ?? ['user', 'feedback']
+              const exclude = new Set(input.exclude ?? [])
+              const active = yield* store.listNotes({ status: 'active', scope: input.scope, limit: 500 })
+              const notes = active.filter(note => (note.project === null || note.project === root) && kinds.includes(note.kind) && !exclude.has(note.id))
+              const state = yield* Purify.readRepository({ spawner, root, paths: [...new Set(notes.flatMap(note => Purify.namedPaths(note.text)))] })
+              if (Option.isNone(state)) return { proposal: null, hint: `${root} is not a git working tree git can read; nothing was checked.` }
+              const changes = Purify.changes({ notes, busy: yield* busyNotes, state: state.value })
+              if (changes.length === 0)
+                return {
+                  proposal: null,
+                  hint: `Nothing to purify: no unpinned note outside an open proposal names a path ${state.value.commit.slice(0, 12)} deleted or renamed.`,
+                }
+              const proposal = yield* storeProposal({ title: 'Purify notes against the repository', source: 'purify', items: changes })
 
               return {
                 proposal,
