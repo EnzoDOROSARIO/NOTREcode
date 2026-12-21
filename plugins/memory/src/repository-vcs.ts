@@ -124,10 +124,13 @@ export class RepositoryVcs {
         const commitId = RepositoryVcs.trimmed(found.value)
         return commitId === undefined ? Option.none() : Option.some({ commitId })
       }
+      // A jj row stores a change id: a divergent change id has several revisions, which `jj log -r <id>` refuses,
+      // and `latest(change_id(...))` resolves one so its commit id is stored alone, never concatenated.
+      const revision = `latest(change_id(${input.row.revision}))`
       const change = yield* RepositoryVcs.run({
         spawner: input.spawner,
         command: 'jj',
-        args: ['log', '--no-graph', '-r', input.row.revision, '-T', 'change_id'],
+        args: ['log', '--no-graph', '-r', revision, '-T', 'change_id'],
         cwd: input.row.repository,
       })
       if (Option.isNone(change)) return Option.none()
@@ -136,7 +139,7 @@ export class RepositoryVcs {
       const commit = yield* RepositoryVcs.run({
         spawner: input.spawner,
         command: 'jj',
-        args: ['log', '--no-graph', '-r', input.row.revision, '-T', 'commit_id'],
+        args: ['log', '--no-graph', '-r', revision, '-T', 'commit_id'],
         cwd: input.row.repository,
       })
       const commitId = Option.isSome(commit) ? (RepositoryVcs.trimmed(commit.value) ?? '') : ''
