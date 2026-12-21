@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { runMainIn, scratch, startCli } from './harness.ts'
+import { runMainIn, startCli } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const Created = Schema.Struct({
   requestId: Schema.String,

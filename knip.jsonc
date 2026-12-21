@@ -224,7 +224,7 @@
     },
     "apps/cli": {
       // `node apps/cli/build.ts` bundles `notre`; bench/*.ts are its startup and table benchmarks.
-      // `test/cli-boot.ts` is loaded by path on the first CLI test boot (`@notrecode/cli-plugin/testing`): the app
+      // `test/cli-boot.ts` is loaded by path on the first CLI test boot (`@notrecode/cli-testing`): the app
       // registers the harness's boot there, and no module imports it, which keeps the package free of a dependency on
       // the app.
       // `test/fixtures/*.ts` are processes tests spawn (a server's stop, for the exit grace).

@@ -5,7 +5,8 @@ import { connect } from '@notrecode/transport/client'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { ServerFile } from '../src/shared-server/slot.ts'
-import { runCliIn, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import type { Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * What every test that drives a terminal against the shared server needs before its first line: the same platform
