@@ -32,8 +32,7 @@ const lanesOf = (window: QuotaWindow): ReadonlyArray<string> =>
 const namesLanes = (quota: Pick<Quota, 'windows'>): boolean => quota.windows.some(window => (window.gates?.length ?? 0) > 0)
 
 /** `*` covers every route, `<provider>/*` its models, and anything else exactly the route it names. */
-const covers = (gate: string, route: string): boolean =>
-  gate === everyRoute || gate === route || (gate.endsWith('/*') && route.startsWith(gate.slice(0, -1)))
+const covers = (gate: string, route: string): boolean => gate === everyRoute || gate === route || (gate.endsWith('/*') && route.startsWith(gate.slice(0, -1)))
 
 /** The route a call is for: the model it names, else its provider's lane, else the account kind a CLI turn runs as. */
 const routeOf = (input: { readonly kind: AccountKind; readonly provider?: string | null | undefined; readonly model?: string | null | undefined }): string =>
@@ -71,9 +70,7 @@ const spentEverywhere = (quota: Pick<Quota, 'windows'>, now: number): boolean =>
 const spentLabels = (quota: Quota): ReadonlyArray<string> => {
   const limited = quota.limitedRoutes ?? []
   if (limited.length === 0) return []
-  return [
-    ...new Set(quota.windows.filter(window => lanesOf(window).some(lane => limited.some(spent => covers(spent, lane)))).map(window => window.label)),
-  ]
+  return [...new Set(quota.windows.filter(window => lanesOf(window).some(lane => limited.some(spent => covers(spent, lane)))).map(window => window.label))]
 }
 
 /** A route routing must skip, and the lanes that spent it. */

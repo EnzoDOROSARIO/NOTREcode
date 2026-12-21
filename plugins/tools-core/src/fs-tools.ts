@@ -644,7 +644,8 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
             splitLines(decoder.decode(bytes)).forEach((text, index) => {
               if (!regex.test(text)) return
               total++
-              if (found.length < limit) found.push({ path: file, line: index + 1, text: text.length > limits.lineChars ? `${text.slice(0, limits.lineChars)}…` : text })
+              if (found.length < limit)
+                found.push({ path: file, line: index + 1, text: text.length > limits.lineChars ? `${text.slice(0, limits.lineChars)}…` : text })
             })
             return found
           }).pipe(

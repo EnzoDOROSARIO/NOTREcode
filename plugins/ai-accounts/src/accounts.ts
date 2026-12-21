@@ -1418,7 +1418,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const until = blocked?.until ?? heldUntil
     const reset = until === null ? '' : ` until ${quotaResetLabel(input.kind, until)}`
     // `*` is every route: a single-lane account names no lane, it is simply spent.
-    const named = blocked === null || blocked.lanes.length === 0 || (blocked.lanes.length === 1 && blocked.lanes[0] === QuotaLanes.everyRoute) ? [] : blocked.lanes
+    const named =
+      blocked === null || blocked.lanes.length === 0 || (blocked.lanes.length === 1 && blocked.lanes[0] === QuotaLanes.everyRoute) ? [] : blocked.lanes
     const lanes = named.length === 0 ? '' : ` for ${named.join(', ')}`
     const spent = blocked === null || blocked.windows.length === 0 ? null : `plan spent: ${blocked.windows.join(', ')}`
     const detail = effective?.reason ?? spent ?? input.state.exhaustedReason

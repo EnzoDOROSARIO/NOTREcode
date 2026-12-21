@@ -179,8 +179,9 @@ describe('fleet verdicts', () => {
     run(
       Effect.gen(function* () {
         const { verdicts, events } = yield* fixture(true)
-        const clash = Effect.forEach(Array.makeBy(3, () => 'VERDICT agent-imp-l-b PEER_CONFLICT a.ts (with l-a)\n'), output =>
-          verdicts.record({ output, lines: lines.slice(1, 2), pushWhy: '', over: '', lander: 'host-a' }),
+        const clash = Effect.forEach(
+          Array.makeBy(3, () => 'VERDICT agent-imp-l-b PEER_CONFLICT a.ts (with l-a)\n'),
+          output => verdicts.record({ output, lines: lines.slice(1, 2), pushWhy: '', over: '', lander: 'host-a' }),
         )
         yield* clash
         assert.deepStrictEqual(yield* events(2), [

@@ -143,7 +143,11 @@ describe.concurrent('content-addressed file snapshots', () => {
             Effect.gen(function* () {
               const directory = path.join(root, `d${String(index).padStart(3, '0')}`)
               yield* realFs.makeDirectory(directory)
-              yield* Effect.forEach(Array.from({ length: 10 }, (_, file) => file), file => realFs.writeFileString(path.join(directory, `f${file}.txt`), 'x'), { discard: true })
+              yield* Effect.forEach(
+                Array.from({ length: 10 }, (_, file) => file),
+                file => realFs.writeFileString(path.join(directory, `f${file}.txt`), 'x'),
+                { discard: true },
+              )
             }),
           { concurrency: 16, discard: true },
         )

@@ -17,9 +17,7 @@ const vibe = { usage_percentage: 29.604823621333335, initial_budget: 255, curren
 /** Mistral's own billing reply, as the endpoint answers it: both buckets, in its wire shape. */
 const billing = (body: Record<string, Record<string, number | string | boolean>>) =>
   accountsKernel({
-    httpClient: HttpClient.make(request =>
-      Effect.sync(() => HttpClientResponse.fromWeb(request, new Response(JSON.stringify(body), { status: 200 }))),
-    ),
+    httpClient: HttpClient.make(request => Effect.sync(() => HttpClientResponse.fromWeb(request, new Response(JSON.stringify(body), { status: 200 })))),
     accounts: { probeOnSelect: false },
   })
 

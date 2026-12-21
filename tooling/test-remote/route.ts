@@ -30,7 +30,7 @@ export const usage = [
   '',
   'With no worker answering a run refuses and names the workers it tried; system, acceptance and preflight never run here.',
   'A unit, system or acceptance run needs file filters (or unit --changed): a whole-project run is a full gate and is refused.',
-  '--nightly-main  the queue host\'s nightly main-system job (tooling/land-queue/main-system.ts) alone: a whole system run on main',
+  "--nightly-main  the queue host's nightly main-system job (tooling/land-queue/main-system.ts) alone: a whole system run on main",
 ].join('\n')
 
 type Project = 'unit' | 'system' | 'acceptance' | 'preflight' | 'none'
@@ -116,7 +116,7 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   }
   if (changed && (first !== 'unit' || files.length > 0))
     return { _tag: 'Usage', message: '--changed picks unit files itself: use it with unit and no file filters' }
-  if (nightlyMain && first !== 'system') return { _tag: 'Usage', message: '--nightly-main is the queue host\'s nightly system run on main alone' }
+  if (nightlyMain && first !== 'system') return { _tag: 'Usage', message: "--nightly-main is the queue host's nightly system run on main alone" }
   if (!changed && !nightlyMain && files.length === 0)
     return {
       _tag: 'Usage',

@@ -165,7 +165,8 @@ describe('the account card', () => {
         },
       ]
       const s = yield* HtmlScene.make(host(chip({ id: 'mistral-1', name: 'Mistral 1', kind: 'api', provider: 'mistral', windows })), {})
-      s.expect(Locator.attr('data-part', 'account-limit')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'account-limit'))
+        .toBeAbsent()
         .expect(Locator.attr('data-limit'))
         .toBeAbsent()
         .expect(Locator.attr('data-part', 'account-limit-lane'))
