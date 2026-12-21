@@ -4,7 +4,7 @@ import type { Html } from '@effect/ui/html'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
 import { turnList } from '@notrecode/web-plugin/turn-list'
-import { Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -30,6 +30,9 @@ import { pageUrl } from '@notrecode/web-plugin/page-url'
 import { TurnScope, turnUrl } from '@notrecode/threads/web/turn-scope'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
+import { isFollowing, ReadingPlace, ReloadScroll } from './reload-scroll.ts'
 import {
   openThread,
   pendingCall,
@@ -73,19 +76,6 @@ export const ThreadPanelOut = Schema.Union([
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
 
-/**
- * A reading position as the first message in view and how far its top sits from the pane's top, not as a pixel offset:
- * rows at the foot that appear or grow (the back-to-bottom button, a plugin row, a finished run) move every offset
- * from the bottom of the reversed column, but not the message being read. `top` (0 at the newest message) still says
- * whether the reader left the bottom.
- */
-const ReadingPlace = Schema.Struct({ top: Schema.Number, messageId: Schema.NullOr(Schema.String), offset: Schema.Number })
-type ReadingPlace = typeof ReadingPlace.Type
-
-/** How far up the reversed column the reader can be and still count as at the newest message. */
-const followSlack = 40
-const isFollowing = (reading: ReadingPlace | null) => (reading?.top ?? 0) > -followSlack
-
 const readingPlace = (scroller: Element): ReadingPlace => {
   const top = Math.min(0, scroller.scrollTop)
   const paneTop = scroller.getBoundingClientRect().top
@@ -95,6 +85,26 @@ const readingPlace = (scroller: Element): ReadingPlace => {
   }
   return { top, messageId: null, offset: 0 }
 }
+
+/**
+ * Keeps where the thread being read is for the page that loads after a full reload (Vite's fallback, a build-skew
+ * update). The newest message saves nothing so it keeps following the tail.
+ */
+const saveReloadPlace = () => {
+  const panels = globalThis.document?.querySelectorAll('[data-thread-panel]') ?? []
+  for (const panel of panels) {
+    const threadId = panel.getAttribute('data-thread-panel') ?? ''
+    const scroller = panel.querySelector('[data-part="thread-scroll"]')
+    if (threadId === '' || scroller === null) continue
+    const place = readingPlace(scroller)
+    if (isFollowing(place)) continue
+    ReloadScroll.save({ threadId, place, savedAt: WallClock.currentTimeMillis() })
+    return
+  }
+  ReloadScroll.save({ threadId: '', place: { top: 0, messageId: null, offset: 0 }, savedAt: WallClock.currentTimeMillis() })
+}
+
+if (globalThis.document !== undefined) registerReloadSave(saveReloadPlace)
 
 /** How many threads' reading places the page keeps; the least recently left goes first. */
 const rememberedThreads = 50
@@ -402,7 +412,10 @@ const FollowTail = Mount.makeStream(
         const element = node.ownerDocument.getElementById(scroller)
         if (element === null) return Stream.empty
         // A pane the reader scrolled before this mount stays where they put it.
-        const saved = !read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null)
+        const now = yield* Clock.currentTimeMillis
+        const saved =
+          ReloadScroll.take({ threadId, now }) ??
+          (!read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null))
         if (saved === null) element.scrollTop = 0
         return yield* landOnSince(element, saved).pipe(
           Effect.map(setup =>

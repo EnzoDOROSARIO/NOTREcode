@@ -84,7 +84,10 @@ const mountServedShell = (options: ServedShellOptions) =>
         options.renewToken === undefined ? { url: wsOrigin, token: options.token } : { url: wsOrigin, token: options.token, renewToken: options.renewToken },
       ).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor)),
       refused: options.refused,
-      reload: Effect.sync(() => globalThis.location.reload()),
+      reload: Effect.sync(() => {
+        ReloadMoment.saveBeforeReload()
+        globalThis.location.reload()
+      }),
     }),
     options.connected,
   )
