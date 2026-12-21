@@ -96,6 +96,14 @@ fs.writeFileSync(out + "/rc", "0\\n")
 EOF
 LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
 check "a sharded selection says sharding in select.note before its shards start, never FULL" 'grep -q "sharding" "$T/note-during-shards" && ! grep -q "FULL" "$T/note-during-shards"'
+# A slow lander prices its own run with LANDER_SHARD_SPEED (2026-12-22: cachyos at 12.7 priced 322 files at 57 s, ran
+# them unsharded, and its floor alone took 218 s): 300 recorded seconds stay local at 12.7 and shard at 2.
+printf '{"projects":{"unit":{"files":{"a.test.ts":{"duration":300000}}}}}' >"$T/x/map/results.json"
+rm -f "$T/note-during-shards"
+LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+check "shard speed: 300 recorded seconds stay local at the default speed" '[ ! -f "$T/note-during-shards" ]'
+LAND_SOURCE_ONLY=1 LANDER_SHARD_SPEED=2 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+check "shard speed: the config's LANDER_SHARD_SPEED shards them" 'grep -q "~150s here, sharding" "$T/note-during-shards"'
 # LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs a bounded list here, on
 # LANDER_MAX_WORKERS workers, never the whole unit project and never shard-unit.ts (owner target, 2026-12-13).
 mkdir -p "$T/nbin"; real_node=$(command -v node)

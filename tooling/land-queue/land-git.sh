@@ -166,7 +166,9 @@ MAP=$LANDER_TEST_MAP/dependencies.json
 # without the per-file cache (0 hits in 99 gates): 400-900 selected files took 180-520 s here alone, the sharded whole
 # project about 215 s. Branch deletion after a push moved to the queue host with the push itself (2026-12-07).
 READS=$LANDER_TEST_MAP/reads.json
-SHARD_ABOVE=${LAND_SHARD_ABOVE:-60}; SHARD_SPEED=${LAND_SHARD_SPEED:-12.7}
+# A slower lander names its own speed in lander.conf (LANDER_SHARD_SPEED; 2026-12-22: cachyos ran 322 files priced 57 s
+# at 12.7 unsharded, the floor alone 218 s).
+SHARD_ABOVE=${LAND_SHARD_ABOVE:-60}; SHARD_SPEED=${LAND_SHARD_SPEED:-${LANDER_SHARD_SPEED:-12.7}}
 # 2026-12-08 (owner: "a landing (a batch of 4) must take 3–6 minutes at most; we don't need to run all these tests every
 # time"): the selection is cut to LAND_TEST_BUDGET recorded seconds (900, results.json time), nearest files first, and no
 # file over LAND_FILE_MAX recorded seconds (90) runs in a gate; the rest is `deferred` in select.json and the verdict, and
