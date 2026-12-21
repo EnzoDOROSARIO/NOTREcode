@@ -122,7 +122,7 @@ describe.concurrent('checkpoints CLI', () => {
         assert.include(sinceFirst.stdout, '+turn two')
 
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/checkpoints/artifacts',
           name: 'checkpoints-diff',
           command: 'notre checkpoints diff <thread> --since-message <message>',
           text: `${sinceMessage.stdout.trimEnd()}\n\n$ notre checkpoints diff <thread> --since-turn <turn>\n${sinceTurn.stdout.trimEnd()}\n`,

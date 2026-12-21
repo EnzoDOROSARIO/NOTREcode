@@ -111,7 +111,7 @@ describe('notre config against a running notre serve', () => {
         note(`still pid ${child.pid}: nothing restarted`)
 
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/config/artifacts',
           name: 'config-live',
           command: 'notre serve --port 0 (running) while another shell runs notre config set …',
           text: transcript.join('\n'),
@@ -187,7 +187,7 @@ describe('notre config against a running notre serve', () => {
         assert.include(after.plugins.builtin, 'backlog')
 
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/config/artifacts',
           name: 'profile-live',
           command: 'notre serve --port 0 (running) while a profile file is edited by hand',
           text: transcript.join('\n'),
@@ -281,7 +281,7 @@ describe('notre config against a running notre serve', () => {
         transcript.push(`$ notre profile list\n${listed.stdout.split('\n').slice(0, 2).join('\n')}`)
 
         yield* recordOutput({
-          directory: 'apps/cli/artifacts',
+          directory: 'plugins/config/artifacts',
           name: 'profile-switch-live',
           command: 'notre serve --port 0 (running, a thread open) while another shell runs notre profile use mine',
           text: transcript.join('\n'),
