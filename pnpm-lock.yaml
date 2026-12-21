@@ -5615,6 +5615,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+    devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
 
   plugins/goals/test:
     devDependencies:
@@ -5675,6 +5679,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
