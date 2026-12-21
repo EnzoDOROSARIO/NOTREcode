@@ -265,8 +265,8 @@ const styles = {
 const partId = (item: InboxItem, part: string) => `inbox-${part}-${item.id.replace(/[^\w-]/gu, '-')}`
 
 /**
- * What a row asks of the person reading it: one word, taken from the kind, never from `needsYou` — a failed run needs
- * them too, and calling it "Needs you" would lose the one thing they must know about it.
+ * What a row asks of the person reading it: one word, taken from the kind, never from `needsYou` — a failed run is not a
+ * decision, and calling it "Needs you" would hide what it is.
  */
 const stateLabels = {
   needsApproval: 'Needs you',
@@ -378,7 +378,7 @@ const toggled = (list: ReadonlyArray<string>, id: string) => (list.includes(id) 
 const readNow = (model: { items: ReadonlyArray<InboxItem>; counts: TabCounts }, ids: ReadonlyArray<string>) => {
   const reads = (item: InboxItem) => item.status === 'unread' && ids.includes(item.id)
   const items = model.items.map(item => (reads(item) ? { ...item, status: 'read' as const } : item))
-  return { items, counts: InboxRows.countsAfterReading({ counts: model.counts, read: model.items.filter(reads).map(item => item.kind) }) }
+  return { items, counts: InboxRows.countsAfterReading({ counts: model.counts, read: model.items.filter(reads) }) }
 }
 
 export const NotificationInboxNoDeps = Definition.make({
@@ -445,7 +445,7 @@ export const NotificationInboxNoDeps = Definition.make({
       const archived = $.model.items.filter(item => ids.includes(item.id))
       return $.evolve({
         items: $.model.items.filter(item => !ids.includes(item.id)),
-        counts: InboxRows.countsAfterReading({ counts: $.model.counts, read: archived.filter(item => item.status === 'unread').map(item => item.kind) }),
+        counts: InboxRows.countsAfterReading({ counts: $.model.counts, read: archived.filter(item => item.status === 'unread') }),
       }).run(Write.make({ write: 'archive', ids }))
     },
     PressedReadAll: $ => {
@@ -453,7 +453,7 @@ export const NotificationInboxNoDeps = Definition.make({
       const items = $.model.items.map(item => (item.status === 'unread' ? { ...item, status: 'read' as const } : item))
       return $.evolve({
         items,
-        counts: InboxRows.countsAfterReading({ counts: $.model.counts, read: unread.map(item => item.kind) }),
+        counts: InboxRows.countsAfterReading({ counts: $.model.counts, read: unread }),
       }).run(Write.make({ write: 'readAll', ids: [], view: $.model.view }))
     },
     Written: $ => $,

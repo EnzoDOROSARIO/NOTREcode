@@ -969,7 +969,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const action = item.archivedAt === null ? `archive notification ${item.title}` : `notification ${item.title} is already archived`
           if (item.thread !== record.owner.thread)
             return { item, filter, blocker: `notification ${item.title} belongs to another thread; archive it from the inbox.`, action }
-          if (item.needsYou || item.waitingOn !== undefined)
+          // A failure or a mention still asks to be read, though only an approval is a Needs action decision.
+          if (item.needsYou || item.kind === 'failed' || item.kind === 'mentioned' || item.waitingOn !== undefined)
             return { item, filter, blocker: `notification ${item.title} still needs you; answer it first.`, action }
 
           return { item, filter, blocker: null, action }
@@ -1420,15 +1421,15 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
 
               // A question asked again in one thread is one row on the page, so the badges count it once.
               const unread = RepeatedAsks.fold(active.filter(item => item.status === 'unread')).map(row => row.item)
-              const forYou = unread.filter(item => inInboxTab('for-you', item.kind)).length
-              const needsAction = unread.filter(item => inInboxTab('needs-action', item.kind)).length
+              const forYou = unread.filter(item => inInboxTab('for-you', item)).length
+              const needsAction = unread.filter(item => inInboxTab('needs-action', item)).length
               return {
                 unread: unread.length,
                 unseen: active.filter(item => item.seenAt === null).length,
-                needsYou: unread.filter(item => item.needsYou).length,
+                needsYou: needsAction,
                 forYou,
                 needsAction,
-                agents: unread.filter(item => inInboxTab('agents', item.kind)).length,
+                agents: unread.filter(item => inInboxTab('agents', item)).length,
                 byKind: attentionKinds.map(kind => ({ kind, unread: unread.filter(item => item.kind === kind).length })),
               }
             }),

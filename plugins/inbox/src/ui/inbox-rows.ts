@@ -4,7 +4,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { Array, Effect, Schema } from 'effect'
-import { type AttentionKind, inboxArchive, inInboxTab, inboxMarkAllRead, inboxMarkRead, RepeatedAsks } from '../contracts.ts'
+import { type AttentionKind, inboxArchive, inInboxTab, type InboxTabRow, inboxMarkAllRead, inboxMarkRead, RepeatedAsks } from '../contracts.ts'
 
 /**
  * What the bell's popover and the Notifications panel share (owner 2026-12-20: the panel reuses the popover's rows, tabs
@@ -123,9 +123,9 @@ export const InboxWrite = Schema.Literals(['read', 'archive', 'readAll'])
 
 /** The parts both lists draw and the writes they run. */
 export class InboxRows {
-  /** The counts once rows of these kinds are read, before the server answers (owner 2026-12-19): a refusal counts again. */
-  static readonly countsAfterReading = (input: { readonly counts: TabCounts; readonly read: ReadonlyArray<AttentionKind> }): TabCounts => {
-    const less = (count: number, tab: InboxFilter) => Math.max(0, count - input.read.filter(kind => inInboxTab(tab, kind)).length)
+  /** The counts once these rows are read, before the server answers (owner 2026-12-19): a refusal counts again. */
+  static readonly countsAfterReading = (input: { readonly counts: TabCounts; readonly read: ReadonlyArray<InboxTabRow> }): TabCounts => {
+    const less = (count: number, tab: InboxFilter) => Math.max(0, count - input.read.filter(row => inInboxTab(tab, row)).length)
     return {
       unread: Math.max(0, input.counts.unread - input.read.length),
       forYou: less(input.counts.forYou, 'for-you'),

@@ -22,24 +22,38 @@ export const AttentionKind = Schema.Literals(attentionKinds)
 export type AttentionKind = typeof AttentionKind.Type
 
 /**
- * A kind needs the recipient: an approval to answer, a failure to inspect or retry, or a mention to reply to. A
- * finished run and a plain notification are informational.
+ * A kind needs the recipient: only an item that waits on their decision (approvals, questions and decide asks, all
+ * mapped to `needsApproval`). A failed run is inspected in Agents, a mention read in For you.
  */
-const needsYouKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned'])
+const needsYouKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval'])
 export const needsYou = (kind: AttentionKind): boolean => needsYouKinds.has(kind)
 
-/**
- * The inbox's three tabs (multiplayer M10): what is addressed to you (mentions, notices), what waits on your decision
- * (approvals, failures), and the finished turns of threads you wrote in. Every kind sits in exactly one tab, so the three
- * lists cover the inbox, and only rows the owner's rule admits enter it, so the pill counts every unread row.
- */
-export const inboxTabs = {
-  'for-you': ['mentioned', 'notification'],
-  'needs-action': ['needsApproval', 'failed'],
-  agents: ['finished'],
-} as const satisfies Record<InboxTab, ReadonlyArray<AttentionKind>>
+/** Mail a person receives from another participant: the only notice kind For you keeps. */
+export const mailNoticeKind = 'mail.received'
 
-export const inInboxTab = (tab: InboxTab, kind: AttentionKind): boolean => inboxTabs[tab].some(entry => entry === kind)
+/** What one tab classifier needs of a row: its kind, and the notice behind it when it has one. */
+export interface InboxTabRow {
+  readonly kind: AttentionKind
+  readonly notification?: { readonly kind: string } | null | undefined
+}
+
+/**
+ * The inbox's three tabs (multiplayer M10): For you holds mentions and mail addressed to the human, Needs action holds
+ * only what waits on the owner's decision (`needsApproval`), and Agents holds finished and failed runs plus agent and
+ * system notices. Every kind sits in exactly one tab, so the three lists cover the inbox and the pill counts every
+ * unread row.
+ */
+export const inInboxTab = (tab: InboxTab, row: InboxTabRow): boolean => {
+  const mail = row.kind === 'notification' && row.notification?.kind === mailNoticeKind
+  switch (tab) {
+    case 'for-you':
+      return row.kind === 'mentioned' || mail
+    case 'needs-action':
+      return row.kind === 'needsApproval'
+    case 'agents':
+      return row.kind !== 'needsApproval' && row.kind !== 'mentioned' && !mail
+  }
+}
 
 const itemStatuses = ['unread', 'read'] as const
 export const ItemStatus = Schema.Literals(itemStatuses)
@@ -244,7 +258,7 @@ const InboxCounts = Schema.Struct({
   unseen: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  /** Unread rows per tab (`inboxTabs`): a tab's own count. */
+  /** Unread rows per tab (`inInboxTab`): a tab's own count. */
   forYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsAction: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   agents: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -325,7 +339,7 @@ export const inboxList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'The calling participant’s inbox, "needs you" items first (approvals, failures, mentions) then newest: unread rows by default, or every row with `status: "all"`. `view` picks one list instead: a tab (`for-you`: mentions and notices, `needs-action`: approvals you may decide and failed runs, `agents`: finished turns of threads you wrote in), `needs-you`, `unread`, `snoozed` or `archived`. Narrow to one thread with `thread`.',
+    'The calling participant’s inbox, "needs you" items first (approvals, questions and decide asks) then newest: unread rows by default, or every row with `status: "all"`. `view` picks one list instead: a tab (`for-you`: mentions and mail addressed to you, `needs-action`: approvals, questions and decide asks waiting on your decision, `agents`: finished and failed runs plus agent and system notices), `needs-you`, `unread`, `snoozed` or `archived`. Narrow to one thread with `thread`.',
   input: Schema.Struct({ ...filters, limit: Limit, cursor: Schema.optionalKey(Schema.String), group: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({
     items: Schema.Array(InboxItem),
@@ -438,7 +452,12 @@ export const inboxMarkAllRead = defineOperation({
   exposure: ['default'],
   description:
     'Mark every unread inbox row read, or only the rows of one `thread` or one `view` (the same views as `inbox.list`). Runs only when the user asked.',
-  input: Schema.Struct({ thread: Schema.optionalKey(Schema.String), view: Schema.optionalKey(InboxView) }),
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.String),
+    view: Schema.optionalKey(InboxView).annotate({
+      description: 'Mark only this `inbox.list` view read: a tab (`for-you`, `needs-action`, `agents`) or another view; omitted marks every unread row.',
+    }),
+  }),
   output: Schema.Struct({ marked: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   error: InboxStorageFailure,
 })
