@@ -101,7 +101,7 @@ export const HistoryEntry = Schema.Struct({
 })
 export type HistoryEntry = typeof HistoryEntry.Type
 
-export const MemoryHistory = Schema.Struct({ entries: Schema.Array(HistoryEntry) })
+const MemoryHistory = Schema.Struct({ entries: Schema.Array(HistoryEntry) })
 
 export class MemoryNoteNotFound extends Schema.TaggedError<MemoryNoteNotFound>()('MemoryNoteNotFound', {
   id: Schema.String,
