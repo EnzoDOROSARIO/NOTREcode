@@ -62,6 +62,7 @@ import { callBound } from './call-bound.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
+import { gatewayCalls } from './gateway-calls.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
@@ -870,6 +871,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const attribution = (account: string | null) => (input.project === undefined ? accountOf(account) : { ...accountOf(account), project: input.project })
 
+    const throughGateway = gatewayCalls(deps.mcpGateway?.name)
     /**
      * Applies a CLI's events in stream order. `live` false replays lines an earlier server already applied (a re-attached
      * keeper): the turn's state is rebuilt, nothing is posted, published or recorded twice. `key` names the line under a
@@ -887,7 +889,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (!live) yield* Ref.set(spanTiming, { started: null, firstPartAt: null })
         // Events are applied in stream order: a session marker or usage line must land before the parts on the same line.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-        for (const event of events) {
+        for (const event of events.map(throughGateway)) {
           if (event._tag === 'Session') {
             // A protocol may name its session on every line (opencode does): the marker records a change, not a line.
             const previous = yield* Ref.get(sessionId)
