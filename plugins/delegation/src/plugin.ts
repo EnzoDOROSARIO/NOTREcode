@@ -82,6 +82,11 @@ export interface DelegationOptions {
   readonly maxDepth?: number
   /** Children one thread may have unreported at once. Default 8, so a full call of `maxTasksPerCall` fits. */
   readonly maxChildren?: number
+  /**
+   * Refuse `agent.delegate` while this machine's 1-minute load average is at or above this number, so a lead dispatching
+   * by hand obeys the same load gate as `delegation.fill`. Unset (default) is off; an unreadable load never refuses.
+   */
+  readonly loadBelow?: number
   /** Tasks one `agent.delegate` call may start. Default 8; spend is bounded by the budgets plugin, not by this count. */
   readonly maxTasksPerCall?: number
   /**
@@ -226,6 +231,11 @@ interface DelegateBatch {
 }
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
+/** What `agent.delegate` reads of `host.metrics`: the 1-minute load, when the probe answered. */
+const HostLoad = Schema.Struct({ load: Schema.NullOr(Schema.Struct({ one: Schema.Number })) })
+const decodeHostLoad = Schema.decodeUnknownOption(HostLoad)
+const hostLoadOf = (answer: Schema.Json) => Option.flatMap(decodeHostLoad(answer), decoded => Option.fromUndefinedOr(decoded.load?.one))
+
 const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.String })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
@@ -329,6 +339,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
       const maxChildren = options.maxChildren ?? 8
+      const loadBelow = options.loadBelow
       const maxTasksPerCall = options.maxTasksPerCall ?? 8
       const stagger = yield* makeStagger(options.stagger)
       const injectSettled = options.injectSettled ?? false
@@ -538,6 +549,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               message: `${open} children are still running and ${input.tasks.length} more would exceed ${maxChildren}`,
               hint: 'Wait for the running children to report (end your turn), or raise maxChildren.',
             })
+          if (loadBelow !== undefined) {
+            const metrics = yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.option)
+            const load = Option.flatMap(metrics, hostLoadOf)
+            if (Option.isSome(load) && load.value >= loadBelow)
+              return yield* new DelegationRefused({
+                message: `host load ${load.value} is at or above ${loadBelow}: no subagent was started`,
+                hint: 'Wait for running children to finish, or raise plugins.builtin.delegation.config.loadBelow.',
+              })
+          }
           const caller = yield* callerRun
           const turn = Option.flatMap(caller, detail => decodeTurnInput(detail.input))
           const parentRun = Option.getOrNull(Option.map(caller, detail => detail.runId))
