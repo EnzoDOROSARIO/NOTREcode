@@ -7,7 +7,7 @@ import { ThemePart } from '@notrecode/web-plugin/theme-part'
 import { themeCatalog } from '@notrecode/themes'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect } from 'effect'
-import { SceneKernel } from '@notrecode/ui-scenes/kernel'
+import { SceneKernel } from '@notrecode/web-testing/scene'
 import { KernelClient } from '../src/web/kernel-client.ts'
 
 /**

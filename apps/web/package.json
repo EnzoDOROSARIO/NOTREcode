@@ -126,7 +126,6 @@
     "@notrecode/federation": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "@playwright/test": "catalog:",
