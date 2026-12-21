@@ -426,7 +426,7 @@ describe('models.list', () => {
       const byId = new Map(all.map(model => [model.id, model]))
       assert.isTrue(byId.get('scripted/a')?.available)
       assert.deepStrictEqual(byId.get('scripted/b')?.price, price)
-      assert.isFalse(byId.get('anthropic/claude-sonnet-4-5')?.available)
+      assert.isFalse(byId.get('anthropic/claude-sonnet-5-6')?.available)
       assert.isTrue(byId.get('deepseek/deepseek-chat')?.available)
       const onlyDeepseek = yield* kernel.invoke(modelsList, { provider: 'deepseek' })
       assert.isTrue(onlyDeepseek.every(model => model.provider === 'deepseek'))
@@ -515,7 +515,7 @@ describe('models.account', () => {
       assert.strictEqual((yield* kernel.invoke(modelsAccount, { provider: 'deepseek', model: 'deepseek/deepseek-chat', account: 'work' }))?.id, 'work')
       // An id of another provider's account never pays for this one.
       assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'deepseek', model: 'deepseek/deepseek-chat', account: 'other' }))
-      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'anthropic', model: 'anthropic/claude-sonnet-4-5' }))
+      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'anthropic', model: 'anthropic/claude-sonnet-5-6' }))
     }),
   )
 

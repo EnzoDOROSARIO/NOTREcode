@@ -71,7 +71,7 @@ const agentLoop = builtin({
 const runtime = local({ builtins: distribution => [...distribution, models, tools, instructions, agentLoop] })
 
 // With the Kernel: post a message, then run a turn and follow it.
-const { runId } = yield * kernel.invoke(agentRun, { threadId, model: 'anthropic/claude-sonnet-4-5' })
+const { runId } = yield * kernel.invoke(agentRun, { threadId, model: 'anthropic/claude-sonnet-5-6' })
 kernel.stream(agentEvents, { runId }) // deltas; completed steps are messages in the thread
 ```
 
@@ -79,7 +79,7 @@ Settings (all optional):
 
 ```ts
 agentLoopPlugin({
-  modelRoute: { model: 'anthropic/claude-sonnet-4-5', account: null, effort: null }, // Use for new threads
+  modelRoute: { model: 'anthropic/claude-sonnet-5-6', account: null, effort: null }, // Use for new threads
   maxSteps: 50, // optional: unset means no step cap, and the budgets plugin bounds the spend
   agents: [{ id: 'reviewer', model: 'deepseek/deepseek-chat', systemPrompt: 'Review only.', tools: ['fs.read', 'fs.grep'], approvalMode: 'ask' }],
   compaction: {

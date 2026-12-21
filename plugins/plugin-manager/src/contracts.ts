@@ -784,7 +784,7 @@ export const PlanItem = Schema.Struct({
   kind: PackItemKind,
   id: Schema.String,
   action: PlanAction,
-  /** What it is: `agent reviewer (anthropic/claude-sonnet-4-5, 3 tools)`, `trigger on run agent.turn → shell.run`. */
+  /** What it is: `agent reviewer (anthropic/claude-sonnet-5-6, 3 tools)`, `trigger on run agent.turn → shell.run`. */
   detail: Schema.String,
   /** The operation that applies it (`triggers.create`, `mcp.servers.add`, `plugins.configure`…). */
   operation: Schema.NullOr(Schema.String),

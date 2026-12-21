@@ -31,7 +31,7 @@ import {
 
 const candidates = [
   { provider: 'anthropic', env: 'ANTHROPIC_API_KEY', model: 'anthropic/claude-haiku-4-5' },
-  { provider: 'openai', env: 'OPENAI_API_KEY', model: 'openai/gpt-5-mini' },
+  { provider: 'openai', env: 'OPENAI_API_KEY', model: 'openai/gpt-5.4-mini' },
   { provider: 'deepseek', env: 'DEEPSEEK_API_KEY', model: 'deepseek/deepseek-flash' },
   { provider: 'openrouter', env: 'OPENROUTER_API_KEY', model: 'openrouter/qwen/qwen3-coder' },
 ] as const
