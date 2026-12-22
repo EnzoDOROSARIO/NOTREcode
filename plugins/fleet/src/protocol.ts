@@ -47,14 +47,14 @@ export type WorkerCapabilities = typeof WorkerCapabilities.Type
 /** A count of `Output` frames a stream may still send. */
 const credits = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8ArrayFromBase64 })
+const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8Array })
 
 /** One file a program changed: the content it left, or null when it deleted the path. */
-export const ChangedFile = Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.Uint8ArrayFromBase64) })
+export const ChangedFile = Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.Uint8Array) })
 export type ChangedFile = typeof ChangedFile.Type
 
 /** One file of a staged workspace upload: its `/`-separated path under the staged root, its content hash, and the bytes. */
-export const StagedFile = Schema.Struct({ path: Schema.String, hash: Schema.String, content: Schema.Uint8ArrayFromBase64 })
+export const StagedFile = Schema.Struct({ path: Schema.String, hash: Schema.String, content: Schema.Uint8Array })
 export type StagedFile = typeof StagedFile.Type
 
 /** Why a worker refused a staged workspace frame. Every one of them is a refusal, never a silent skip. */
@@ -83,12 +83,13 @@ export const WorkspaceRefusalReason = Schema.Literals(workspaceRefusalReasons)
 export type WorkspaceRefusalReason = typeof WorkspaceRefusalReason.Type
 
 /**
- * Wire versions of the frames a worker and a coordinator exchange: 1 is the protocol as shipped (enrollment, snapshot
- * sync, shards, commands, streamed commands, staged workspaces). A side sends every version it speaks in its `Hello` or
- * answers with the one both speak in its `Welcome`, so a rolling upgrade picks a common version instead of failing on a
- * frame one side cannot read.
+ * Wire versions of the frames a worker and a coordinator exchange: 1 is the protocol as first shipped (enrollment,
+ * snapshot sync, shards, commands, streamed commands, staged workspaces); 2 adds credit flow control on streamed output
+ * (`Credit`) and file content as binary frames (`wire.ts`), which a version 1 side cannot read. A side sends every
+ * version it speaks in its `Hello` or answers with the one both speak in its `Welcome`, so a pair with no common version
+ * is refused at the join, with an upgrade hint, instead of failing on the first frame one side cannot read.
  */
-export const fleetWireVersions = [1] as const
+export const fleetWireVersions = [2] as const
 
 /** The version a side speaks when its frame names none: a worker or a coordinator from before this handshake. */
 export const legacyFleetWireVersion = 1
@@ -124,6 +125,13 @@ export const noCommonWireVersionPrefix = 'No common fleet protocol version'
  * the revocation makes every other worker stay down too.
  */
 export const workerDrainedCloseCode = 4001
+
+/**
+ * The close code a worker ends a session with when a coordinator frame does not decode: `4002`, private-use, because the
+ * WebSocket client a worker dials with refuses `1003` (it accepts only `1000` and `3000`–`4999`). The coordinator closes
+ * a worker frame it cannot decode with the standard `1003`.
+ */
+export const unreadableFrameCloseCode = 4002
 
 /** One snapshot directory a worker holds: its id, when it was last written, and whether a run uses it right now. */
 export const CachedRun = Schema.Struct({ snapshotId: Schema.String, mtimeMs: Schema.Number, active: Schema.Boolean })
@@ -321,5 +329,9 @@ export const CoordinatorMessage = Schema.Union([
 ])
 export type CoordinatorMessage = typeof CoordinatorMessage.Type
 
+/**
+ * A frame as JSON text: what every frame without file content is on the wire. A frame that carries content (`Blobs`,
+ * `StageChunk`, `Changed`) is a binary frame instead, written and read by `wire.ts`; these schemas do not read it.
+ */
 export const WorkerMessageJson = Schema.fromJsonString(WorkerMessage)
 export const CoordinatorMessageJson = Schema.fromJsonString(CoordinatorMessage)

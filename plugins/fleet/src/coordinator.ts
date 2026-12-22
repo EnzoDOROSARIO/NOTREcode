@@ -1,5 +1,5 @@
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
+import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
@@ -7,16 +7,15 @@ import type { SealedEnvelope } from '@notrecode/drop/contracts'
 import { type HostAsk, WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
-  type CoordinatorMessage,
-  CoordinatorMessageJson,
+  CoordinatorMessage,
   negotiateFleetWireVersion,
   type WorkerCapabilities,
-  type WorkerMessage,
-  WorkerMessageJson,
+  WorkerMessage,
   workerDrainedCloseCode,
   noCommonWireVersionPrefix,
 } from './protocol.ts'
 import type { HostReading } from './host-reading.ts'
+import { makeFrameDecoder, makeFrameEncoder } from './wire.ts'
 import { HostRoster } from './host-roster.ts'
 import { claimPort, type PortClaimAnswer } from './port-claim.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
@@ -332,8 +331,8 @@ const blobBatches = (hashes: ReadonlyArray<string>, sizes: ReadonlyMap<string, n
   return batches
 }
 
-const encodeOutbound = Schema.encodeSync(CoordinatorMessageJson)
-const decodeInbound = Schema.decodeUnknownExit(WorkerMessageJson)
+const encodeOutbound = makeFrameEncoder(CoordinatorMessage)
+const decodeInbound = makeFrameDecoder(WorkerMessage)
 
 /**
  * What a worker still holds: requests it has not answered, plus streams that are still producing frames, plus the slots
@@ -747,12 +746,16 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const receive = (
     connection: Connection,
     session: WorkerSession | undefined,
-    frame: string,
+    frame: string | Uint8Array,
   ): Effect.Effect<WorkerSession | undefined, never, Digest.Digest | FileSystem.FileSystem | Path.Path> =>
-    Effect.suspend(() => {
-      const decoded = decodeInbound(frame)
-      if (Exit.isFailure(decoded)) return Effect.andThen(connection.close(1003, 'invalid message'), stop)
-      const message = decoded.value
+    Effect.flatMap(decodeInbound(frame), decoded => {
+      // A frame that does not decode is a fault in one side's build, never something to skip: whatever waits for it would
+      // wait forever. The log and the close name its tag and size, never its content, which may be a file or a secret.
+      if (Result.isFailure(decoded))
+        return Effect.logWarning(
+          `fleet: closing ${session === undefined ? 'an unenrolled connection' : `worker ${session.id}`}: ${decoded.failure.message}`,
+        ).pipe(Effect.andThen(connection.close(1003, `unreadable ${decoded.failure.frame}`)), Effect.andThen(stop))
+      const message = decoded.success
       if (session === undefined) {
         if (message._tag !== 'Hello') return Effect.andThen(connection.close(1008, 'send Hello with an enrollment token first'), stop)
         return enroll(connection, message)
@@ -809,11 +812,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     Effect.scoped(
       Effect.gen(function* () {
         const writer = yield* socket.writer
+        // One frame at a time: a content frame deflates off the event loop, and a frame sent after it must not overtake it.
+        const sending = yield* Semaphore.make(1)
         const connection: Connection = {
-          send: message => Effect.ignore(writer.write(encodeOutbound(message))),
+          send: message => Effect.ignore(sending.withPermit(Effect.flatMap(encodeOutbound(message), frame => writer.write(frame)))),
           close: (code, reason) => Effect.ignore(writer.write(new Socket.CloseEvent(code, reason))),
         }
-        const pull = yield* Socket.readerString(socket)
+        const { pull } = yield* socket.reader
         let session: WorkerSession | undefined
         let reading = true
         /**
