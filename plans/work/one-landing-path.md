@@ -38,6 +38,12 @@ Both go through the same queue entry, same consumer lock, same gate plan, same C
 
 External lead-tools copies (`land-line.sh`, resolver copies, `land.sh`, `land-after.sh`, `deploy-lander.ts`) are retired by operator cutover after the repo ports land, not silently rewritten by a repo commit.
 
+## 2a. The default (orchestrator, 2026-12-22)
+
+| # | Decision | Status | Why |
+| --- | --- | --- | --- |
+| Q1 | `integration-queue` ships `enabledByDefault: true` (it was `false`), so a fresh installation loads the queue; `notre plugins disable integration-queue` turns it off and every surface still boots. | `DECIDED` — orchestrator's decision, the owner may veto (2026-12-22) | R6 (`feat(workspace): make Land enqueue through the one landing operation`) and R7 (`refactor(landing): route reviews, auto-land, backlog and leftovers through landing.enqueue`) send every Land through `landing.enqueue`, and this plugin is its only `impl`. With the entry off, a fresh installation loads no implementation and its Land arrives nowhere: the default would ship a surface that refuses the one action it exists for. The plugin's own defaults make the default safe — `fleet` and `remote` unset means a plain jj project lands locally and pushes nothing, and an idle queue with nothing queued does no recurring work and spawns nothing (measured startup cost in the change that set this). |
+
 ## 3. Ordered revisions
 
 Port revisions **P1–P16** in §4 land before **R2**; each P is its own revision. Then:

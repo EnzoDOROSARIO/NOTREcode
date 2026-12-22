@@ -303,7 +303,7 @@ const recoveryText = (entry: IntegrationEntry) =>
       : failedText(entry, entry.note)
 
 /**
- * The integration queue: opt-in (`enabledByDefault: false` at the builtin). `integrations.enqueue` records an entry and
+ * The integration queue: on by default (`enabledByDefault: true` at the builtin). `integrations.enqueue` records an entry and
  * forks a pump; the pump claims one entry per target (SQLite enforces `integration_one_running`), sets the entry's run
  * id and starts the durable run `integrations.entry`, which rebases with `land: false`, runs the project checks, then
  * lands with `expectedBaseCommits` from the rebase. A conflict or a failing check parks the entry and posts the
