@@ -49,6 +49,9 @@ export interface SessionOptions {
   readonly workspaces?: WorkspaceOptions
   /** Loads the landing queue with these options, when the test routes landings through it. */
   readonly integrationQueue?: IntegrationQueueOptions
+  /** Extra plugins in the same kernel, such as a scripted landing queue. */
+  // oxlint-disable-next-line typescript/no-explicit-any -- accepts plugins with any requirements, like makeKernelWithBus
+  readonly plugins?: ReadonlyArray<Plugin<any>>
 }
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
@@ -80,6 +83,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
           ]),
         ]),
     ...(options.integrationQueue === undefined ? [] : [entry('integration-queue', () => [integrationQueuePlugin(options.integrationQueue ?? {})])]),
+    ...(options.plugins === undefined ? [] : [entry('scripted-landing', () => options.plugins ?? [])]),
   ]
   const runtime = local({
     project: null,

@@ -101,7 +101,7 @@ describe('workspaces.landing and workspaces.landAll', () => {
   )
 
   it.live(
-    'Auto lands a ready workspace only when its project has Auto on and the passed checks covered its current commit',
+    'Auto queues a ready workspace for landing only when its project has Auto on and the passed checks covered its current commit',
     () =>
       Effect.gen(function* () {
         const { root } = yield* initRepo

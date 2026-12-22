@@ -87,16 +87,35 @@ const reserving = (item: Item, host: string, at: number) =>
 
 type Integration = NonNullable<Review['integration']>
 
-const EnqueuedIntegration = Schema.Struct({
+/**
+ * One landing entry, as the queue answers it: the fields that decide an item, not the whole ledger row. `description` is
+ * what names the item a landing is for (`b:<id> …`, the description the accept enqueues with), `enqueuedAt` orders a
+ * thread's entries so the newest one decides.
+ */
+const LandingEntry = Schema.Struct({
   id: Schema.String,
   status: Schema.String,
+  description: Schema.NullOr(Schema.String),
   note: Schema.NullOr(Schema.String),
   conflicts: Schema.Array(Schema.String),
+  enqueuedAt: Schema.Number,
 })
-const EnqueuedLanding = Schema.Struct({ integration: Schema.NullOr(EnqueuedIntegration) })
+type LandingEntry = typeof LandingEntry.Type
+const EnqueuedLanding = Schema.Struct({ integration: Schema.NullOr(LandingEntry) })
 const decodeEnqueuedLanding = Schema.decodeUnknownEffect(EnqueuedLanding)
+const LandingEntries = Schema.Array(LandingEntry)
+const decodeLandingEntries = Schema.decodeUnknownEffect(LandingEntries)
 const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
 const decodeInnerFailure = Schema.decodeUnknownOption(InnerFailure)
+
+/** Every status a landing run leaves behind: the two still in flight are `queued` and `running`. */
+const inFlightLanding = (status: string) => status === 'queued' || status === 'running'
+
+/** The item a landing's own description names (`b:<id> …`), so a thread's entries settle their own item and no other. */
+const itemNamedBy = (entry: LandingEntry): string | undefined => {
+  const [ref] = (entry.description ?? '').split(' ')
+  return ref?.startsWith('b:') === true && ref.length > 2 ? ref.slice(2) : undefined
+}
 
 const messageOf = (error: { readonly _tag: string }): string => ('message' in error && typeof error.message === 'string' ? error.message : error._tag)
 const hintOf = (error: { readonly _tag: string }): string | undefined => ('hint' in error && typeof error.hint === 'string' ? error.hint : undefined)
@@ -1269,12 +1288,21 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
   /**
    * Whether the accepted attempt's work is on its base, for `doneWhen: integrated`. The integration `reviews.accept`
    * already ran is reused; otherwise the thread workspace is enqueued through the landing queue, as the accepting person.
+   * The entry it queued comes back with the answer, so the waiting note can name the line that will finish the item.
    */
   const integrationOf = (threadId: string, given: Integration | null) =>
     Effect.gen(function* () {
-      if (given !== null) return given
+      if (given !== null) return { integration: given, landing: null }
       if (!(yield* operationLoaded('landing.enqueue')))
-        return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'the landing queue is not loaded, so nothing was enqueued' } satisfies Integration
+        return {
+          integration: {
+            baseAdvanced: false,
+            upToDate: false,
+            conflicts: 0,
+            note: 'the landing queue is not loaded, so nothing was enqueued',
+          } satisfies Integration,
+          landing: null,
+        }
       const kernel = yield* Kernel
       const item = (yield* store.byLink('thread', threadId)).find(each =>
         each.links.some(link => link.type === 'thread' && link.target === threadId && link.relation === 'attempt'),
@@ -1287,28 +1315,37 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         const inner = result.failure._tag === 'OperationFailed' ? Option.getOrUndefined(decodeInnerFailure(result.failure.error)) : undefined
         const detail = inner === undefined ? result.failure._tag : `${inner._tag}${inner.message === undefined ? '' : `: ${inner.message}`}`
         return {
-          baseAdvanced: false,
-          upToDate: false,
-          conflicts: 0,
-          note: `landing.enqueue failed (${detail}); run \`notre landing enqueue ${threadId}\` after fixing it.`,
-        } satisfies Integration
+          integration: {
+            baseAdvanced: false,
+            upToDate: false,
+            conflicts: 0,
+            note: `landing.enqueue failed (${detail}); run \`notre landing enqueue ${threadId}\` after fixing it.`,
+          } satisfies Integration,
+          landing: null,
+        }
       }
       const decoded = yield* Effect.result(decodeEnqueuedLanding(result.success))
       if (decoded._tag === 'Failure' || decoded.success.integration === null)
         return {
-          baseAdvanced: false,
-          upToDate: false,
-          conflicts: 0,
-          note: 'landing.enqueue answered no integration entry; nothing was enqueued.',
-        } satisfies Integration
+          integration: {
+            baseAdvanced: false,
+            upToDate: false,
+            conflicts: 0,
+            note: 'landing.enqueue answered no integration entry; nothing was enqueued.',
+          } satisfies Integration,
+          landing: null,
+        }
       const entry = decoded.success.integration
 
       return {
-        baseAdvanced: entry.status === 'landed',
-        upToDate: false,
-        conflicts: entry.conflicts.length,
-        note: entry.note ?? `queued for landing as integration ${entry.id.slice(0, 8)} (${entry.status})`,
-      } satisfies Integration
+        integration: {
+          baseAdvanced: entry.status === 'landed',
+          upToDate: false,
+          conflicts: entry.conflicts.length,
+          note: entry.note ?? `queued for landing as integration ${entry.id.slice(0, 8)} (${entry.status})`,
+        } satisfies Integration,
+        landing: { id: entry.id, status: entry.status },
+      }
     })
 
   const onReviewDecided = (input: {
@@ -1324,9 +1361,13 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       const actor = yield* caller
       const items = yield* ofThread(input.threadId)
       if (items.length === 0) return
-      const integration =
+      const decided =
         input.decision === 'accepted' && (settings.doneWhen ?? 'accepted') === 'integrated' ? yield* integrationOf(input.threadId, input.integration) : null
+      const integration = decided?.integration ?? null
+      const landing = decided?.landing ?? null
       const integrated = integration === null || integration.baseAdvanced || integration.upToDate
+      /** A landing this accept queued and the queue will finish: the item waits on it, and a settle right after covers it. */
+      const waitingOnLanding = input.decision === 'accepted' && !integrated && landing !== null && inFlightLanding(landing.status)
       yield* Effect.forEach(
         items,
         item =>
@@ -1355,11 +1396,15 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
                 if (input.decision === 'accepted') {
                   const why =
                     integration?.note ?? (integration !== null && integration.conflicts > 0 ? `${integration.conflicts} conflicts` : 'the base did not move')
+                  // A line still in the queue needs no fix: it is on its way, and the settle moves the item when it lands.
+                  const queued = landing !== null && inFlightLanding(landing.status)
                   return yield* commit(
                     {
                       ...latest,
                       attention: 'blocked',
-                      attentionNote: `accepted but not integrated: ${why}. Fix it, enqueue it again with landing.enqueue for thread ${input.threadId}, then move b:${item.id} to done`,
+                      attentionNote: queued
+                        ? `accepted; queued for landing as integration ${landing.id.slice(0, 8)}, it moves to done when that lands`
+                        : `accepted but not integrated: ${why}. Fix it, enqueue it again with landing.enqueue for thread ${input.threadId}, then move b:${item.id} to done`,
                     },
                     { actor: backlogService, kind: 'attention', text: `review ${input.reviewId} accepted; waiting for integration` },
                   )
@@ -1376,51 +1421,60 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
           }),
         { discard: true },
       )
+      // The note is only now what tells a settle its item is the one waiting: a queue that landed it in between left no
+      // event of its own to hear, so read the line once here, outside the item's semaphore.
+      if (waitingOnLanding) yield* settleLanding(input.threadId)
     })
 
   /** The observed decision, unless `backlog.move` accepted that review and settled it itself. */
   const onReviewObserved = (input: Parameters<typeof onReviewDecided>[0]) =>
     Effect.suspend(() => (settledByMove.delete(input.reviewId) ? Effect.void : onReviewDecided(input)))
 
-  /** A landing the queue settled: a waiting item moves to done on `landed`, or keeps its blocked note on a park. */
-  const onLandingSettled = (input: {
-    readonly entryId: string
-    readonly thread: string
-    readonly status: 'landed' | 'conflicted' | 'refused' | 'failed'
-    readonly note: string | null
-    readonly conflicts: ReadonlyArray<string>
-  }) =>
+  /**
+   * Settles a thread's item from that thread's newest landing. `integrations.watch` replays every stored entry when a
+   * subscriber arrives and says nothing about which came last, so an event is only the reason to look again: the newest
+   * entry decides, and the entry's own `description` names the item it is for. A landed line moves the item to done, a
+   * line still in the queue says the item waits on it, and a parked one keeps the recovery the queue gave.
+   */
+  const settleLanding = (thread: string) =>
     Effect.gen(function* () {
-      const items = yield* ofThread(input.thread)
-      yield* Effect.forEach(
-        items,
-        item =>
-          serialized(
-            Effect.gen(function* () {
-              const latest = yield* load(item.id)
-              if (latest.status !== 'review') return
-              const waiting = latest.attention === 'blocked' && (latest.attentionNote ?? '').includes('accepted but not integrated')
-              if (!waiting) return
-              if (input.status === 'landed') {
-                yield* move(latest, 'done', backlogService, `landing ${input.entryId.slice(0, 8)} landed and integrated`, {
-                  claim: null,
-                  attention: 'none',
-                  attentionNote: null,
-                })
-                return
-              }
-              const why = input.note ?? (input.conflicts.length > 0 ? `${input.conflicts.length} conflicts` : input.status)
-              yield* commit(
-                {
-                  ...latest,
-                  attention: 'blocked',
-                  attentionNote: `landing ${input.entryId.slice(0, 8)} parked (${input.status}): ${why}. Fix it, enqueue it again with landing.enqueue for thread ${input.thread}, then move b:${latest.id} to done`,
-                },
-                { actor: backlogService, kind: 'attention', text: `landing ${input.entryId.slice(0, 8)} ${input.status}` },
-              )
-            }),
-          ),
-        { discard: true },
+      const kernel = yield* Kernel
+      if (!(yield* operationLoaded('integrations.list'))) return
+      const listed = yield* Effect.result(kernel.invokeEncoded('integrations.list', { thread }))
+      if (listed._tag === 'Failure') return
+      const decoded = yield* Effect.result(decodeLandingEntries(listed.success))
+      if (decoded._tag === 'Failure') return
+      const newest = decoded.success.reduce<LandingEntry | undefined>(
+        (best, entry) => (best === undefined || entry.enqueuedAt >= best.enqueuedAt ? entry : best),
+        undefined,
+      )
+      const itemId = newest === undefined ? undefined : itemNamedBy(newest)
+      if (newest === undefined || itemId === undefined) return
+      const short = newest.id.slice(0, 8)
+      yield* serialized(
+        Effect.gen(function* () {
+          const latest = yield* load(itemId).pipe(Effect.option)
+          if (Option.isNone(latest)) return
+          const item = latest.value
+          if (item.status !== 'review') return
+          if (newest.status === 'landed') {
+            yield* move(item, 'done', backlogService, `landing ${short} landed and integrated`, {
+              claim: null,
+              attention: 'none',
+              attentionNote: null,
+            })
+            return
+          }
+          const why = newest.note ?? (newest.conflicts.length > 0 ? `${newest.conflicts.length} conflicts` : newest.status)
+          const attentionNote = inFlightLanding(newest.status)
+            ? `accepted; queued for landing as integration ${short}, it moves to done when that lands`
+            : `landing ${short} parked (${newest.status}): ${why}. Fix it, enqueue it again with landing.enqueue for thread ${thread}, then move b:${itemId} to done`
+          if (item.attention === 'blocked' && item.attentionNote === attentionNote) return
+          yield* commit(
+            { ...item, attention: 'blocked', attentionNote },
+            { actor: backlogService, kind: 'attention', text: `landing ${short} ${newest.status}` },
+          )
+        }),
       )
     })
 
@@ -1634,7 +1688,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     onReviewOpened,
     onReviewSkipped,
     onReviewDecided: onReviewObserved,
-    onLandingSettled,
+    settleLanding,
     onMessage,
     reconcileRuns,
     importBatch,

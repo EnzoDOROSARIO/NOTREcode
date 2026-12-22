@@ -3,7 +3,7 @@ import { entries as catalogRows } from './exposures.ts'
 import { backlogMentions } from './mentions.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { KernelHandle } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -241,14 +241,10 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
       const logged = (what: string) =>
         Effect.catchCause((cause: unknown) => Effect.logWarning(`backlog: ${what}; the observed operation is unaffected`, { cause: String(cause) }))
 
-      const SettledEntry = Schema.Struct({
-        id: Schema.String,
-        thread: Schema.String,
-        status: Schema.Literals(['landed', 'conflicted', 'refused', 'failed']),
-        note: Schema.NullOr(Schema.String),
-        conflicts: Schema.Array(Schema.String),
-      })
-      const decodeSettledEntry = Schema.decodeUnknownOption(SettledEntry)
+      // A landing change says a thread's queue moved: which entry it was is the queue's own history to answer, not the
+      // event's, so only the thread is read here.
+      const WatchedLanding = Schema.Struct({ thread: Schema.String })
+      const decodeWatchedLanding = Schema.decodeUnknownOption(WatchedLanding)
       const watchHandle = yield* KernelHandle
       const watchLandings = Effect.flatMap(watchHandle.ready, kernel =>
         Effect.gen(function* () {
@@ -256,17 +252,10 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           yield* kernel.streamEncoded('integrations.watch', {}).pipe(
             Stream.runForEach(element =>
               Effect.gen(function* () {
-                const entry = Option.getOrUndefined(decodeSettledEntry(element))
-                if (entry === undefined) return
-                yield* backlog
-                  .onLandingSettled({
-                    entryId: entry.id,
-                    thread: entry.thread,
-                    status: entry.status,
-                    note: entry.note,
-                    conflicts: entry.conflicts,
-                  })
-                  .pipe(logged('a settled landing did not update its item'))
+                const watched = Option.getOrUndefined(decodeWatchedLanding(element))
+                if (watched === undefined) return
+                // The settle reads the queue through the kernel, and this fiber is the plugin's own, so hand it the one it watches.
+                yield* backlog.settleLanding(watched.thread).pipe(Effect.provideService(Kernel, kernel), logged('a landing change did not update its item'))
               }),
             ),
             Effect.catchCause(cause => Effect.logWarning('backlog: the landing watch stopped', { cause: String(cause) })),

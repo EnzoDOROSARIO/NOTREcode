@@ -1030,7 +1030,7 @@ export const workspacesAutoLand = defineOperation({
   id: 'workspaces.autoLand',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Turns a project's Auto on or off: on, each of its thread workspaces is queued for landing through \`landing.enqueue\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never enqueues. Off by default. ${mutates}`,
+  description: `Turns a project's Auto on or off: on, each of its thread workspaces is queued for landing through \`landing.enqueue\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never enqueues, and each landing the queue completes leaves an inbox entry with how to take it back. Off by default. ${mutates}`,
   input: Schema.Struct({
     project: Schema.String.annotate({ description: 'The project (its absolute path, as `notre workspaces list` prints it).' }),
     enabled: Schema.Boolean.annotate({ description: '`true` turns Auto on for the project; `false` turns it off.' }),
@@ -1048,7 +1048,7 @@ export const workspacesLandReady = defineOperation({
     checkedCommit: Schema.String.annotate({ description: 'The workspace commit a passed check run covered (`checks.runs` → `revision`).' }),
   }),
   output: Schema.Struct({
-    outcome: Schema.Literals(['queued', 'landed', 'skipped', 'conflicted']),
+    outcome: Schema.Literals(['queued', 'skipped']),
     /** Why it did not land, or what landed, in one sentence. */
     note: Schema.String,
   }),

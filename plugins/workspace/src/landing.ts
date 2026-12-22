@@ -59,6 +59,21 @@ const parsePending = (output: string): Omit<RepoFacts, 'behind'> => {
   }
 }
 
+/**
+ * One landing Auto queued, kept until the queue says what became of it: what the owner's inbox entry names, and the entry
+ * id that makes a replay the same landing.
+ */
+export interface AutoLandingNotice {
+  readonly entryId: string
+  readonly thread: string
+  /** The project's path, and the name a person reads: `jj revert` runs in the one, the inbox entry names the other. */
+  readonly project: string
+  readonly name: string
+  readonly title: string
+  readonly base: string
+  readonly changeId: string
+}
+
 const projectName = (project: string): string =>
   project
     .split('/')
@@ -84,6 +99,8 @@ export const landingContributions = (deps: {
   readonly jj: Jj
   readonly git: Git
   readonly fs: FileSystem.FileSystem
+  /** Puts one landing Auto queued on the list that announces itself when the queue completes it. */
+  readonly announceAutoLanding: (landing: AutoLandingNotice) => Effect.Effect<void>
 }): ReadonlyArray<Contribution> => {
   const { store, jj, git, fs } = deps
 
@@ -224,6 +241,16 @@ export const landingContributions = (deps: {
       const decoded = yield* Effect.result(decodeEnqueuedLanding(enqueued.success))
       if (decoded._tag === 'Failure' || decoded.success.integration === null) return skipped('It did not land: landing.enqueue answered no integration entry.')
       const entry = decoded.success.integration
+      // The owner hears about it when the queue completes the landing: this call only knows the entry it queued.
+      yield* deps.announceAutoLanding({
+        entryId: entry.id,
+        thread: input.thread,
+        project: recorded.project,
+        name: projectName(recorded.project),
+        title: row.title === '' ? row.workspace : row.title,
+        base: row.base,
+        changeId: current.value.changeId,
+      })
 
       return {
         outcome: 'queued' as const,

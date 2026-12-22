@@ -76,7 +76,7 @@
         {
           "kind": "system",
           "file": "plugins/workspace/test/landing.system.test.ts",
-          "test": "Auto lands a ready workspace only when its project has Auto on and the passed checks covered its current commit"
+          "test": "Auto queues a ready workspace for landing only when its project has Auto on and the passed checks covered its current commit"
         },
         {
           "kind": "screenshot",
