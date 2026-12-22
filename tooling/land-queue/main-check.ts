@@ -150,9 +150,12 @@ const program = Effect.gen(function* () {
   }
 
   const staticOnly = (yield* (yield* Stdio.Stdio).args).includes('--static-only')
+  const pauseMinutes = yield* Config.Number('MAIN_CHECK_INCOMPLETE_PAUSE_MINUTES').pipe(Config.withDefault(30))
+  const ignorePause = (yield* Config.String('MAIN_CHECK_IGNORE_PAUSE').pipe(Config.withDefault(''))) === '1'
   const outDir = path.join(fleetPath, 'main-check')
   yield* fs.makeDirectory(outDir, { recursive: true })
   const pending = path.join(outDir, '.pending')
+  const incompleteMarker = path.join(outDir, 'incomplete')
   const lock = path.join(outDir, '.lock')
   if (!staticOnly) yield* fs.writeFileString(pending, '')
   const locked =
@@ -291,7 +294,9 @@ const program = Effect.gen(function* () {
         if (total === '') return false
         const rcText = yield* readText(remoteRc)
 
-        return !rcText.includes('rc=75')
+        // Only shard-unit's own verdict (0 green, 1 red) is a record: a step that refused before the shard left the previous
+        // run's tests.log in place, and rc 75 / 124 / 128 never finished.
+        return /^rc=[01]$/mu.test(rcText)
       })
 
     const parseReds = (unitLog: string) =>
@@ -484,13 +489,27 @@ const program = Effect.gen(function* () {
       }
       const lastSha = trimAll(yield* readText(path.join(outDir, 'last-sha')))
       if (lastSha === sha) continue
+      // An incomplete run is the host's fault, not the commit's: retrying every tick would take the reserve from the landings
+      // again and again, so no run starts for the pause, whatever main's sha.
+      const [incompleteSha = '', incompleteAt = ''] = trimAll(yield* readText(incompleteMarker)).split(' ')
+      const resumeAt = (Number(incompleteAt) + pauseMinutes * 60) * 1000
+      if (!ignorePause && incompleteSha !== '' && (yield* Clock.currentTimeMillis) < resumeAt) {
+        yield* Console.log(
+          `main-check ${sha.slice(0, 12)}: not started, paused after the incomplete run on ${incompleteSha.slice(0, 12)}; next try from ${stamp(resumeAt)} (MAIN_CHECK_IGNORE_PAUSE=1 runs now)`,
+        )
+        continue
+      }
 
       let attempt = 1
       let start = 0
+      let complete = false
       while (true) {
         start = yield* Clock.currentTimeMillis
         yield* Console.log(`=== ${stamp(start)} main-check ${sha} (attempt ${attempt})`)
-        if (yield* collect(sha)) break
+        if (yield* collect(sha)) {
+          complete = true
+          break
+        }
         const rcText = yield* readText(path.join(outDir, 'remote.rc'))
         const reasonLine = rcText.split('\n').find(line => line.includes('reason='))
         const whyRaw = reasonLine === undefined ? '' : (reasonLine.replace(/^.*reason=/u, '') ?? '')
@@ -517,10 +536,13 @@ const program = Effect.gen(function* () {
           continue
         }
         yield* Console.log(
-          `WARNING main-check ${sha.slice(0, 12)}: INCOMPLETE after 2 attempts (${rc ?? 'rc=?'} ${why}${note === '' ? '' : `; ${note}`}); known reds and test map kept, so every gate reads a stale record until the next push or a manual rerun`,
+          `WARNING main-check ${sha.slice(0, 12)}: INCOMPLETE after 2 attempts (${rc ?? 'rc=?'} ${why}${note === '' ? '' : `; ${note}`}); known reds and test map kept, so every gate reads a stale record until the next push or a manual rerun; no run starts for ${String(pauseMinutes)} min`,
         )
+        const ended = yield* Clock.currentTimeMillis
+        yield* fs.writeFileString(incompleteMarker, `${sha} ${String(Math.floor(ended / 1000))}\n`)
         break
       }
+      if (!complete) continue
 
       const total = trimTrailingNewlines(yield* readText(path.join(outDir, 'total')))
       if (total === '') continue
@@ -593,6 +615,7 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `
       }
       if (reds.length === 0) yield* fs.writeFileString(path.join(outDir, 'last-green'), `${sha}\n`)
       yield* fs.writeFileString(path.join(outDir, 'last-sha'), `${sha}\n`)
+      yield* fs.remove(incompleteMarker, { force: true })
       const done = yield* Clock.currentTimeMillis
       const note = trimAll(yield* readText(path.join(outDir, 'shards.note')))
       yield* Console.log(

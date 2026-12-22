@@ -94,6 +94,9 @@ the previous version beside it as `<script>.bak-shard`.
 |                 | batch …`with the`Budget-Raise:` trailers.                                                                              |
 | `main-check.ts` | Runs on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.ts --record` instead of on cachyos      |
 |                 | alone; keeps the merged map and copies the merged durations to `~/fleet/test-map/results.json` for the next plan.      |
+|                 | It passes its last complete record's age (`--record-age`): under `SHARD_RECORD_FRESH_MINUTES` (60 min) no landing      |
+|                 | host joins; older or unknown, the reserve joins even while it lands. An INCOMPLETE run installs nothing and pauses     |
+|                 | new runs for `MAIN_CHECK_INCOMPLETE_PAUSE_MINUTES` (30 min), whatever the sha; `MAIN_CHECK_IGNORE_PAUSE=1` runs now.   |
 
 The same change made a conflict in the research index, the scene index, a `*.gen.json`, a `generated/` file or a capture
 stamp count as generated in a batch (take the incoming side, regenerate once): every line regenerates
