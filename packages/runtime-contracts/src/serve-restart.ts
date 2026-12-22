@@ -14,6 +14,9 @@ import { Schema } from 'effect'
  */
 export const hotSinceVariable = 'NOTRECODE_HOT_SINCE'
 
+/** The handover drain gate's `runs.start` admit contribution id (`<pluginId>/<name>`), for callers that tell a refused old server from a real loss. */
+export const drainGateContribution = 'serve-drain-gate/handed-off'
+
 export class ServeRestartFailed extends Schema.TaggedError<ServeRestartFailed>()('ServeRestartFailed', {
   message: Schema.String,
   hint: Schema.String,
