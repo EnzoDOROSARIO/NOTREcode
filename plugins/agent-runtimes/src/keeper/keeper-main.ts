@@ -247,6 +247,8 @@ const program = Effect.gen(function* () {
   /** Which connection controls stdin now: each controlling Hello takes the next number, and a reader-only does not. */
   const current = yield* SubscriptionRef.make(0)
   const attached = yield* Ref.make(0)
+  /** How many controlling connections are attached: while there is none, a reader may answer what the CLI asks. */
+  const controlling = yield* Ref.make(0)
   const lastSeen = yield* Ref.make(yield* Clock.currentTimeMillis)
   const token = globalThis.crypto.randomUUID()
 
@@ -268,9 +270,11 @@ const program = Effect.gen(function* () {
         const controls = helloFrame.control !== false
         const me = controls ? yield* SubscriptionRef.updateAndGet(current, at => at + 1) : -1
         yield* Ref.update(attached, count => count + 1)
+        if (controls) yield* Ref.update(controlling, count => count + 1)
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {
             yield* Ref.update(attached, count => count - 1)
+            if (controls) yield* Ref.update(controlling, count => count - 1)
             yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
           }),
         )
@@ -297,7 +301,8 @@ const program = Effect.gen(function* () {
               if (frame.end) yield* Queue.end(input)
               yield* Deferred.succeed(launch, undefined)
             }
-            if (frame._tag === 'Write' && newest) yield* toCli(frame.text)
+            // A wake turn only reads, yet the turn the CLI started may ask: with no live turn attached, its answer is taken.
+            if (frame._tag === 'Write' && (newest || (!controls && (yield* Ref.get(controlling)) === 0))) yield* toCli(frame.text)
             if (frame._tag === 'EndInput' && newest) {
               if (endInputBy === undefined) endInputBy = caller
               yield* Queue.end(input)

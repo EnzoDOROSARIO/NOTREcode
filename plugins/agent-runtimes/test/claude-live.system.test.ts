@@ -696,6 +696,43 @@ describe('background tasks of a warm Claude Code session', () => {
   )
 })
 
+describe('a wake run whose turn asks', () => {
+  live('answers a permission request of the turn the CLI started on its own', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      yield* session(
+        {
+          ...dirs,
+          mode: 'claude',
+          keepers: true,
+          claudeBinary: claude,
+          runtimeOptions: { claudeSessions: true },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fs = yield* FileSystem.FileSystem
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake that asks' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task, WAKE-ASK')).state, 'completed')
+          yield* fs.writeFileString(files.tasks, '')
+          const text = yield* messagesOf(thread.id).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: said => said.includes('noted the background result') }),
+            Effect.timeoutOption('15 seconds'),
+          )
+          assert.isTrue(Option.isSome(text), 'the request of the wake turn was never answered')
+          assert.include(
+            Option.getOrElse(text, () => ''),
+            'wake permission: ',
+          )
+        }),
+      )
+    }),
+  )
+})
+
 describe('Now on a warm Claude Code turn', () => {
   live('an interrupt keeps a steer the CLI still queued: it runs after, once, and the run waits for it and the Now message', () =>
     Effect.gen(function* () {
@@ -942,6 +979,39 @@ describe('a warm Claude Code turn across a server crash', () => {
       assert.strictEqual(resumed.run.state, 'completed', resumed.run.reason ?? '')
       assert.strictEqual(resumed.text.split('echo: answer after the crash').length - 1, 1, 'the answer was posted once')
       assert.lengthOf(yield* spawnsOf(files.spawns), 1)
+    }),
+  )
+
+  // Incident 2026-12-22 17:09: a command asked for permission while a restart was under way, the next server read the request
+  // and had nobody to answer it with, and the turn froze for 59 minutes.
+  live('the next drive answers a permission request the CLI made before or during the restart', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_START_GATE: files.gate })
+      const options = {
+        ...dirs,
+        mode: 'claude' as const,
+        keepers: true,
+        claudeBinary: claude,
+        runtimeOptions: { claudeSessions: true },
+      }
+      const crashed = yield* session(options, serverDiesMidTurn('ask across a restart', 'ASKS across the restart'))
+      const fs = yield* FileSystem.FileSystem
+      // The CLI asks while no server listens.
+      yield* fs.writeFileString(files.gate, '')
+      const resumed = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const run = yield* kernel.invoke(runsResume, { runId: crashed.runId }).pipe(Effect.timeoutOption('15 seconds'))
+
+          return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
+        }),
+      )
+      assert.isTrue(Option.isSome(resumed.run), `the request was never answered; the thread reads ${resumed.text}`)
+      assert.include(resumed.text, 'permission: ')
     }),
   )
 

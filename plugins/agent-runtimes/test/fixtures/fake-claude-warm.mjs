@@ -25,7 +25,8 @@
 //                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
 //
 // A message containing ASKS sends a `can_use_tool` request before its result, as claude does for a command its own parser
-// cannot analyse, and prints nothing more until the `control_response` naming that request arrives.
+// cannot analyse, and prints nothing more until the `control_response` naming that request arrives. A message containing
+// WAKE-ASK does so in the CLI's own turn, once its background task (BACKGROUND) reported.
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
@@ -147,7 +148,7 @@ const next = async () => {
     })
   lifecycle(line.uuid, 'completed')
   running = null
-  for (const task of tasks) void reportLater(task)
+  for (const task of tasks) void reportLater(task, text.includes('WAKE-ASK'))
   if (subagent) void subagentSaysLater()
   void next()
 }
@@ -162,7 +163,7 @@ const subagentSaysLater = async () => {
     message: { content: [{ type: 'text', text: 'subagent says hi between turns' }] },
   })
 }
-const reportLater = async task => {
+const reportLater = async (task, asks) => {
   const gate = process.env.FAKE_WARM_TASK_GATE
   await gated(task === 'task-1' || gate === undefined ? gate : `${gate}-2`)
   write({ type: 'assistant', session_id: session, parent_tool_use_id: `toolu-${task}`, message: { content: [{ type: 'text', text: 'background done' }] } })
@@ -171,6 +172,10 @@ const reportLater = async task => {
   write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
   await gated(process.env.FAKE_WARM_REPORT_GATE)
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
+  if (asks) {
+    const behavior = await permission(task)
+    write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `wake permission: ${behavior}` }] } })
+  }
   const noted = task === 'task-1' ? 'noted the background result' : 'noted the second background result'
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: noted }] } })
   write({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', result: 'done', session_id: session })

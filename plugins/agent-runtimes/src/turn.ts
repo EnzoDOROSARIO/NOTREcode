@@ -1585,6 +1585,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           model: runModel,
           exportDir: null,
           approvalMode,
+          // The CLI may wait on a request it made before or during the restart, or make one in a turn of its own: without
+          // these nobody answers it, and the turn waits until the watchdog stops it (2026-12-22, 59 minutes).
+          askPermission,
+          askQuestion,
+          freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
           register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
           unregister: () => deps.unregister(runId),
           onEvents,
