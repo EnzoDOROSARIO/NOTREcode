@@ -871,7 +871,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # A shell function (cached, unit_tests) cannot run under `timeout`: its own commands carry theirs.
   # A step running as its own background job: `$!` is kept so fail_fast can end it, and `set -m` gives each job its own
   # process group, so ending it takes its vitest workers with it (never a pkill pattern).
-  g() { local n=$1; shift; ( g_now "$n" "$@" ) & }
+  g() { local n=$1; shift; ( g_now "$n" "$@" ) & printf '%s\n%s\n' "$!" "$(proc_start "$!")" >"$G/$n.pid"; }
   gm() { local n=$1; shift; g "$n" "$@"; eval "SP_$n=\$!"; }
   # gs: a static step (typecheck, lint, fmt, regen, map, features) at LAND_STATIC_NICE (10) below the test steps. They ran
   # at the unit shard's priority on its own cores: p90 typecheck 194 s, lint 202 s, regen 207 s against p50 67/76/69 s
@@ -1172,12 +1172,49 @@ gate_steps() {
   done >>"$G/steps.tsv"
 }
 
+# The queue's stop signals the gate's own process group only, and every step runs in a group of its own (`set -m`), with
+# GNU timeout moving its command to yet another: the steps outlived the gate (2026-12-22, m1's 2969 needed a KILL by
+# hand). stop_steps ends each step's whole tree from the pids g() wrote: TERM to every process and group in it, then
+# after LAND_STOP_GRACE (10 s) a KILL to what is left, each only while it is still the process listed (same start time),
+# so a reused pid is never hit.
+proc_start() { ps -o lstart= -p "$1" 2>/dev/null; }
+proc_tree() { # proc_tree <pid>: the pid and every descendant
+  ps -A -o pid=,ppid= | awk -v root="$1" '{ kids[$2] = kids[$2] " " $1 }
+    END { q[1] = root; n = 1; i = 1; while (i <= n) { p = q[i++]; print p; m = split(kids[p], k, " "); for (j = 1; j <= m; j++) q[++n] = k[j] } }'
+}
+stop_steps() { # stop_steps: ends every step this gate started, writes $G/stop.log
+  local f p start t g own list="$G/stop.list" waited=0
+  own=$(ps -o pgid= -p $$ | tr -d ' ')
+  : >"$list"
+  for f in "$G"/*.pid; do
+    [ -f "$f" ] || continue
+    p=$(sed -n 1p "$f"); start=$(sed -n 2p "$f")
+    [ -n "$p" ] && [ -n "$start" ] && [ "$(proc_start "$p")" = "$start" ] || continue
+    for t in $(proc_tree "$p"); do [ "$t" != $$ ] && printf '%s\t%s\n' "$t" "$(proc_start "$t")" >>"$list"; done
+  done
+  [ -s "$list" ] || return 0
+  while IFS="$(printf '\t')" read -r t start; do
+    g=$(ps -o pgid= -p "$t" 2>/dev/null | tr -d ' ')
+    [ -n "$g" ] && [ "$g" != "$own" ] && kill -TERM -- "-$g" 2>/dev/null
+    kill -TERM -- "$t" 2>/dev/null
+  done <"$list"
+  alive() { while IFS="$(printf '\t')" read -r t start; do [ "$(proc_start "$t")" = "$start" ] && echo "$t"; done <"$list"; }
+  while [ -n "$(alive)" ] && [ "$waited" -lt "${LAND_STOP_GRACE:-10}" ]; do sleep 1; waited=$((waited + 1)); done
+  # A step can fork after the listing (a vitest worker): walk what is still alive once more so the KILL reaches it too.
+  local t2 more; more=$(alive | while read -r t2; do proc_tree "$t2"; done | sort -u)
+  for t2 in $more; do grep -q "^$t2$(printf '\t')" "$list" || printf '%s\t%s\n' "$t2" "$(proc_start "$t2")" >>"$list"; done
+  local left; left=$(alive | tr '\n' ' ')
+  for t in $left; do kill -KILL -- "$t" 2>/dev/null; done
+  echo "stopped $(wc -l <"$list" | tr -d ' ') process(es) of the steps; killed after ${waited}s: ${left:-none}" >"$G/stop.log"
+}
+
 # The queue's budget kill (TERM to the gate's process group): before 2026-12-22 bash died with it, keep_gate_logs never
 # ran and the next gate wiped the folder. The trap keeps the logs and the steps file, then exits; EXIT still frees the lock.
 # It may fire before stage() named the members or before the gates folder exists: then there is nothing to keep.
 gate_killed() {
   trap - TERM
   trap '' PIPE
+  [ -n "${G:-}" ] && [ -d "$G" ] && stop_steps
   if [ -n "${G:-}" ] && [ -d "$G" ] && [ -n "${MEMBERS[0]:-}" ]; then
     echo "GATE_KILLED logs $(keep_gate_logs host)" 2>/dev/null
   fi
