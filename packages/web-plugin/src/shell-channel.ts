@@ -1,4 +1,5 @@
 import { Effect, Queue, Schema, Stream } from 'effect'
+import type { IslandEvents } from './island.ts'
 
 /**
  * What the shell root publishes for its child panels: a child is made once with its props (`shell/children.ts` keeps one
@@ -118,3 +119,11 @@ interface ThreadPinMark {
 }
 
 export const threadPinMarks = makePageEvents<ThreadPinMark>()
+
+/**
+ * An island asking the page to ask a person a question and then run an operation (`IslandEvents.RunAsked`): the shell
+ * owns the dialog and the run, because the control that asked may not outlive its own question (a chip in a ⋯ menu
+ * unmounts as the menu closes). A host that only acts on the events it knows — the timeline draws a turn's offer and
+ * acts on panels and commands — hands it here instead of dropping it (`slot-items.ts`).
+ */
+export const runAsks = makePageEvents<Extract<IslandEvents, { readonly _tag: 'RunAsked' }>>()

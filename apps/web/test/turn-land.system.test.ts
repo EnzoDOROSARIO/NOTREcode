@@ -101,12 +101,13 @@ describe('web: Land from the end of the turn', () => {
           yield* paths.shoot(small, 'turn-land/phone-01-offer.png')
           yield* Effect.promise(() => small.close())
 
-          // The header's question, then the same write: the offer shows the entry landing.enqueue answered.
+          // The header's question, then the same write: the page queues it and says so.
           yield* Effect.promise(() => page.locator(`${offer} [data-turn-land-button]`).click())
           yield* seeText(page, '#page-dialog', 'Queues it for main: rebased, checked, then landed.')
           yield* paths.shoot(page, 'turn-land/desktop-03-confirm.png')
           yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
-          yield* seeText(page, `${offer} [data-turn-land-notice]`, 'Queued')
+          // The page says what the run did, in the plugin's words: the toast, since the offer asked through it.
+          yield* seeText(page, '#toast', 'Queued')
           const queued = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(QueuedEntry)))(yield* call('integrations.list', { thread }))
           assert.strictEqual(queued.length, 1, 'the turn Land queued exactly one entry through landing.enqueue')
           assert.strictEqual(queued[0]?.thread, thread)

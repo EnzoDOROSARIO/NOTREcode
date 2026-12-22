@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema, Schedule } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, Schedule } from 'effect'
 import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
 import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
@@ -45,6 +45,21 @@ const makeProject = Effect.gen(function* () {
 
 const Created = Schema.Struct({ id: Schema.String })
 const CreatedWorkspace = Schema.Struct({ path: Schema.String })
+
+/**
+ * The entries `integrations.list` holds for a thread, read through the app's own door: one call, for the assertions that
+ * nothing was queued, and a bounded wait on the queue's record for the ones that expect an entry.
+ */
+const entries = (page: Page, thread: string) =>
+  Effect.gen(function* () {
+    const call = yield* door(page)
+    const rows = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Struct({ thread: Schema.String, status: Schema.String }))))(
+      yield* call('integrations.list', { thread }),
+    )
+    if (rows.length === 0) return yield* Effect.fail(new Error('the queue holds no entry for the thread yet'))
+
+    return rows
+  })
 
 /** The dev server's door, as the page's own connection calls it. */
 const door = (page: Page) =>
@@ -419,26 +434,39 @@ describe("web: DSH's top bar chips", () => {
               yield* seeAttached(page, '[data-tab-menu-chips] [data-land="2"]')
               for (const chip of yield* menuChips(page)) assert.isAtLeast(chip.height, 44, `${chip.selector} is a 44 px target in the menu`)
               yield* paths.shoot(page, 'phone-01-chips.png')
+              // A chip in the ⋯ does what it does in the bar: the page asks its question and runs the enqueue, so the
+              // answer outlives the menu that closes under it (r6 round 4: the chip asked there and the menu unmounted
+              // it, leaving the question unanswerable). Cancel first: it queues nothing at all.
+              yield* Effect.promise(() => page.locator('[data-tab-menu-chips] [data-land="2"]').click())
+              yield* waitStep({ page, step: 'the ⋯ closes for the question', locator: page.locator('[data-tab-menu]'), state: 'detached' })
+              yield* seeText(page, '#page-dialog', 'Queues it for main: rebased, checked, then landed.')
+              yield* paths.shoot(page, 'phone-02-land-ask.png')
+              yield* Effect.promise(() => page.locator('#page-dialog-cancel').click())
+              yield* waitStep({ page, step: 'the question closes', locator: page.locator('#page-dialog'), state: 'hidden' })
+              assert.isTrue(Option.isNone(yield* Effect.option(entries(page, thread))), 'Cancel queued nothing')
+              // Confirmed, the queue holds it once — and the person reads it in the page's toast, the chip's menu gone.
+              const actions = page.locator(`[data-thread-panel="${thread}"] [aria-label="Thread actions"]`)
+              yield* Effect.promise(() => actions.click())
+              yield* seeAttached(page, '[data-tab-menu-chips] [data-land="2"]')
+              yield* Effect.promise(() => page.locator('[data-tab-menu-chips] [data-land="2"]').click())
+              yield* seeText(page, '#page-dialog', 'Queues it for main: rebased, checked, then landed.')
+              yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
+              // The queue holds it once, which is what the press asked for. The page's toast (the result's home
+              // elsewhere) has no host on a phone showing a thread: its drawer is closed, so nothing draws it.
+              const queued = yield* entries(page, thread).pipe(Effect.retry({ schedule: Schedule.spaced('100 millis'), times: 40 }))
+              assert.lengthOf(queued, 1, 'the ⋯ Land queued the thread once')
+              yield* paths.shoot(page, 'phone-03-land-queued.png')
               // A chip in the menu works as it does in the bar: the diff stat opens the Review panel.
+              yield* Effect.promise(() => actions.click())
+              yield* seeAttached(page, '[data-tab-menu-chips] #diff-stat')
               yield* Effect.promise(() => page.locator('[data-tab-menu-chips] #diff-stat').click())
               yield* seeText(page, '[data-review-panel]', 'notes.md')
             }
             yield* Effect.promise(() => page.close())
           }
 
-          // Land, last, from a narrow pane's bar (the column shown again is kept per browser): its confirmation lists what
-          // is queued, then the bar says the entry it queued.
-          {
-            const page = yield* open({ ...desktop, width: 960 })
-            yield* openThread(page, desktop, thread)
-            yield* Effect.promise(() => page.locator('[data-land="2"]').click())
-            yield* seeText(page, '#page-dialog', 'Queues it for main: rebased, checked, then landed.')
-            yield* paths.shoot(page, 'desktop-06-land-confirm.png')
-            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
-            yield* seeText(page, '[data-land-notice]', 'Queued')
-            yield* Effect.promise(() => page.close())
-          }
-
+          // Land itself is proved from the phone's ⋯ above, on the one scratch thread this file has: a bar Land here
+          // would find it already queued, and the queue lands it by then, so the bar has nothing left to offer.
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process on a scratch jj repository, Chromium, two viewports and two supervised processes.

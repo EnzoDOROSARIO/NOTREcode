@@ -73,6 +73,22 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   NewThreadRouteForgotten: {},
   /**
+   * Asks a person a question in the page's own dialog, then runs an operation with `input` when they confirm — for a
+   * control that does not outlive its question (a chip inside a ⋯ menu unmounts as the menu closes, which would take the
+   * wait for the answer with it). The page says `said` once the operation answered, and `refused` when this installation
+   * does not serve it at all (the one refusal a person can fix in Settings); any other refusal keeps its own reason.
+   */
+  RunAsked: {
+    title: Schema.String,
+    body: Schema.optionalKey(Schema.String),
+    confirmLabel: Schema.String,
+    danger: Schema.optionalKey(Schema.Boolean),
+    operation: Schema.NonEmptyString,
+    input: Schema.Record(Schema.String, Schema.Json),
+    said: Schema.String,
+    refused: Schema.String,
+  },
+  /**
    * What the page should look like: a theme and a layout preset (`null`: no ask). `owner` names who asks (a profile):
    * the page applies a preset once per owner and preset on a browser, so a later rearrangement is not undone.
    */

@@ -2,6 +2,7 @@ import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
 import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
+import type { IslandEvents } from '@notrecode/web-plugin'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
@@ -34,6 +35,36 @@ import { QuickAction } from './quick-actions.ts'
  * `Shell`, because the page's commands (`shell-actions.ts`), the ui-control snapshot and the WebMCP glue read thread,
  * run, review, picker and palette state from it. Every stateful child is a part whose Model sits under its field.
  */
+
+/**
+ * The question an island asked the page to ask, and the operation to run on yes (`IslandEvents.RunAsked`): the page
+ * owns the dialog and the run, so a control that unmounts as its question opens — a chip inside a ⋯ menu — still lands
+ * what it asked. `said` is what the page shows once the operation answered, `refused` when this installation does not
+ * serve it.
+ */
+export const RunAsked = Schema.Struct({
+  title: Schema.String,
+  body: Schema.NullOr(Schema.String),
+  confirmLabel: Schema.String,
+  danger: Schema.Boolean,
+  operation: Schema.String,
+  input: Schema.Record(Schema.String, Schema.Json),
+  said: Schema.String,
+  refused: Schema.String,
+})
+export type RunAsked = typeof RunAsked.Type
+
+/** An island's ask (`IslandEvents.RunAsked`) as the page keeps it: what the event leaves out is its silence. */
+export const askedOf = (asked: Extract<IslandEvents, { readonly _tag: 'RunAsked' }>): RunAsked => ({
+  title: asked.title,
+  body: asked.body ?? null,
+  confirmLabel: asked.confirmLabel,
+  danger: asked.danger ?? false,
+  operation: asked.operation,
+  input: asked.input,
+  said: asked.said,
+  refused: asked.refused,
+})
 
 /** The first-run card's state the shell gates on: open while it holds the starter tasks back, and once dismissed. */
 const FirstRunState = Schema.Struct({ open: Schema.Boolean, dismissed: Schema.Boolean })
@@ -119,6 +150,8 @@ export const ShellModel = Schema.Struct({
       thread: Schema.optionalKey(Schema.String),
     }),
   ),
+  /** The question an island asked the page to ask (`IslandEvents.RunAsked`); `null` while none is open. */
+  asked: Schema.NullOr(RunAsked),
   webmcpRequested: Schema.Boolean,
   /**
    * Pairing on load (`webmcp.autoPair`): `unchecked` until the page asked `webmcp.page`, `pairing` while the current
@@ -275,6 +308,16 @@ export const ShellMessage = UiSchema.TaggedEnum({
   AnsweredDialog: { id: Schema.String, choice: Schema.String, by: Schema.Literals(['human', 'agent']) },
   /** The host took the answer, or said why not (the dialog closed meanwhile). */
   DialogAnswered: { error: Schema.String },
+  /**
+   * The question an island asked (`IslandEvents.RunAsked`) is settled: `message` is what the page shows, or `null` when
+   * the person cancelled or nothing ran.
+   */
+  AskedAnswered: { message: Schema.NullOr(Schema.String) },
+  /**
+   * A host drew an island that asked the page to ask (`IslandEvents.RunAsked`, handed over by `slot-items.ts`): the
+   * question is the page's now, whoever drew the control.
+   */
+  AskedFromIsland: { asked: RunAsked },
   ReceivedStatus: { status: Schema.String },
   ReceivedNextAttempt: { next: Schema.NullOr(Schema.Struct({ attempt: Schema.Number, at: Schema.Number })) },
   ConnectionTicked: { now: Schema.Number },

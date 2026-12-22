@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
+import { UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Fiber, Schema, Stream } from 'effect'
 import { KernelClient } from '../src/client.ts'
 import { IslandEvents, type IslandModule } from '../src/island.ts'
 import { pageSlots, slotSource } from '../src/page-sources.ts'
 import { slotItems } from '../src/slot-items.ts'
+import { runAsks } from '../src/shell-channel.ts'
 
 const appeared = (element: Element, selector: string) =>
   Effect.callback<Element>(resume => {
@@ -53,6 +55,31 @@ const Host = Html.component({ name: 'SlotHost', model: Schema.String, message: S
     ),
 })
 
+const AskMessage = UiSchema.TaggedEnum({ Clicked: {} })
+
+/** A turn's offer: it asks the page, since the row it sits in may go before the person answers. */
+const askingBody: IslandModule = {
+  component: Html.component({ name: 'AskingBody', model: Schema.Null, message: AskMessage, events: IslandEvents }).make({
+    init: () => null,
+    update: {
+      Clicked: $ =>
+        $.emit(
+          IslandEvents.RunAsked({
+            title: 'Land 2 revisions into main?',
+            body: 'Queues it for main: rebased, checked, then landed.',
+            confirmLabel: 'Land',
+            operation: 'landing.enqueue',
+            input: { source: 'thread', thread: 't1' },
+            said: 'Queued',
+            refused: 'The landing queue is off.',
+          }),
+        ),
+    },
+    view: h => h.button.attr('data-asks', '').on('click', AskMessage.Clicked()).children('Land'),
+  }),
+  events: IslandEvents,
+}
+
 describe('slotItems', () => {
   // Owner 2026-12-19: a context card's contributed body sat empty under its count while its chunk loaded.
   it.effect('draws the host’s pending view while an item’s chunk loads, and the item once it has', () =>
@@ -79,6 +106,44 @@ describe('slotItems', () => {
       release(body)
       yield* appeared(element, '[data-slot-item="item"] [data-loaded]')
       assert.strictEqual(element.querySelector('[data-pending]'), null)
+    }),
+  )
+  // The turn's own Land lives in the timeline, whose host acts on panels and commands alone: an ask of the page must not
+  // be dropped with the tags that host does not know (the page owns the question, the answer outlives the row).
+  it.effect('hands an item’s ask of the page over, even where the host knows no such event', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      pageSlots.provide({
+        ordered: slot => (slot === 'test.slot' ? [{ id: 'asking' }] : []),
+        load: () => Promise.resolve(askingBody),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      // A host that knows `OpenPanel` and the page commands, as the timeline does: everything else is not its business.
+      const Host = Html.component({ name: 'TurnHost', model: Schema.String, message: Schema.Never }).make({
+        init: $ => $.set(''),
+        update: {},
+        view: h => h.div.children(...slotItems(h, { slot: 'test.slot', params: {}, key: 'test', onEmit: () => undefined })),
+      })
+      // Listening before the press: an ask published while nobody follows the channel is dropped.
+      const heard = yield* runAsks.changes.pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.map(chunk => Array.from(chunk)),
+        Effect.forkChild({ startImmediately: true }),
+      )
+      yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, idleClient))
+      const button = yield* appeared(element, '[data-slot-item="asking"] [data-asks]')
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      const asks = yield* Fiber.join(heard)
+      assert.strictEqual(asks.length, 1)
+      assert.strictEqual(asks[0]?.operation, 'landing.enqueue')
+      assert.deepStrictEqual(asks[0]?.input, { source: 'thread', thread: 't1' })
     }),
   )
 })

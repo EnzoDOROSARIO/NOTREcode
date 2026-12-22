@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { IslandEvents, IslandParams } from './island.ts'
 import { slotSource } from './page-sources.ts'
+import { runAsks } from './shell-channel.ts'
 
 /**
  * A named slot drawn by an Effect UI view (`timeline.card:<tool>`, `thread.row.badges`): each contributed item, in its
@@ -65,7 +66,7 @@ export const slotItemChild = (slot: string, id: string, params: Readonly<Record<
 /**
  * The items contributed to `slot`, one keyed host and child each: two rows never share a child, nor its state. `inline`
  * hosts them in a `span`, inside a line of text (`markdown.inline:<scheme>`); `onEmit` takes what an item asks its host
- * for (open a panel), which a slot without it drops.
+ * for (open a panel), which a slot without it drops — but an ask of the page (`RunAsked`) always reaches the page.
  */
 export const slotItems = <Msg, R = never>(
   h: Html.H<Msg>,
@@ -97,8 +98,18 @@ export const slotItems = <Msg, R = never>(
       )(h, {
         key,
         props: {},
-        // What an item emits is decoded before the host sees it: an event it does not know is dropped.
-        onEmit: onEmit === undefined ? undefined : event => decodeEvent(event).pipe(Option.map(onEmit), Option.getOrUndefined),
+        // What an item emits is decoded before the host sees it: an event it does not know is dropped. An ask of the page
+        // (`RunAsked`) is not the host's to drop: the item asks something the answer outlives it for (a turn's Land, whose
+        // row may go before the person answers), so it goes to the page, which asks and runs it.
+        onEmit: event => {
+          const decoded = Option.getOrUndefined(decodeEvent(event))
+          if (decoded === undefined) return undefined
+          if (decoded._tag === 'RunAsked') {
+            runAsks.publish(decoded)
+            return undefined
+          }
+          return onEmit?.(decoded)
+        },
         fallback: result => {
           if (result._tag === 'Failure') return h.span.children(`${item.id} could not load: reload the page, or update the plugin.`)
           return pending === undefined ? h.span : pending()

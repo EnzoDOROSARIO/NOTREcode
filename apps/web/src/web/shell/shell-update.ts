@@ -48,7 +48,7 @@ import { SaveQuickActions } from './quick-actions-store.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage, SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
-import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { askedOf, ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -813,6 +813,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   }
 
   /**
+   * The question an island asked the page to ask (`IslandEvents.RunAsked`), from a body the layout drew or from one a
+   * host handed over (`slot-items.ts`, which only acts on the events it knows): the page takes it, and a question makes
+   * way for itself as a command does — Settings and the composer popover close, and so does the ⋯ menu that held the
+   * control. The `ask-run` subscription asks it and runs what it names, so the answer outlives the control.
+   */
+  const askedRun = (model: ShellModel, asked: NonNullable<ShellModel['asked']>): ShellStep => {
+    const askedModel = { ...model, settings: { ...model.settings, isOpen: false }, composerPopover: '', asked }
+    const open = TabMenu.openFor(model.panels.menu)
+    return open === undefined ? step(askedModel) : update(askedModel, ShellMessage.ClosedTabMenu({ panel: open }))
+  }
+
+  /**
    * What a plugin's island asks of the page beyond the layout's own events: one of the page's commands (Settings, a
    * dialog, makes way for what it opens, as a palette row does), a read of what it wrote again, or a look to apply.
    */
@@ -831,6 +843,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           { id: pageCommandId(asked.command), input: asked.input },
         ),
       ),
+      Match.tag('RunAsked', (asked): ShellStep => askedRun(model, askedOf(asked))),
       Match.tag('LookAsked', (asked): ShellStep => step({ ...model, look: { owner: asked.owner, theme: asked.theme, layout: asked.layout } })),
       // The first-run card's island reports what the starter tasks wait for and whether the person dismissed it.
       Match.tag('FirstRunChanged', (asked): ShellStep =>
@@ -1193,6 +1206,15 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       OpenedSettingsTab: (): ShellStep => step(closeSettings(model), [OpenSettingsTab.make(settingsTabArgs(model)), ...loadingSettings()]),
       ToggledSettingsSize: (): ShellStep => step({ ...model, settingsExpanded: !model.settingsExpanded }),
       DialogChanged: (message): ShellStep => step({ ...model, dialog: message.dialog, dialogDrawn: message.dialog ?? model.dialogDrawn }),
+      // The page's own answer to a question an island asked (`IslandEvents.RunAsked`): nothing was run on Cancel, so
+      // nothing is said; a run says what it did, in the words the plugin that asked gave (`said`, or `refused` when this
+      // installation does not serve the operation at all).
+      AskedAnswered: (message): ShellStep => {
+        if (message.message !== null) toasts.show({ message: message.message })
+        return step({ ...model, asked: null })
+      },
+      // An island a host drew could not ask for itself (the turn's own Land, in the timeline): the page asks it here.
+      AskedFromIsland: (message): ShellStep => askedRun(model, message.asked),
       AnsweredDialog: (message): ShellStep =>
         model.dialog?.id === message.id ? step(model, [AnswerDialog.make({ id: message.id, choice: message.choice, by: message.by })]) : step(model),
       DialogAnswered: (): ShellStep => step(model),
@@ -1585,6 +1607,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       restarted: false,
       hot: null,
       railUndo: null,
+      asked: null,
       follow: null,
       webmcpRequested: false,
       webmcpAuto: 'unchecked',

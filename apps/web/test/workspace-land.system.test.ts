@@ -2,14 +2,15 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { landCommand } from '@notrecode/workspace/ui-metadata'
-import { AskConfirm, Land, Load, Message, WorkspaceChipNoDeps } from '@notrecode/workspace/ui/workspace-chip'
+import { Load, Message, WorkspaceChipNoDeps } from '@notrecode/workspace/ui/workspace-chip'
 import { Effect } from 'effect'
 
 /**
- * The thread header's Land on the effect UI: it asks first, then queues the thread through `landing.enqueue`, and draws
- * what enqueue answered — the queued entry or the refusal — with no helper text. The palette's `page.workspace.land`
- * runs the same operation for the focused thread.
+ * The thread header's Land in the web app: one landing path. The palette's `page.workspace.land` runs `landing.enqueue`
+ * for the focused thread, and the chip's Land hands the page the same operation with the question to ask first — the
+ * page asks, runs it and says the outcome, so the answer outlives a chip the ⋯ menu unmounts (r6 round 4).
  */
 
 const where = {
@@ -25,11 +26,6 @@ const where = {
 
 const loaded = () => Message.Loaded({ thread: 't1', where })
 const landButton = Locator.attr('data-land', '2')
-const landAsk = AskConfirm.make({
-  title: 'Land 2 revisions into main?',
-  body: "feat: the app is ready\nfix: the flaky test\n\nFrom this thread's own workspace (jj). Queues it for main: rebased, checked, then landed.",
-  confirmLabel: 'Land',
-})
 
 describe('web: the header Land queues through landing.enqueue', () => {
   it.effect('page.workspace.land runs landing.enqueue for the focused thread', () =>
@@ -38,29 +34,25 @@ describe('web: the header Land queues through landing.enqueue', () => {
     }),
   )
 
-  it.effect('pressing Land asks, the confirmation queues, and the chip shows the queued entry enqueue answered', () =>
+  it.effect('pressing Land hands the page the question and that one operation, and nothing else happens in the chip', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
       s.resolve(Load, loaded())
-      s.click(landButton).expectExact(landAsk)
-      s.resolve(AskConfirm, Message.Confirmed()).expectExact(Land.make({ thread: 't1' }))
-      s.resolve(Land, Message.Queued({ status: 'queued' })).expectExact(Load.make())
-      s.resolve(Load, loaded())
-      s.expect(Locator.attr('data-land-notice', '')).toHaveText('Queued')
-      s.expect(Locator.attr('data-land-error', '')).toBeAbsent()
-    }),
-  )
-
-  it.effect('a refusal is what the chip shows, and the button stays for a retry', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
-      s.resolve(Load, loaded())
-      s.click(landButton).expectExact(landAsk)
-      s.resolve(AskConfirm, Message.Confirmed()).expectExact(Land.make({ thread: 't1' }))
-      s.resolve(Land, Message.Failed({ message: 'The landing queue is not configured.' })).expectNone()
-      s.expect(Locator.attr('data-land-error', '')).toHaveText('The landing queue is not configured.')
+      s.click(landButton).emitted(
+        IslandEvents.RunAsked({
+          title: 'Land 2 revisions into main?',
+          body: "feat: the app is ready\nfix: the flaky test\n\nFrom this thread's own workspace (jj). Queues it for main: rebased, checked, then landed.",
+          confirmLabel: 'Land',
+          operation: 'landing.enqueue',
+          input: { source: 'thread', thread: 't1' },
+          said: 'Queued',
+          refused: 'The landing queue is off. Turn on integration-queue in Settings to land.',
+        }),
+      )
+      // The chip keeps its Land: it neither moves nor reports, since the page owns both.
       s.expect(landButton).toExist()
-      s.expect(landButton).toHaveAttribute('aria-busy', 'false')
+      s.expect(Locator.attr('data-land-notice')).toBeAbsent()
+      s.expect(Locator.attr('data-land-error')).toBeAbsent()
     }),
   )
 })

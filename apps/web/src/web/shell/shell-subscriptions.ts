@@ -15,6 +15,7 @@ import {
   shownPanelKindsAttribute,
 } from '@notrecode/web-plugin/page-focus'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
+import { isNotExposed } from '@notrecode/web-plugin/client'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -24,6 +25,7 @@ import { serveHot } from '@notrecode/runtime-contracts/serve-restart'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
 import { composerRequests } from '@notrecode/web-plugin/composer-requests'
+import { runAsks } from '@notrecode/web-plugin/shell-channel'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
@@ -38,7 +40,7 @@ import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequen
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
-import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
+import { askedOf, RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { threadListChanges } from './thread-titles.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
@@ -676,6 +678,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         once(model.closedThreads.length === 0 ? null : ShellMessage.ClosedThreadTabs({ threads: model.closedThreads })),
       ),
       Subscription.make('install', installEvents.pipe(Stream.map(event => ShellMessage.ChangedInstall({ event })))),
+      // A host that drew an island could not act on an ask of the page (`IslandEvents.RunAsked`, `slot-items.ts`): the
+      // page takes the question, and the `ask-run` subscription below asks and runs it.
+      Subscription.make('island-asked', runAsks.changes.pipe(Stream.map(asked => ShellMessage.AskedFromIsland({ asked: askedOf(asked) })))),
       // A composer menu's command row runs the page command it names, as a palette row does.
       Subscription.make(
         'composer-requests',
@@ -726,6 +731,30 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
 
             return answer._tag === 'Failed' ? ShellMessage.PaletteFailed({ message: answer.message }) : ShellMessage.PaletteAnswered({ state: '' })
           }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) })))),
+        )
+      }),
+      // A question an island asked the page to ask (`IslandEvents.RunAsked`): the page's own dialog, then the operation
+      // it named. The asking control may be gone by the answer (a chip in a ⋯ menu unmounts as its menu closes), so the
+      // page holds the wait and says the outcome in the plugin's words — `said` for an answer, `refused` for the one
+      // refusal a person fixes in Settings (this installation does not serve the operation), each other reason its own.
+      Subscription.make('ask-run', JSON.stringify(model.asked), () => {
+        const asked = model.asked
+        if (asked === null) return Stream.empty
+        return Stream.fromEffect(
+          Effect.gen(function* () {
+            const confirmed = yield* options.dialogs.confirm(
+              asked.body === null
+                ? { plugin: 'page', title: asked.title, confirmLabel: asked.confirmLabel, tone: asked.danger ? 'danger' : 'primary' }
+                : { plugin: 'page', title: asked.title, body: asked.body, confirmLabel: asked.confirmLabel, tone: asked.danger ? 'danger' : 'primary' },
+            )
+            if (!confirmed) return ShellMessage.AskedAnswered({ message: null })
+            const client = yield* KernelClient
+            const answered = yield* Effect.result(client.invokeById(asked.operation, asked.input))
+
+            return ShellMessage.AskedAnswered({
+              message: answered._tag === 'Success' ? asked.said : isNotExposed(answered.failure) ? asked.refused : describeError(answered.failure),
+            })
+          }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.AskedAnswered({ message: describeError(error) })))),
         )
       }),
       // The shell actions' chunk and the palette's body load with the first open (⌘K, its button, a command), or on a
