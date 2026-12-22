@@ -1,0 +1,174 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@notrecode/host'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { claudeCodeProtocol } from '../src/index.ts'
+import { KeeperClient } from '../src/keeper/client.ts'
+import { KeeperTurns } from '../src/keeper/turns.ts'
+import { runExternalProcess } from '../src/process.ts'
+import { scratch, spawns, type Scratch } from './harness.ts'
+
+/**
+ * A warm session's keeper outlives its turns, so two turns of one session share it (a live turn and a wake turn). A
+ * hand-over MUST leave that keeper alone while another turn of this process still holds it, and its mark must outlive
+ * the other turn ending: the successor reads the keeper after this server exits.
+ *
+ * Incident 2026-12-22 01:10:28: a draining server (33013) handed its turns over at 01:01:21; the second turn on
+ * session-270cc2f2 ended at 01:03:24 and its release dropped the hand-over mark kept by keeperId, so the old server's
+ * teardown at 01:10:28 sent `Kill` to a keeper its successor was already reading, and one turn settled `delivery
+ * uncertain`.
+ */
+const timeout = 60_000
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
+
+/** A `claude` shim running the warm fake CLI with the given environment. */
+const shim = (dirs: Scratch, environment: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const script = yield* path.fromFileUrl(new URL('./fixtures/fake-claude-warm.mjs', import.meta.url))
+    const file = path.join(path.dirname(dirs.home), 'claude')
+    const exports = Object.entries(environment)
+      .map(([name, value]) => `${name}='${value}' `)
+      .join('')
+    yield* fs.writeFileString(file, `#!/bin/sh\nexec env ${exports}'${process.execPath}' '${script}' "$@"\n`)
+    yield* fs.chmod(file, 0o755)
+
+    return file
+  })
+
+const filesOf = (dirs: Scratch) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const beside = (name: string) => path.join(path.dirname(dirs.home), name)
+
+    return { spawns: beside('spawns.log'), gate: beside('gate'), inputs: beside('inputs.log') }
+  })
+
+const linesOf = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+
+    return (yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))).split('\n').filter(line => line !== '')
+  })
+
+/** The warm-session keeper record of a thread, once its CLI runs. */
+const sessionKeeper = (home: string, threadId: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = path.dirname(KeeperClient.recordOf({ path, home, runId: 'any' }))
+
+    return yield* Effect.repeat(
+      Effect.gen(function* () {
+        const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+        const records = yield* Effect.forEach(
+          names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.includes('.wake.')),
+          name => KeeperClient.find({ home, runId: name.slice(0, -'.json'.length) }),
+          { concurrency: 'unbounded' },
+        )
+
+        return records.flatMap(record => (Option.isSome(record) && record.value.threadId === threadId && record.value.childPid !== null ? [record.value] : []))[0]
+      }),
+      { schedule: Schedule.spaced('50 millis'), until: found => found !== undefined },
+    ).pipe(Effect.timeout('20 seconds'))
+  })
+
+describe('a keeper shared by two turns of one session', () => {
+  live('a handed-over turn survives the other turn ending and the old server exiting, and the next drive finishes on the same CLI', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const threadId = `shared-keeper-${String(Date.now())}`
+      const driveOf = (runId: string, uuid: string, text: string) =>
+        Effect.forkChild(
+          runExternalProcess(spawner, {
+            binary: claude,
+            extraArgs: [],
+            cwd: dirs.workspace,
+            environment: {},
+            protocol: claudeCodeProtocol,
+            prompt: '',
+            sessionId: null,
+            model: null,
+            exportDir: null,
+            fullAccess: false,
+            register: () => undefined,
+            unregister: () => undefined,
+            onEvents: () => Effect.void,
+            keeper: {
+              home: dirs.workspace,
+              runId,
+              account: null,
+              cleanup: [],
+              attachTimeoutMs: 10_000,
+              authorize: Effect.void,
+              session: { threadId, messages: [{ uuid, text, images: [] }], idleMs: 600_000, backgroundPinMs: 1_800_000, maxWarmIdle: 8 },
+            },
+          }),
+        )
+      // Turn A attaches to a fresh session keeper and waits mid-turn (its result is held by the missing gate).
+      const first = yield* driveOf('shared-session-turn-a', 'uuid-a', 'first message')
+      const record = yield* sessionKeeper(dirs.workspace, threadId)
+      yield* Effect.addFinalizer(() =>
+        Effect.all([
+          host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore),
+          host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
+        ]),
+      )
+      // Turn B shares the same session keeper (a live turn beside a wake turn); its message reaches the CLI.
+      const second = yield* driveOf('shared-session-turn-b', 'uuid-b', 'second message')
+      yield* Effect.repeat(linesOf(files.inputs), {
+        schedule: Schedule.spaced('50 millis'),
+        until: inputs => inputs.length >= 2,
+      }).pipe(Effect.timeout('20 seconds'))
+      yield* Effect.sync(() => KeeperTurns.handOver())
+      // The other turn ends after the hand-over: its release must not drop the mark the still-held turn relies on.
+      yield* Fiber.interrupt(first)
+      // The old server's scope closes while turn B is still held: it must not stop a keeper it handed over.
+      yield* Fiber.interrupt(second)
+      const died = yield* host
+        .isAlive(record.childPid ?? 0)
+        .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: alive => alive }), Effect.timeoutOption('4 seconds'))
+      assert.isTrue(Option.isNone(died), 'the exiting server stopped the CLI of a keeper it had handed over')
+      // The next drive re-attaches to the same CLI and finishes its turn.
+      const third = yield* Effect.forkChild(
+        runExternalProcess(spawner, {
+          binary: claude,
+          extraArgs: [],
+          cwd: dirs.workspace,
+          environment: {},
+          protocol: claudeCodeProtocol,
+          prompt: '',
+          sessionId: null,
+          model: null,
+          exportDir: null,
+          fullAccess: false,
+          register: () => undefined,
+          unregister: () => undefined,
+          onEvents: () => Effect.void,
+          keeper: {
+            home: dirs.workspace,
+            runId: 'shared-session-turn-c',
+            account: null,
+            cleanup: [],
+            attachTimeoutMs: 10_000,
+            authorize: Effect.void,
+            session: { threadId, messages: [{ uuid: 'uuid-c', text: 'third message', images: [] }], idleMs: 600_000, backgroundPinMs: 1_800_000, maxWarmIdle: 8 },
+          },
+        }),
+      )
+      yield* fs.writeFileString(files.gate, '')
+      const result = yield* Fiber.join(third).pipe(Effect.timeout('20 seconds'))
+      assert.strictEqual(result.exitCode, 0, result.signal ?? '')
+      assert.lengthOf(yield* linesOf(files.spawns), 1, 'the next drive read the same session CLI, not a second claude')
+    }),
+  )
+})
