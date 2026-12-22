@@ -211,11 +211,13 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "landing.landers",
   "landing.pushTurn",
   "landing.queue",
+  "landing.refused",
   "landing.renew",
   "landing.reorder",
   "landing.requeue",
   "landing.settle",
   "landing.stats",
+  "landing.unlock",
   "landing.wait",
   "leftovers.abandon",
   "leftovers.declare",
@@ -1254,11 +1256,13 @@ export interface ExposedOperations {
   readonly "landing.landers": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly name: string; readonly ssh: string; readonly config: string; readonly command: string; readonly never: boolean; readonly state: "idle" | "running"; readonly seq: number | null; readonly bookmark: string | null; readonly lane: number | null; readonly since: string | null; readonly detail: string | null }> }
   readonly "landing.pushTurn": { readonly kind: "mutation"; readonly input: { readonly lease: string; readonly host: string }; readonly output: { readonly _tag: "Granted"; readonly fence: number } | { readonly _tag: "Busy"; readonly lease: string; readonly host: string } | { readonly _tag: "Lost" } }
   readonly "landing.queue": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<LandingDropOutputItem> }
+  readonly "landing.refused": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly bookmark: string; readonly note: string }> }
   readonly "landing.renew": { readonly kind: "mutation"; readonly input: { readonly lease: string; readonly host: string; readonly leaseMillis: number }; readonly output: { readonly _tag: "Renewed"; readonly expiresAt: number } | { readonly _tag: "Lost" } }
   readonly "landing.reorder": { readonly kind: "mutation"; readonly input: { readonly bookmark: string; readonly before?: string }; readonly output: ReadonlyArray<LandingDropOutputItem> }
   readonly "landing.requeue": { readonly kind: "mutation"; readonly input: { readonly bookmark: string }; readonly output: ReadonlyArray<LandingDropOutputItem> }
   readonly "landing.settle": { readonly kind: "mutation"; readonly input: { readonly lease: string; readonly host: string; readonly verdict: "pushed" | "refused" | "host-failed"; readonly detail: string; readonly fence?: number }; readonly output: { readonly _tag: "Settled" } | { readonly _tag: "Fenced"; readonly fence: number } | { readonly _tag: "Lost" } }
   readonly "landing.stats": { readonly kind: "query"; readonly input: { readonly limit?: number }; readonly output: { readonly total: number; readonly pushed: number; readonly refused: number; readonly hostFailed: number; readonly cancelled: number; readonly medianGateSeconds: number | "Infinity" | "-Infinity" | "NaN" | null; readonly medianGateText: string | null } }
+  readonly "landing.unlock": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly _tag: "Unlocked" } | { readonly _tag: "Alive"; readonly owner: string } }
   readonly "landing.wait": { readonly kind: "query"; readonly input: { readonly seq?: number; readonly bookmark?: string }; readonly output: { readonly status: "pending" | "pushed" | "refused" | "host-failed" | "cancelled"; readonly exitCode: number; readonly known: boolean; readonly seq: number | null; readonly bookmark: string | null; readonly verdict: Verdict | null } }
   readonly "leftovers.abandon": { readonly kind: "mutation"; readonly input: LeftoversAbandonInput; readonly output: LeftoversAbandonOutput }
   readonly "leftovers.declare": { readonly kind: "mutation"; readonly input: { readonly kind: "process" | "server" | "daemon" | "job" | "workspace" | "scratch" | "port" | "route" | "spool" | "reservation" | "wake" | "bookmark" | "remote-branch" | "trigger" | "tmp" | "notification"; readonly key: string; readonly title: string; readonly detail: string; readonly epoch?: string | null; readonly worker?: string | null; readonly pid?: number | null; readonly command?: string | null; readonly path?: string | null; readonly marker?: string | null; readonly processGroup?: number | null; readonly revision?: string | null }; readonly output: { readonly id: string; readonly kind: "process" | "server" | "daemon" | "job" | "workspace" | "scratch" | "port" | "route" | "spool" | "reservation" | "wake" | "bookmark" | "remote-branch" | "trigger" | "tmp" | "notification"; readonly key: string; readonly title: string; readonly detail: string; readonly startedAt: number; readonly owner: Owner3; readonly epoch?: string | null; readonly worker?: string | null; readonly pid: number | null; readonly command: string | null; readonly path: string | null; readonly marker: string | null; readonly processGroup?: number | null; readonly revision?: string | null } }

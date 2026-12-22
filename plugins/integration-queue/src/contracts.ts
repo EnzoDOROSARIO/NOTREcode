@@ -448,7 +448,12 @@ export const IntegrationQueueOptions = Schema.Struct({
     Schema.Boolean.annotate({ description: 'Post the recovery to the thread and notify the requester. Default true.', default: true }),
   ),
   /** Default false: the queue holds every entry without working them. */
-  paused: Schema.optionalKey(Schema.Boolean.annotate({ description: 'true: hold the queue (entries stay queued). Default false.' })),
+  paused: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'true: hold the queue (entries stay queued). With fleet.state storage it also holds the server’s fleet consumer: running gates finish, no new one starts. Default false.',
+    }),
+  ),
   /**
    * Default 2: the attempts one entry gets when the base moves between its rebase and its landing. The first attempt
    * plus one more is enough for a losing race with another landing; a base that keeps moving parks for a person.
@@ -901,6 +906,26 @@ export const landingLog = defineOperation({
   error: LandingError,
 })
 
+export const landingRefused = defineOperation({
+  id: 'landing.refused',
+  kind: 'query',
+  description:
+    'The fleet lines that are stuck refused: each bookmark with a refusal note in `refused/<bookmark>.txt` beside the configured queue, sorted, with the note’s path. Enqueuing the bookmark again, or its push, clears the note; `landing.log` reads one note and its gate log. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ bookmark: Schema.String, note: Schema.String })),
+  error: LandingError,
+})
+
+export const landingUnlock = defineOperation({
+  id: 'landing.unlock',
+  kind: 'mutation',
+  description:
+    'Removes the fleet consumer lock (`consumer.lock`) when its owner is gone, unreachable or silent past the stale limit, so the next consumer can take the lease; a live owner’s lock is left alone and named. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Union([Schema.TaggedStruct('Unlocked', {}), Schema.TaggedStruct('Alive', { owner: Schema.String })]),
+  error: LandingError,
+})
+
 export const landingLanders = defineOperation({
   id: 'landing.landers',
   kind: 'query',
@@ -999,6 +1024,8 @@ export const operations = [
   landingLanders,
   landingStats,
   landingWait,
+  landingRefused,
+  landingUnlock,
   landingClaim,
   landingRenew,
   landingPushTurn,

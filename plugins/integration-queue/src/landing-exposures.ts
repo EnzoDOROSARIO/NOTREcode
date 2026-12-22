@@ -15,6 +15,8 @@ import {
   landingRequeue,
   landingStats,
   landingWait,
+  landingRefused,
+  landingUnlock,
   landingSettle,
 } from './contracts.ts'
 
@@ -167,6 +169,16 @@ const statsLines = {
 
 const waitLine = '{bookmark|default:-}\t{status}[[\tgate {verdict.gateText}]][[\t{verdict.firstRed|firstLine|brief:120}]]\texit {exitCode}'
 
+const refusedLines = {
+  _tag: 'Text',
+  lines: [{ each: '', lines: ['{bookmark|pad:28}\t{note}'], empty: 'no refused line has a note' }],
+} as const
+
+const unlockLines = {
+  _tag: 'Text',
+  lines: ['{_tag|map:Unlocked=unlocked,Alive=the consumer is alive}[[: {owner}]]'],
+} as const
+
 const waitLines = {
   _tag: 'Text',
   lines: [waitLine],
@@ -189,6 +201,8 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingLanders.id, render: landersLines },
   { _tag: 'Tool', operation: landingStats.id, render: statsLines },
   { _tag: 'Tool', operation: landingWait.id, render: waitLines },
+  { _tag: 'Tool', operation: landingRefused.id, render: refusedLines },
+  { _tag: 'Tool', operation: landingUnlock.id, render: unlockLines },
   { _tag: 'Tool', operation: landingClaim.id, render: claimLines },
   { _tag: 'Tool', operation: landingRenew.id, render: renewLines },
   { _tag: 'Tool', operation: landingPushTurn.id, render: pushTurnLines },

@@ -250,11 +250,13 @@ landing.landers
 landing.log
 landing.pushTurn
 landing.queue
+landing.refused
 landing.renew
 landing.reorder
 landing.requeue
 landing.settle
 landing.stats
+landing.unlock
 landing.wait
 mcp.approvals.grant
 mcp.approvals.list

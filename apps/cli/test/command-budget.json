@@ -841,6 +841,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "landing refused": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "landing stats": {
       "spawns": 0,
       "bytes": 0
