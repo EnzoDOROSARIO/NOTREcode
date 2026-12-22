@@ -1336,6 +1336,21 @@ export const runsBody = defineOperation({
 })
 
 /**
+ * Internal seam: recovery is about to fail a run it will not drive again (past `maxRedrives`), so nothing else will end
+ * what the run left running outside this process. The plugin of the run's kind stops it in a `finalize` and adds what it
+ * did as a note, which the run's failure reason shows.
+ */
+export const runsRelease = defineOperation({
+  id: 'runs.release',
+  kind: 'mutation',
+  description:
+    'Internal to the runs plugin: stops what a run past its redrive cap left running outside the server, called before the run is failed. Runs only when the user asked.',
+  seam: true,
+  input: Schema.Struct({ runId: Schema.String, kind: Schema.String }),
+  output: Schema.Struct({ notes: Schema.Array(Schema.String) }),
+})
+
+/**
  * The runs operations a CLI or an agent may call, in one list: what `notre ops list` shows for this plugin. The run engine's
  * internal operations (`runs.driving`, `runs.compensate`, `runs.replay`, …) stay out of it.
  */

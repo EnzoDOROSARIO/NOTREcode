@@ -7,7 +7,7 @@ import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsStart } from '@notrecode/runs'
+import { runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsStart } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
@@ -1171,6 +1171,49 @@ describe('a warm Claude Code turn across a server crash', () => {
       assert.strictEqual((yield* sessionKeeper(dirs.home)).childPid, cli.childPid, 'the turn went on with the CLI the first server started')
       assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'no second claude was started')
       assert.lengthOf(yield* spawnsOf(files.inputs), 1, 'the message reached the CLI once')
+    }),
+  )
+
+  // A run past its redrive cap was failed without being driven, and its CLI ran on with no server to answer it.
+  live('a turn past the redrive cap stops its CLI before it fails, says so, and Retry goes on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_START_GATE: files.gate })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const crashed = yield* session(options, serverDiesMidTurn('cap', 'ASKS past the cap'))
+      const cli = yield* sessionKeeper(dirs.home)
+      // The CLI asks while no server listens. Its ask is waited for: the server above died as soon as the CLI's process
+      // existed, and a CLI stopped before it ran its first line would not be in the list of starts counted below.
+      yield* fs.writeFileString(files.gate, '')
+      yield* KeeperClient.readSpool({ home: dirs.home, runId: cli.runId }).pipe(
+        Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('"type":"control_request"')))),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: asked => asked }),
+        Effect.timeout('15 seconds'),
+      )
+      const recovered = yield* session(
+        { ...options, maxRedrives: 0 },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsRecover, {}).pipe(Effect.timeoutOption('15 seconds'))
+          const failed = yield* kernel.invoke(runsGet, { runId: crashed.runId })
+          const cliAlive = yield* host.isAlive(cli.childPid)
+          const retried = yield* kernel.invoke(runsRetry, { runId: crashed.runId })
+
+          return { failed, cliAlive, retried, text: textOf(yield* messagesOf(crashed.threadId)) }
+        }),
+      )
+      assert.strictEqual(recovered.failed.state, 'failed')
+      assert.include(recovered.failed.reason ?? '', 'maxRedrives 0')
+      assert.isFalse(recovered.cliAlive, 'the CLI ended with its run')
+      assert.include(recovered.failed.reason ?? '', 'its claude-code CLI was still open and was stopped')
+      assert.include(recovered.failed.reason ?? '', `notre runs retry ${crashed.runId}`)
+      assert.strictEqual(recovered.retried.state, 'completed', recovered.retried.reason ?? '')
+      assert.include(recovered.text, 'permission: ')
+      assert.lengthOf(yield* spawnsOf(files.spawns), 2, 'Retry started one new claude')
     }),
   )
 
