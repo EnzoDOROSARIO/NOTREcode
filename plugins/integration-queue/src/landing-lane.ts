@@ -360,6 +360,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       }
       yield* appendRecords(output, false)
       const why = Option.getOrElse(verified.why, () => 'push-failed')
+      const said = Option.match(verified.detail, { onNone: () => why, onSome: error => `${why} (git: ${error})` })
       if (why === 'fetch-failed' || why === 'token-mismatch') yield* forget
       yield* appendLog(out)
       // A bisected batch whose later half pushed: the pushed lines are on main, the rest requeue without a retry spent.
@@ -381,11 +382,11 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         yield* fs.writeFileString(verifyFails, `${String(failures)}\n`).pipe(Effect.ignore)
         if (failures >= 2) {
           yield* remove(verifyFails)
-          yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `verified commit not pushed twice (${why})`))
+          yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `verified commit not pushed twice (${said})`))
           break
         }
       }
-      result = yield* record(verified.output, lines, why, ran.over, trailer)
+      result = yield* record(verified.output, lines, said, ran.over, trailer)
       break
     }
     yield* input.pusher.end(token)

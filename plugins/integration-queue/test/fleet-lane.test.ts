@@ -428,7 +428,10 @@ describe('fleet lane', () => {
           { seq: 13, branch: 'l-m' },
           { seq: 14, branch: 'l-n' },
         ])
-        assert.deepStrictEqual(yield* events(13), ['queued verified commit not pushed: fetch-failed; re-gating'])
+        const [requeued = '', ...rest] = yield* events(13)
+        assert.lengthOf(rest, 0)
+        // git's own reason rides along, one line: `fetch-failed` alone hid why cachyos refused #2925's commit.
+        assert.match(requeued, /^queued verified commit not pushed: fetch-failed \(git: [^\n]+\); re-gating$/u)
         const pushed = yield* git(origin, ['rev-parse', 'main'])
         assert.deepStrictEqual(yield* events(14), [`pushed (git batch of 1) ${pushed} gate 1m`])
       }),
