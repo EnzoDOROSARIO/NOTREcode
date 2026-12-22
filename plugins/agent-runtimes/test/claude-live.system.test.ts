@@ -4,10 +4,12 @@ import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentRun, agentSteer, agentSteerDeliver } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
+import { questionsList } from '@notrecode/agent-loop/questions'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsStart } from '@notrecode/runs'
+import { RunStates, runsDrive } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
@@ -2238,6 +2240,114 @@ describe('a wake run across a server stop', () => {
       assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: dirs.home, runId: record.runId })), 'the settled wake cleaned its keeper spool')
     }),
   )
+
+  /**
+   * Two unsettled turns on one session whose keeper is gone: a wake (the first turn's background task ended) and the live
+   * turn after it, which a stopped server left running. The spool holds both answers; `first` settles before the other starts.
+   */
+  const twoTurnsOneSpool = (first: 'wake' | 'live') =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', {
+        FAKE_CLI_SPAWNS: files.spawns,
+        FAKE_WARM_INPUTS: files.inputs,
+        FAKE_WARM_START_GATE: files.gate,
+        FAKE_WARM_TASK_GATE: files.tasks,
+      })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      yield* fs.writeFileString(files.gate, '')
+      const left = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'two turns, one spool' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* fs.remove(files.gate)
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'second' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          yield* Effect.suspend(() => spawnsOf(files.inputs)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: read => read.length === 2 }),
+            Effect.timeout('15 seconds'),
+          )
+          assert.include(KeeperTurns.handOver(), runId)
+          yield* Fiber.interrupt(drive)
+
+          return { threadId: thread.id, runId }
+        }),
+      )
+      const record = yield* sessionKeeper(dirs.home)
+      const answersSpooled = (count: number) =>
+        KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(
+          Effect.map(spool =>
+            Option.match(spool, { onNone: () => 0, onSome: each => each.lines.filter(line => line.text.includes('"type":"result"')).length }),
+          ),
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found === count }),
+          Effect.timeout('15 seconds'),
+        )
+      // While no server listens the CLI answers the live turn, then its background task reports; then both die (a reboot).
+      yield* fs.writeFileString(files.gate, '')
+      yield* answersSpooled(2)
+      yield* fs.writeFileString(files.tasks, '')
+      yield* answersSpooled(3)
+      yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+      // Both runs are started before the first one settles, and the second one drives only after that.
+      const wakeStarted = yield* Deferred.make<void>()
+      const firstSettled = yield* Deferred.make<void>()
+      const ordered = definePlugin({
+        id: 'ordered-drives',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsDrive).around({
+            name: 'ordered-drives',
+            wrap: next => input => {
+              const which = input.runId === left.runId ? 'live' : input.runId.startsWith('wake-') ? 'wake' : null
+              if (which === null) return next(input)
+              return Effect.gen(function* () {
+                if (which === 'wake') yield* Deferred.succeed(wakeStarted, undefined)
+                yield* Deferred.await(which === first ? wakeStarted : firstSettled)
+                return yield* next(input)
+              }).pipe(Effect.ensuring(which === first ? Deferred.succeed(firstSettled, undefined) : Effect.void))
+            },
+          }),
+        ]),
+      })
+      const outcome = yield* session(
+        { ...options, plugins: [ordered] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const settled = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: left.threadId, limit: 20 }).pipe(
+            Effect.map(runs => ({ live: runs.find(run => run.runId === left.runId), wake: runs.find(run => run.runId.startsWith('wake-')) })),
+            Effect.repeat({
+              schedule: Schedule.spaced('50 millis'),
+              until: ({ live, wake }) => live !== undefined && wake !== undefined && RunStates.isTerminal(live.state) && RunStates.isTerminal(wake.state),
+            }),
+            Effect.timeout('20 seconds'),
+          )
+
+          return { ...settled, text: textOf(yield* messagesOf(left.threadId)) }
+        }),
+      )
+      assert.strictEqual(outcome.live?.state, 'completed', outcome.live?.reason ?? '')
+      assert.strictEqual(outcome.wake?.state, 'completed', outcome.wake?.reason ?? '')
+      assert.strictEqual(outcome.text.split('echo: second').length - 1, 1, 'the live turn posted its answer once')
+      assert.strictEqual(outcome.text.split('noted the background result').length - 1, 1, 'the wake posted its answer once')
+      assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'both settled from the spool, no claude was started again')
+      assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: dirs.home, runId: record.runId })), 'the last turn to settle removed the spool')
+    })
+
+  // Takeover 2026-12-22 01:01: a wake run found its session's keeper gone and removed the spool, and the live turn on that
+  // session, not driven again yet, lost the answer the spool held.
+  live('a wake that settles from a dead session’s spool leaves it for the live turn that still needs it', () => twoTurnsOneSpool('wake'))
+
+  live('a live turn that settles from a dead session’s spool leaves it for the wake that still needs it', () => twoTurnsOneSpool('live'))
 
   // Owner 2026-12-20: keepers die (restarts, reaps, OOM). A task that ended while no server watched, its keeper gone
   // before the next server re-armed the wake, left its answer in the spool and no wake run ever posted it.

@@ -102,6 +102,8 @@ interface WarmSession {
   readonly onStart?: ((at: WarmStart) => Effect.Effect<void>) | undefined
   /** A drive resuming this run after its server died: read the turn from where `onStart` recorded, write nothing. */
   readonly resume?: WarmStart | undefined
+  /** This turn settled from the spool of a session whose keeper is gone: removes it once no other turn needs it. */
+  readonly releaseSpool?: Effect.Effect<void> | undefined
   /**
    * The live session runs on `account`, not the one this turn leased: true when that account may still take the turn
    * (it then runs there, and its usage is counted there), false when the session must make way for a fresh one.
@@ -818,9 +820,13 @@ export const runExternalProcess = <E>(
               resume.retry !== true && request.sessionId !== null && resume.uuids.every(uuid => session?.messages.some(message => message.uuid === uuid))
             if (!answeredAll && !resumable)
               return { exitCode: null, signal: `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered` }
-            // The session is gone: its spool served the one turn it was answering, or the resumed session takes it over.
+            // The session is gone: this turn is done with its spool, which another turn of the session may still settle from.
+            if (answeredAll) {
+              yield* session?.releaseSpool ?? KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
+              return answeredOr({ exitCode: 0, signal: null })
+            }
+            // The resumed session takes the spool's name over: this turn read every line of the old one.
             yield* KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
-            if (answeredAll) return answeredOr({ exitCode: 0, signal: null })
             recovering = true
             tracker.rearm()
             linePrefix = 'retry:'
