@@ -159,7 +159,10 @@ describe('agent loop', () => {
                 'shell_run',
                 'shell_output',
                 'shell_kill',
-                // The runtime loads delegation and triggers by default, so the default agent can delegate and schedule wakes.
+                // The landing queue ships on by default, and `landing.enqueue` is an optional default tool: an agent on a
+                // fresh installation can queue its own work. Delegation and triggers load by default too, so the default
+                // agent can delegate and schedule wakes.
+                'landing_enqueue',
                 'agent_delegate',
                 'agent_children',
                 'wake_me',
@@ -263,6 +266,8 @@ describe('agent loop', () => {
               'shell_kill',
               'memory_note',
               'memory_search',
+              // The queue ships on by default, and its `landing.enqueue` is an optional default tool (`settings.ts`).
+              'landing_enqueue',
               'agent_delegate',
               'agent_children',
               'wake_me',
