@@ -189,6 +189,7 @@ check "the fixture is the real failure: a checkout whose gitfile names a removed
 advance dangle; run3 landq3.conf
 check "a worktree the clone no longer has is removed and re-added, not trusted" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "not a usable git checkout" "$T/out3" && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && git -C "$L/mcwt" rev-parse --is-inside-work-tree >/dev/null 2>&1'
 check "the repaired run installs a record for the new tip" 'grep -q "^main $NEW " "$L/known-reds.txt"'
+check "the checkout takes the lander's clean step, which drops a package main deleted" 'grep -q "lander-main.ts clean-checkout" "$T/calls3"'
 # A run that dies before the shard used to scp the shards' previous tests.log back and install it as this run's record.
 printf '#!/usr/bin/env bash\nexit 1\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
 advance stall; run3 landq3.conf

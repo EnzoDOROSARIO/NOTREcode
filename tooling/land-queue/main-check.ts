@@ -233,7 +233,9 @@ const program = Effect.gen(function* () {
       `wt_ok || { echo 'rc=128 reason=the main-check worktree is not a usable git checkout' >"$O/remote.rc"; exit 0; }`,
       `git checkout -q -f --detach "$F" || { echo 'rc=128 reason=git checkout failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,
       `[ "$(git rev-parse HEAD)" = "$F" ] || { echo 'rc=128 reason=the main-check worktree is not at the commit main names' >"$O/remote.rc"; exit 0; }`,
-      `git clean -fdq -e node_modules`,
+      // land-git.sh's clean_checkout, from the tree checked out: a package main deleted leaves no folder behind. A worktree
+      // added just now has no node_modules to run it with, and no leftover to drop either.
+      `node plugins/integration-queue/src/lander-main.ts clean-checkout >"$O.clean.log" 2>&1 || git clean -fdq -e node_modules`,
       `mkdir -p "$O"`,
       `rm -rf "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/reads.json" "$O/static" "$O/static-diagnostics" "$O/static.log"`,
       `pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,

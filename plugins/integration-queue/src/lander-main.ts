@@ -252,11 +252,15 @@ const staticShadowRecord = Effect.fn('lander static shadow record')(function* (i
 })
 
 /**
- * A package directory the tree deleted keeps its ignored content behind (`git clean -fd` never removes an ignored file), so
- * a walk over the tree reads a package that is not there. A directory under apps, packages or plugins that git tracks no
- * file in is not part of the build: drop it before the gate reads the tree.
+ * A checkout every lander tree takes after `git checkout` (the gate's, the main rerun's and main-check's): untracked files
+ * go, and so does a package directory the tree deleted, which keeps its ignored content behind (`git clean -fd` never
+ * removes an ignored file) so a walk over the tree reads a package that is not there. A directory under apps, packages
+ * or plugins that git tracks no file in is not part of the build. Seq 3020: only the gate dropped them; the main
+ * rerun kept `plugins/observability/node_modules` after main deleted the plugin, its feature-map test passed there, and
+ * the gate blamed main's red on the line.
  */
-const dropStalePackageDirs = Effect.fn('lander stale package dirs drop')(function* (work: string) {
+const cleanCheckout = Effect.fn('lander checkout clean')(function* (work: string) {
+  yield* LanderGit.gitOrFail({ work, args: ['clean', '-fdq', '-e', 'node_modules'] })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const candidates = yield* Effect.forEach(['apps', 'packages', 'plugins'], root =>
@@ -547,8 +551,8 @@ const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const [command, ...logs] = args
   const first = logs[0]
-  if (command === 'drop-stale-package-dirs') {
-    const dropped = yield* dropStalePackageDirs('.')
+  if (command === 'clean-checkout') {
+    const dropped = yield* cleanCheckout('.')
 
     return yield* printLines(dropped.length === 0 ? [] : [`STALE_PKGDIR dropped: ${dropped.join(' ')}`])
   }
@@ -693,7 +697,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, drop-stale-package-dirs, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

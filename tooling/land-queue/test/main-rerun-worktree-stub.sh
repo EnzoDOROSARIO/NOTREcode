@@ -55,6 +55,16 @@ rm -f "$T/x/gates/main-rerun.log"; : >"$T/x/known-reds.txt"
 rerun
 check "a dangling gitfile is replaced too" 'git -C "$T/mainwt" rev-parse --verify -q HEAD >/dev/null && [ -s "$T/x/gates/main-rerun.log" ]'
 
+# A package main deleted keeps its ignored node_modules behind, and a test that checks the package is gone passed in the
+# main rerun (seq 3020 deleted plugins/observability; feature-map.test.ts passed on main there, and 3004 took the blame).
+printf 'node_modules\n' >"$W/.gitignore" && mkdir -p "$W/plugins/gone/src" && printf 'export {}\n' >"$W/plugins/gone/src/index.ts"
+git -C "$W" add -A && git -C "$W" commit -qm 'a plugin' && git -C "$W" update-ref refs/remotes/origin/main HEAD
+git -C "$T/mainwt" checkout -q -f --detach "$(git -C "$W" rev-parse HEAD)" && mkdir -p "$T/mainwt/plugins/gone/node_modules/dep" && : >"$T/mainwt/plugins/gone/node_modules/dep/index.js"
+git -C "$W" rm -rq plugins/gone && git -C "$W" commit -qm 'the plugin deleted' && git -C "$W" update-ref refs/remotes/origin/main HEAD
+rm -f "$T/x/gates/main-rerun.log"; : >"$T/x/known-reds.txt"
+rerun
+check "a package main deleted leaves no folder in the main rerun checkout" '[ -s "$T/x/gates/main-rerun.log" ] && [ "$(git -C "$T/mainwt" rev-parse HEAD)" = "$(git -C "$W" rev-parse HEAD)" ] && [ ! -e "$T/mainwt/plugins/gone" ]'
+
 # The clone is never a worktree to replace: that would delete the lander's fetch target.
 rm -rf "$T/mainwt"; : >"$T/out"
 (PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 bash -c '. "$1"; ensure_worktree "$2" origin/main' _ "$LG" "$W" >"$T/out" 2>&1)

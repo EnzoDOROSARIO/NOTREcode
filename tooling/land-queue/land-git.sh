@@ -541,7 +541,7 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
     set -m
     # Its own pid without $BASHPID, which macOS's /bin/bash 3.2 lacks (an empty pid file would read as no rerun).
     ( self=$(exec sh -c 'echo "$PPID"'); echo "$self" >"$MW.rerun.pid"; echo "$self" >"$G/main-rerun.pid"; trap 'rm -f "$MW.rerun.pid"' EXIT
-      ( cd "$MW" && git checkout -q -f --detach "$main" && git clean -fdq -e node_modules \
+      ( cd "$MW" && git checkout -q -f --detach "$main" && clean_checkout >/dev/null \
         && timeout 900 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
         && timeout 1800 nice -n "${LAND_STATIC_NICE:-10}" pnpm exec vitest run --maxWorkers=2 $unchecked >"$MW.rerun.log" 2>&1 )
       # Only a run that finished checks its files: a killed or broken one leaves them unchecked for the next refusal.
@@ -658,8 +658,10 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
 # so a deleted package survives as a directory holding only its `node_modules`. A walk over the tree then reads a package
 # that is not there (2026-12-08: `plugins/price-tag/` left one, and the notes' backticked `plugins/price-tag/test/quote.test.ts`
 # became a live path with a missing file, refusing four lines across two landers). A directory under apps, packages or plugins
-# that git tracks no file in is not part of the build: drop it before the gate reads the tree.
-drop_stale_package_dirs() { lander drop-stale-package-dirs; } # run in $W after the checkout
+# that git tracks no file in is not part of the build: drop it before a check reads the tree. One step for every checkout
+# (the gate's, the main rerun's, main-check's): seq 3020 deleted plugins/observability, the main rerun only ran git clean
+# and kept its node_modules, feature-map.test.ts passed there, and main's red was blamed on 3004.
+clean_checkout() { lander clean-checkout; } # run in the checkout, after git checkout
 
 # carry_change_ids <base> <original-tip>: `git rebase` writes new commits without jj's `change-id` header, so a landed
 # rewrite would come back to every workspace as a stranger and its original would linger (2026-12-17). Each commit the
@@ -688,8 +690,7 @@ conflict_peers() {
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
-  cd "$W" && git rebase --abort >/dev/null 2>&1; git checkout -q -f -B _lander origin/main && git clean -fdq -e node_modules
-  drop_stale_package_dirs
+  cd "$W" && git rebase --abort >/dev/null 2>&1; git checkout -q -f -B _lander origin/main && clean_checkout
   # Gitignored generated output survives `git clean` and leaked one line's build into the next line's gates (2026-12-06):
   # wipe it, keeping only Vitest's dependency map (unit_tests restores main-check's copy over it anyway).
   rm -rf docs/site/src/generated apps/*/dist
