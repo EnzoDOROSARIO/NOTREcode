@@ -432,6 +432,14 @@ the gate lands with `untested N system file(s)`, which main-system runs. A red f
 before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
 `test/system-deadline-stub.sh [<land-git.sh>]` proves the cut against the real `gates()`.
 
+## The unit floor starts with the files most likely red
+
+`red_first` puts at most `LAND_RED_FIRST_FILES` (24, `0` is off) files in front of the unit floor and gives Vitest their
+order in `LAND_RED_FIRST`; the rest still runs longest first. A file scores for being changed, for sharing a folder or a
+name with a changed path, and for being red in earlier gates (`changed.files` and `tests.failing` under the gate logs),
+more so when those gates touched the same paths; a slow file ranks after a short one. With nothing to score, today's
+order stays. The gate still runs to its end: this shows a red sooner and keeps likely reds from being cut by the deadline.
+
 ## A static step refuses only on a new diagnostic (M3)
 
 A red static step does not by itself mean the line broke it: main may already be red in the same file (26 of the gate

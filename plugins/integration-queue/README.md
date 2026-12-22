@@ -447,6 +447,9 @@ budget-note <gates dir> <unknown cost> <budget>
                        the `; untested N …` clause of a bounded gate, or an empty line
 floor-split <gates dir> <guards> <changed> <test file>...
                        write `floor.files` (the guards and the line's tests among them) and `extra.files`
+red-first <gates dir> <gate logs> <results.json> <count>
+                       move the files most likely red (near a changed path, or red in earlier gates) to the front of
+                       `floor.files` and print them in order; every file still runs
 ```
 
 ## The post-merge backstop (X1)

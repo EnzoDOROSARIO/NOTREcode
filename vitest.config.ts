@@ -3,6 +3,7 @@ import { HeavyQueue } from './tooling/heavy-queue/admit.ts'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
 import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
 import { FullRunGuard } from './tooling/vitest/full-run-guard.ts'
+import { RedFirst } from './tooling/vitest/red-first.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
@@ -55,6 +56,8 @@ const shared = {
  */
 const acceptanceRun = `${WallClock.currentTimeMillis()}-${WallClock.randomFloat().toString(36).slice(2)}`
 process.env['NOTRECODE_ACCEPTANCE_RUN'] = acceptanceRun
+
+const redFirst = RedFirst.named(process.env['LAND_RED_FIRST'])
 
 /**
  * Every run of this config also writes host pressure beside each failure (tooling/vitest/load-reporter.ts): one JSON line
@@ -120,6 +123,8 @@ export default defineConfig({
     experimental: { recordDependencies: true },
     // The default reporter stays the reporter; the load one only adds stderr lines when something fails.
     reporters: ['default', ...failureLoadReport],
+    // Only a gate that names files gets the sequencer: a configured one also overrides `--sequence.shuffle`.
+    ...(redFirst.length > 0 ? { sequence: { sequencer: RedFirst.sequencer(redFirst) } } : {}),
     projects: [
       {
         test: {

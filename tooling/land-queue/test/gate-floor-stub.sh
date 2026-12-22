@@ -127,7 +127,22 @@ set_case 0 0 0 0
 LAND_GATE_DEADLINE=2 run_gate
 check "a gate whose test step ran zero files is not READY" '[ "$GATERV" != 0 ]'
 check "it says tests did not run and fails as the host, so the queue requeues it" '[ "$GATEFAIL" = host ] && echo "$GATELINE" | grep -q "tests did not run"'
-echo "$SEL" >"$T/selection"
+echo "$SEL" >"$T/selection"; printf 'guard.test.ts\n' >"$T/x/map/tree-guards.txt"
+
+# 7. 2026-12-23: the files most likely red run in front of the floor. With no gate on record the order is today's.
+rm -rf "$T/x/logs"/*
+set_case 0 0 0 0
+LAND_GATE_DEADLINE=60 run_gate
+check "with nothing to score the rest stays out of the floor" '[ "$GATERV" = 0 ] && ! grep "guard.test.ts" "$T/vitest-runs" | grep -q "extra2.test.ts"'
+mkdir -p "$T/x/logs/20261222-101500-one"
+echo src/a.ts >"$T/x/logs/20261222-101500-one/changed.files"
+echo "extra2.test.ts > rest > breaks" >"$T/x/logs/20261222-101500-one/tests.failing"
+set_case 0 0 0 30
+LAND_GATE_DEADLINE=2 run_gate
+check "a file an earlier gate saw red runs first in the floor, so the deadline no longer cuts it" 'grep "guard.test.ts" "$T/vitest-runs" | grep -q "extra2.test.ts.*guard.test.ts" && echo "$GATETIME" | grep -q "untested 1 "'
+check "the run still holds every selected file once" '[ "$(grep -o "[a-z0-9]*\.test\.ts" "$T/vitest-runs" | sort | tr "\n" " ")" = "changed.test.ts extra1.test.ts extra2.test.ts guard.test.ts " ]'
+LAND_RED_FIRST_FILES=0 LAND_GATE_DEADLINE=2 run_gate
+check "LAND_RED_FIRST_FILES=0 keeps today's order" '! grep "guard.test.ts" "$T/vitest-runs" | grep -q "extra2.test.ts"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

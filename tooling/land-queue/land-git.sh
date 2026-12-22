@@ -338,6 +338,17 @@ floor_split() { # floor_split <file>... → $G/floor.files (the floor among them
   [ -f plugins/project-checks/src/tree-guards.ts ] && guards="$guards
 $(node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null)"
   lander floor-split "$G" "$guards" "$(echo $TESTS)" "$@"
+  red_first
+}
+# red_first (2026-12-23): the LAND_RED_FIRST_FILES (24, 0 is off) files most likely red run in front of the floor, scored
+# from the line's paths and the reds of the gates kept under LANDER_GATE_LOGS. Replayed over 59 red gates (calculated):
+# first red at p50 2 s instead of 77 s, and 7 reds instead of 15 past the 300 s deadline that hands the rest to main-check.
+# A tree whose lander has no `red-first` keeps today's order.
+red_first() {
+  unset LAND_RED_FIRST
+  [ "${LAND_RED_FIRST_FILES:-24}" -gt 0 ] || return 0
+  LAND_RED_FIRST=$(lander red-first "$G" "$LANDER_GATE_LOGS" "$LANDER_TEST_MAP/results.json" "${LAND_RED_FIRST_FILES:-24}" 2>"$G/red-first.err" | tr '\n' ' ')
+  export LAND_RED_FIRST
 }
 # cache_note: why a gate can hit nothing. A gate reads signed passes only, so a lander with no key, or one trusted-keys.json
 # does not list, stores passes nothing reads (2026-12-12..22: 79 gates said `cache hits 0`, the env still had the old prefix).
