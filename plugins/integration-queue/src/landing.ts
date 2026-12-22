@@ -307,6 +307,17 @@ const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDep
   return yield* entriesNow(deps)
 })
 
+/** A held line keeps its excuse only while no event replaces it, so it is not moved: the refusal says why and until when. */
+const heldLine = (row: LedgerRow) => {
+  const until = /held until (.+?)(?: key=\S+)?$/u.exec(row.detail)?.[1]
+  const reason = row.detail.replace(/;? ?held until .*$/u, '')
+  return new LandingNotFound({
+    bookmark: row.branch,
+    message: `${row.branch} is held${until === undefined ? '' : ` until ${until}`}${reason === '' ? '' : ` (${reason})`}`,
+    hint: 'It takes its place again once the hold ends; moving it now would drop the excuse. Drop and enqueue it again to gate it at once.',
+  })
+}
+
 /**
  * Moves a line in front of another (or first). A file line moves in the file; a line the ledger alone holds (everything
  * `landing.enqueue` queues) gets a `moved order=<x>` event the consumer takes it by. Only a waiting line moves: a running
@@ -325,6 +336,7 @@ const reorderLine = Effect.fn('fleet queue reorder')(function* (deps: LandingDep
   const moving = waiting.find(row => row.branch === input.bookmark)
   if (moving === undefined || moving.detail.startsWith('excused:')) {
     const now = LedgerFormat.latest(rows).findLast(row => row.branch === input.bookmark)
+    if (now !== undefined && (now.state === 'held' || now.detail.startsWith('excused:'))) return yield* Effect.fail(heldLine(now))
     if (now === undefined || now.state !== 'running') return yield* Effect.fail(missing(input.bookmark))
     return yield* Effect.fail(
       new LandingNotFound({
