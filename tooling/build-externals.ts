@@ -16,8 +16,11 @@
  * imported from `apps/cli/node_modules` (a dependency of `@notrecode/cli` for that reason), whose real path sits beside
  * the platform package. `apps/cli/test/bundle-pty.system.test.ts` opens a terminal through the bundle.
  *
+ * `oxc-parser` finds its native half the same way. Inlined, every CLI command that loads the test selector's plugin stopped
+ * with "Cannot find native binding"; external, it resolves from `apps/cli/node_modules`, and only when tests are selected.
+ *
  * `vite` is the loader `notre tui --hot` swaps this checkout's screen modules through, a development feature: leaving it
  * external keeps a release binary without it and never embeds the dev server in a bundle. `apps/tui/test/bundle.system.test.ts`
  * pins both.
  */
-export const bundleExternals: ReadonlyArray<string | RegExp> = ['bun:sqlite', /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, '@lydell/node-pty', 'vite']
+export const bundleExternals: ReadonlyArray<string | RegExp> = ['bun:sqlite', /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, '@lydell/node-pty', 'oxc-parser', 'vite']

@@ -2,7 +2,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Array, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
-import { type EntityTable, type FileCoverage, FunctionCarry } from './function-carry.ts'
+import type { EntityTable, FileCoverage } from './function-carry.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
@@ -210,7 +210,9 @@ const coverageOf = Effect.fn('test-select coverage')(function* (cwd: string) {
 /**
  * The selected files whose recorded pass still holds at head (`carries`), from the ones only an import selected: a file
  * that a rule other than `imports` reached (its own edit, a trace, a mark, a table, a guard) keeps every reason it has.
- * Every module the candidates observed is read at head once.
+ * Every module the candidates observed is read at head once. The parser is loaded here and not at boot: it is a native
+ * addon, and a server or CLI that never selects tests must start without it. Where it cannot load, nothing is carried and
+ * every selected file runs.
  */
 const carriedOf = Effect.fn('test-select carry')(function* (input: {
   readonly why: ReadonlyMap<string, ReadonlyArray<string>>
@@ -222,6 +224,10 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
     if (coverage === undefined || !coverage.passed || reasons.length === 0 || !reasons.every(reason => reason.startsWith('imports '))) return []
     return [{ file, coverage, reached: reasons.map(reason => reason.slice('imports '.length)) }]
   })
+  if (candidates.length === 0) return []
+  const loaded = yield* Effect.option(Effect.tryPromise(() => import('./function-carry.ts')))
+  if (Option.isNone(loaded)) return []
+  const { FunctionCarry } = loaded.value
   const paths = [...new Set(candidates.flatMap(candidate => Object.keys(candidate.coverage.modules)))]
   const texts = new Map<string, string>()
   yield* Effect.forEach(paths, file => Effect.map(input.after(file), text => Option.map(text, value => texts.set(file, value))), {

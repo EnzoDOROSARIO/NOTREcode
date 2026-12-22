@@ -40,6 +40,9 @@ const buildBundle = (scratch: string) =>
     return (args: ReadonlyArray<string>) => run('node', [path.join(dist, 'notre.mjs'), ...args], { cwd: home, env })
   })
 
+/** A command that boots the plugins in its own process, which is what a missing native addon at boot breaks. */
+const ownProcess = ['ops', 'run', 'installation.version', '--input', '{}']
+
 const openTerminal = ['processes', 'start', 'shell', 'sleep 30', '--terminal.cols', '80', '--terminal.rows', '24', '--json']
 
 describe('the Node bundle built inside apps/cli, as notre-update installs it', () => {
@@ -58,6 +61,8 @@ describe('the Node bundle built inside apps/cli, as notre-update installs it', (
 
           yield* Effect.ensuring(
             Effect.gen(function* () {
+              const version = yield* node(ownProcess)
+              assert.strictEqual(version.exitCode, 0, version.stderr)
               const started = yield* node(openTerminal)
               assert.strictEqual(started.exitCode, 0, started.stderr)
               const row = yield* Schema.decodeUnknownEffect(ProcessRow)(started.stdout)
@@ -81,6 +86,8 @@ describe('the Node bundle built inside apps/cli, as notre-update installs it', (
           const node = yield* buildBundle(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bundle-pty-' }))
           yield* Effect.ensuring(
             Effect.gen(function* () {
+              const version = yield* node(ownProcess)
+              assert.strictEqual(version.exitCode, 0, version.stderr)
               const started = yield* node(openTerminal)
               assert.notStrictEqual(started.exitCode, 0)
               const failure = yield* Schema.decodeUnknownEffect(Failure)(started.stderr.trim())

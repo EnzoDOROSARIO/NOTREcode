@@ -225,9 +225,9 @@
       // the app.
       // `test/fixtures/*.ts` are processes tests spawn (a server's stop, for the exit grace).
       "entry": ["build.ts", "bench/*.ts", "test/cli-boot.ts", "test/fixtures/*.ts"],
-      // A bundle external (tooling/build-externals.ts): the bundle in apps/cli/dist imports it at run time, and only
-      // apps/cli/node_modules puts its platform package within reach of that import.
-      "ignoreDependencies": ["@lydell/node-pty"],
+      // Bundle externals (tooling/build-externals.ts): the bundle in apps/cli/dist imports them at run time, and only
+      // apps/cli/node_modules puts their platform packages within reach of that import.
+      "ignoreDependencies": ["@lydell/node-pty", "oxc-parser"],
     },
     "apps/tui": {
       // `node --run sandbox:tui` launches the repository-only scene browser, which is never a `notre` command.

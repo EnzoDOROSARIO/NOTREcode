@@ -616,6 +616,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.148.0
     devDependencies:
       '@notrecode/cli-testing':
         specifier: workspace:*

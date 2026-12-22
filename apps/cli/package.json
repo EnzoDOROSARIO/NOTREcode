@@ -79,7 +79,8 @@
     "@notrecode/webmcp": "workspace:*",
     "@notrecode/whiteboard": "workspace:*",
     "@notrecode/workspace": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "oxc-parser": "catalog:"
   },
   "devDependencies": {
     "@notrecode/cli-testing": "workspace:*",
