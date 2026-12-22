@@ -12,6 +12,7 @@ import { type ShellBodyRequirements, ShellLayout, type ShellRegistry } from '../
 import { ShellMessage, type ShellModel } from '../../src/web/shell/shell-model.ts'
 import { makeShellActions, makeShellUpdate } from '../../src/web/shell/shell-update.ts'
 import '@notrecode/web-plugin/testing-popover-api'
+import '../../src/web/shell/settings-sections-part.ts'
 
 /**
  * The shell root (`shell/root.ts`) as a test boots it: a registry with the shell's kinds, a scene kernel that answers

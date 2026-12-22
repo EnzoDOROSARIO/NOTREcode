@@ -15,6 +15,7 @@ import { Effect, Stream, Struct } from 'effect'
 import { provideAttachmentReads } from './attachment-reads.ts'
 import { provideFleetLink } from './fleet-link.ts'
 import { registerSettingPickers } from './setting-pickers.ts'
+import './settings-sections-part.ts'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 
 /**
