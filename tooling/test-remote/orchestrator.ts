@@ -45,6 +45,25 @@ const allowsLocal = Effect.fn('local run opt-in')(function* (allowLocal: boolean
 })
 
 /**
+ * The one typecheck step both focused runners (`node --run check`, `node --run preflight`) run on this machine: the
+ * fleet's whole-repository check on an orchestrator, the local affected check everywhere else. One declaration, so the
+ * two cannot drift into different homes.
+ */
+const typecheckStep = (fleet: boolean): ReadonlyArray<string> => (fleet ? ['node', '--run', 'test:remote', '--', 'typecheck'] : ['node', '--run', 'typecheck'])
+
+/**
+ * Whether a typecheck this tool runs belongs to the fleet: workers configured and no opt-in (CI, --allow-local,
+ * NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1). The CI half matters for `node --run test:remote -- preflight`, which runs ON a
+ * worker where `test:remote` exports CI and no worker list is configured: that preflight check its own tree and never
+ * hands the step to another host.
+ */
+const typechecksOnFleet = Effect.fn('typecheck home')(function* (cwd: string) {
+  if (yield* allowsLocal(false)) return false
+
+  return yield* sendsToFleet(cwd)
+})
+
+/**
  * Refuses everything a local typecheck entry can ask for on the orchestrator: the whole repository, a scoped package, an
  * `--include` run, `--no-cache` and `typecheck:tsc`. A scoped run starts the same multi-GiB checker as the whole-repository
  * one, and the fleet command checks the whole repository, so it covers every scope a caller could name here (2026-12-22:
@@ -87,4 +106,4 @@ const refuseWholeRepo = Effect.fn('whole repository guard')(function* (input: {
   return yield* new LocalRunRefused({ message })
 })
 
-export const Orchestrator = { sendsToFleet, allowsLocal, refuseWholeRepo, refuseLocalTypecheck }
+export const Orchestrator = { sendsToFleet, allowsLocal, typecheckStep, typechecksOnFleet, refuseWholeRepo, refuseLocalTypecheck }

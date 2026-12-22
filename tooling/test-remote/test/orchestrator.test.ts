@@ -85,6 +85,24 @@ describe('Orchestrator', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('sends the focused runners typecheck step to the fleet only with workers configured and no opt-in', () =>
+    Effect.gen(function* () {
+      const { home, cwd, path, fs } = yield* scratchHome
+      const fleetHost = { NOTRECODE_HOME: home, HOME: home }
+      const fleetOf = (env: Record<string, string>) =>
+        Orchestrator.typechecksOnFleet(cwd).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))
+      assert.isFalse(yield* fleetOf(fleetHost), 'no worker configured: a fleet host or a lone laptop')
+      assert.strictEqual(String(Orchestrator.typecheckStep(false)), String(['node', '--run', 'typecheck']))
+
+      yield* fs.writeFileString(path.join(home, 'test-workers.json'), '{"workers":[{"name":"w","ssh":"w"}]}')
+      assert.isTrue(yield* fleetOf(fleetHost), 'workers configured: the fleet answers the typecheck')
+      // CI is the worker's own environment (`test:remote` exports it): a preflight there stays local and never bounces.
+      assert.isFalse(yield* fleetOf({ ...fleetHost, CI: '1' }), 'a fleet worker runs its own typecheck, it does not bounce it')
+      assert.isFalse(yield* fleetOf({ ...fleetHost, NOTRECODE_TEST_REMOTE_ALLOW_LOCAL: '1' }), 'the explicit opt-in keeps it local')
+      assert.strictEqual(String(Orchestrator.typecheckStep(true)), String(['node', '--run', 'test:remote', '--', 'typecheck']))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live(
     'node --run typecheck:all and node --run lint refuse on the orchestrator before they start, and print the fleet command',
     () =>

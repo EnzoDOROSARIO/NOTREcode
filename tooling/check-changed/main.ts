@@ -55,9 +55,7 @@ const checkSteps = (input: {
    */
   readonly fleet: boolean
 }): ReadonlyArray<CheckStep> => [
-  input.fleet
-    ? { name: 'typecheck', command: ['node', '--run', 'test:remote', '--', 'typecheck'] }
-    : { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
+  { name: 'typecheck', command: Orchestrator.typecheckStep(input.fleet) },
   { name: 'lint:changed', command: ['node', '--run', 'lint:changed', '--', '--base', input.base] },
   input.scripts['test:select'] !== undefined
     ? { name: 'tests', command: ['node', '--run', 'test:select', '--', '--run', '--base', input.base] }
@@ -199,9 +197,7 @@ const program = Effect.gen(function* () {
           .map(line => line.trim())
           .filter(line => line !== '')
 
-  // CI runs its own typecheck step and a `--allow-local` machine asked for a local run: both keep the local step.
-  const fleet = (yield* Orchestrator.sendsToFleet(root)) && !(yield* Orchestrator.allowsLocal(false))
-  const steps = checkSteps({ scripts, changed, vitest: yield* vitestOf({ root, checkout }), base, fleet })
+  const steps = checkSteps({ scripts, changed, vitest: yield* vitestOf({ root, checkout }), base, fleet: yield* Orchestrator.typechecksOnFleet(root) })
   const outcomes: Array<CheckOutcome> = []
   let stop = ''
 
