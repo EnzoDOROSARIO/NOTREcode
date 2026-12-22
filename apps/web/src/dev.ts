@@ -5,12 +5,10 @@ import { testOwnerLoss } from '@notrecode/host'
 import { OwnerTokens, Runtime, server, withLocalParticipant } from '@notrecode/runtime'
 import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Command, Flag } from 'effect/cli'
-import { createServer, loadEnv } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
 import { offlineModelFlag } from '@notrecode/runtime/scripted'
 import { webBuiltins } from './server/profile.ts'
 import { loadScriptedTurns } from './server/scripted.ts'
-import { webViteConfig } from './vite-config.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const packageDirectory = `${import.meta.dirname}/..`
@@ -331,52 +329,28 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     scripted: scripted !== undefined,
   })
 
-  const open = yield* opensBrowser
-  // Vite's own environment read, so the islands' devtools flag reaches the config without this entry touching the process
-  // global: `loadEnv` merges the `NOTRECODE_*` variables of the shell with the root's `.env` files.
-  const shared = webViteConfig({ root, env: loadEnv('development', root, 'NOTRECODE_') })
-  const startVite = Effect.acquireRelease(
-    Effect.promise(() =>
-      createServer({
-        ...shared,
-        plugins: [
-          ...(shared.plugins ?? []),
-          {
-            name: 'notrecode-dev-boot',
-            // `?as=<participant>` opens the page as the configured second participant: a co-editing proof uses one browser
-            // per person against one kernel, without a login flow in the dev entry.
-            transformIndexHtml: async (_html, ctx) => {
-              const requested = ctx.originalUrl === undefined ? '' : (new URL(ctx.originalUrl, 'http://dev').searchParams.get('as') ?? '')
-              const pageToken = secondParticipant !== undefined && secondToken !== undefined && requested === secondParticipant ? secondToken : token
-              return [
-                { tag: 'meta', attrs: { name: 'notrecode-ws', content: wsUrl }, injectTo: 'head' },
-                { tag: 'meta', attrs: { name: 'notrecode-server', content: wsUrl.replace(/^ws/, 'http') }, injectTo: 'head' },
-                { tag: 'meta', attrs: { name: 'notrecode-token', content: pageToken }, injectTo: 'head' },
-              ]
-            },
-          },
-        ],
-        server: {
-          ...shared.server,
-          host: options.host ?? '127.0.0.1',
-          port: options.port,
-          strictPort: options.port !== 0,
-          open,
-          warmup: { clientFiles: ['./src/web/entry.ts'] },
-          // A plugin frame's document is the server's (`/ui/frame/<plugin>/<file>`, web-app's route) at the page's own
-          // origin, as `notre serve` serves it: without this Vite answers the app's index and the frame draws nothing.
-          proxy: { '/ui/frame/': wsUrl.replace(/^ws/u, 'http') },
-        },
-      }).then(created => created.listen()),
-    ),
-    created => Effect.promise(() => created.close()),
-  )
+  const host = options.host ?? '127.0.0.1'
+  const transport = wsUrl.replace(/^ws/u, 'http')
+  // `?as=<participant>` opens the page as the configured second participant: a co-editing proof uses one browser per
+  // person against one kernel, without a login flow in the dev entry.
+  const metas = (as: string) => [
+    { name: 'notrecode-ws', content: wsUrl },
+    { name: 'notrecode-server', content: transport },
+    { name: 'notrecode-token', content: secondToken !== undefined && as === secondParticipant ? secondToken : token },
+  ]
+  // `NOTRECODE_WEB_PAGE=<directory>`: a finished build (`page-build.ts`) served as it is, so a test session compiles nothing.
+  const built = yield* Config.option(Config.String('NOTRECODE_WEB_PAGE'))
+  const page = { host, port: options.port, transport, metas }
+  const url = Option.isSome(built)
+    ? yield* Effect.flatMap(
+        Effect.promise(() => import('./server/built-page.ts')),
+        module => module.serveBuiltPage({ ...page, directory: built.value }),
+      )
+    : yield* Effect.flatMap(Effect.all([Effect.promise(() => import('./server/vite-page.ts')), opensBrowser]), ([module, open]) =>
+        module.serveVitePage({ ...page, root, open }),
+      )
 
-  const vite = yield* startVite
-
-  const address = vite.httpServer?.address()
-  const port = address !== null && typeof address === 'object' ? address.port : options.port
-  return { url: `http://${options.host ?? '127.0.0.1'}:${port}`, wsUrl, home, project, scripted: scripted !== undefined, safe }
+  return { url, wsUrl, home, project, scripted: scripted !== undefined, safe }
 })
 
 const dev = Command.make(
@@ -423,6 +397,9 @@ const dev = Command.make(
       return yield* Option.match(ownerLoss, { onNone: () => serving, onSome: loss => Effect.raceFirst(serving, loss) })
     }),
 )
+
+/** The dev command on the arguments given, in the caller's process (`dev-sessions.ts` runs one after another). */
+export const runDev = Command.runWith(dev, { version: '0.0.0' })
 
 if (import.meta.main) {
   Command.run(dev, { version: '0.0.0' }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

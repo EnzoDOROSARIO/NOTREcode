@@ -170,6 +170,10 @@ export const processReaders: ReadonlyArray<string> = [
   // The web build pins `NODE_ENV=production` around Vite, which decides `isProduction` from that variable and not from
   // `mode`; a test runner's `NODE_ENV=test` would otherwise build a bundle (and a budget) nobody downloads.
   'apps/web/src/build.ts',
+  // A test worker's dev server serves one session after another: each session's environment becomes the process's own, which
+  // the children it starts inherit, and Effect reads the environment (`Config`) but has no way to set it. It also reports
+  // its resident memory, so the worker replaces a server that grew.
+  'apps/web/src/dev-sessions.ts',
   // The supervisor daemon runs itself only when started as `node daemon.ts` (a source checkout); a compiled binary
   // imports it through `notre __supervisor` instead, before any Effect runtime exists.
   'plugins/processes/src/supervisor/daemon.ts',

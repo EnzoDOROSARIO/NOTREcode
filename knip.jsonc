@@ -254,6 +254,9 @@
         // `test/web-boot.ts` is loaded by path on the first `@notrecode/web-plugin/testing` import: the app registers the
         // browser harness's boot there, and nothing imports it, which keeps the plugin package free of a dependency on the app.
         "test/web-boot.ts",
+        // `packages/web-testing` launches both by path: the page a test run shares, and the server a test worker keeps.
+        "src/page-build.ts",
+        "src/dev-sessions.ts",
         "sandbox/main.ts",
         "sandbox/viewer.ts",
       ],

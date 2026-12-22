@@ -34,6 +34,10 @@ interface SessionOptions {
   readonly lastFolder?: string
   /** Where screenshots go (`paths.artifacts` and `paths.shoot`); absent means the app's own `apps/web/artifacts`. */
   readonly artifacts?: string
+  /** `vite` for a test that reads modules through Vite or edits a source; every other session gets the page built once per content. */
+  readonly page?: 'built' | 'vite'
+  /** `own` for a test about the server's process; every other session may get one that already served another home. */
+  readonly server?: 'warm' | 'own'
 }
 
 interface WebSession {

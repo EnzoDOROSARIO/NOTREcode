@@ -209,7 +209,8 @@ describe('web: plugin islands', () => {
       'loads Processes only when opened on desktop and phone, and removes its palette row when disabled',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(script)
+          // The component is recognised by its module path, which only the page Vite serves requests.
+          const { open, pageErrors } = yield* openSession(script, { page: 'vite' })
           assert.isNotEmpty(viewports)
           for (const viewport of viewports) {
             const page = yield* open(viewport)

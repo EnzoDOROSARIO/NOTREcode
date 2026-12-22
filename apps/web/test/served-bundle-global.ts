@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Effect, FileSystem, Option, Path } from 'effect'
-import type { TestProject } from 'vitest/node'
+import { parseCLI, type TestProject } from 'vitest/node'
 import { TestLeaks } from '../../../tooling/test-leaks/leaks.ts'
 // The `servedBundleRun` key `provide` writes is declared beside its reader, `servedBundle`.
 import type {} from '@notrecode/web-testing'
@@ -54,11 +54,35 @@ export class ServedBundleRuns {
   })
 }
 
+/** The files this run was asked for, read as Vitest reads its command line; `vitest related` names them as an option. */
+const askedFiles = () => {
+  const { filter, options } = parseCLI(['vitest', ...process.argv.slice(2)], { allowUnknownOptions: true })
+  return [...filter, ...[options.related ?? []].flat()]
+}
+
+/** A file that opens a session of the shared browser harness, and so reads the built page. */
+const opensPage = /\b(?:openSession|devServer)\b/u
+
+/**
+ * Builds the page, or finds it in the machine's store, before the first test when a file of this run opens a session: a
+ * cold build takes a minute, longer than most tests may. A file this misses, and a page that does not build, are left to
+ * the first session: only the files that need the page fail for it.
+ */
+const pageFor = Effect.fn('built page for the run')(function* (files: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  const wanted = yield* Effect.findFirst(files, file => Effect.map(fs.readFileString(file), text => opensPage.test(text)))
+  if (Option.isNone(wanted)) return undefined
+  const { makePage } = yield* Effect.promise(() => import('@notrecode/web-testing/built-page'))
+
+  return yield* makePage.pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+})
+
 /**
  * Gives the system run one empty directory, outside the checkout, for the served web proofs' shared `notre` bundle, and
  * removes it when the run ends; first it removes what interrupted runs left. The build itself stays lazy: the first file
  * that needs the bundle builds it, so a run with no served proof pays nothing. A vitest process that stays up (watch mode)
- * sets up once and runs many times, so each rerun starts from an empty directory: an edit in between must reach the bundle.
+ * sets up once and runs many times, so each rerun starts from an empty directory and
+ * looks its page up again: an edit in between must reach the bundle and the page.
  */
 export const setup = async (project: TestProject) => {
   const run = await Effect.runPromise(
@@ -72,7 +96,15 @@ export const setup = async (project: TestProject) => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
   project.provide('servedBundleRun', run)
-  project.onTestsRerun(() => Effect.runPromise(ServedBundleRuns.empty(run).pipe(Effect.provide(NodeServices.layer))))
+  const providePage = async () => {
+    const { testFiles } = await project.globTestFiles(askedFiles())
+    project.provide('builtPage', await Effect.runPromise(pageFor(testFiles).pipe(Effect.provide(NodeServices.layer))))
+  }
+  await providePage()
+  project.onTestsRerun(async () => {
+    await Effect.runPromise(ServedBundleRuns.empty(run).pipe(Effect.provide(NodeServices.layer)))
+    await providePage()
+  })
   return () =>
     Effect.runPromise(
       Effect.gen(function* () {

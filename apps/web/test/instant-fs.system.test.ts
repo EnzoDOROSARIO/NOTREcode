@@ -14,7 +14,7 @@ describe('instant: the browser FileSystem layer', () => {
           // The probe runs in the page: it seeds a fresh OPFS folder (the same handle type the picker returns, no picker
           // UI in it) and drives the layer. `/@fs/` serves a file by absolute path from Vite.
           const probe = `/@fs${path.join(import.meta.dirname, 'fixtures', 'instant-fs-probe.ts')}`
-          const { openAt } = yield* openSession('[]')
+          const { openAt } = yield* openSession('[]', { page: 'vite' })
           const page = yield* openAt(desktop, '/')
           yield* seeAttached(page, 'body')
           // An expression string, not a function: vitest's transform rewrites `import()` in the test's own module.
