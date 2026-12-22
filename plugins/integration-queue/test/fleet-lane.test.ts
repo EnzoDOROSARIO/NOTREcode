@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Array, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
+import { Array, Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LaneGate, makeLandingLane } from '../src/landing-lane.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
@@ -13,7 +13,7 @@ import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
  * can end a real gate on this machine; only the read-only step listing runs, against the scratch gates folder.
  */
 const consumer = '4242'
-const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, tickMillis: 20 }
+const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 0, tickMillis: 20 }
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -67,6 +67,13 @@ const fixture = Effect.gen(function* () {
       '  bisect-slow) echo "BATCH_FAILED gate=tests {}"; sleep 2',
       '    for b in "$@"; do echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$b NOT_PUSHED agent-imp-$b gate=tests first=reds"; sleep 2; done ;;',
       '  silent) exit 255 ;;',
+      `  quiet) exec sleep 30 ;;`,
+      `  ended-silent) : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; exec sleep 30 ;;`,
+      `  ended-late) : >'${gates}/typecheck.cmd'; echo 0 >'${gates}/typecheck.rc'; : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; sleep 4`,
+      '    git checkout -qB _lander main && date +%s%N >"f-$1" && git add -A && git commit -qm "$1" && sha=$(git rev-parse HEAD)',
+      '    echo "LANDED $LANDQ_TOKEN $sha"; echo \'GATE_RECORD {"v":1,"verdict":"READY"}\'; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m" ;;',
+      '  split-late) sleep 2; echo "BATCH_FAILED gate=tests {}"',
+      '    for b in "$@"; do sleep 2; echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$b NOT_PUSHED agent-imp-$b gate=tests first=reds"; done ;;',
       `  slow) : >'${gates}/typecheck.cmd'; : >'${gates}/typecheck.rc'; : >'${gates}/tests.cmd'; exec sleep 30 ;;`,
       `  red-slow) : >'${gates}/system.cmd'; echo 1 >'${gates}/system.rc'; printf ' FAIL  |system| p/a.system.test.ts > a > b\\n FAIL  p/c.system.test.ts > c 12ms\\n' >'${gates}/system.log'; : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; exec sleep 30 ;;`,
       'esac',
@@ -152,7 +159,14 @@ describe('fleet lane', () => {
     })
     assert.isTrue(stamped.startsWith("LAND_WORK_ITEMS='l-a=bbbb0002' LANDQ_TOKEN=t1 "))
     assert.deepStrictEqual(LaneGate.records('x\nGATE_RECORD {"verdict":"READY"}\ny', true), ['{"verdict":"PUSHED"}'])
-    assert.strictEqual(LaneGate.over(600, ''), 'gate over its 600 s budget, after every step ended, after landing what it had')
+    assert.strictEqual(
+      LaneGate.over({ budget: 600, running: LaneGate.stepsEnded, verdictSeconds: 180 }),
+      'gate over its 600 s budget, after every step ended, no verdict 180 s later, after landing what it had',
+    )
+    assert.strictEqual(
+      LaneGate.over({ budget: 600, running: '', verdictSeconds: 180 }),
+      'gate over its 600 s budget, with no step state read from the lander, after landing what it had',
+    )
   })
 
   it.live('pushes a verified commit fast-forward, records it pushed, appends its gate record and leaves the trailer', () =>
@@ -270,6 +284,63 @@ describe('fleet lane', () => {
         assert.match(refused, /^refused gate over its budget alone: split the line/u)
         assert.isTrue(sent.some(remote => remote.endsWith("/landq.deadline'")))
         assert.isTrue(sent.some(remote => remote.includes('/tmp/land-git.lock/pid')))
+      }),
+    ),
+  )
+
+  it.live('past its budget and grace a gate whose steps have all ended gets the verdict wait, and its late verdict is pushed', () =>
+    live(
+      Effect.gen(function* () {
+        const { git, origin, lane, scenario, events } = yield* fixture
+        yield* scenario('ended-late')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0, verdictSeconds: 30 })).land('selected', [{ seq: 15, branch: 'l-o' }])
+        const pushed = yield* git(origin, ['rev-parse', 'main'])
+        assert.deepStrictEqual(yield* events(15), [`pushed (git batch of 1) ${pushed} gate 1m`])
+      }),
+    ),
+  )
+
+  it.live('past its budget and grace a gate whose step state reads empty gets no verdict wait: an empty read is never "ended"', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('quiet')
+        const start = yield* Clock.currentTimeMillis
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0, verdictSeconds: 30 })).land('selected', [{ seq: 16, branch: 'l-p' }])
+        assert.isBelow((yield* Clock.currentTimeMillis) - start, 15_000)
+        const [failed = ''] = yield* events(16)
+        assert.strictEqual(failed, 'host-failed gate over its 1 s budget, with no step state read from the lander, after landing what it had')
+      }),
+    ),
+  )
+
+  it.live('a gate whose steps have all ended but that never prints a verdict is still killed once the verdict wait runs out', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('ended-silent')
+        const start = yield* Clock.currentTimeMillis
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0, verdictSeconds: 2 })).land('selected', [{ seq: 17, branch: 'l-q' }])
+        const took = (yield* Clock.currentTimeMillis) - start
+        assert.isAtLeast(took, 3_000)
+        assert.isBelow(took, 15_000)
+        const [failed = ''] = yield* events(17)
+        assert.strictEqual(failed, 'host-failed gate over its 1 s budget, after every step ended, no verdict 2 s later, after landing what it had')
+      }),
+    ),
+  )
+
+  it.live('a batch that fails after its deadline splits: its bisection gates get a fresh budget instead of the kill', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('split-late')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 3 })).land('selected', [
+          { seq: 18, branch: 'l-r' },
+          { seq: 19, branch: 'l-s' },
+        ])
+        assert.deepStrictEqual(yield* events(18), ['refused NOT_PUSHED (full reds: landq.sh log 18) agent-imp-l-r gate=tests first=reds'])
+        assert.deepStrictEqual(yield* events(19), ['refused NOT_PUSHED (full reds: landq.sh log 19) agent-imp-l-s gate=tests first=reds'])
       }),
     ),
   )

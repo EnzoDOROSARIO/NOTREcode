@@ -35,6 +35,11 @@ interface LaneLimits {
   readonly pollSeconds: number
   /** `LANDQ_GRACE`: seconds the lander gets to land what it has after the deadline. */
   readonly graceSeconds: number
+  /**
+   * `LANDQ_VERDICT_GRACE`: seconds more a gate whose steps have all ended gets after the grace to print its verdict. Triage
+   * and host_retry may still rerun tests in that window, so it is bounded; a lander still silent after it is killed.
+   */
+  readonly verdictSeconds: number
   /** How often the gate's end is noticed (the shell's `sleep 1`). */
   readonly tickMillis?: number
 }
@@ -100,11 +105,15 @@ export class LaneGate {
 
   /**
    * The lander script naming the steps a gate killed at its budget was still in: each `<step>.cmd` land-git wrote at the
-   * step's start with no `<step>.rc` yet, and its seconds so far; none when every step had ended.
+   * step's start with no `<step>.rc` yet, and its seconds so far. It prints `ended` only when at least one step started
+   * and every one has its `.rc`: an empty answer (no gates dir, no step yet, a failed ssh read) never reads as ended.
    */
   static runningSteps(gates: string) {
-    return `cd '${gates}' 2>/dev/null && now=$(date +%s) && for f in *.cmd; do [ -f "$f" ] || continue; n=\${f%.cmd}; [ -f "$n.rc" ] && continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); printf '%s %ss, ' "$n" "$((now - t))"; done`
+    return `cd '${gates}' 2>/dev/null && now=$(date +%s) && c=0 && r='' && for f in *.cmd; do [ -f "$f" ] || continue; c=$((c + 1)); n=\${f%.cmd}; [ -f "$n.rc" ] && continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); r="$r$n $((now - t))s, "; done && if [ -n "$r" ]; then printf '%s' "$r"; elif [ "$c" -gt 0 ]; then printf '${LaneGate.stepsEnded}'; fi`
   }
+
+  /** `runningSteps`'s answer when every step the gate started has ended. */
+  static readonly stepsEnded = 'ended'
 
   /**
    * The lander script naming the tests a gate killed at its budget had already seen fail: per `system` and `tests` step
@@ -131,12 +140,17 @@ export class LaneGate {
     return Option.some(`red before its ${String(input.budget)} s budget ran out: ${steps.join('; ')}`)
   }
 
-  /** The budget kill's reason: the step it timed out at, or that every step had ended. */
-  static over(budget: number, running: string) {
-    const steps = running.replace(/,\s*$/u, '')
-    const at = steps === '' ? 'after every step ended' : `timed out at step ${steps}`
+  /** The budget kill's reason: the step it timed out at, that every step had ended with no verdict, or that the steps were unreadable. */
+  static over(input: { readonly budget: number; readonly running: string; readonly verdictSeconds: number }) {
+    const steps = input.running.replace(/,\s*$/u, '')
+    const at =
+      steps === LaneGate.stepsEnded
+        ? `after every step ended, no verdict ${String(input.verdictSeconds)} s later`
+        : steps === ''
+          ? 'with no step state read from the lander'
+          : `timed out at step ${steps}`
 
-    return `gate over its ${String(budget)} s budget, ${at}, after landing what it had`
+    return `gate over its ${String(input.budget)} s budget, ${at}, after landing what it had`
   }
 
   /**
@@ -240,12 +254,12 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const now = yield* seconds
           if (now - polled < limits.pollSeconds) continue
           polled = now
-          if (deadlineAt === 0) {
-            const count = LaneGate.finishedGates(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
-            if (count > finished) {
-              finished = count
-              gateStarted = now
-            }
+          // A gate that finished after the deadline (a batch split by an untriaged red) starts its halves on a fresh budget.
+          const count = LaneGate.finishedGates(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
+          if (count > finished) {
+            finished = count
+            gateStarted = now
+            deadlineAt = 0
           }
           if (now - gateStarted <= budget || Option.isSome(yield* Ref.get(done))) continue
           if (deadlineAt === 0) {
@@ -254,7 +268,9 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             continue
           }
           if (now < deadlineAt && Option.isNone(yield* Ref.get(done))) continue
-          const over = LaneGate.over(budget, yield* input.read(LaneGate.runningSteps(gates)))
+          const running = yield* input.read(LaneGate.runningSteps(gates))
+          if (running === LaneGate.stepsEnded && now < deadlineAt + limits.verdictSeconds && Option.isNone(yield* Ref.get(done))) continue
+          const over = LaneGate.over({ budget, running, verdictSeconds: limits.verdictSeconds })
           const reds = yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS') }))
           yield* input.run('p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true')
           yield* handle.kill().pipe(Effect.ignore)
@@ -295,7 +311,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     let token = ''
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one gate at a time: a re-gate starts only after the previous gate and its push ended
     while (true) {
-      token = yield* input.pusher.begin(first.seq, host.name, branches, limits.budget)
+      token = yield* input.pusher.begin(first.seq, host.name, branches, limits.budget + limits.graceSeconds + limits.verdictSeconds)
       const ran = yield* gate(token, mode, lines, out)
       const output = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
       // A lander that answered nothing failed as a host, not as the line; our own budget kill is not a dead host.

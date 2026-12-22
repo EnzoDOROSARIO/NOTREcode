@@ -69,7 +69,7 @@ verdict or sat in its own wait.
    leaves the verified commit in its clone as branch `_lander` and prints `LANDED <token> <sha>` with one `READY`
    verdict per line. The consumer fetches that sha from `<lander>:dev/notrecode` into `$LANDQ_DIR/git`, checks it is a
    fast-forward of `origin/main`, then `git push origin <sha>:main` (no force). A sleeping or stale lander has nothing
-   to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + 2 min); output
+   to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + grace + verdict wait + 2 min, read by nothing); output
    whose token no longer names the lock is not pushed (an aged lease is not a reason): the batch re-gates, and twice in a row refuses
    it. Main moving under the gate also re-gates instead of forcing.
 5. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the

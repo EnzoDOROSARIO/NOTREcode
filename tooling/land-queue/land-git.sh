@@ -492,6 +492,8 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
   fi
   # A line already refused by a step no repair clears gets no rerun on main: what is not answered stays unchecked.
   [ -n "${TRIAGE_SKIP:-}" ] && unchecked=""
+  # Past the queue's deadline main's record still answers, but nothing reruns on main (see triage).
+  [ -f "$G/landq.deadline" ] && unchecked=""
   if [ -n "${unchecked// /}" ]; then
     ensure_worktree "$MW" origin/main 'main rerun worktree' || { echo "; the main rerun worktree $MW is not a usable git checkout: its reds stay unchecked, the next refusal retries" ; return 0; }
     ( cd "$MW" && git checkout -q -f --detach "$main" && git clean -fdq -e node_modules \
@@ -546,6 +548,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   local n=$1 files rr
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
+  local triage_start; triage_start=$(date +%s); echo "$triage_start" >"$G/$n.triage.start"
   known_reds "$G/$n.failing"
   # `grep -c` prints 0 and exits 1 on no match: `|| echo 0` made that "0\n0", which named 0 files in #2044's note.
   local answered reds; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null); reds=$(grep -c '^red ' "$G/main-record.txt" 2>/dev/null)
@@ -558,6 +561,12 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   fi
   if [ -s "$G/$n.new" ] && [ -n "${TRIAGE_SKIP:-}" ]; then
     TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not rerun alone, $TRIAGE_SKIP refuses the line anyway"
+  elif [ -s "$G/$n.new" ] && [ -f "$G/landq.deadline" ]; then
+    # 2026-12-22: past the queue's deadline a rerun alone (up to 30 min) outlived the lane's wait, so the queue killed
+    # gates whose every step had ended and requeued their lines. The deadline skips the rerun, never the red: what main's
+    # record and flakes.txt did not excuse above stays red, and the refusal says it was not triaged.
+    : >"$G/$n.untriaged"
+    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time, not rerun alone"
   elif [ -s "$G/$n.new" ]; then
     files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
     echo "RERUN_ALONE $n $files"
@@ -590,6 +599,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     echo 0 >"$G/$n.rc"
     while IFS= read -r note; do [ -n "$note" ] && TESTNOTE="$TESTNOTE; $note"; done <<<"$verdict"
   fi
+  echo $(( $(date +%s) - triage_start )) >"$G/$n.triage.secs"
   return 0
 }
 
@@ -1066,6 +1076,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ] || continue
     case ",$excused," in *",$n,"*) continue ;; esac
     red=$(red_line "$n")
+    [ -f "$G/$n.untriaged" ] && red="not triaged: out of time: $red"
     REDS="${REDS:+$REDS,}$n"
     FAILLINE="${FAILLINE:+$FAILLINE | also red $n: }$red"
   done
@@ -1094,11 +1105,12 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt tests.host shards.out'
+GATE_KEEP_FILES='steps.tsv select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt tests.host shards.out'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
   mkdir -p "$a" || return 0
+  gate_steps
   cp "$G"/*.log "$a"/ 2>/dev/null
   for f in $GATE_KEEP_FILES; do [ -f "$G/$f" ] && cp "$G/$f" "$a/"; done
   [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/rc "$G"/shards/*.log "$a/shards/" 2>/dev/null
@@ -1107,6 +1119,41 @@ keep_gate_logs() {
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-host' -o -name '*-batch' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
   echo "$a"
+}
+
+# gate_steps → $G/steps.tsv: each step the gate started with its seconds and rc, or `running` and its seconds so far, and
+# each triage. The copy below keeps logs, not `.cmd`/`.rc`/`.secs`, so without it a killed gate lost where its time went.
+gate_steps() {
+  local f n now; now=$(date +%s)
+  for f in "$G"/*.cmd; do
+    [ -f "$f" ] || continue
+    n=$(basename "$f" .cmd)
+    if [ -f "$G/$n.rc" ]; then printf '%s\t%s\t%s\n' "$n" "$(cat "$G/$n.secs" 2>/dev/null)" "$(cat "$G/$n.rc")"
+    else printf '%s\t%s\trunning\n' "$n" "$((now - $(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")))"; fi
+  done >"$G/steps.tsv"
+  for f in "$G"/*.triage.start; do
+    [ -f "$f" ] || continue
+    n=$(basename "$f" .triage.start)
+    if [ -f "$G/$n.triage.secs" ]; then printf 'triage-%s\t%s\tdone\n' "$n" "$(cat "$G/$n.triage.secs")"
+    else printf 'triage-%s\t%s\trunning\n' "$n" "$((now - $(cat "$f")))"; fi
+  done >>"$G/steps.tsv"
+}
+
+# The queue's budget kill (TERM to the gate's process group): before 2026-12-22 bash died with it, keep_gate_logs never
+# ran and the next gate wiped the folder. The trap keeps the logs and the steps file, then exits; EXIT still frees the lock.
+# It may fire before stage() named the members or before the gates folder exists: then there is nothing to keep.
+gate_killed() {
+  trap - TERM
+  trap '' PIPE
+  if [ -n "${G:-}" ] && [ -d "$G" ] && [ -n "${MEMBERS[0]:-}" ]; then
+    echo "GATE_KILLED logs $(keep_gate_logs host)" 2>/dev/null
+  fi
+  exit 143
+}
+
+gate_traps() { # gate_traps <lock dir>
+  trap "rm -rf '$1'" EXIT
+  trap gate_killed TERM
 }
 
 # This host never pushes main: it leaves the verified commit in this clone and prints `LANDED <token> <sha>`. The queue
@@ -1184,6 +1231,6 @@ until mkdir /tmp/land-git.lock 2>/dev/null; do
   sleep 15
 done
 echo $$ > /tmp/land-git.lock/pid
-trap 'rm -rf /tmp/land-git.lock' EXIT
+gate_traps /tmp/land-git.lock
 echo "=== $(date '+%F %T') git-batch $*"
 land "$@"
