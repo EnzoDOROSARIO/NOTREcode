@@ -377,10 +377,13 @@ export const inboxWatch = defineOperation({
 /**
  * The page's change signal: one empty element per change to the caller's inbox, never a row. The bell, the thread rows'
  * badges and every declared count read their own small answer on it, so a closed Notifications panel costs no snapshot.
+ * Served to `ui`, the audience a page carries: an island that follows it must be allowed to call it, or the bell and
+ * the row badges leave their slots on the refusal. A plain client token gains nothing, since it never follows it.
  */
 export const inboxChanges = defineOperation({
   id: 'inbox.changes',
   kind: 'subscription',
+  exposure: ['ui'],
   description:
     'One empty event per change to the calling participant’s inbox, or only to its rows of `kind`: a signal to read counts again. Internal to the web views.',
   input: Schema.Struct({ kind: Schema.optionalKey(Schema.String) }),
@@ -401,10 +404,14 @@ export const ThreadBadge = Schema.Struct({
 })
 export type ThreadBadge = typeof ThreadBadge.Type
 
-/** The thread rows' badges in one grouped read: counts only, so a page with every row drawn reads a few hundred bytes. */
+/**
+ * The thread rows' badges in one grouped read: counts only, so a page with every row drawn reads a few hundred bytes.
+ * Served to `ui`, the audience a page carries: the row badge island reads it, and a refusal takes the badge away.
+ */
 export const inboxThreadBadges = defineOperation({
   id: 'inbox.threadBadges',
   kind: 'query',
+  exposure: ['ui'],
   description: 'Internal to the thread rows: per thread, how many unread inbox rows the calling participant holds and how many wait on them. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ threads: Schema.Array(ThreadBadge) }),
