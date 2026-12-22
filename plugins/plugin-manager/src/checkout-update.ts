@@ -3,7 +3,16 @@ import { checkoutOf } from '@notrecode/kernel/checkout'
 import { Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
-import type { IncomingRevision, InstallationVersion, LocalChangesDropped, LocalChangesKept, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
+import type {
+  IncomingRevision,
+  InstallationVersion,
+  LocalChangesDropped,
+  LocalChangesKept,
+  RestartPlan,
+  UpdateApplied,
+  UpdateCheckout,
+  UpdateStatus,
+} from './contracts.ts'
 import { Store } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -80,6 +89,8 @@ const unavailableStatus = (unavailable: string): UpdateStatus => ({
   behind: 0,
   ahead: 0,
   restart: 0,
+  notRunning: [],
+  restartPlan: null,
   incoming: [],
   files: 0,
   installs: false,
@@ -133,6 +144,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   readonly install?: ReadonlyArray<string>
   /** The build that runs after every update of a checkout that holds the CLI's build script: what `notre-update` builds. */
   readonly build?: ReadonlyArray<string>
+  /** When the server restarts by itself onto commits the checkout holds and it does not run yet. */
+  readonly restartPlan?: Effect.Effect<RestartPlan | null> | undefined
 }) {
   const install = options.install ?? ['pnpm', 'install', '--frozen-lockfile']
   const build = options.build ?? ['node', buildScript, '--no-binaries']
@@ -250,13 +263,26 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       const head = yield* git(directory, ['rev-parse', '--short=8', 'HEAD'])
       const running = (yield* version).commit
       // A commit the checkout does not hold (another clone's build) counts none rather than failing the read.
+      const notRunning =
+        running === null || running.startsWith(head)
+          ? []
+          : parseLog(
+              yield* git(directory, [
+                'log',
+                `--max-count=${listed}`,
+                `--format=%H${field}%ct${field}%an${field}%s${field}%(trailers:key=Changelog,valueonly,separator=%x20)${record}`,
+                '--diff-filter=ACDMRTUXB',
+                `${running}..HEAD`,
+              ]).pipe(Effect.orElseSucceed(() => '')),
+            )
       const restart =
         running === null || running.startsWith(head)
           ? 0
-          : yield* git(directory, ['rev-list', '--count', `${running}..HEAD`]).pipe(
-              Effect.map(Number),
+          : yield* git(directory, ['log', '--format=%H', '--diff-filter=ACDMRTUXB', `${running}..HEAD`]).pipe(
+              Effect.map(output => output.split('\n').filter(line => line.trim() !== '').length),
               Effect.orElseSucceed(() => 0),
             )
+      const restartPlan = restart === 0 ? null : yield* options.restartPlan ?? Effect.succeed(null)
       const known = yield* provide(run({ command: 'git', args: ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`], cwd: directory }))
       const repositoryUrl = yield* repositoryOf(directory)
       const headAt = yield* git(directory, ['log', '-1', '--format=%ct', 'HEAD']).pipe(
@@ -273,6 +299,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
           commands,
           fetchedAt,
           restart,
+          notRunning,
+          restartPlan,
         } satisfies UpdateStatus
       const counts = yield* git(directory, ['rev-list', '--left-right', '--count', `HEAD...${tracking}`])
       const [ahead = 0, behind = 0] = counts.split(/\s+/u).map(Number)
@@ -298,6 +326,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         behind,
         ahead,
         restart,
+        notRunning,
+        restartPlan,
         incoming,
         files: incomingFiles.length,
         installs: incomingFiles.includes('pnpm-lock.yaml'),

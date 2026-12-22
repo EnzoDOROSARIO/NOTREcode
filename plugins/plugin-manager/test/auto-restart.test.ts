@@ -17,6 +17,8 @@ const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
     behind: 0,
     ahead: 0,
     restart: 0,
+    notRunning: [],
+    restartPlan: null,
     incoming: [],
     files: 0,
     installs: false,
@@ -174,6 +176,20 @@ describe('auto-restart after an update', () => {
       { batchSeconds: 0, minimumUptimeMinutes: 0, longestWaitMinutes: 60 },
       'zero turns a wait off',
     )
+  })
+
+  it('says when the server restarts by itself: by the window, or when idle', () => {
+    const minute = 60_000
+    const updates = { batchSeconds: 90, minimumUptimeMinutes: 10, coalesceMinutes: 20 }
+    const pending = { oldestLandAt: 60 * minute, newestLandAt: 60 * minute }
+    assert.isNull(LandPolicy.restartPlan({ mode: 'off', updates, startedAt: 0, pending }))
+    assert.isNull(LandPolicy.restartPlan({ mode: 'coalesce', updates, startedAt: 0, pending: null }))
+    assert.deepStrictEqual(LandPolicy.restartPlan({ mode: 'idle', updates, startedAt: 0, pending }), { by: null, whenIdle: true })
+    assert.deepStrictEqual(LandPolicy.restartPlan({ mode: 'coalesce', updates, startedAt: 0, pending }), { by: 80 * minute, whenIdle: false })
+    assert.deepStrictEqual(LandPolicy.restartPlan({ mode: 'immediately', updates, startedAt: 0, pending }), {
+      by: 61.5 * minute,
+      whenIdle: false,
+    })
   })
 
   it.effect('immediately restarts with runs still driving', () =>

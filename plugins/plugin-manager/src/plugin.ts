@@ -541,17 +541,22 @@ export const makePluginManagerPlugin = (options: {
       // The installed checkout is the one `updates.checkout` names, and only while this server runs from it.
       const installed =
         options.updates.checkout !== undefined && runningCheckout !== null && path.resolve(options.updates.checkout) === path.resolve(runningCheckout)
-      const checkoutUpdate = yield* CheckoutUpdate.make({
-        checkout: options.updates.checkout ?? runningCheckout,
-        remote: options.updates.remote ?? 'origin',
-        branch: followedBranch,
-      }).pipe(Effect.provideContext(services))
       // A second update while the first still waits for idle replaces that wait: one restart runs the newest build.
       const pendingRestart = yield* FiberHandle.make<void>()
       const autoRestart = options.updates.autoRestart ?? 'idle'
       // This process's start is its last restart, not the config edit that rebuilt this generation; the oldest land
       // still waiting is cleared only by the restart, which ends this process.
-      const oldestPendingLand = yield* Ref.make<number | null>(null)
+      const oldestPendingLand = yield* Ref.make<{ readonly oldestLandAt: number; readonly newestLandAt: number } | null>(null)
+      const startedAt = globalThis.performance.timeOrigin
+      const checkoutDirectory = options.updates.checkout ?? runningCheckout
+      const checkoutUpdate = yield* CheckoutUpdate.make({
+        checkout: checkoutDirectory,
+        remote: options.updates.remote ?? 'origin',
+        branch: followedBranch,
+        restartPlan: Effect.map(Ref.get(oldestPendingLand), pending =>
+          LandPolicy.restartPlan({ mode: autoRestart, updates: options.updates, startedAt, pending }),
+        ),
+      }).pipe(Effect.provideContext(services))
       const handle = yield* KernelHandle
       // A config edit builds a new generation, and a run still pins the retired one open (make-before-break) with this
       // setup's loops and its old `autoRestart`: only the generation that serves follows lands and restarts.
@@ -564,7 +569,6 @@ export const makePluginManagerPlugin = (options: {
       // so without this it would pull the next land and restart the successor (2026-12-19 06:50).
       const stillServes = Effect.zipWith(servingGeneration, control.holdsAddress, (serving, holds) => serving && holds)
       const hot = control.hotSources
-      const checkoutDirectory = options.updates.checkout ?? runningCheckout
       // A `--hot` server's watcher waits while the update rewrites its checkout: a plugin or web land is served in place as
       // soon as the checkout moved, anything else by the restart below, never by a takeover halfway through an install.
       const applyUpdate =
@@ -602,12 +606,15 @@ export const makePluginManagerPlugin = (options: {
             ),
           )
           const landedAt = yield* Clock.currentTimeMillis
-          const oldestLandAt = yield* Ref.modify(oldestPendingLand, oldest => [oldest ?? landedAt, oldest ?? landedAt])
+          const pending = yield* Ref.modify(oldestPendingLand, current => {
+            const next = current === null ? { oldestLandAt: landedAt, newestLandAt: landedAt } : { oldestLandAt: current.oldestLandAt, newestLandAt: landedAt }
+            return [next, next]
+          })
           const restartAt = LandPolicy.restartWindow({
             ...LandPolicy.pacing(options.updates),
-            startedAt: globalThis.performance.timeOrigin,
-            oldestLandAt,
-            newestLandAt: landedAt,
+            startedAt,
+            oldestLandAt: pending.oldestLandAt,
+            newestLandAt: pending.newestLandAt,
           })
           yield* FiberHandle.run(
             pendingRestart,

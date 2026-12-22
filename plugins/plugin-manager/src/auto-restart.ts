@@ -1,5 +1,5 @@
 import { Clock, Duration, Effect, Option, Ref, Schedule, Schema } from 'effect'
-import type { UpdateApplied, UpdateStatus } from './contracts.ts'
+import type { RestartPlan, UpdateApplied, UpdateStatus } from './contracts.ts'
 
 /**
  * What the server does once `installation.update` moved the checkout and built it (owner 2026-12-17): restart onto the
@@ -149,6 +149,28 @@ const restartWindow = (input: {
   return { earliestAt, latestAt }
 }
 
+/** When the server restarts by itself for the pending lands; `null` when it is off or none is scheduled. */
+const restartPlanOf = (input: {
+  readonly mode: AutoRestart
+  readonly updates: {
+    readonly batchSeconds?: number | undefined
+    readonly minimumUptimeMinutes?: number | undefined
+    readonly coalesceMinutes?: number | undefined
+  }
+  readonly startedAt: number
+  readonly pending: { readonly oldestLandAt: number; readonly newestLandAt: number } | null
+}): RestartPlan | null => {
+  if (input.mode === 'off' || input.pending === null) return null
+  if (input.mode === 'idle') return { by: null, whenIdle: true }
+  const window = restartWindow({
+    ...pacing(input.updates),
+    startedAt: input.startedAt,
+    oldestLandAt: input.pending.oldestLandAt,
+    newestLandAt: input.pending.newestLandAt,
+  })
+  return { by: input.mode === 'immediately' ? window.earliestAt : window.latestAt, whenIdle: false }
+}
+
 /**
  * Waits until `earliestAt` (epoch milliseconds), then, in `idle` mode, until `driving` answers no run, then runs `restart`;
  * in `coalesce` mode, until no run drives or the clock reaches `latestAt`, whichever comes first. `driving` reads the runs this server holds a
@@ -181,4 +203,4 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
 })
 
 /** What a land asks of the server and when a restart for it may run. */
-export const LandPolicy = { reach: landReach, restartsAfter, restartWindow, pacing }
+export const LandPolicy = { reach: landReach, restartsAfter, restartWindow, pacing, restartPlan: restartPlanOf }
