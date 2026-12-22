@@ -44,7 +44,7 @@ accounts.detect	query	The official CLI logins already on this machine (Claude Co
 accounts.disable	mutation	Stops routing to an account; its profile, login and quota history stay. Reverse with accounts.enable. Runs only when the user asked.
 accounts.enable	mutation	Lets routing use an account again. Does not sign in or start work. `verify: true` first checks the sign-in the way accounts.status does and refuses, with the next step, unless the account is signed in: the add-account flow adds a disabled account, then enables it only once verified. Runs only when the user asked.
 accounts.list	query	AI accounts (subscription CLIs and API keys), with their last known auth status and quota. Reads only stored state; no CLI runs.
-accounts.login	mutation	Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status. notrecode never sees or stores the resulting tokens. Runs only when the user asked.
+accounts.login	mutation	Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status; `device` (codex, copilot) runs the CLI's documented device flow on this machine for a caller anywhere, answers them the page and one-time code, and raises a blocking notice in their inbox while it waits. notrecode never sees or stores the resulting tokens. Runs only when the user asked.
 accounts.modelSettings	query	One account's models with its own settings over the catalog's: which are shown in the model picker, favourites, order, reasoning effort, context window cap, models added by hand, and whether the account inherits the provider defaults. A subscription account's list is its CLI's own catalog (read in its profile at most once per catalog TTL, spending no tokens); an API key's is models.list for its provider. Read-only.
 accounts.modelSettings.update	mutation	Changes one account's model settings and answers them as accounts.modelSettings does: show or hide a model in the picker, star it, move it, set its reasoning effort or context window cap, add or remove a model by id, show or hide all, set the account's default effort, or switch between the provider defaults and this account's own settings. A per-model change names `model`. Changing anything but a context window switches the account to its own settings. Every change is reversible by the opposite value. Runs only when the user asked.
 accounts.move	mutation	Moves an account among the accounts of its kind, one place earlier or later or in front of another account of that kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Answers the kind in its new order. Runs only when the user asked.
@@ -117,7 +117,7 @@ $ notre plugins list
 ● workflows             builtin  0.1.0           enabled Run a DAG of subagent…
 ○ swarm                 builtin  -               disabled Plan, start, accept a…
 ○ agent-browser         builtin  -               disabled A browser per thread:…
-○ integration-queue     builtin  -               disabled Serialize thread land…
+● integration-queue     builtin  0.1.0           enabled Serialize thread landi…
 …
 $ notre threads list
 <id>	<time>	What does this project do?
@@ -132,6 +132,7 @@ $ notre profiles list
 PROFILE    SOURCE   ADDS
   full     builtin  +8 plugins
   minimal  builtin  no plugin switches
+  team     builtin  +6 plugins
 active: minimal (the defaults)
 base: standard — the built-ins every profile and the project set over
   packages/runtime/profiles/standard.json
@@ -149,6 +150,7 @@ Installation
   plugins   off: no plugin files load
   builtins  71 (--verbose lists them)
   trust     trusted
+  sharing   Solo: only you use this installation
 
 Model & approvals
   model none — nothing answers yet
