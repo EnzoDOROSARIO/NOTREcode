@@ -3,6 +3,7 @@ import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { LayoutStore } from '@notrecode/docklayout'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { Effect, Layer, type Schema } from 'effect'
+import { vi } from 'vitest'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../../src/web/kernel-client.ts'
 import { pageActions } from '../../src/web/shell-actions.ts'
@@ -92,6 +93,10 @@ export const until = (element: Element, holds: () => boolean) =>
 /** Boots the root on its own element; `registry` and the shell actions are the page's unless a test passes its own. */
 export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
   Effect.gen(function* () {
+    // A panel's body is imported when the panel is drawn, and a test may end before it is in: the import then goes on into
+    // the next file of this worker (`isolate: false`) and fails that file with EnvironmentTeardownError. First in, so it
+    // runs last: once the root is unmounted nothing starts another import.
+    yield* Effect.addFinalizer(() => Effect.promise(() => vi.dynamicImportSettled()))
     // The page names the config plugin's Settings part in the web-plugin seam before the shell mounts, and gives the seam
     // back when the page goes: the module graph is the worker's (`isolate: false`), so a part left behind is the part the
     // next file reads.
