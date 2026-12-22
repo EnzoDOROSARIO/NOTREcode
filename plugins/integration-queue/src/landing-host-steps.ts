@@ -11,6 +11,7 @@ import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hos
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { LedgerFormat, type HostLedger } from './landing-ledger.ts'
+import type { Lanes } from './landing-queue-state.ts'
 import { makeLandingPush } from './landing-push.ts'
 import { PostMergeRules } from './post-merge.ts'
 import { makeRefusedNotes } from './refused.ts'
@@ -226,6 +227,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   /** This consumer's pid, which the push locks and the consumer lock name. */
   readonly pid: string
   readonly hostname: string
+  /** The lanes in plugin storage (R3b-3); absent, the `lane<n>` files are read. */
+  readonly board?: Lanes | undefined
 }) {
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
   const fs = yield* FileSystem.FileSystem
@@ -330,6 +333,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   const lanes = yield* makeLandingLanes({
     directory: config.directory,
     landers: config.landers,
+    lanes: input.board?.texts,
     settings: {
       batch: config.limits.batch,
       batchSeconds: config.limits.batchSeconds,
@@ -796,7 +800,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const [pid = '', host = ''] = owner.split(' ')
     if (!/^\d+$/u.test(pid)) return
     for (let n = 1; n <= config.limits.lanes; n++) {
-      const [lander = ''] = (yield* read(queueFile(`lane${String(n)}`))).split('\t')
+      const [lander = ''] = (input.board === undefined ? yield* read(queueFile(`lane${String(n)}`)) : yield* input.board.read(n)).split('\t')
       const name = lander.trim()
       if (name === '' || name === 'idle' || keep.includes(name)) continue
       // Its detached gates, by the pid files whose token names it; no process's environment is read.
@@ -972,7 +976,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           return yield* lanes.next({
             queued: all.filter(line => !done.has(branchOf(line))),
             lander,
-            exclude: Option.map(exclude, value => value.file),
+            exclude: Option.flatMap(exclude, value => (value.files === undefined ? Option.some(value.file) : Option.none())),
+            excludeFiles: Option.flatMap(exclude, value => Option.fromNullishOr(value.files)),
             filesHost: Option.map(exclude, value => value.host),
           })
         }).pipe(Effect.orElseSucceed(() => '')),
