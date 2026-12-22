@@ -12,7 +12,7 @@ import { SettingsOrigin } from './settings-origin.ts'
  */
 
 /** A Settings section: a shell tab (`general`, `plugins`), a plugin's page (`plugin:webmcp.settings`) or a plugin's settings form (`config:budgets`). */
-export const SettingsSection = Schema.String.check(
+const SettingsSection = Schema.String.check(
   Schema.isPattern(/^(?:[a-z][a-z0-9-]{0,31}|(?:plugin|config):[a-z0-9][a-z0-9.-]{0,63})$/u, {
     message: 'a Settings section is a tab name such as `general`, `plugin:plugins` or `plugin:webmcp.settings`',
   }),

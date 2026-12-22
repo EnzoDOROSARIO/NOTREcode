@@ -4,7 +4,7 @@ import { pushSettingsSection } from '@notrecode/inbox/ui-metadata'
 import { profileSection } from '@notrecode/participants/ui-metadata'
 import { setupSettingsSection } from '@notrecode/plugin-manager/ui-metadata'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
-import { SettingsGroups } from '../src/web/settings-groups.ts'
+import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
 import { SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 

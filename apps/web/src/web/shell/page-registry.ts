@@ -70,6 +70,9 @@ pluginPageRegistry.provide({
   hasItems: slot => pageRegistry.slotItems(slot).length > 0,
   groups: slot => pageRegistry.slotItems(slot).some(item => item.group === true),
   toolView: pageRegistry.toolView,
+  settingsSections: pageRegistry.settingsSections,
+  kinds: pageRegistry.kinds,
+  registerSlotItem: item => pageRegistry.registerSlotItem(item),
   version: pageRegistry.version,
   subscribe: pageRegistry.subscribe,
 })
