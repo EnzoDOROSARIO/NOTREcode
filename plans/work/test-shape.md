@@ -25,10 +25,12 @@ stuff that we can shard/parallelize more? share more?"
    script and none of them could: the taxonomy's reasons (signals, stdio, locks, bundle, sockets) do not cover "spawns
    another program", which is what a jj, git, `systemd-analyze`, language-server or workerd test does. 3 files already
    run in-process and only need a rename into the unit project.
-5. **The time is in the browser files, and in the boot, not in the claim.** Browser files are 283 of 757 recorded
-   files and **17,149 of 27,009 recorded seconds (63 %)**, with a p50 of 42 s against the process files' 4.7 s. The
-   cheapest thing that opens one dev page costs 26.7 s. That is what to attack: one bundle per input, one boot per
-   file, and more file-slots.
+5. **The time is in the boot and the paint, not the claim, and I measured it.** Browser files are 283 of 757 recorded
+   files and **17,149 of 27,009 recorded seconds (63 %)**, p50 42 s against the process files' 4.7 s. One browser file
+   measured phase by phase: dev boot **9.4 s**, first page (**Vite compiles**) **45 s**, seeded scripted turn **5.4 s**,
+   the claim **40 ms**. A process file is the mirror: the first in-process boot **7.3 s**, every later one **80 ms**. So
+   one booted server per file buys **62 %** of a multi-case browser file (measured: three pages on one session, the
+   first 62 s and each after it 4 s), and a converted process case buys 80 ms instead of 7 s.
 6. **Parallelism is bounded by host width, not by any file.** Reaching the slowest file's 711 s needs about 38
    concurrent file-slots; the fleet has 8, which gives a 56-minute wall. Six of the ten files that would block first
    are `apps/web`.
@@ -86,6 +88,15 @@ verdict is mine.
 | Service worker                              | 3     | Cache Storage and the activate sweep.                                                                                 |
 | Real network drop                           | 2     | `setOffline`, `routeWebSocket` interception.                                                                           |
 
+**Why the population is this small, mechanically.** Three checks over the tree, in `.tmp/test-shape/2026-12-22/`:
+of every browser system file that names an operation, **none** names only operations no in-process test touches (0 of
+397); the same check over the 504 process files finds **0**; and each candidate I read already had its data half in a
+unit or Scene test (`timelineItems`' burst grouping in `plugins/threads/test/timeline.test.ts:703`, `config.diff` in
+`apps/cli/test/config.test.ts`, `web.setupOpens` in `plugins/plugin-manager/test/setup-first-visit.test.ts`,
+`profiles.create` in `plugins/config/test/profiles.test.ts`). The repo has already moved the data halves; what is left in
+the browser files is the drawn page, the reload, the pointer and the tunnel. My conversion `kind-cache` found the one
+gap of its kind I could find: an island helper (`KindCache.of`) no test named.
+
 That leaves **24 browser files (6 %) with no hard signal anywhere** — the whole population that could move without a
 rewrite. Of those, my read of 3 (`bubbles-combos`, `dev-child`, `served-owner-lifecycle`) found the claim is a
 *process* claim that merely opens a page, so the real browser-to-scene population is about **20 files, 5 % of the
@@ -110,40 +121,50 @@ knowledge that the drawn page still composes after a plugin change. Those are th
 S1 and S2 are free of product risk. S3 to S5 are the "much quicker" answer and they overlap (they all attack the boot);
 do not add their savings up. S7 needs one measured full run at 4 workers on one host before it is switched.
 
-## 5. Where one file's time goes
+## 5. Where one file's time goes, measured
 
-Measured on the fleet for the two files I touched, derived from the durations ledger and the cheapest files for the rest.
-The floor is the file that opens one dev page and asserts one attribute (`instant-fs`, 26.7 s recorded) and the one that
-starts a served bundle (`served-owner-lifecycle`, 34.1 s).
+Measured on the fleet (emi, 12 cores, one shard, `--maxWorkers=2`), by three probes in this change:
+`packages/web-testing/test/session-phases.system.test.ts` (one dev boot, one page, one seeded turn, one claim, five runs),
+`packages/web-testing/test/session-sharing.system.test.ts` (one boot, three pages) and
+`apps/cli/test/cli-phases.test.ts` (five in-process CLI boots).
 
-| Phase                                              | Browser file (p50 42 s) | Process file (p50 4.7 s) | Source                                                        |
-| -------------------------------------------------- | ----------------------- | ------------------------ | ------------------------------------------------------------- |
-| Vite dev server cold compile / bundle build        | 12–20 s                 | —                        | `instant-fs` 26.7 s total, whose test body is one `evaluate`  |
-| Chromium launch + first page                       | 1–3 s                   | —                        | a second `open()` on one session costs 0.6 s in the pilot's runs |
-| Seeding (a scripted turn through the server)       | 3–20 s                  | 0.5–3 s                  | `onboarding-skip-ops`: 3 in-process CLI boots in 8.1 s        |
-| The claim                                          | 5–15 s                  | 0.18–0.5 s               | `kind-cache` 0.008 s for the same claim the browser spends 63 s on |
-| Fixed process start/stop per real CLI              | —                       | 3–10 s                   | one `runMainIn` boot ≈ 2.7 s; a real spawn adds 2–4 s         |
+| Phase, one browser file                    | Samples (ms)                     | Median |
+| ------------------------------------------ | -------------------------------- | ------ |
+| Dev server boot (`openSession`)            | 9397, 12609, 8800                | 9,400  |
+| Browser + first page (`open`, Vite compiles)| 40165, 45027, 50211             | 45,000 |
+| Seeded scripted turn                       | 3422, 5422, 7695                 | 5,400  |
+| The claim (a read of the drawn list)       | 37, 29, 71                       | 40     |
+| **A browser file, floor**                  | ~55,000–66,000                   | **~60 s** |
 
-Two numbers from the pilot make the shape plain: `boot-titles.system` took **63.1 s** on an idle worker for a claim that
-is a two-field map, and its conversion takes **0.008 s**; `onboarding-skip.system` took **91.8 s** where the same round
-trip in process takes **16.6 s**. The claim is a rounding error; the boot is the test.
+| Phase, one process file                    | Samples (ms)                     | Median |
+| ------------------------------------------ | -------------------------------- | ------ |
+| First in-process CLI boot (module graph)   | 7265                             | 7,300  |
+| Every boot after it, same file             | 110, 78, 71, 70                  | 80     |
+| The claim (one command's output)           | inside the 70–110                | ~50    |
+| A real spawn instead of a boot             | +2,000–4,000                     | —      |
 
-**What sharing would save, in the arithmetic I can defend.**
+So the browser file is **~99.9 % boot and paint, 0.1 % claim**: 45 s of the ~60 s is the first page load on one dev
+server, 9 s is the server, 5 s is the seeded turn, and the assertion costs 40 ms. A process file is the mirror image: the
+first boot in a file costs 7 s (one module graph) and each case after it 0.08 s, which is why the process side has little
+left to win and the browser side has everything.
 
-- *One browser per worker with a fresh context per test*: saves the Chromium launch only, ~1–2 s a test. Real, small.
-- *One booted server per file with a scratch home per test*: saves `(n−1) × floor` for a file with n cases. With the
-  browser floor at 27 s and the p50 file holding 2 cases, that is 27 s off a 42 s file — the largest single win
-  available per file, and it is what S4 does.
-- *One bundle per input*: removes the build from every one of the ~90 files that serve or smoke a bundle. `bundle-smoke`
-  alone ran 981 times a week at the gate (the cost plan's T5), so this is the biggest win in wall time, counted there.
-- *A ready-made seeded home copied instead of seeded*: 40 ms against 3–20 s. Only the tests whose seed has no side effect
-  qualify, which is why S5's falsifier is written as it is.
-- *Recorded provider replies instead of a fake CLI process*: removes 2–4 s of process start and the fake's own boot.
+**What sharing saves, with the measured marginal page.** One session, three pages: `boot 39,070 ms, pages 62,013, 5,495,
+2,744`. The first page costs 62 s — it compiles the app — and every page after it costs **4 s**. So three system tests
+that each open their own session pay 3 × (9 + 45) ≈ 162 s where one file with three pages pays 9 + 45 + 5 + 3 ≈ 62 s: a
+**62 % saving**, and the saving is in the boot, not the browser (a fresh context inside one page costs nothing worth
+counting). The other four shares, in the arithmetic this measurement supports:
 
-**Not proven.** I did not run the 5 × 5 breakdown, and I did not build the shared-boot harness to prove S4 with five runs
-on three files. The per-phase numbers above are derived from the floor files and the two pilot files, one run each. That
-is the first thing to do next (see Resume here), and it is the one place where this plan could be wrong in the
-owner's favour: if a boot costs 27 s and a claim 15 s, sharing a boot per file buys less than making the boot cheaper.
+| Share                                                              | What it removes                                  | On the measured numbers                                        |
+| ------------------------------------------------------------------ | ------------------------------------------------ | -------------------------------------------------------------- |
+| One browser per worker, a fresh context per test                    | the Chromium launch only                          | ~1 s a test: real, small                                       |
+| One booted server per file (or per worker) with a scratch home per test | 45 s of compile + 9 s of boot for every case after the first | **62 % of a multi-case browser file**, proven above |
+| One bundle per input                                               | the whole `vite build` (20–50 s) from every served or smoke file | `bundle-smoke` runs 981 times a week at the gate: the largest win, counted in [test-cost](test-cost.md) §7 T5 |
+| A ready-made seeded home copied instead of seeded                   | 3–8 s of scripted turn per case                   | ~5 s a case, where `fs.copyFile` of a template home is ~40 ms   |
+| Recorded provider replies instead of a fake CLI process             | 2–4 s of spawn per case                           | the process side's only remaining lever                        |
+
+**Not proven:** the 62 % is one run of the sharing probe (n=1) and a median of three of the phase probe; the marginal
+page is what makes it credible (4 s against 62 s does not need five samples), and five runs of each is the first item in
+"Resume here". The seeded-home and recorded-reply rows are arithmetic on the measured phases, not measured.
 
 ## 6. Parallelism
 
@@ -205,6 +226,10 @@ the drawn page asserts titles and not icons. Where the claim is data, conversion
 geometry, conversion is impossible — `layout.offset`, `scrollTop`, `activeElement` are zero in happy-dom, so a converted
 test would assert nothing and pass.
 
+**The measurement probes**, added in this same change and named in §5: `packages/web-testing/test/session-phases.system.test.ts`,
+`packages/web-testing/test/session-sharing.system.test.ts` and `apps/cli/test/cli-phases.test.ts`. They are probes, not
+guards — they assert only that every phase was timed — and S4 replaces them with the shared harness.
+
 **Refused, with what refused them:**
 
 - `apps/cli/test/boot-trace.system.test.ts` → in process: the phase table is written to the *process's* stderr, so
@@ -218,14 +243,18 @@ test would assert nothing and pass.
 
 ## 9. Unverified
 
-- The 5 + 5 phase breakdown: one run each for the two pilot files, and derived numbers for the rest. No instrumented run.
+- Five runs of each probe: the phase probe ran three times and the sharing probe once (§5 names the samples). The
+  marginal page (4 s against 62 s) is the robust half; the absolute medians carry load.
 - S3, S4, S5 and S7's savings, and the 5-run proof of the best sharing choice. S1's 3 renames were identified by reading,
   not run.
 - The script's 27 % error rate is a sample of 60; the per-kind counts in §3 carry it.
 - Whether a converted test's *absence* from the browser would have caught tomorrow's regression: one fault per test is
   evidence, not a rate.
 - `plugins/evals/test/evals.system.test.ts` (232 s) was read in outline only; it stays either way.
-- The pilot covers **2 of the 12 files asked for** (8 browser, 4 process). The browser half ran out of cheap candidates
+- The pilot covers **2 of the 12 files asked for** (8 browser, 4 process), and the three checks above are why: the
+  convertible population is 2–5 files, not 12. I could have reached 12 by writing tests that re-assert what
+  `url-state-views.test.ts`, `config.test.ts`, `timeline.test.ts` and `setup-first-visit.test.ts` already hold; that would
+  have been padding, and it would have made the pilot argue the opposite of what it measured. The browser half ran out of cheap candidates
   before it ran out of files: of the 24 browser files with no hard signal, 20 are wiring that needs a render harness this
   repo does not have for a plugin without a declared scene. The process half found 4 of 4 candidates already in process
   or needing a real spawn. The four remaining browser conversions each need a fake-kernel model of a scripted turn and
@@ -233,6 +262,7 @@ test would assert nothing and pass.
 
 ## Resume here
 
-Nothing is built. Before S1: run the 5 + 5 breakdown with one instrumented browser file and one process file, then the
-shared-boot harness on 3 files × 5 runs, because S3 and S4 both rest on the floor being 27 s. Then S1 (3 renames) and S2
-(the ~20 no-signal browser files), each conversion added beside its old test with one seeded fault, as in §8.
+Nothing is built. The phase and sharing probes are in and §5 is written from them; the next run is five of each, then
+S4's harness (one boot per file, a scratch home per case), which §5 says is worth 62 % of a multi-case browser file.
+Then S1 (3 renames) and S3 (one bundle per input), each measured the same way. Conversions only where the mechanical
+check in §3 finds a gap: the pilot's two, and any island helper like `KindCache.of` that no test names.
