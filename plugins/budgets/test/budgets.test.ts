@@ -333,13 +333,13 @@ describe('budgets', () => {
           )
           assert.deepStrictEqual(
             calls,
-            ['coordinator', 'child', 'judge', 'wake'],
-            'the judge call 1e483226352 added and the coordinator wake are distinct calls',
+            ['coordinator', 'child', 'coordinator', 'judge', 'wake'],
+            'the coordinator makes two calls (initial and after the tool result), then the judge call 1e483226352 added and the wake',
           )
           const totalUsage = yield* kernel.invoke(usageReport, { groupBy: 'model' })
           assert.deepStrictEqual(
             totalUsage.groups.map(group => [group.key, group.calls]),
-            [['default', 4]],
+            [['default', 5]],
           )
         }).pipe(Effect.provideService(CurrentInvocation, alice)),
       )
