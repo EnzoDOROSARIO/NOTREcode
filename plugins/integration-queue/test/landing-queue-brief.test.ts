@@ -11,7 +11,19 @@ const brief = (output: ReadonlyArray<LandingQueueEntry>) => {
   return spec === undefined ? [] : (renderOutput({ spec, output, now })?.lines ?? []).map(line => line.text)
 }
 
-const entry = { position: 1, id: 'd8162c4a9f70', since: null, detail: 'by=lead', lander: null, gate: null, firstRed: null, sha: null, reds: [], by: 'lead' }
+const entry = {
+  position: 1,
+  id: 'd8162c4a9f70',
+  since: null,
+  detail: 'by=lead',
+  lander: null,
+  gate: null,
+  firstRed: null,
+  sha: null,
+  reds: [],
+  by: 'lead',
+  attention: null,
+}
 
 describe('landing queue --brief', () => {
   it('prints one line per entry: name, seq, state, lane and age, and no detail', () => {

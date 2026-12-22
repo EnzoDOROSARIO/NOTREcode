@@ -3,25 +3,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import type { LandingHistoryRow } from '../src/contracts.ts'
 import { landedElsewhere } from '../src/landed-elsewhere.ts'
-
-const row = (bookmark: string, verdict: LandingHistoryRow['verdict']): LandingHistoryRow => ({
-  n: null,
-  at: '2026-12-17 12:00:00',
-  bookmark,
-  verdict,
-  lane: null,
-  lander: null,
-  gateSeconds: null,
-  gateText: null,
-  gate: null,
-  sha: null,
-  firstRed: null,
-  reds: [],
-  by: null,
-  detail: '',
-})
 
 /** main@origin holds `one` and `two`; each line forks from base and is pushed under its own origin ref. */
 const scratch = Effect.gen(function* () {
@@ -76,17 +58,10 @@ describe('landed elsewhere', () => {
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const repo = yield* scratch
-        const rows = [
-          row('l-same-patch', 'refused'),
-          row('l-same-title', 'host-failed'),
-          row('l-open', 'refused'),
-          row('l-never-pushed', 'refused'),
-          row('l-pushed', 'pushed'),
-          row('l-pushed', 'refused'),
-        ]
-        const landed = yield* landedElsewhere({ spawner, repo, rows })
+        const bookmarks = ['l-same-patch', 'l-same-title', 'l-open', 'l-never-pushed']
+        const landed = yield* landedElsewhere({ spawner, repo, bookmarks })
         assert.deepStrictEqual([...landed].toSorted(), ['l-same-patch', 'l-same-title'])
-        assert.deepStrictEqual(yield* landedElsewhere({ spawner, repo: '/', rows }), [])
+        assert.deepStrictEqual(yield* landedElsewhere({ spawner, repo: '/', bookmarks }), new Set())
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

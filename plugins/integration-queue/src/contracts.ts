@@ -199,6 +199,18 @@ export type LandingStatus = typeof LandingStatus.Type
 export const LandingVerdict = Schema.Literals(['pushed', 'refused', 'host-failed', 'cancelled'])
 export type LandingVerdict = typeof LandingVerdict.Type
 
+/**
+ * Whether a refusal still asks for attention, and the words a Recent row says when it does not. The queue's own reads
+ * decide it (`landing-refusals.ts`), so every surface that shows a refusal agrees with the count beside Needs attention.
+ */
+export const LandingAttention = Schema.Struct({
+  /** True while somebody could still act on it: a newer attempt answered it, main holds it, origin lost it, or time did. */
+  needsAttention: Schema.Boolean,
+  /** Why it no longer does, in words (`replaced by 3099`, `on main`, `gone from origin`, `untouched for 24 h`); null while it does. */
+  reason: Schema.NullOr(Schema.String),
+})
+export type LandingAttention = typeof LandingAttention.Type
+
 /** One line of `land-queue.txt` with the last thing the ledger said about it. */
 export const LandingQueueEntry = Schema.Struct({
   /** Its place in the file, 1 first: the order the consumer pops in. */
@@ -231,6 +243,8 @@ export const LandingQueueEntry = Schema.Struct({
   reds: Schema.Array(Schema.String),
   /** Who last queued the line (`by=thread-6d23…`, `by=lead`): the agent thread or person that owns it; null when unnamed. */
   by: Schema.NullOr(Schema.String),
+  /** A refusal's answer to whether it still needs attention; null on every state that is not a refusal. */
+  attention: Schema.NullOr(LandingAttention),
 })
 export type LandingQueueEntry = typeof LandingQueueEntry.Type
 
@@ -262,6 +276,8 @@ export const LandingHistoryRow = Schema.Struct({
   by: Schema.NullOr(Schema.String),
   /** The verdict's whole detail, what the panel folds behind “Why”. */
   detail: Schema.String,
+  /** A refusal's answer to whether it still needs attention; null on every verdict that is not a refusal. */
+  attention: Schema.NullOr(LandingAttention),
 })
 export type LandingHistoryRow = typeof LandingHistoryRow.Type
 
@@ -397,6 +413,12 @@ export const LandingFleet = Schema.Struct({
   settleSeconds: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 3_600 })).annotate({
       description: 'How often a thread landed through the fleet re-reads its verdict, besides each ledger change. Default 60.',
+    }),
+  ),
+  refusedStaysFor: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 31_536_000 })).annotate({
+      description:
+        'Seconds a refused line asks for attention before it steps out on its own, with `untouched for 24 h` beside it in Recent. Default 86 400 (24 h); 0 keeps every refusal until something else answers it.',
     }),
   ),
   state: Schema.optionalKey(

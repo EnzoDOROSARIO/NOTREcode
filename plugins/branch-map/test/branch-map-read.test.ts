@@ -108,6 +108,7 @@ const queued = (bookmark: string) => ({
   sha: null,
   reds: [],
   by: null,
+  attention: null,
 })
 
 /** With `behind`, the repository has a `main@origin` that many revisions ahead of local main, and answers the two ranges. */

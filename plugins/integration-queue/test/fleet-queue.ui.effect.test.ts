@@ -48,6 +48,7 @@ const entry = (input: Partial<LandingQueueEntry> & Pick<LandingQueueEntry, 'posi
   sha: null,
   reds: [],
   by: null,
+  attention: null,
   ...input,
 })
 
@@ -65,6 +66,7 @@ const delta = entry({
   by: null,
   detail:
     'NOT_PUSHED gate=tests first=reds new=2; first new: packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history',
+  attention: { needsAttention: true, reason: null },
 })
 const epsilon = entry({
   position: 5,
@@ -89,6 +91,7 @@ const pushed: LandingHistoryRow = {
   reds: [],
   by: null,
   detail: '(git batch of 1) 3d9f1e0 gate 2m22s (install 1 typecheck 7 lint 30 fmt 3 regen 12 map 5 features 5 tests 162 system 29 s)',
+  attention: null,
 }
 
 const historyRefused: LandingHistoryRow = {
@@ -107,13 +110,14 @@ const historyRefused: LandingHistoryRow = {
   by: null,
   detail:
     'NOT_PUSHED gate=tests first=reds new=2; first new: packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history',
+  attention: { needsAttention: true, reason: null },
 }
 
-const opened = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow> = [], landed: ReadonlyArray<string> = []) =>
+const opened = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow> = []) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
 
-    return s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [...entries], history: [...history], threads: null, now, landed: [...landed] }))
+    return s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [...entries], history: [...history], threads: null, now }))
   })
 
 const row = (bookmark: string) => Locator.attr('data-fleet-row', bookmark)
@@ -444,6 +448,7 @@ describe('Fleet landing queue panel', () => {
         reds: [],
         by: 'thread-b8f7186b',
         detail: '',
+        attention: null,
         ...input,
       })
       const lint = 'effect-antislop(separate-yields-from-the-return): Put a blank line between the last `yield*` and the `return`'
@@ -522,47 +527,39 @@ describe('Fleet landing queue panel', () => {
     }),
   )
 
-  it.effect('scene: a refused line main already holds leaves Needs attention and reads On main', () =>
+  // 2026-12-22, the second time (owner: "i still see these need attention "refused" landing queue stuff (it should be
+  // discard automatically whenever not relevant anymore)"): the queue answers per refusal, and the panel only places the
+  // row. A refusal nothing answers stays in Needs attention with the row, its log and Requeue; one the queue answered
+  // leaves for Recent, saying why in words, and offers nothing to discard because it already left.
+  it.effect('scene: a refusal the queue answered leaves Needs attention for Recent, saying why in words', () =>
     Effect.gen(function* () {
-      const s = yield* opened([], [historyRefused], ['l-r124-delta'])
+      const onMain: LandingHistoryRow = { ...historyRefused, attention: { needsAttention: false, reason: 'on main' } }
+      const s = yield* opened([], [onMain])
       s.expect(Locator.attr('data-fleet-group', 'attention')).toBeAbsent()
       s.expect(Locator.attr('data-fleet-group', 'recent')).toHaveText('Recent1')
-      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('On main')
-      s.expect(Locator.attr('data-fleet-check', 'l-r124-delta')).toBeAbsent()
-      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue'))).toBeAbsent()
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-attention'))).toHaveText('on main')
+      // Nothing is deleted: the row keeps its log and its way back.
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-log', 'l-r124-delta'))).toHaveText('Log')
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue'))).toHaveText('Requeue')
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'discard'))).toBeAbsent()
     }),
   )
 
-  // 2026-12-22 (owner: "should these be landed or not? cause if not we should discard them or somth"): a refused
-  // attempt a newer line replaced is not work waiting for a person, so it leaves Needs attention by itself.
-  it.effect('scene: a newer attempt under the same stem replaces a refusal, which leaves Needs attention naming its seq', () =>
+  it.effect('scene: a refusal a newer attempt replaced leaves naming that attempt, and the newer line stays queued', () =>
     Effect.gen(function* () {
+      const replaced: LandingHistoryRow = { ...historyRefused, attention: { needsAttention: false, reason: 'replaced by 12' } }
       const newer = entry({ position: 1, id: '', bookmark: 'l-r124-delta-2', status: 'queued', seq: 12 })
-      const s = yield* opened([newer], [historyRefused])
+      const s = yield* opened([newer], [replaced])
       s.expect(Locator.attr('data-fleet-group', 'attention')).toBeAbsent()
       s.expect(Locator.attr('data-fleet-group', 'recent')).toHaveText('Recent1')
-      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Replaced')
-      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-replaced'))).toHaveText('replaced by 12')
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-attention'))).toHaveText('replaced by 12')
       // The newer attempt itself is still the queued line, untouched.
       s.expect(Locator.inside(row('l-r124-delta-2'), Locator.attr('data-fleet-verdict'))).toHaveText('#1')
-      // A refusal no newer line answers stays exactly where it was.
+      // A refusal the queue did not answer stays exactly where it was, with no reason beside it.
       const answered = yield* opened([], [historyRefused])
       answered.expect(Locator.attr('data-fleet-group', 'attention')).toHaveText('Needs attention1')
       answered.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
-      answered.expect(Locator.attr('data-fleet-replaced')).toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: two works sharing one stem keep both refusals, because the ledger cannot say which one was retried', () =>
-    Effect.gen(function* () {
-      const earlier = { ...historyRefused, n: 3, at: '2026-12-08 22:00:00', bookmark: 'report-1' }
-      const later = { ...historyRefused, n: 4, at: '2026-12-08 22:10:00', bookmark: 'report-2' }
-      const retried = entry({ position: 1, id: '', bookmark: 'report-3', status: 'queued', seq: 5 })
-      const s = yield* opened([retried], [earlier, later])
-      s.expect(Locator.attr('data-fleet-group', 'attention')).toHaveText('Needs attention2')
-      s.expect(Locator.attr('data-fleet-replaced')).toBeAbsent()
-      s.expect(Locator.inside(row('report-1'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
-      s.expect(Locator.inside(row('report-2'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
+      answered.expect(Locator.attr('data-fleet-attention')).toBeAbsent()
     }),
   )
 
@@ -607,6 +604,7 @@ describe('Fleet landing queue panel', () => {
         reds: [],
         by: null,
         detail: 'discarded by=thread-9f1c2d3e',
+        attention: null,
       }
       // The panel reads the verdicts newest first, as `landing.history` answers them.
       const s = yield* opened([], [discarded, historyRefused])

@@ -26,6 +26,7 @@ import {
   integrationsRetry,
   LandingHistoryRow,
   LandingLogResult,
+  LandingAttention,
   LandingQueueEntry,
   LandingStatus,
   landingDrop,
@@ -66,7 +67,6 @@ export const LandingFleetMessage = UiSchema.TaggedEnum({
     threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
     now: Schema.Number,
     /** Refused fleet lines main@origin already holds under other commits. */
-    landed: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   OwnersSeen: { owners: Owners },
   Setup: { queue: Schema.String, ledger: Schema.String },
@@ -484,8 +484,8 @@ const styles = {
   }),
   /** What Discard does, in the one line the row says beside it: an action that changes a verdict says so. */
   actionHint: css.class({ flex: '1 1 100%', minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
-  /** The seq of the newer attempt that replaced this refusal: the one fact that moves the row out of Needs attention. */
-  replaced: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  /** Why this refusal no longer needs attention, in the words `landing.queue` answered (`replaced by 3099`, `on main`). */
+  attention: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   /** The notice and its Undo, on one line: the toast's own shape, inside the panel that raised it. */
   noticeRow: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }),
   again: css.class({ fontSize: 'xs', color: 'danger-ink', fontWeight: 'medium', whiteSpace: 'nowrap' }),
@@ -552,8 +552,8 @@ interface Attempt {
   readonly lane: number | null
   readonly lander: string | null
   readonly detail: string | null
-  /** The ledger seq that attempt settled under, what "replaced by <seq>" names; null on a line the ledger never numbered. */
-  readonly seq: number | null
+  /** A refusal's answer to whether it still needs attention; null on every other state and on a thread entry. */
+  readonly attention: LandingAttention | null
 }
 
 type Section = 'now' | 'next' | 'attention' | 'recent'
@@ -572,10 +572,11 @@ interface Line {
   readonly by: string | null
   readonly attempts: ReadonlyArray<Attempt>
   readonly current: Attempt
-  /** A refused line whose work main@origin holds under other commits: it reads as landed, not as needing attention. */
-  readonly onMain: boolean
-  /** The seq of the newer attempt that made this refusal no work of anybody's, when one did (`replacedBy` below). */
-  readonly replacedBy: number | null
+  /**
+   * The queue's own answer on a refusal (`landing.queue` and `landing.history`, the rule in `landing-refusals.ts`): a
+   * refusal that needs no attention leaves this section by itself, with the words that say why.
+   */
+  readonly attention: LandingAttention | null
 }
 
 /** The fields the failing-check line needs. */
@@ -597,12 +598,14 @@ const discardedOf = (detail: string | null): boolean => detail !== null && detai
 
 const discardedLine = (line: Line): boolean => line.state === 'cancelled' && discardedOf(line.current.detail)
 
+/** The panel only places rows: whether a refusal still belongs under Needs attention is the operation's answer. */
+const needsAttention = (line: Line): boolean => line.attention?.needsAttention ?? true
+
 const sectionOf = (line: Line): Section => {
   if (line.state === 'running') return 'now'
   if (line.state === 'queued' || line.state === 'held') return 'next'
-  // A newer attempt of the same work already answers a refusal: nobody has to fix the old one.
-  if (line.replacedBy !== null) return 'recent'
-  if (line.state === 'refused' || line.state === 'host-failed') return 'attention'
+  // A newer attempt answered it, main holds it, origin lost it, or nobody touched it for a day: nobody has to fix it.
+  if (line.state === 'refused' || line.state === 'host-failed') return needsAttention(line) ? 'attention' : 'recent'
   return 'recent'
 }
 
@@ -610,8 +613,6 @@ const sectionTitles = { now: 'Landing now', next: 'Next', attention: 'Needs atte
 
 /** The one word the right-hand column says for a line. */
 const verdictOf = (line: Line, place: number): string => {
-  if (line.onMain) return 'On main'
-  if (line.replacedBy !== null) return 'Replaced'
   if (discardedLine(line)) return 'Discarded'
   switch (line.state) {
     case 'running':
@@ -832,7 +833,7 @@ const queueAttempt = (entry: LandingQueueEntry): Attempt => ({
   lane: entry.lane,
   lander: entry.lander,
   detail: entry.detail,
-  seq: entry.seq,
+  attention: entry.attention,
 })
 
 const historyAttempt = (row: LandingHistoryRow): Attempt => ({
@@ -847,7 +848,7 @@ const historyAttempt = (row: LandingHistoryRow): Attempt => ({
   lane: row.lane,
   lander: row.lander,
   detail: row.detail,
-  seq: row.n,
+  attention: row.attention,
 })
 
 /** How many attempt marks a row keeps: the newest ones, enough to see a loop without crowding a 320 px row. */
@@ -863,65 +864,8 @@ const branchAttempts = (attempts: ReadonlyArray<Attempt>): ReadonlyArray<Attempt
   return real.length === 0 ? attempts : real
 }
 
-/** A refused line main@origin already holds reads as landed, so it leaves Needs attention. */
-const settledLine = (line: Omit<Line, 'onMain' | 'replacedBy'>, landed: ReadonlySet<string>): Line =>
-  line.bookmark !== null && landed.has(line.bookmark) && (line.state === 'refused' || line.state === 'host-failed')
-    ? { ...line, state: 'pushed', onMain: true, replacedBy: null }
-    : { ...line, onMain: false, replacedBy: null }
-
-/**
- * The work a bookmark belongs to: itself, or the bookmark it counts up from. `l-x-1` and `l-x-2` are two attempts of
- * `l-x`, and a retry of `l-x` itself is pushed as `l-x-2`. The ledger and `land-queue.txt` carry a bookmark, a seq and
- * an owner and never a change id, so this is the rule that applies: the bookmark without its trailing `-<n>`, with the
- * newer attempt carrying the higher seq.
- *
- * It can be wrong (two different works may share a stem: `fix-1` and `fix-2` need not be one thing), so it answers only
- * when the data is unambiguous: exactly one refusal sits under the stem — two of them cannot say which one a newer line
- * retried, so both stay — and a line under it is queued, held, running or pushed at a higher seq.
- */
-const stemOf = (bookmark: string): string => /^(.+)-\d+$/u.exec(bookmark)?.[1] ?? bookmark
-
-/** A state that is a newer attempt of its stem: waiting, gating or landed, never a verdict on its own work. */
-const newerAttempt = new Set<LandingStatus>(['queued', 'held', 'running', 'pushed'])
-
-/** Which refusals a newer attempt of the same stem replaced, by row key, with the seq that replaced them. */
-const replacementsOf = (lines: ReadonlyArray<Line>): ReadonlyMap<string, number> => {
-  const waiting = new Map<string, Array<Line>>()
-  for (const line of lines) {
-    if (line.state !== 'refused' || line.bookmark === null) continue
-    waiting.set(stemOf(line.bookmark), [...(waiting.get(stemOf(line.bookmark)) ?? []), line])
-  }
-  const replied = new Map<string, number>()
-  for (const [stem, refusals] of waiting) {
-    const refused = refusals[0]
-    // Two refusals under one stem: two works could share it, and nothing says which one a newer line retried.
-    if (refusals.length > 1 || refused === undefined || refused.current.seq === null) continue
-    const seq = refused.current.seq
-    const newer = lines
-      .filter(line => line.key !== refused.key && line.bookmark !== null && stemOf(line.bookmark) === stem && newerAttempt.has(line.state))
-      .flatMap(line => (line.current.seq !== null && line.current.seq > seq ? [line.current.seq] : []))
-      .toSorted((left, right) => left - right)
-    const next = newer[0]
-    if (next !== undefined) replied.set(refused.key, next)
-  }
-
-  return replied
-}
-
-/** Every line with the newer attempt that replaced it, if any: the refused ones leave Needs attention on their own. */
-const withReplacements = (lines: ReadonlyArray<Line>): ReadonlyArray<Line> => {
-  const replaced = replacementsOf(lines)
-
-  return lines.map(line => (replaced.has(line.key) ? { ...line, replacedBy: replaced.get(line.key) ?? null } : line))
-}
-
 /** The fleet's lines: each bookmark once, its settled verdicts (oldest first) then its open entry, if any. */
-const fleetLines = (input: {
-  readonly entries: ReadonlyArray<LandingQueueEntry>
-  readonly history: ReadonlyArray<LandingHistoryRow>
-  readonly landed: ReadonlyArray<string>
-}): ReadonlyArray<Line> => {
-  const landed = new Set(input.landed)
+const fleetLines = (input: { readonly entries: ReadonlyArray<LandingQueueEntry>; readonly history: ReadonlyArray<LandingHistoryRow> }): ReadonlyArray<Line> => {
   const settled = new Map<string, Array<LandingHistoryRow>>()
   for (const row of input.history.toReversed()) settled.set(row.bookmark, [...(settled.get(row.bookmark) ?? []), row])
   const lines = new Map<string, Line>()
@@ -931,7 +875,7 @@ const fleetLines = (input: {
     // A file line the ledger already settled is that verdict, already in the history; a line it never saw waits.
     const attempts = branchAttempts(open ? [...past, queueAttempt(entry)] : past.length === 0 ? [queueAttempt(entry)] : past)
     const current = attempts.at(-1) ?? queueAttempt(entry)
-    const line: Omit<Line, 'onMain' | 'replacedBy'> = {
+    const line: Omit<Line, 'attention'> = {
       key: `fleet:${entry.bookmark}`,
       source: 'fleet',
       name: entry.bookmark,
@@ -943,14 +887,14 @@ const fleetLines = (input: {
       attempts: attempts.slice(-attemptLimit),
       current,
     }
-    lines.set(entry.bookmark, settledLine(line, landed))
+    lines.set(entry.bookmark, { ...line, attention: current.attention })
   }
   for (const [bookmark, rows] of settled) {
     if (lines.has(bookmark)) continue
     const attempts = branchAttempts(rows.map(historyAttempt))
     const current = attempts.at(-1)
     if (current === undefined) continue
-    const line: Omit<Line, 'onMain' | 'replacedBy'> = {
+    const line: Omit<Line, 'attention'> = {
       key: `fleet:${bookmark}`,
       source: 'fleet',
       name: bookmark,
@@ -962,10 +906,10 @@ const fleetLines = (input: {
       attempts: attempts.slice(-attemptLimit),
       current,
     }
-    lines.set(bookmark, settledLine(line, landed))
+    lines.set(bookmark, { ...line, attention: current.attention })
   }
 
-  return withReplacements([...lines.values()])
+  return [...lines.values()]
 }
 
 const threadState = (entry: IntegrationEntry): LandingStatus => {
@@ -1007,7 +951,7 @@ const threadLine = (entry: IntegrationEntry, owners: Readonly<Record<string, typ
     lane: null,
     lander: null,
     detail: entry.status === 'conflicted' ? `CONFLICTS ${entry.conflicts.join(' ')}` : entry.note,
-    seq: null,
+    attention: null,
   }
   const owner = owners[entry.thread]
 
@@ -1022,8 +966,7 @@ const threadLine = (entry: IntegrationEntry, owners: Readonly<Record<string, typ
     by: entry.thread,
     attempts: [current],
     current,
-    onMain: false,
-    replacedBy: null,
+    attention: null,
   }
 }
 
@@ -1033,8 +976,8 @@ const sectionsOf = (model: Model): ReadonlyArray<readonly [Section, ReadonlyArra
     .filter(entry => entry.status === 'queued')
     .toSorted((left, right) => (left.order ?? left.enqueuedAt) - (right.order ?? right.enqueuedAt))
   const threads = (model.threads ?? []).map(entry => threadLine(entry, model.owners, entry.status === 'queued' ? waiting.indexOf(entry) + 1 : null))
-  // Only a fleet line can be replaced: a thread entry is its own queue's line, and the ledger never numbers it.
-  const lines = [...fleetLines({ entries: model.entries ?? [], history: model.history ?? [], landed: model.landed }), ...threads]
+  // Only a fleet line carries the queue's answer: a thread entry is its own queue's line, which the ledger never numbers.
+  const lines = [...fleetLines({ entries: model.entries ?? [], history: model.history ?? [] }), ...threads]
   const newest = (left: Line, right: Line) => (right.current.atMs ?? 0) - (left.current.atMs ?? 0)
   const of = (section: Section) => lines.filter(line => sectionOf(line) === section)
 
@@ -1179,8 +1122,8 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
   ].filter(fact => fact !== null)
   const requeue = line.source === 'fleet' && (line.state === 'refused' || line.state === 'host-failed' || line.state === 'cancelled')
   // A refusal nobody will fix is let go of rather than cancelled: the ledger keeps its verdicts and records who discarded it.
-  // A replaced one already left Needs attention, so it offers nothing to discard.
-  const discard = line.source === 'fleet' && line.bookmark !== null && line.state === 'refused' && line.replacedBy === null
+  // One that already left Needs attention offers nothing to discard: Requeue is what brings it back.
+  const discard = line.source === 'fleet' && line.bookmark !== null && line.state === 'refused' && needsAttention(line)
   const drop = line.source === 'fleet' && (line.state === 'queued' || line.state === 'held')
   const retry = line.source === 'thread' && (line.state === 'refused' || line.state === 'cancelled')
   const log = line.bookmark !== null && line.state === 'refused'
@@ -1262,11 +1205,8 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
                   .class(styles.again)
                   .attr('data-fleet-repeat', String(repeat))
                   .children(`Same failure as attempt ${String(repeat)}`),
-              line.replacedBy !== null &&
-                h.span
-                  .class(styles.replaced)
-                  .attr('data-fleet-replaced', String(line.replacedBy))
-                  .children(`replaced by ${String(line.replacedBy)}`),
+              line.attention?.reason != null &&
+                h.span.class(styles.attention).attr('data-fleet-attention', line.attention.reason).children(line.attention.reason),
               logOpen &&
                 line.bookmark !== null &&
                 logPanel(h, { bookmark: line.bookmark, log: model.logs[line.bookmark], error: model.logErrors[line.bookmark] ?? '' }),
@@ -1358,7 +1298,6 @@ const Model = Schema.Struct({
   openChecks: Schema.Array(Schema.String),
   /** Sections this instance folded shut. */
   collapsed: Schema.Array(Schema.String),
-  landed: Schema.Array(Schema.String),
   now: Schema.Number,
   copied: Schema.String,
   copiedCommand: Schema.String,
@@ -1407,7 +1346,6 @@ const read = Effect.fn('landing lines read')(function* (client: Context.Service.
   return LandingFleetMessage.Loaded({
     entries: [...queue.success],
     history: [...history.success.rows],
-    landed: [...history.success.landed],
     threads: threads === null ? null : [...threads],
     now: yield* Clock.currentTimeMillis,
   })
@@ -1668,7 +1606,6 @@ export const LandingFleetNoDeps = Def.make({
       expanded: [],
       openChecks: [],
       collapsed: [],
-      landed: [],
       now: 0,
       copied: '',
       copiedCommand: '',
@@ -1684,12 +1621,11 @@ export const LandingFleetNoDeps = Def.make({
     return running ? [Subscription.make('tick', wallSeconds.pipe(Stream.map(now => LandingFleetMessage.Ticked({ now }))))] : []
   },
   update: {
-    Loaded: ($, { entries, history, threads, now, landed }) => {
+    Loaded: ($, { entries, history, threads, now }) => {
       const refs = unresolved($.model, entries, history, threads)
       const next = $.evolve({
         entries,
         history,
-        landed: landed ?? [],
         threads,
         now,
         error: '',
@@ -1753,9 +1689,7 @@ export const LandingFleetNoDeps = Def.make({
       const open = $.model.openLogs.includes(bookmark)
       const next = $.evolve({ openLogs: toggled($.model.openLogs, bookmark) })
       if (open || bookmark in $.model.logs || ($.model.logErrors[bookmark] ?? '') !== '') return next
-      const line = fleetLines({ entries: $.model.entries ?? [], history: $.model.history ?? [], landed: $.model.landed }).find(
-        candidate => candidate.bookmark === bookmark,
-      )
+      const line = fleetLines({ entries: $.model.entries ?? [], history: $.model.history ?? [] }).find(candidate => candidate.bookmark === bookmark)
 
       return next.run(LoadFleetLog.make({ bookmark, gate: line?.current.gate ?? '' }))
     },

@@ -135,6 +135,24 @@ rerun" (or "does not merge cleanly"), with the one command to run: `node --run t
 | `enforce`       | refuses the line; nothing is appended                                           |
 | `0`             | skips the check: the lead's bypass, not for helpers                             |
 
+## When a refused line stops asking for attention
+
+A refusal asks for attention only while somebody could still act on it (`src/landing-refusals.ts`). It leaves Needs
+attention by itself, for Recent, with the reason in words, when any of these holds:
+
+1. a newer attempt of the same work exists — same bookmark stem, queued afterwards by the same owner, at a higher seq, or
+   landed/refused itself — so every older attempt reads `replaced by <seq>` and one piece of work asks at most once;
+2. its changes are already on main, under other commits (`on main`, the `git cherry`/`merge-tree` read);
+3. origin no longer has its branch (`gone from origin`);
+4. nobody touched it for `integration-queue.fleet.refusedStaysFor` seconds — default 86 400 (24 h), `0` keeps a refusal
+   until something else answers it — which reads `untouched for 24 h`.
+
+The answer is the operations' own field (`attention` on `landing.queue` entries and `landing.history` rows), so the panel,
+the CLI, the TUI and the count beside Needs attention agree; the panel only places the row. Two facts not in the ledger
+are read once per ledger version through one `git` run each (never one per row per redraw), and are never guessed:
+a repo the plugin setting does not name answers nothing. Nothing is deleted: the row, its log and its `Requeue` stay
+under Recent, and `Requeue` queues the line again with an attempt of its own.
+
 ## Work attribution at landing (WH25)
 
 A landed revision that names no `Work-Item` or `Work-Done` would reach `workstream.recap` as unattributed. When

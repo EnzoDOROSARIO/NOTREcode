@@ -1,6 +1,5 @@
 import { Context, Effect } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import type { LandingHistoryRow } from './contracts.ts'
 import { gitDirOf, run } from './mergeability.ts'
 
 /**
@@ -23,27 +22,22 @@ for l in "$@"; do
 done
 exit 0`
 
-/** Bookmarks whose newest verdict is a refusal or a machine failure: the only lines a landing elsewhere would move. */
-const refusedBookmarks = (rows: ReadonlyArray<LandingHistoryRow>): ReadonlyArray<string> => {
-  const newest = new Map<string, LandingHistoryRow['verdict']>()
-  for (const row of rows) if (!newest.has(row.bookmark)) newest.set(row.bookmark, row.verdict)
-
-  return [...newest].filter(([, verdict]) => verdict === 'refused' || verdict === 'host-failed').map(([bookmark]) => bookmark)
-}
-
-/** Which refused lines of `rows` main@origin already holds; empty when the repo or git cannot answer. */
+/**
+ * Which of `bookmarks` main@origin already holds, in one run over all of them: the refused lines a landing elsewhere
+ * moved. Empty when the repo or git cannot answer. The caller names the lines (`refusalBookmarks`), one answer per
+ * ledger version, so a redraw never runs git again.
+ */
 export const landedElsewhere = Effect.fn('fleet landed elsewhere')(
   function* (input: {
     readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
     readonly repo: string
-    readonly rows: ReadonlyArray<LandingHistoryRow>
+    readonly bookmarks: ReadonlyArray<string>
   }) {
-    const bookmarks = refusedBookmarks(input.rows)
-    if (bookmarks.length === 0) return []
+    if (input.bookmarks.length === 0) return new Set<string>()
     const gitDir = yield* gitDirOf({ spawner: input.spawner, repo: input.repo })
-    const ran = yield* run({ spawner: input.spawner, command: 'bash', args: ['-c', script, 'bash', gitDir, ...bookmarks] })
+    const ran = yield* run({ spawner: input.spawner, command: 'bash', args: ['-c', script, 'bash', gitDir, ...input.bookmarks] })
 
-    return ran.stdout.split('\n').filter(line => bookmarks.includes(line))
+    return new Set(ran.stdout.split('\n').filter(line => input.bookmarks.includes(line)))
   },
-  Effect.orElseSucceed((): ReadonlyArray<string> => []),
+  Effect.orElseSucceed((): ReadonlySet<string> => new Set<string>()),
 )

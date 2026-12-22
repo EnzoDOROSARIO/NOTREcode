@@ -1,11 +1,13 @@
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { processState } from '@notrecode/kernel/process-state'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Clock, Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import {
+  type LandingAttention,
   type LandingFleet,
   type LandingHistoryRow,
   type LandingLander,
@@ -45,6 +47,7 @@ import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
 import { makeHttpLandingStore } from './landing-store-http.ts'
 import { makeLocalLandingStore } from './landing-store-local.ts'
 import { landedElsewhere } from './landed-elsewhere.ts'
+import { Refusals } from './landing-refusals.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
 import { RefusedNote, makeRefusedNotes } from './refused.ts'
@@ -100,8 +103,14 @@ const readFile = (deps: LandingDeps, file: string, what: 'queue' | 'ledger') =>
 const entriesNow = Effect.fn('fleet queue read')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
   const [queue, ledger] = yield* Effect.all([readFile(deps, fleet.queue, 'queue'), readFile(deps, fleet.ledger, 'ledger')], { concurrency: 2 })
+  const events = LandingQueueFiles.parseLedger(ledger)
+  const version = yield* deps.fs.stat(fleet.ledger).pipe(
+    Effect.map(versionOf),
+    Effect.orElseSucceed(() => null),
+  )
+  const reading = yield* refusalReading(deps, { events, version })
 
-  return LandingQueueFiles.queueEntries({ queue, ledger })
+  return LandingQueueFiles.queueEntries({ queue, events }).map(entry => ({ ...entry, attention: reading.attention.get(entry.bookmark) ?? null }))
 })
 
 /** Takes the queue folder's lock the way `qadd` does (`mkdir`), retrying briefly; the caller always gives it back. */
@@ -524,6 +533,79 @@ const ledgerFromFile = Effect.fn('fleet ledger read')(function* (deps: LandingDe
   return { version, events }
 })
 
+/** Seconds a refused line asks for attention when `refusedStaysFor` is unset: one day. */
+const refusedStaysForDefault = 86_400
+
+interface RefusalReading {
+  /** Why each refusal still asks for attention, or why it stopped, keyed by bookmark (`landing-refusals.ts`). */
+  readonly attention: ReadonlyMap<string, LandingAttention>
+  /** The refused lines main@origin already holds under other commits, the answer `landing.history` gives beside its rows. */
+  readonly landed: ReadonlyArray<string>
+}
+
+/**
+ * The refusal rule's answer for one ledger, cached until the ledger moves: the two facts only git can give (main already
+ * holds the line, origin lost its branch) cost one run over every refused line, and the panel redraws every few seconds,
+ * so a redraw pays no spawn at all. A ledger that cannot be stat'ed (a null version) is read again, never cached.
+ */
+const makeRefusalReading = (deps: LandingDeps) => {
+  let current: { readonly version: string; readonly bookmarks: string; readonly landed: ReadonlySet<string>; readonly gone: ReadonlySet<string> } | undefined
+
+  /** Both git answers for every refused line at once: one run each, never one per row. */
+  const factsOf = Effect.fn('fleet refusal facts')(function* (input: {
+    readonly version: string | null
+    readonly bookmarks: ReadonlyArray<string>
+    readonly repo: string | undefined
+  }) {
+    if (input.repo === undefined || input.bookmarks.length === 0) return { landed: new Set<string>(), gone: new Set<string>() }
+    const key = input.bookmarks.join('\t')
+    if (input.version !== null && current !== undefined && current.version === input.version && current.bookmarks === key)
+      return { landed: current.landed, gone: current.gone }
+    const [landed, gone] = yield* Effect.all(
+      [
+        landedElsewhere({ spawner: deps.spawner, repo: input.repo, bookmarks: input.bookmarks }),
+        Refusals.branchesGone({ spawner: deps.spawner, repo: input.repo, bookmarks: input.bookmarks }),
+      ],
+      { concurrency: 2 },
+    )
+    if (input.version !== null) current = { version: input.version, bookmarks: key, landed, gone }
+
+    return { landed, gone }
+  })
+
+  return Effect.fn('fleet refusal reading')(function* (input: { readonly events: ReadonlyArray<FleetEvent>; readonly version: string | null }) {
+    const fleet = yield* fleetOf(deps)
+    const bookmarks = Refusals.refusalBookmarks(input.events)
+    const facts = yield* factsOf({ version: input.version, bookmarks, repo: fleet.repo })
+    const attention = Refusals.refusalAttention({
+      events: input.events,
+      landed: facts.landed,
+      gone: facts.gone,
+      now: yield* Clock.currentTimeMillis,
+      staysFor: fleet.refusedStaysFor ?? refusedStaysForDefault,
+    })
+
+    return { attention, landed: [...facts.landed] } satisfies RefusalReading
+  })
+}
+
+/**
+ * One reading per deps generation: `landing.queue` and `landing.history` answer from the same cache, and a reloaded
+ * copy of the plugin (`notre serve`) reaches the one the boot copy made, so a redraw never spawns git twice.
+ */
+const refusalReadings = processState({
+  key: '@notrecode/integration-queue/landing#refusalReadings',
+  make: () => new WeakMap<LandingDeps, ReturnType<typeof makeRefusalReading>>(),
+})
+
+const refusalReading = (deps: LandingDeps, input: { readonly events: ReadonlyArray<FleetEvent>; readonly version: string | null }) => {
+  const known = refusalReadings.get(deps)
+  const reader = known ?? makeRefusalReading(deps)
+  if (known === undefined) refusalReadings.set(deps, reader)
+
+  return reader(input)
+}
+
 /**
  * The ledger's events as they stand. With the mirror built (R3a) the pass imports every line the file gained before the
  * events come back, so a verdict already in the file is never missing from a read; without it the file is parsed itself.
@@ -562,7 +644,7 @@ const makeHistoryReader = (deps: LandingDeps) => {
       if (reads.version === null) {
         current = undefined
 
-        return yield* historyAnswer({ deps, fleet, events: reads.events, input })
+        return yield* historyAnswer({ deps, fleet, events: reads.events, version: reads.version, input })
       }
       if (current?.version !== reads.version) current = { version: reads.version, events: reads.events, answers: new Map() }
       // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: a concurrent read may swap `current` for a newer version while this answer is computed
@@ -570,7 +652,7 @@ const makeHistoryReader = (deps: LandingDeps) => {
       const key = `${String(input.limit ?? 20)}\t${input.bookmark ?? ''}`
       const known = cache.answers.get(key)
       if (known !== undefined) return known
-      const answer = yield* historyAnswer({ deps, fleet, events: cache.events, input })
+      const answer = yield* historyAnswer({ deps, fleet, events: cache.events, version: cache.version, input })
       cache.answers.set(key, answer)
 
       return answer
@@ -581,11 +663,13 @@ const historyAnswer = Effect.fn(function* (options: {
   readonly deps: LandingDeps
   readonly fleet: LandingFleet
   readonly events: ReadonlyArray<FleetEvent>
+  readonly version: string | null
   readonly input: { readonly limit?: number | undefined; readonly bookmark?: string | undefined }
 }) {
   const page = LandingQueueFiles.historyRows({ events: options.events, limit: options.input.limit ?? 20, bookmark: options.input.bookmark })
-  const landed = options.fleet.repo === undefined ? [] : yield* landedElsewhere({ spawner: options.deps.spawner, repo: options.fleet.repo, rows: page.rows })
-  const answer: HistoryAnswer = { rows: page.rows, total: page.total, landed }
+  const reading = yield* refusalReading(options.deps, { events: options.events, version: options.version })
+  const rows = page.rows.map(row => ({ ...row, attention: reading.attention.get(row.bookmark) ?? null }))
+  const answer: HistoryAnswer = { rows, total: page.total, landed: reading.landed }
 
   return answer
 })

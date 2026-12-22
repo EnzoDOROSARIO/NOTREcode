@@ -269,6 +269,35 @@ describe('landing.history', () => {
       ),
     20_000,
   )
+
+  // 2026-12-22, the second time (owner: "i still see these need attention \"refused\" landing queue stuff (it should be
+  // discard automatically whenever not relevant anymore)"): the rule is the operation's, so the panel, the CLI and the
+  // count beside Needs attention read one answer, and a refusal nobody could act on any more says why in words.
+  it.live(
+    'each refusal carries the queue’s own answer, and a queued line carries none',
+    () =>
+      withQueue(({ kernel }) =>
+        Effect.gen(function* () {
+          const history = yield* kernel.invoke(landingHistory, {}).pipe(withInvocation(alice))
+          assert.deepStrictEqual(
+            history.rows.map(row => [row.bookmark, row.attention]),
+            [
+              ['l-r124-zeta', null],
+              ['l-r124-delta', { needsAttention: false, reason: 'untouched for 24 h' }],
+              ['l-r124-epsilon', { needsAttention: false, reason: 'untouched for 24 h' }],
+              ['l-r124-gamma', null],
+            ],
+          )
+          // The queue answers the same field on its own lines: nothing here is a refusal, so nothing asks.
+          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          assert.deepStrictEqual(
+            entries.flatMap(entry => (entry.attention === null ? [] : [entry.bookmark])),
+            [],
+          )
+        }),
+      ),
+    20_000,
+  )
 })
 
 describe('landing.log and plain-word refusals', () => {

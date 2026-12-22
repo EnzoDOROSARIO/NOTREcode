@@ -312,10 +312,11 @@ const owners = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, string> 
 /**
  * `landing.queue`: the file's order, each line answered with its last event, then every line the ledger alone holds
  * open (queued, held or running), oldest first unless `landing.reorder` moved one. The consumer drains the ledger (`landq.sh enqueue` writes no file line),
- * so a queue read from the file only missed what was landing now and what was next.
+ * so a queue read from the file only missed what was landing now and what was next. `attention` is the refusal rule's
+ * answer, stamped by the caller that can reach git (`landing-refusals.ts`).
  */
-const queueEntries = (input: { readonly queue: string; readonly ledger: string }): ReadonlyArray<LandingQueueEntry> => {
-  const events = parseLedger(input.ledger)
+const queueEntries = (input: { readonly queue: string; readonly events: ReadonlyArray<FleetEvent> }): ReadonlyArray<LandingQueueEntry> => {
+  const events = input.events
   const last = lastEvents(events)
   const by = owners(events)
   const seqs = queuedSeqs(events)
@@ -347,6 +348,7 @@ const queueEntries = (input: { readonly queue: string; readonly ledger: string }
       sha: defined?.sha ?? null,
       reds: [...(defined?.reds ?? [])],
       by: by.get(line.bookmark) ?? null,
+      attention: null,
     }
   })
 }
@@ -391,6 +393,7 @@ const historyRows = (input: { readonly events: ReadonlyArray<FleetEvent>; readon
       reds: [...defined.reds],
       by: queuedBy.get(event.bookmark) ?? null,
       detail: event.detail,
+      attention: null,
     })
   }
   return { rows: settled.toReversed().slice(0, input.limit), total: settled.length }
