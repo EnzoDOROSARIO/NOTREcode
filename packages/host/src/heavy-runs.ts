@@ -1,7 +1,7 @@
 import type { FileSystem as FileSystemShape } from 'effect/FileSystem'
 import type { Path as PathShape } from 'effect/Path'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Clock, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Hash, Option, Path, Schema, Stream } from 'effect'
 import { Host } from './host.ts'
 
 /**
@@ -325,12 +325,8 @@ const queuedLine = (input: { readonly position: number; readonly running: number
   `Queued, position ${input.position}, not a failure: ${input.running} heavy runs are using this machine. Run the same command again to keep your place, or use the fleet: ${input.fleet}`
 
 /** Workspace and command together: the same command in the same workspace is the same place in line. */
-const keyOf = (input: { readonly workspace: string; readonly command: string }): string => {
-  let hash = 2_166_136_261
-  for (const character of `${input.workspace}\u0000${input.command}`) hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), 16_777_619)
-
-  return (hash >>> 0).toString(36)
-}
+const keyOf = (input: { readonly workspace: string; readonly command: string }): string =>
+  (Hash.string(`${input.workspace}\u0000${input.command}`) >>> 0).toString(36)
 
 /** What makes this machine skip the queue, or nothing. A skip always says why: silence would look like a slot. */
 const skipOf = (input: {

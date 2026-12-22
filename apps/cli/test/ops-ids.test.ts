@@ -527,6 +527,7 @@ threads.search
 threads.setProject
 threads.titles
 threads.tree
+threads.turns
 threads.unarchive
 threads.watch
 tools.call

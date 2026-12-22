@@ -112,7 +112,7 @@ export class HotBar {
 
   /**
    * A path as a person reads it, relative to the checkout: a build's error and a change's file arrive absolute
-   * (`/Users/…/maocode-threads/plugins/threads/src/ui/thread-list.ts`), and the card shows the part of it under the
+   * (`/Users/…/checkout/plugins/threads/src/ui/thread-list.ts`), and the card shows the part of it under the
    * checkout (`plugins/threads/src/ui/thread-list.ts`). The text is otherwise untouched, so an error keeps its words.
    */
   static relative(text: string): string {

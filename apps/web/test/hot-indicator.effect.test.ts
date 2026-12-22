@@ -394,7 +394,7 @@ describe('the hot reload item in the status bar', () => {
   it.effect('names a failure’s file and line relative to the checkout, once', () =>
     Effect.gen(function* () {
       yield* hoverIntent.loadPreviewCard
-      const checkout = '/Users/astahmer/dev/maocode-threads/thread-325e135e'
+      const checkout = '/Users/someone/dev/checkout/thread-1'
       const absolute = `${checkout}/plugins/threads/src/ui/thread-list.ts`
       const shown = `${absolute}:12:5 unexpected token`
       assert.strictEqual(HotBar.relative(absolute), 'plugins/threads/src/ui/thread-list.ts')
