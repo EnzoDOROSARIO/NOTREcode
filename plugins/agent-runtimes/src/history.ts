@@ -421,7 +421,7 @@ export class ExternalThreadHistory {
           }),
           Effect.orElseSucceed(() => part),
         )
-      }).pipe(Effect.map(parts => ({ ...message, parts }) as Message))
+      }).pipe(Effect.map((parts): Message => ({ ...message, parts })))
     })
 
   /** The prompt text; `images` is whether the CLI receives the pending pictures themselves (`imagesOf`). */
