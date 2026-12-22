@@ -117,6 +117,32 @@ const itemNamedBy = (entry: LandingEntry): string | undefined => {
   return ref?.startsWith('b:') === true && ref.length > 2 ? ref.slice(2) : undefined
 }
 
+/**
+ * Every note this file writes on an item that is waiting for a landing, and the one check that reads them back: a settle
+ * may touch an item whose note came from here and no other, so `review … waits for a decision` is never a landing's to
+ * write over. A wording is added here, or it cannot break the check again.
+ */
+const LandingWait = {
+  queued: (entryId: string) => `accepted; queued for landing as integration ${entryId.slice(0, 8)}, it moves to done when that lands`,
+  notIntegrated: (why: string, thread: string, itemId: string) =>
+    `accepted but not integrated: ${why}. Fix it, enqueue it again with landing.enqueue for thread ${thread}, then move b:${itemId} to done`,
+  parked: (entryId: string, status: string, why: string, thread: string, itemId: string) =>
+    `landing ${entryId.slice(0, 8)} parked (${status}): ${why}. Fix it, enqueue it again with landing.enqueue for thread ${thread}, then move b:${itemId} to done`,
+  /** The three families above, recognised as written: an item waiting on a decision is nobody's landing. */
+  is: (attention: string, note: string | null): boolean =>
+    attention === 'blocked' &&
+    note !== null &&
+    (note.startsWith('accepted; queued for landing as integration ') ||
+      note.startsWith('accepted but not integrated: ') ||
+      (note.startsWith('landing ') && note.includes(' parked ('))),
+}
+
+/** When the item's newest review opened: a landing enqueued before it is older than the decision still to come. */
+const newestReviewAt = (item: Item): number | undefined => {
+  const times = item.links.filter(link => link.type === 'review').map(link => link.at)
+  return times.length === 0 ? undefined : Math.max(...times)
+}
+
 const messageOf = (error: { readonly _tag: string }): string => ('message' in error && typeof error.message === 'string' ? error.message : error._tag)
 const hintOf = (error: { readonly _tag: string }): string | undefined => ('hint' in error && typeof error.hint === 'string' ? error.hint : undefined)
 
@@ -1402,9 +1428,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
                     {
                       ...latest,
                       attention: 'blocked',
-                      attentionNote: queued
-                        ? `accepted; queued for landing as integration ${landing.id.slice(0, 8)}, it moves to done when that lands`
-                        : `accepted but not integrated: ${why}. Fix it, enqueue it again with landing.enqueue for thread ${input.threadId}, then move b:${item.id} to done`,
+                      attentionNote: queued ? LandingWait.queued(landing.id) : LandingWait.notIntegrated(why, input.threadId, item.id),
                     },
                     { actor: backlogService, kind: 'attention', text: `review ${input.reviewId} accepted; waiting for integration` },
                   )
@@ -1431,10 +1455,12 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     Effect.suspend(() => (settledByMove.delete(input.reviewId) ? Effect.void : onReviewDecided(input)))
 
   /**
-   * Settles a thread's item from that thread's newest landing. `integrations.watch` replays every stored entry when a
-   * subscriber arrives and says nothing about which came last, so an event is only the reason to look again: the newest
-   * entry decides, and the entry's own `description` names the item it is for. A landed line moves the item to done, a
-   * line still in the queue says the item waits on it, and a parked one keeps the recovery the queue gave.
+   * Settles the items of a thread that wait on a landing, from that thread's newest entry. `integrations.watch` replays
+   * every stored entry when a subscriber arrives and says nothing about which came last, so an event is only the reason
+   * to look again, and three things keep a replay harmless: only an item whose note this file wrote for a landing is
+   * touched (`LandingWait`), only a landing newer than the item's newest review is its to settle (a decision made after
+   * the landing was queued wins), and an entry names its item (`b:<id>`, what the accept enqueues with) or, for a person
+   * re-enqueueing the thread, names none and settles every waiting item of that thread.
    */
   const settleLanding = (thread: string) =>
     Effect.gen(function* () {
@@ -1448,33 +1474,44 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         (best, entry) => (best === undefined || entry.enqueuedAt >= best.enqueuedAt ? entry : best),
         undefined,
       )
-      const itemId = newest === undefined ? undefined : itemNamedBy(newest)
-      if (newest === undefined || itemId === undefined) return
+      if (newest === undefined) return
+      const named = itemNamedBy(newest)
+      const candidates =
+        named === undefined ? yield* ofThread(thread) : Option.toArray(yield* store.find(named).pipe(Effect.orElseSucceed(() => Option.none())))
       const short = newest.id.slice(0, 8)
-      yield* serialized(
-        Effect.gen(function* () {
-          const latest = yield* load(itemId).pipe(Effect.option)
-          if (Option.isNone(latest)) return
-          const item = latest.value
-          if (item.status !== 'review') return
-          if (newest.status === 'landed') {
-            yield* move(item, 'done', backlogService, `landing ${short} landed and integrated`, {
-              claim: null,
-              attention: 'none',
-              attentionNote: null,
-            })
-            return
-          }
-          const why = newest.note ?? (newest.conflicts.length > 0 ? `${newest.conflicts.length} conflicts` : newest.status)
-          const attentionNote = inFlightLanding(newest.status)
-            ? `accepted; queued for landing as integration ${short}, it moves to done when that lands`
-            : `landing ${short} parked (${newest.status}): ${why}. Fix it, enqueue it again with landing.enqueue for thread ${thread}, then move b:${itemId} to done`
-          if (item.attention === 'blocked' && item.attentionNote === attentionNote) return
-          yield* commit(
-            { ...item, attention: 'blocked', attentionNote },
-            { actor: backlogService, kind: 'attention', text: `landing ${short} ${newest.status}` },
-          )
-        }),
+      // A fleet entry may carry whole seconds, so a landing of the same second as the review still counts as newer.
+      const enqueuedAtSecond = Math.floor(newest.enqueuedAt / 1_000)
+      yield* Effect.forEach(
+        candidates,
+        item =>
+          serialized(
+            Effect.gen(function* () {
+              const latest = yield* load(item.id).pipe(Effect.option)
+              if (Option.isNone(latest)) return
+              const current = latest.value
+              if (current.status !== 'review' || !LandingWait.is(current.attention, current.attentionNote)) return
+              const review = newestReviewAt(current)
+              if (review !== undefined && enqueuedAtSecond < Math.floor(review / 1_000)) return
+              if (newest.status === 'landed') {
+                yield* move(current, 'done', backlogService, `landing ${short} landed and integrated`, {
+                  claim: null,
+                  attention: 'none',
+                  attentionNote: null,
+                })
+                return
+              }
+              const why = newest.note ?? (newest.conflicts.length > 0 ? `${newest.conflicts.length} conflicts` : newest.status)
+              const attentionNote = inFlightLanding(newest.status)
+                ? LandingWait.queued(newest.id)
+                : LandingWait.parked(newest.id, newest.status, why, thread, current.id)
+              if (current.attentionNote === attentionNote) return
+              yield* commit(
+                { ...current, attention: 'blocked', attentionNote },
+                { actor: backlogService, kind: 'attention', text: `landing ${short} ${newest.status}` },
+              )
+            }),
+          ),
+        { discard: true },
       )
     })
 
