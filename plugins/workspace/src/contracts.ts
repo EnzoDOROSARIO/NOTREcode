@@ -1003,12 +1003,12 @@ export const workspacesLanding = defineOperation({
   error: Schema.Union([WorkspaceStorageFailure]),
 })
 
-/** One workspace a Land all touched: landed, stopped by a conflict, or refused with the reason. */
+/** One workspace a Land all touched: queued for landing, or refused with the reason. */
 export const LandAllOutcome = Schema.Struct({
   thread: Schema.String,
   title: Schema.String,
-  outcome: Schema.Literals(['landed', 'conflicted', 'failed', 'planned']),
-  /** What happened, or why it did not land, in one sentence. */
+  outcome: Schema.Literals(['queued', 'failed', 'planned']),
+  /** What happened, or why it was not queued, in one sentence. */
   note: Schema.String,
 })
 export type LandAllOutcome = typeof LandAllOutcome.Type
@@ -1017,7 +1017,7 @@ export const workspacesLandAll = defineOperation({
   id: 'workspaces.landAll',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Lands every ready thread workspace of one project, one after the other, through \`workspaces.integrate\` (a conflict is reported, never forced, and the next one still lands). Without \`confirm: true\` it changes nothing and returns the workspaces it would land as \`planned\`. Never pushes. ${mutates}`,
+  description: `Queues every ready thread workspace of one project for landing, through \`landing.enqueue\` (a thread the queue refuses is reported in its \`note\`, and the next one still queues). Without \`confirm: true\` it changes nothing and returns the workspaces it would queue as \`planned\`. Each landing runs in the queue, never here. ${mutates}`,
   input: Schema.Struct({
     project: Schema.String.annotate({ description: 'The project whose ready workspaces land (its absolute path).' }),
     confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'true lands them; omitted returns the plan and changes nothing.' }),

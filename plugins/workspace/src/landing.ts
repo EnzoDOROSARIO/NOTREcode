@@ -13,7 +13,6 @@ import {
   baseBookmarkName,
   workspaceRepos,
   workspacesAutoLand,
-  workspacesIntegrate,
   workspacesLandAll,
   workspacesLanding,
   workspacesLandReady,
@@ -21,7 +20,7 @@ import {
 } from './contracts.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
-import { type LandingFacts, LandingModel } from './landing-model.ts'
+import { type LandingFacts, LandingModel, queueOff } from './landing-model.ts'
 import type { WorkspaceStore } from './store.ts'
 
 /** DSH's default stale window: work main moved past and nobody touched for a week is not offered as Ready. */
@@ -289,30 +288,34 @@ export const landingContributions = (deps: {
                 note: `Lands ${row.pending} onto ${row.base}`,
               })),
             }
-          // One after the other, oldest change first: each landing moves the base the next one rebases onto.
+          // One after the other, oldest change first: the queue lands them in the order they were queued, each rebased onto
+          // the base the one before it moved.
+          const queueLoaded = Option.isSome(yield* Effect.option(kernel.operation('landing.enqueue')))
           const outcomes = yield* Effect.forEach(
             ready.toReversed(),
             row =>
-              kernel.invoke(workspacesIntegrate, { thread: row.thread }).pipe(
-                Effect.map((landed): LandAllOutcome =>
-                  landed.conflicts.length > 0
-                    ? { thread: row.thread, title: row.title, outcome: 'conflicted', note: `${landed.conflicts.length} conflicted against ${landed.base}` }
-                    : landed.baseAdvanced
-                      ? { thread: row.thread, title: row.title, outcome: 'landed', note: `Landed ${landed.revisions.length} on ${landed.base}` }
-                      : { thread: row.thread, title: row.title, outcome: 'failed', note: landed.note ?? `${landed.base} did not move` },
-                ),
-                Effect.catch(error =>
-                  Effect.succeed<LandAllOutcome>({
-                    thread: row.thread,
-                    title: row.title,
-                    outcome: 'failed',
-                    note:
-                      'hint' in error && typeof error.hint === 'string'
-                        ? error.hint
-                        : `It did not land: run \`notre workspaces integrate ${row.thread}\` to see why.`,
-                  }),
-                ),
-              ),
+              Effect.gen(function* () {
+                const failed = (note: string): LandAllOutcome => ({ thread: row.thread, title: row.title, outcome: 'failed', note })
+                if (!queueLoaded) return failed(queueOff)
+                const enqueued = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: row.thread }))
+                if (enqueued._tag === 'Failure')
+                  return failed(
+                    'hint' in enqueued.failure && typeof enqueued.failure.hint === 'string'
+                      ? enqueued.failure.hint
+                      : `It did not queue: landing.enqueue failed (${enqueued.failure._tag}).`,
+                  )
+                const decoded = yield* Effect.result(decodeEnqueuedLanding(enqueued.success))
+                if (decoded._tag === 'Failure' || decoded.success.integration === null)
+                  return failed('It did not queue: landing.enqueue answered no integration entry.')
+                const entry = decoded.success.integration
+
+                return {
+                  thread: row.thread,
+                  title: row.title,
+                  outcome: 'queued' as const,
+                  note: `Queued for ${row.base}; the queue holds it as ${entry.status}.`,
+                }
+              }),
             { concurrency: 1 },
           )
 
