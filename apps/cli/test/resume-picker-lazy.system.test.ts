@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { runChild } from '@notrecode/kernel-test/child'
 import { type Duration, Effect, FileSystem, Option, Path, type PlatformError, Queue, Ref, type Scope, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -15,7 +16,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  *
  * Two seeded threads give the picker two rows, so the frame assertion reads real content and not just a header.
  */
-const root = new URL('../../../', import.meta.url)
 
 /** The picker's first line, and a string only its module holds: whatever chunk contains it is the picker's chunk. */
 const pickerMarker = 'resume a thread in '
@@ -110,18 +110,8 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const project = yield* path.fromFileUrl(root)
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-resume-picker-' })
-          const dist = path.join(scratch, 'dist')
-          // The shipped build: `--no-binaries` stops before Bun compiles the same file, `--no-web` skips the UI map
-          // this check does not read.
-          const built = yield* runChild({
-            command: 'node',
-            args: [path.join(project, 'apps/cli/build.ts'), '--no-web', '--no-binaries', '--out-dir', dist],
-            cwd: project,
-            env: {},
-          })
-          assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
+          const dist = yield* cliBundle
           const entry = path.join(dist, 'notre.mjs')
 
           /** The one emitted chunk holding the picker's own text: a static import beside the dynamic one merges it elsewhere. */

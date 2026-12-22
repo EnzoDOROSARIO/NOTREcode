@@ -45,12 +45,20 @@ export class ServedBundleRuns {
 
     return orphans
   })
+
+  /** Empties `run`, so the next file that needs the bundle builds it again from the sources as they are now. */
+  static readonly empty = Effect.fn('served bundle empty')(function* (run: string) {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* Effect.forEach(yield* fs.readDirectory(run), name => fs.remove(path.join(run, name), { recursive: true, force: true }), { discard: true })
+  })
 }
 
 /**
  * Gives the system run one empty directory, outside the checkout, for the served web proofs' shared `notre` bundle, and
  * removes it when the run ends; first it removes what interrupted runs left. The build itself stays lazy: the first file
- * that needs the bundle builds it, so a run with no served proof pays nothing.
+ * that needs the bundle builds it, so a run with no served proof pays nothing. A vitest process that stays up (watch mode)
+ * sets up once and runs many times, so each rerun starts from an empty directory: an edit in between must reach the bundle.
  */
 export const setup = async (project: TestProject) => {
   const run = await Effect.runPromise(
@@ -64,6 +72,7 @@ export const setup = async (project: TestProject) => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
   project.provide('servedBundleRun', run)
+  project.onTestsRerun(() => Effect.runPromise(ServedBundleRuns.empty(run).pipe(Effect.provide(NodeServices.layer))))
   return () =>
     Effect.runPromise(
       Effect.gen(function* () {

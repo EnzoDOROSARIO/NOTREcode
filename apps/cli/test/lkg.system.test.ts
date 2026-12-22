@@ -1,13 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { assert, describe, it } from '@effect/vitest'
+import { servedBundle } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { version as cliVersion } from '../src/version.ts'
 import { recordOutput } from './harness.ts'
-
-const root = new URL('../../../', import.meta.url)
 
 interface Ran {
   readonly stdout: string
@@ -52,7 +51,6 @@ describe('notre lkg (built bundle, real processes)', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const project = yield* path.fromFileUrl(root)
           const tmp = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lkg-' })
           const home = path.join(tmp, 'home')
           // Every command runs from a directory outside the checkout: nothing may resolve from the working tree.
@@ -69,8 +67,7 @@ describe('notre lkg (built bundle, real processes)', () => {
             Ref.update(transcript, text => `${text}$ ${shown}\n${clipped(ran.stdout)}${ran.stderr.replaceAll(/^\s+at .*\n/gmu, '')}[exit ${ran.exitCode}]\n\n`)
 
           const dist = path.join(tmp, 'dist')
-          const built = yield* exec('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries'], { cwd: project, env: {} })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          yield* fs.copy(yield* servedBundle, dist)
 
           const runBundle = (bundle: string, args: ReadonlyArray<string>, label = 'notre') =>
             Effect.tap(exec('node', [path.join(bundle, 'notre.mjs'), ...args], { cwd: elsewhere, env }), ran => log(`${label} ${args.join(' ')}`, ran))
@@ -220,6 +217,6 @@ describe('notre lkg (built bundle, real processes)', () => {
       ).pipe(Effect.provide(NodeServices.layer)),
     // One rolldown build, then ~40 Node processes: five gates of up to six checks each (one starts a server), the launcher
     // and the fallbacks.
-    120_000,
+    420_000,
   )
 })

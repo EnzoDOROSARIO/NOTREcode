@@ -1,9 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { DiscoverAnswer, DiscoverListing } from '@notrecode/plugin-manager/cli/discover'
 import { recordOutput, scratch } from './harness.ts'
+
+const root = new URL('../../../', import.meta.url)
 
 /**
  * `notre plugins discover` out of the shipped bundle (the 2026-12-01 CLI quality session, plugin #9): an installed `notre`
@@ -11,8 +14,6 @@ import { recordOutput, scratch } from './harness.ts'
  * plugin manager imports) must ride inside the bundle. The bundle here is a real `apps/cli/build.ts` run into a scratch
  * directory, invoked from outside the repository, because a source run would hide a missing file.
  */
-
-const root = new URL('../../../', import.meta.url)
 
 interface Run {
   readonly code: number
@@ -51,14 +52,7 @@ describe('notre plugins discover from the build', () => {
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
           const dirs = yield* scratch
-          const dist = path.join(dirs.root, 'dist')
-          const built = yield* run({
-            command: ['node', path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--no-web', '--out-dir', dist],
-            cwd: project,
-          })
-          assert.strictEqual(built.code, 0, `the bundle builds:\n${built.stderr.slice(-2000)}`)
-          // The scratch build never touches the workspace's own dist/: a test that rewrote it would break the `notre`
-          // every other file runs beside it.
+          const dist = yield* cliBundle
           const bundle = path.join(dist, 'notre.mjs')
           assert.isTrue(yield* fs.exists(bundle), `apps/cli/build.ts wrote ${bundle}`)
 

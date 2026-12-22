@@ -35,14 +35,14 @@ export const spawnNode = Effect.fn('served child spawn')(function* (options: {
 class BundleStillBuilding extends Schema.TaggedError<BundleStillBuilding>()('BundleStillBuilding', { directory: Schema.String, hint: Schema.String }) {}
 
 /** The build itself; a failure, a defect or an interruption leaves `failed` so the files waiting on it stop at once. */
-const buildInto = (run: string) =>
+const buildInto = (run: string, flags: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const home = path.join(run, 'home')
     yield* fs.makeDirectory(home)
     const child = yield* spawnNode({
-      args: [path.join((yield* checkout).cli, 'build.ts'), '--no-binaries', '--out-dir', path.join(run, 'bundle')],
+      args: [path.join((yield* checkout).cli, 'build.ts'), '--no-binaries', ...flags, '--out-dir', path.join(run, 'bundle')],
       cwd: home,
       env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_OPEN: '0' },
     })
@@ -71,11 +71,33 @@ const buildInto = (run: string) =>
  * `ready`, or its `failed` with the build's error. A project without that setup builds into this test's own scratch.
  * Returns the directory that holds `notre.mjs`.
  */
-export const servedBundle = Effect.gen(function* () {
+export const servedBundle = Effect.suspend(() => runBundle({ name: 'build', flags: [] }))
+
+/**
+ * The run's `--no-web` bundle, built once in seconds, for a proof that reads no web page. The directory is shared, so a
+ * caller that writes beside the bundle, or needs it at a given place, takes a copy (`bundleCopy`).
+ */
+export const cliBundle = Effect.suspend(() => runBundle({ name: 'build-no-web', flags: ['--no-web'] }))
+
+/** `bundle` copied into a directory of this test's own, removed with it: `<parent>/<random>/dist`, and a home beside it. */
+export const bundleCopy = Effect.fn('bundle copy')(function* (options: { readonly bundle: string; readonly parent: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(options.parent, { recursive: true })
+  const scratch = yield* fs.makeTempDirectoryScoped({ directory: options.parent, prefix: 'notrecode-bundle-copy-' })
+  const dist = path.join(scratch, 'dist')
+  const home = path.join(scratch, 'home')
+  yield* fs.copy(options.bundle, dist)
+  yield* fs.makeDirectory(home)
+
+  return { dist, home }
+})
+
+const runBundle = Effect.fn('run bundle')(function* (options: { readonly name: string; readonly flags: ReadonlyArray<string> }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const shared = Option.fromNullishOr(inject('servedBundleRun'))
-  const run = path.join(Option.isSome(shared) ? shared.value : yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-bundle-' }), 'build')
+  const run = path.join(Option.isSome(shared) ? shared.value : yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-bundle-' }), options.name)
   const bundle = path.join(run, 'bundle')
   const claimed = yield* fs.makeDirectory(run).pipe(
     Effect.as(true),
@@ -85,7 +107,7 @@ export const servedBundle = Effect.gen(function* () {
     ),
   )
   if (claimed) {
-    yield* buildInto(run)
+    yield* buildInto(run, options.flags)
     return bundle
   }
   const settled = Effect.gen(function* () {
