@@ -307,6 +307,14 @@ export const PhoneLockSettingsNoDeps = PhoneLockDef.make({
             .children(
               'One PIN covers every phone and tablet you are signed in on. Computers never lock. Forgot the PIN? Change it here from a computer signed in as you, or run notre web pin remove on the server.',
             ),
+        model.status !== null &&
+          model.status.offered &&
+          h.p
+            .attr('id', 'phone-lock-limits')
+            .class(settingsNote)
+            .children(
+              'What it does not cover: a browser that presents itself as a computer is not locked, even on a phone, and a computer signed in as you can change or remove the PIN without typing it.',
+            ),
       ),
 })
 

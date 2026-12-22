@@ -63,6 +63,10 @@ describe('Settings › Phone lock', () => {
       s.resolve(LoadPhoneLock, loaded({}))
         .expect(field('phone-lock-state'))
         .toHaveText('Off: your phones never ask for a PIN.')
+        .expect(field('phone-lock-limits'))
+        .toHaveText(
+          'What it does not cover: a browser that presents itself as a computer is not locked, even on a phone, and a computer signed in as you can change or remove the PIN without typing it.',
+        )
         .expect(field('phone-lock-current'))
         .toBeAbsent()
         .type(field('phone-lock-new'), '1234')
