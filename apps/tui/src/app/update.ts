@@ -12,6 +12,7 @@ import { Match, type Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { FieldEditor } from './field.ts'
+import { FeatureRegistry } from './features/index.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
@@ -305,9 +306,17 @@ const pendingOf = (runId: string, approval: PendingApproval): NonNullable<Model[
 const interrupt = (model: Model): Next =>
   model.run === null ? stay(model) : run({ ...model, notice: 'interrupting' }, { _tag: 'Interrupt', runId: model.run.runId })
 
+/** The feature whose lease the shell opens and follows, from its declared row: none when no plugin declares one. */
+const leaseFeature = (): string | undefined => FeatureRegistry.ofKind('lease')[0]?.feature
+
 /** The person's own switch: the chip, the palette row and nothing else revoke a lease, and the kernel forgets it at once. */
-const revokePairing = (model: Model): Next =>
-  model.pairing === null ? run(model, { _tag: 'PairOpen' }) : run({ ...model, pairing: null }, { _tag: 'PairClose', pairing: model.pairing.id })
+const revokePairing = (model: Model): Next => {
+  const feature = leaseFeature()
+  if (feature === undefined) return stay(model)
+  return model.pairing === null
+    ? run(model, { _tag: 'PairOpen', feature })
+    : run({ ...model, pairing: null }, { _tag: 'PairClose', pairing: model.pairing.id, feature })
+}
 
 const openPalette = (model: Model): Next => {
   const next: Model = { ...model, overlay: { _tag: 'Palette', query: emptyField, index: 0 } }
@@ -1617,7 +1626,12 @@ const update = (model: Model, msg: Msg): Next => {
     Connected: (msg): Next => {
       // A terminal that can pair shows its lease from the first frame; a server without the plugin hides it like a
       // missing feature, so nothing retries a channel this connection does not expose.
-      const paired = model.pairing !== null || model.unavailable.includes('pairing') ? [] : [{ _tag: 'PairOpen' } as const]
+      const paired =
+        model.pairing !== null
+          ? []
+          : FeatureRegistry.ofKind('lease').flatMap(entry =>
+              model.unavailable.includes(entry.feature) ? [] : [{ _tag: 'PairOpen' as const, feature: entry.feature }],
+            )
       return run(
         { ...model, connection: 'ready', me: msg.me, error: '' },
         { _tag: 'LoadStatusItems', thread: model.selected },
@@ -1673,7 +1687,8 @@ const update = (model: Model, msg: Msg): Next => {
         overlay: model.overlay._tag === 'Screen' ? { ...model.overlay, confirming: null } : model.overlay,
       }
       const commands: Array<Command> = []
-      if (model.pairing !== null) commands.push({ _tag: 'PairOpen' })
+      const lease = leaseFeature()
+      if (model.pairing !== null && lease !== undefined) commands.push({ _tag: 'PairOpen', feature: lease })
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
       if (model.agents.length > 0) commands.push({ _tag: 'LoadAgents' })
       if (model.models.length > 0) commands.push({ _tag: 'LoadModels' })

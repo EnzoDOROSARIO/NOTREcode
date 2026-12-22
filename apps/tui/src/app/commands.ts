@@ -13,8 +13,8 @@ import { modelsList } from '@notrecode/models/contracts'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@notrecode/sdk/client'
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
-import { TerminalPairing } from '@notrecode/tui-mcp/terminal'
 import { Cause, Clock, Effect, Match, Option, Result, Schema, Stream } from 'effect'
+import { FeatureRegistry } from './features/index.ts'
 import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
 
@@ -161,7 +161,7 @@ const commandFeatures: CommandFeatures = {
   SearchThreads: 'search',
 }
 
-const featureOf = (command: Command): Feature | undefined => commandFeatures[command._tag]
+const featureOf = (command: Command): Feature | undefined => ('feature' in command ? command.feature : commandFeatures[command._tag])
 
 const sendAndRun = (
   connection: Connection,
@@ -387,15 +387,23 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       }),
     PairOpen: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        const opened = yield* TerminalPairing.openLease(connection).pipe(Effect.result)
-        if (opened._tag === 'Failure') return yield* emit(failure(opened.failure, featureOf(command)))
+        const spec = yield* FeatureRegistry.load(command.feature).pipe(Effect.result)
+        if (spec._tag === 'Failure') return yield* emit({ _tag: 'Failed', message: describe(spec.failure) })
+        const lease = spec.success.lease
+        if (lease === undefined) return yield* emit({ _tag: 'Failed', message: `the ${command.feature} feature declares no terminal lease` })
+        const opened = yield* lease.open(connection).pipe(Effect.result)
+        if (opened._tag === 'Failure') return yield* emit(failure(opened.failure, command.feature))
         if (opened.success._tag === 'NoLease') return yield* emit({ _tag: 'PairEnded', message: 'the terminal channel answered no lease' })
         yield* emit({ _tag: 'Paired', pairing: opened.success.pairing, expiresAt: opened.success.expiresAt })
       }),
     // The notice is written by the answer, so the status line never claims a lease is gone before the kernel says so.
     PairClose: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        const closed = yield* TerminalPairing.closeLease({ connection, pairing: command.pairing }).pipe(Effect.timeout('2 seconds'), Effect.result)
+        const spec = yield* FeatureRegistry.load(command.feature).pipe(Effect.result)
+        if (spec._tag === 'Failure') return yield* emit({ _tag: 'PairEnded', message: describe(spec.failure) })
+        const lease = spec.success.lease
+        if (lease === undefined) return yield* emit({ _tag: 'PairEnded', message: `the ${command.feature} feature declares no terminal lease` })
+        const closed = yield* lease.close({ connection, pairing: command.pairing }).pipe(Effect.timeout('2 seconds'), Effect.result)
         yield* emit({ _tag: 'PairEnded', message: closed._tag === 'Failure' ? describe(closed.failure) : 'pairing revoked' })
       }),
     LoadScreenSpec: (command): Effect.Effect<void, unknown> =>

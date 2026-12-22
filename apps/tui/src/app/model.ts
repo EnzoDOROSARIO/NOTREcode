@@ -166,7 +166,7 @@ export interface QuestionCard {
 }
 
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
+export type Feature = string
 
 /** The agent and model a thread’s turns run on; `null` on either is the configured default for it. */
 export interface ThreadChoice {
@@ -579,8 +579,8 @@ export type Command =
       readonly at?: { readonly index: number; readonly section: number } | undefined
     }
   /** Opens the pairing this terminal offers: a random lease, five minutes, revocable from the status line. */
-  | { readonly _tag: 'PairOpen' }
-  | { readonly _tag: 'PairClose'; readonly pairing: string }
+  | { readonly _tag: 'PairOpen'; readonly feature: string }
+  | { readonly _tag: 'PairClose'; readonly pairing: string; readonly feature: string }
   /**
    * The draft in `$VISUAL`/`$EDITOR`: the runtime opens it inline, since the editor owns the terminal while it runs, and
    * answers with `DraftEdited`. A person's key only — a paired agent never opens someone's editor.

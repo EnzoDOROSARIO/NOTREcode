@@ -1,6 +1,7 @@
 import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
 import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
+import { TuiFeatureKind } from '@notrecode/runtime-contracts/tui-feature'
 import { Schema } from 'effect'
 import { PluginPlacement, PluginScreenshot } from './schemas.ts'
 import { isVersionRange } from './version-range.ts'
@@ -226,6 +227,20 @@ const PluginTuiScreen = Schema.Struct({
   needsThread: Schema.optionalKey(Schema.Boolean),
 })
 
+/** A feature the terminal shell draws from the plugin's declaration data, with a module loaded when it runs. */
+const PluginTuiFeature = Schema.Struct({
+  /** The feature id; opaque to the shell. */
+  feature: CommandWord,
+  /** The shell capability that draws it, never a plugin name. */
+  kind: TuiFeatureKind,
+  title: Schema.NonEmptyString,
+  module: TuiModule,
+  /** The operations the feature owns: a missing one hides it instead of failing. */
+  operations: OperationIds,
+})
+
+const PluginTui = Schema.Union([PluginTuiScreen, PluginTuiFeature])
+
 /**
  * What a plugin says about itself. Built-ins carry it as data (`builtin({ manifest })`); an installed plugin ships it
  * as `notrecode.plugin.json` (or the `notrecode` field of its `package.json`); a hot plugin file may export `manifest`.
@@ -314,7 +329,7 @@ export const PluginManifest = Schema.Struct({
   cli: Schema.optionalKey(Schema.Array(PluginCliCommand)),
   cliGroups: Schema.optionalKey(Schema.Array(PluginCliGroup)),
   cliGuide: Schema.optionalKey(Schema.Array(PluginCliGuide)),
-  tui: Schema.optionalKey(Schema.Array(PluginTuiScreen)),
+  tui: Schema.optionalKey(Schema.Array(PluginTui)),
   /** The module whose `notificationKinds` export lists the inbox kinds this plugin produces. */
   notifications: Schema.optionalKey(PackageExport),
   serves: Schema.optionalKey(Schema.Array(PluginServe)),
