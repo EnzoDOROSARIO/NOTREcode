@@ -1,6 +1,5 @@
-import { Effect, FileSystem, Path, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { checkout } from './checkout.ts'
+import { layerNode } from '@notrecode/host'
+import { Effect } from 'effect'
 
 /**
  * Stops the scratch home's processes supervisor when the scope closes. Reading the Processes rail count (6b972c174) lists
@@ -8,30 +7,16 @@ import { checkout } from './checkout.ts'
  * `processes/` while the scratch directory is removed (ENOTEMPTY). Register it after the scratch directory and before
  * the server that uses the home, so it runs once that server is stopped (a live one would restart the supervisor) and
  * before the removal. The shutdown answers once the supervisor exited and released its registration and lock.
- * `cli` is the `notre` entry the home's server runs: the source CLI or a built bundle.
+ * It asks through the supervisor's own client, not `notre processes shutdown`: that starts a whole CLI for one request.
  */
-export const stopSupervisorOnClose = Effect.fn('scratch supervisor stop')(function* (options: { readonly home: string; readonly cli?: string }) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const cli = options.cli ?? (yield* checkout).cliMain
+export const stopSupervisorOnClose = Effect.fn('scratch supervisor stop')(function* (options: { readonly home: string }) {
   yield* Effect.addFinalizer(() =>
-    Effect.gen(function* () {
-      if (!(yield* fs.exists(path.join(options.home, 'processes', 'supervisor.json')).pipe(Effect.orElseSucceed(() => false)))) return
-      const [code, output] = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* spawner.spawn(
-            ChildProcess.make(globalThis.process.execPath, [cli, 'processes', 'shutdown', '--yes'], {
-              cwd: options.home,
-              env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' },
-              extendEnv: false,
-              stdin: 'ignore',
-            }),
-          )
-          return yield* Effect.all([handle.exitCode, handle.all.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
-        }),
-      )
-      if (Number(code) !== 0) return yield* Effect.die(new Error(`the scratch supervisor did not stop (exit ${code}): ${output}`))
-    }).pipe(Effect.orDie),
+    Effect.promise(() => import('@notrecode/processes/supervisor/client')).pipe(
+      Effect.flatMap(({ makeSupervisorClient }) => makeSupervisorClient({ home: options.home })),
+      Effect.flatMap(client => client.shutdown()),
+      Effect.withSpan('scratch supervisor shutdown'),
+      Effect.provide(layerNode),
+      Effect.orDie,
+    ),
   )
 })

@@ -138,7 +138,7 @@ describe('web: Share reaches a friend outside this computer', () => {
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           const bundle = path.join(yield* servedBundle, 'notre.mjs')
-          yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
+          yield* stopSupervisorOnClose({ home: serveHome })
           const tailscale = yield* fakeTailscale({ dir: scratch })
           const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort

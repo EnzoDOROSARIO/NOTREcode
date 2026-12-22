@@ -71,7 +71,7 @@ export const startServe = Effect.fn('serve start')(function* (options: {
       : undefined
   const base = { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' }
   const env = owner === undefined ? base : { ...base, NOTRECODE_TEST_OWNER_PIPE: '1' }
-  yield* stopSupervisorOnClose({ home: options.home, cli: options.bundle })
+  yield* stopSupervisorOnClose({ home: options.home })
   // The suites written against the Settings dialog keep it (a tab is the default), as the dev sessions do; and they drive
   // the shell, which a fresh home's first visit would leave for `?setup`.
   for (const [key, value] of [
@@ -152,7 +152,7 @@ export const startServeThroughLauncher = Effect.fn('serve launcher start')(funct
   readonly cwd: string
   readonly env: Readonly<Record<string, string>>
 }) {
-  yield* stopSupervisorOnClose({ home: options.home, cli: options.bundle })
+  yield* stopSupervisorOnClose({ home: options.home })
   const child = yield* spawnNode({
     args: ['--input-type=module', '-e', launcherProgram, options.bundle, options.cwd],
     // The checkout whose `node_modules` the launcher imports `effect` from: a `--input-type=module` script resolves from its cwd.
@@ -254,7 +254,7 @@ export const servedSession = Effect.fn('served session open')(function* (
   const scriptFile = path.join(scratch, 'turns.json')
   yield* fs.writeFileString(scriptFile, options.script ?? '[]')
   const bundle = path.join(yield* servedBundle, 'notre.mjs')
-  yield* stopSupervisorOnClose({ home, cli: bundle })
+  yield* stopSupervisorOnClose({ home })
   const env = {
     ...Object.fromEntries(people.map(id => [`NOTRECODE_SECRET_${secretOf(id)}`, tokens[id] ?? ''])),
     NOTRECODE_SCRIPTED_MODEL: scriptFile,

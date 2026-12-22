@@ -261,7 +261,7 @@ describe('web: two browsers, one invitation', () => {
           // The bundle first: a build or a wait between releasing the port and binding it would leave the port to anyone.
           const bundle = path.join(yield* servedBundle, 'notre.mjs')
           // A failed step still stops the home's supervisor before its scratch directory is removed.
-          yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
+          yield* stopSupervisorOnClose({ home: serveHome })
           const port = yield* reservePort
           assert.isAbove(port, 0, 'the OS named a free port for the served page')
           const publicUrl = `http://${tailnetHost}:${String(port)}`

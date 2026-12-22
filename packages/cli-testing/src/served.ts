@@ -185,7 +185,7 @@ export const startOwnedServe = Effect.fn('owned serve start')(function* (options
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  yield* stopSupervisorOnClose({ home: options.home, cli: options.bundle })
+  yield* stopSupervisorOnClose({ home: options.home })
   const owner = yield* Queue.unbounded<Uint8Array, Cause.Done>()
   const lockFile = path.join(options.home, 'servers', 'serve.lock')
   /** The server this call booted: a stopping server removes its lock before it exits, so the lock alone can miss it. */

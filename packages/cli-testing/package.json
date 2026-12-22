@@ -14,6 +14,8 @@
   },
   "dependencies": {
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/processes": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
