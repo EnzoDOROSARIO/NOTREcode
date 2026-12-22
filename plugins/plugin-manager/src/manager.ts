@@ -144,12 +144,12 @@ const stopHint = (holds: ReadonlyArray<SharingHold>) => {
     holds.some(each => each.id === 'comments')
       ? 'Comments other people wrote are never deleted, so they keep a home shared; your own comments do not hold it.'
       : null,
-    kinds.has('token') ? 'Take the other people’s tokens out of server.tokens in config.json.' : null,
+    kinds.has('token') ? 'Take the other people’s tokens out of the server.tokens setting (`notre config get server.tokens` lists them).' : null,
     kinds.has('switch')
       ? 'The listed plugins are switched on by the active profile: pick another one (`notre profiles use <name>`), or take them out of it.'
       : null,
     kinds.has('unreadable') ? 'Check the database file and its permissions (`notre doctor`).' : null,
-    'Then `notre sharing stop` again. `sharing: false` in config.json hides them without deleting anything.',
+    'Then `notre sharing stop` again.',
   ]
     .filter(each => each !== null)
     .join(' ')

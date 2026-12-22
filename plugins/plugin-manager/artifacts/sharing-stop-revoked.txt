@@ -15,7 +15,7 @@ Shared: the team profile is on for this installation
 
 $ notre sharing stop
 error: this installation still shares: 1 thread grant, 1 invitation
-hint: Each listed row is shared with someone: revoke the invitations and share links, remove the thread grants, the members and organizations. Then `notre sharing stop` again. `sharing: false` in config.json hides them without deleting anything.
+hint: Each listed row is shared with someone: revoke the invitations and share links, remove the thread grants, the members and organizations. Then `notre sharing stop` again.
 (exit 1)
 
 $ notre invites revoke <invite> --yes

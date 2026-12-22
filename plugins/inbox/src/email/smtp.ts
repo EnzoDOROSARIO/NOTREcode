@@ -42,6 +42,7 @@ export interface SmtpMessage {
  * settings cannot work (a password over a plain connection, STARTTLS the server does not offer). `Smtp.verdict` reads
  * all three.
  */
+// audit-justified error-hint: the outbox and the test mail catch it; Settings › Notifications › Email shows its message beside the fields to fix
 export class SmtpFailure extends Schema.TaggedError<SmtpFailure>()('SmtpFailure', {
   step: Schema.String,
   message: Schema.String,

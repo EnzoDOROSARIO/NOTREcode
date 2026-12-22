@@ -1951,6 +1951,16 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             operation: chatBridgeServe.id,
             reason: 'the server profile holds the chat platform connection; a one-shot call never opens a second',
           },
+          {
+            _tag: 'Internal',
+            operation: chatBridgeEvents.id,
+            reason: 'only the server route a chat platform posts to calls it, with the signature the adapter checks first',
+          },
+          {
+            _tag: 'Internal',
+            operation: chatBridgeRelay.id,
+            reason: 'only the server route another NOTREcode server calls reaches it, with the relay token the adapter checks first',
+          },
         ],
       })
 

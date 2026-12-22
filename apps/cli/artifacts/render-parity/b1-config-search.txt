@@ -6,10 +6,11 @@ agent-runtimes.mcpGatewayTransport        (plugin default)       default
   `/mcp`, so no process per session, and falls back to stdio when no serve
   recorded an address. Codex and OpenCode stay on stdio. Default stdio.
 chat-bridge.transport                     gateway                default
-  How this server hears Discord: `gateway` holds Discord’s Gateway connection
-  itself; `relay` dials out to the Cloudflare chat-bridge Worker
-  (chat-bridge.relayUrl), which reads Discord and receives slash commands, so
-  the server needs no public address. Posting goes to Discord’s REST API either
+  How this server hears the platform: `gateway` holds Discord’s Gateway
+  connection itself, or on Slack receives the Request URL’s events; `relay`
+  dials out to chat-bridge.relayUrl instead (the Cloudflare chat-bridge Worker
+  for Discord, or with routing routed the server that hears the platform), so
+  the server needs no public address. Posting goes to the platform’s API either
   way.
 plugins.imports                           file                   default
   What one plugin version is made of: its own file (`file`, the default) or the
@@ -103,8 +104,32 @@ carrier-lan.bindAddr                      (plugin default)       default
   Local address the listener binds. Default `0.0.0.0:0`: every interface (what a
   LAN peer needs), an ephemeral port.
 chat-bridge.relayUrl                      (plugin default)       default
-  The Cloudflare chat-bridge Worker the relay transport dials, e.g.
-  https://notrecode-chat-bridge.<account>.workers.dev.
+  The relay the relay transport dials: the Cloudflare chat-bridge Worker
+  (https://notrecode-chat-bridge.<account>.workers.dev), or the routed server
+  that holds Discord’s Gateway or receives Slack’s events (https://<that
+  server>/chat-bridge/relay). https only, but for http to this machine itself
+  (127.0.0.1, localhost): plain http to another machine is refused when written,
+  and one already written is refused by the bridge, which says so in `notre
+  chat-bridge status`.
+chat-bridge.routedFailoverMs              0                      default
+  With chat-bridge.transport gateway and routing routed: how long, in
+  milliseconds, a chat thread waits for its offline server before it moves to an
+  available one listening in the same Discord server or Slack workspace; 0 never
+  moves it (the Worker’s ROUTED_FAILOVER_MS).
+chat-bridge.routing                       lock                   default
+  How several NOTREcode servers share one bot: `lock` lets one listen at a time
+  (the single-listener lock); `routed` sends each chat thread to the server that
+  holds its NOTREcode thread and each new channel post to one available server,
+  with messages for an offline server kept until it is back. With
+  chat-bridge.transport relay the server pulls from the Cloudflare Worker, or
+  from the server holding the Gateway or Slack’s Request URL
+  (chat-bridge.relayUrl https://<that server>/chat-bridge/relay); with transport
+  gateway this server holds the bot’s Gateway, or receives Slack’s events, and
+  routes for the others (D146, D158). With Discord and Slack both bridged, Slack
+  routes beside Discord: one server holds the Gateway and receives Slack’s
+  events, and the others pull both platforms from it in one loop (D166); with
+  the Worker’s relayUrl, Discord routes through the Worker and Slack stays on
+  this server. Proposed (D117), so `lock` stays the default.
 compute-microvm.engines                   (plugin default)       default
   The isolation engines to consider, in order of preference; the first one the
   host supports wins. Default strongest first.
@@ -175,10 +200,5 @@ tracing.enabled                           false                  default
   Load the tracing plugin. One span per operation call, kept in a local trace
   store (traces.list, traces.get, runs.inspect) and optionally exported to an
   OpenTelemetry collector.
-tracing.otlp                              (plugin default)       default
-  Export spans to an OpenTelemetry collector over OTLP/HTTP (JSON). Off unless
-  an endpoint is set.
-usage.enabled                             true                   default
-  Load the usage plugin. usage.record and usage.report over SQLite.
-54 settings found
+56 settings found
 
