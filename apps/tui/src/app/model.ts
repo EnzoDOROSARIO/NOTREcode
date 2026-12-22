@@ -1,5 +1,5 @@
 import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
-import type { TuiChoiceAsk, TuiCommand, TuiContextRead } from '@notrecode/cli-plugin/tui'
+import type { TuiChoiceAsk, TuiCommand, TuiContextRead, TuiPickerRow } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
@@ -7,7 +7,6 @@ import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
-import type { ModelInfo } from '@notrecode/models/contracts'
 import type { PendingWait, RunState, RunSummary } from '@notrecode/runs/contracts'
 import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@notrecode/threads/contracts'
 import type { PendingDialog } from '@notrecode/ui-control/dialog'
@@ -267,7 +266,8 @@ export interface Model {
   /** Long bracketed pastes, kept as a marker in the composer until expanded or sent. */
   readonly pastes: ReadonlyArray<PasteBlock>
   readonly agents: ReadonlyArray<AgentInfo>
-  readonly models: ReadonlyArray<ModelInfo>
+  /** The rows each `picker-source` plugin adds, one entry per declaration, in the order they were read. */
+  readonly pickers: ReadonlyArray<{ readonly feature: string; readonly rows: ReadonlyArray<TuiPickerRow> }>
   readonly choice: ThreadChoice
   /**
    * The choice each thread was given in this session, keyed by thread id: opening a thread restores its own, and one it
@@ -357,7 +357,7 @@ const initialModel = (options: {
   pointerDrag: null,
   pastes: [],
   agents: [],
-  models: [],
+  pickers: [],
   choice: { agent: null, model: null },
   choices: {},
   tools: null,
@@ -413,7 +413,7 @@ export type Msg =
   | { readonly _tag: 'SendFailed'; readonly message: string }
   | { readonly _tag: 'Unavailable'; readonly feature: Feature }
   | { readonly _tag: 'AgentsLoaded'; readonly agents: ReadonlyArray<AgentInfo> }
-  | { readonly _tag: 'ModelsLoaded'; readonly models: ReadonlyArray<ModelInfo> }
+  | { readonly _tag: 'PickerRows'; readonly feature: string; readonly rows: ReadonlyArray<TuiPickerRow> }
   | {
       readonly _tag: 'ToolsLoaded'
       readonly tools: ReadonlyArray<ToolDescriptor>
@@ -518,7 +518,7 @@ export type Command =
   | { readonly _tag: 'ReadRun'; readonly runId: string }
   | { readonly _tag: 'FindRun'; readonly thread: string }
   | { readonly _tag: 'LoadAgents' }
-  | { readonly _tag: 'LoadModels' }
+  | { readonly _tag: 'LoadPicker'; readonly feature: string }
   | { readonly _tag: 'LoadTools' }
   /** Reads the plugins' draft suggestions (`ui.contributions`) and each one's query. */
   | { readonly _tag: 'LoadSuggestions' }

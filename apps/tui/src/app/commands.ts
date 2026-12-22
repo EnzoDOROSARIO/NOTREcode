@@ -1,6 +1,6 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
-import { TuiContributions, type TuiChoiceCard, type TuiContextSource } from '@notrecode/cli-plugin/tui'
+import { TuiContributions, type TuiChoiceCard, type TuiContextSource, type TuiPickerSource } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -8,7 +8,6 @@ import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
-import { modelsList } from '@notrecode/models/contracts'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@notrecode/sdk/client'
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
@@ -142,13 +141,21 @@ const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText
 /** The feature a command reads, so a failure from a missing plugin hides that feature instead of raising a banner. */
 type CommandFeatures = { readonly [Tag in Command['_tag']]?: Feature }
 const commandFeatures: CommandFeatures = {
-  LoadModels: 'models',
   LoadAgents: 'agents',
   LoadTools: 'tools',
   SearchThreads: 'search',
 }
 
 const featureOf = (command: Command): Feature | undefined => ('feature' in command ? command.feature : commandFeatures[command._tag])
+
+/** What a `picker-source` feature declares about the rows its plugin owns, or the sentence none can be drawn. */
+const pickerSources = (feature: Feature): Effect.Effect<{ readonly pickers: TuiPickerSource } | { readonly message: string }> =>
+  FeatureRegistry.load(feature).pipe(
+    Effect.match({
+      onFailure: error => ({ message: describe(error) }),
+      onSuccess: spec => (spec.pickers === undefined ? { message: `the ${feature} feature declares no picker rows` } : { pickers: spec.pickers }),
+    }),
+  )
 
 /** What a `context-source` feature declares about the read its plugin owns, or the sentence nothing can be drawn. */
 const contextSources = (feature: Feature): Effect.Effect<{ readonly context: TuiContextSource } | { readonly message: string }> =>
@@ -240,7 +247,14 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
     // It costs one bounded read per stale CLI profile (no tokens); a plain agents read elsewhere stays cheap.
     LoadAgents: (): Effect.Effect<void, unknown> =>
       Effect.flatMap(connection.invoke(agentsList, { includeModels: true, readModels: true }), agents => emit({ _tag: 'AgentsLoaded', agents })),
-    LoadModels: (): Effect.Effect<void, unknown> => Effect.flatMap(connection.invoke(modelsList, {}), models => emit({ _tag: 'ModelsLoaded', models })),
+    LoadPicker: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const loaded = yield* pickerSources(command.feature)
+        if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
+        const rows = yield* loaded.pickers.rows({ connection }).pipe(Effect.result)
+        if (rows._tag === 'Failure') return yield* emit(failure(rows.failure, command.feature))
+        yield* emit({ _tag: 'PickerRows', feature: command.feature, rows: rows.success })
+      }),
     // The plugins' `/` commands come with the tools: a row is offered while its operation is, so both are read together.
     // A server without the layout contributes none.
     LoadTools: (): Effect.Effect<void, unknown> =>

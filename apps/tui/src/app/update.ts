@@ -345,7 +345,11 @@ const openPalette = (model: Model): Next => {
 const openPicker = (model: Model): Next => {
   const commands: Array<Command> = []
   if (model.agents.length === 0 && !model.unavailable.includes('agents')) commands.push({ _tag: 'LoadAgents' })
-  if (model.models.length === 0 && !model.unavailable.includes('models')) commands.push({ _tag: 'LoadModels' })
+  // A source that answered no rows has nothing to show yet -- a plugin whose catalogue lands later -- so it is asked
+  // again at the next open instead of counting as read.
+  const read = new Set(model.pickers.filter(entry => entry.rows.length > 0).map(entry => entry.feature))
+  const missing = offered(model, 'picker-source').filter(feature => !read.has(feature))
+  if (missing.length > 0) commands.push(...missing.map(feature => ({ _tag: 'LoadPicker', feature }) as const))
   return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0 } }, ...commands)
 }
 
@@ -1710,7 +1714,7 @@ const update = (model: Model, msg: Msg): Next => {
       if (model.pairing !== null && lease !== undefined) commands.push({ _tag: 'PairOpen', feature: lease })
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
       if (model.agents.length > 0) commands.push({ _tag: 'LoadAgents' })
-      if (model.models.length > 0) commands.push({ _tag: 'LoadModels' })
+      if (model.pickers.length > 0) commands.push(...offered(model, 'picker-source').map(feature => ({ _tag: 'LoadPicker', feature }) as const))
       const thread = model.selected
       if (thread !== null) {
         const contexts = model.context === null ? [] : offered(model, 'context-source')
@@ -1878,7 +1882,13 @@ const update = (model: Model, msg: Msg): Next => {
     },
     Unavailable: (msg): Next => stay(markUnavailable(model, msg.feature)),
     AgentsLoaded: (msg): Next => stay({ ...model, agents: msg.agents }),
-    ModelsLoaded: (msg): Next => stay({ ...model, models: msg.models }),
+    // A source's rows replace its own entry and leave every other declaration where it was: the plugin named the rows.
+    PickerRows: (msg): Next =>
+      stay(
+        model.pickers.some(entry => entry.feature === msg.feature)
+          ? { ...model, pickers: model.pickers.map(entry => (entry.feature === msg.feature ? { feature: msg.feature, rows: msg.rows } : entry)) }
+          : { ...model, pickers: [...model.pickers, { feature: msg.feature, rows: msg.rows }] },
+      ),
     ToolsLoaded: (msg): Next =>
       stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands, approvalViews: msg.approvalViews, tuiCommands: msg.tuiCommands }),
     // Two reads can cross (thread opened, an action ran): only the open thread's cards are kept.
