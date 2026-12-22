@@ -75,7 +75,7 @@ const fixturesOf = (rows: ReadonlyArray<Thread>) => [
 ]
 
 describe('a thread row draws the badges plugins put in thread.row.badges', () => {
-  it.effect('each row mounts the item with its own thread, and a late registration redraws the rows', () =>
+  it.live('each row mounts the item with its own thread, and a late registration redraws the rows', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({
         scene: 'thread-list-badges',
@@ -108,7 +108,7 @@ describe('a thread row draws the badges plugins put in thread.row.badges', () =>
 
   // plugin-ui-kit S7: a slot item's `when` is data the shell reads from the row's params, so an item that would draw
   // nothing on a row is left out there and its code never loads for it.
-  it.effect('an item whose when does not hold on a row is not drawn there, and one that holds on no row never loads', () =>
+  it.live('an item whose when does not hold on a row is not drawn there, and one that holds on no row never loads', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({
         scene: 'thread-list-badges-when',

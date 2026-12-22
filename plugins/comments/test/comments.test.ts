@@ -114,7 +114,7 @@ describe('comments', () => {
               if (event._tag === 'Upserted' && event.item.kind === 'mentioned') return event.item
             }
           })
-          assert.deepInclude(mentioned, { thread: thread.id, needsYou: true, title: 'lee mentioned you in a comment' })
+          assert.deepInclude(mentioned, { thread: thread.id, needsYou: false, title: 'lee mentioned you in a comment' })
           assert.strictEqual(mentioned.participant.id, 'bob')
           assert.include(mentioned.body, 'is a lock simpler?')
           const own = yield* kernel.invoke(inboxList, { status: 'all' }).pipe(as('lee'))

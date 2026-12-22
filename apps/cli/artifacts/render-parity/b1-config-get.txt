@@ -9,3 +9,4 @@ $ notre config get --plugin threads
    threads.archiveMessagesAfterDays  30     default
    threads.respectHolds              true   default
    threads.detectProjectImages       true   default
+
