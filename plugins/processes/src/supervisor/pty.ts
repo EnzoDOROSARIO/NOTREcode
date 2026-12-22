@@ -1,3 +1,4 @@
+import { Host, LaunchPriority } from '@notrecode/host'
 import { Duration, Effect, Schema } from 'effect'
 
 /**
@@ -28,6 +29,8 @@ const firstLine = (text: string) => text.split('\n', 1)[0] ?? text
 interface PtyOptions {
   readonly command: string
   readonly cwd: string
+  /** The niceness this shell runs at (`LaunchPriority`), or null for the supervisor's own. */
+  readonly priority?: number | null | undefined
   readonly env: Readonly<Record<string, string>>
   readonly cols: number
   readonly rows: number
@@ -83,6 +86,9 @@ const bunRuntime = (): BunRuntime | undefined => {
 const eofGraceMs = 500
 
 const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: PtyOptions) {
+  const host = yield* Host
+  // `nice` in front of the shell, so a line's own `|` and `&&` keep their meaning and the whole tree is niced with it.
+  const program = LaunchPriority.shellCommand({ priority: options.priority, platform: host.platform, script: options.command })
   const decoder = new TextDecoder()
   const pending: Array<string> = []
   let dataListener: ((data: string) => void) | undefined
@@ -106,7 +112,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
   }
   const spawned = yield* Effect.try({
     try: () =>
-      bun.spawn(['/bin/sh', '-c', options.command], {
+      bun.spawn([program[0], ...program[1]], {
         cwd: options.cwd,
         env: terminalEnv(options.env),
         terminal: {
@@ -167,6 +173,8 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
 })
 
 const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
+  const host = yield* Host
+  const program = LaunchPriority.shellCommand({ priority: options.priority, platform: host.platform, script: options.command })
   const binding = yield* Effect.tryPromise({
     try: () => import('@lydell/node-pty'),
     catch: error =>
@@ -177,7 +185,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
   })
   const pty = yield* Effect.try({
     try: () =>
-      binding.spawn('/bin/sh', ['-c', options.command], {
+      binding.spawn(program[0], [...program[1]], {
         name: 'xterm-256color',
         cols: options.cols,
         rows: options.rows,

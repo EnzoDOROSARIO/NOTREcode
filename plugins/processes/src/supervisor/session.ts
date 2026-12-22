@@ -1,5 +1,6 @@
+import { LaunchPriority } from '@notrecode/host'
 import { Duration, Effect, Fiber, FileSystem, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ChildProcessSpawner } from 'effect/process'
 import type { RestartPolicy } from '../contracts.ts'
 
 const encoder = new TextEncoder()
@@ -28,6 +29,12 @@ export const decideRestart = (input: {
 export interface Session {
   readonly command: string
   readonly cwd: string
+  /**
+   * The niceness this process starts at, and every process it starts with it (`LaunchPriority`), or null for the
+   * supervisor's own priority. A thread-owned process runs at `processPriority` so a dev server an agent started yields
+   * to the owner's editor.
+   */
+  readonly priority: number | null
   readonly env: Readonly<Record<string, string>>
   /** Absolute log path; output is appended, so a restart keeps the earlier run's output above the new header. */
   readonly log: string
@@ -51,14 +58,17 @@ export const runSession = (session: Session) =>
       const log = yield* fs.open(session.log, { flag: 'a' })
       yield* log.writeAll(encoder.encode(session.header))
       const handle = yield* spawner.spawn(
-        ChildProcess.make(session.command, {
-          cwd: session.cwd,
-          env: session.env,
-          extendEnv: true,
-          detached: true,
-          shell: true,
-          stdin: 'ignore',
-          forceKillAfter: '2 seconds',
+        yield* LaunchPriority.launchScript({
+          priority: session.priority,
+          script: session.command,
+          options: {
+            cwd: session.cwd,
+            env: session.env,
+            extendEnv: true,
+            detached: true,
+            stdin: 'ignore',
+            forceKillAfter: '2 seconds',
+          },
         }),
       )
       yield* session.onSpawned(Number(handle.pid))

@@ -15,6 +15,11 @@ export const KeeperSpec = Schema.Struct({
   runId: Schema.String,
   binary: Schema.String,
   args: Schema.Array(Schema.String),
+  /**
+   * The niceness the keeper starts its CLI at (`LaunchPriority`), resolved by the server that wrote the spec, so the CLI
+   * and every command it starts run below the owner's apps; null starts it at the keeper's own priority.
+   */
+  launchPriority: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   cwd: Schema.String,
   /** The CLI's whole environment, credentials included: it travels on the keeper's stdin, never through a file. */
   env: Schema.Record(Schema.String, Schema.String),

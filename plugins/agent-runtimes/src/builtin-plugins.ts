@@ -1,6 +1,7 @@
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { definePlugin, type Plugin, provideSetup } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { LaunchPriority } from '@notrecode/host'
 import { runtimeHome } from '@notrecode/runtime-contracts/profile'
 import { Effect } from 'effect'
 import type { AgentRuntimesConfig } from './builtin.ts'
@@ -31,6 +32,8 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   const remoteLimit = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
   const stallLimit = config.remoteStallMs === undefined ? {} : { remoteStallMs: config.remoteStallMs }
   const keeperLimit = config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }
+  // Every runtime launches its CLI at this niceness, and the whole command tree under it inherits it (`LaunchPriority`).
+  const priority = { launchPriority: LaunchPriority.chosen(config.processPriority) }
   const turnOptions = {
     globalInstructions: config.globalInstructions,
     waitForSignIn: config.waitForSignIn,
@@ -39,6 +42,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...remoteLimit,
     ...stallLimit,
     ...keeperLimit,
+    ...priority,
   }
   // Warm sessions are Claude Code's alone (one CLI that reads many turns on its stdin).
   const idleLimit = config.claudeIdleMs === undefined ? {} : { claudeIdleMs: config.claudeIdleMs }

@@ -1,4 +1,5 @@
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
+import { LaunchPriority } from '@notrecode/host'
 import { Effect, Schema } from 'effect'
 
 export const AgentRuntimesConfig = Schema.Struct({
@@ -113,6 +114,10 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       'The model each CLI runs when neither the turn nor its thread names one, by agent id, as the CLI spells it: { "codex": "gpt-6-sol" }. The model picker\'s Default sets it. Unset, a CLI runs its own default.',
   }),
+  // The one setting behind where an agent's command tree sits in the machine's schedule (`LaunchPriority`), shared with
+  // the processes plugin's `processPriority` so both halves describe it the same way. Unset is the default, and `null`
+  // is off: `LaunchPriority.chosen` keeps the two apart.
+  processPriority: Schema.optionalKey(LaunchPriority.setting),
 })
 export type AgentRuntimesConfig = typeof AgentRuntimesConfig.Type
 

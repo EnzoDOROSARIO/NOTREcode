@@ -1,3 +1,4 @@
+import { LaunchPriority } from '@notrecode/host'
 import { Schema } from 'effect'
 import { SpawnLimits } from './limits.ts'
 
@@ -25,6 +26,8 @@ export const ProcessesConfig = Schema.Struct({
     description:
       'Per-command limits for processes notrecode spawns or that its threads own, e.g. `[{ command: "tsrs", max: 1 }, { command: "vitest", max: 1 }]`. A spawn past the limit is refused (or queued up to `waitMs`) with a clear notice, and the Host panel flags surplus processes it finds.',
   }),
+  // The same setting `agent-runtimes` reads for the CLIs it launches: this half covers a process an agent's thread owns.
+  processPriority: Schema.optionalKey(LaunchPriority.setting),
 })
 export type ProcessesConfig = typeof ProcessesConfig.Type
 

@@ -11,6 +11,7 @@ import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { Host } from '@notrecode/host'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
@@ -146,6 +147,8 @@ export interface SessionOptions {
         readonly claudeIdleMs?: number
         readonly maxWarmIdleSessions?: number
         readonly claudePruneTools?: boolean
+        /** The niceness a CLI of this boot starts at: `null` is off, unset is the default (10). */
+        readonly launchPriority?: number | null
         /** The model the runtime's profile names: an alias (`sonnet`) the CLI resolves into the id it reports. */
         readonly model?: string
       }
@@ -169,6 +172,11 @@ export interface SessionOptions {
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** The root of the plain chats' own directories, as the built-in registry sets it from the home; unset by default. */
   readonly plainChatRoot?: string
+  /**
+   * Wraps the spawner every runtime plugin this boot loads sees, so a case can read the command a launch asks for
+   * without spawning anything else. Unset keeps the real one.
+   */
+  readonly spawner?: (real: ChildProcessSpawner.ChildProcessSpawner['Service']) => ChildProcessSpawner.ChildProcessSpawner['Service']
 }
 
 /**
@@ -182,7 +190,18 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   })
   const runtimes: Array<Plugin<RuntimeServices>> = []
   const hangs = options.mode === 'hang' || options.mode === 'hang-with-codex'
-  const kept = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
+  // The test's own spawner over the real one, when it names one: the right side of a merge is the one a plugin sees. It
+  // has to sit in the services each runtime is built with, because `withSpawner` provides those over everything else.
+  const nodeServices =
+    options.spawner === undefined
+      ? NodeServices.layer
+      : Layer.merge(
+          NodeServices.layer,
+          Layer.effect(ChildProcessSpawner.ChildProcessSpawner, Effect.map(ChildProcessSpawner.ChildProcessSpawner, options.spawner)).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+        )
+  const kept = options.keepers === true ? Layer.merge(nodeServices, Layer.succeed(CliLedger, { home: options.home })) : nodeServices
   if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
     const binary = options.claudeBinary === undefined ? fake(hangs ? ['--fake-hang'] : []) : { binary: options.claudeBinary, args: [] }
     const base = { ...binary, ...options.runtimeOptions }
@@ -191,18 +210,18 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), services))
   }
   if (options.mode === 'codex' || options.mode === 'both' || options.mode === 'hang-with-codex')
-    runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), NodeServices.layer))
+    runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), nodeServices))
   if (options.mode === 'opencode' || options.mode === 'opencode-hang') {
     const opencode = {
       binary: process.execPath,
       args: [options.fakeOpencode, ...(options.mode === 'opencode-hang' ? ['--fake-hang'] : [])],
       ...options.runtimeOptions,
     }
-    runtimes.push(withSpawner(opencodeRuntime(opencode), NodeServices.layer))
+    runtimes.push(withSpawner(opencodeRuntime(opencode), nodeServices))
   }
   if (options.mode === 'copilot' || options.mode === 'copilot-hang') {
     const copilot = { binary: process.execPath, args: [options.fakeCopilot, ...(options.mode === 'copilot-hang' ? ['--fake-hang'] : [])] }
-    runtimes.push(withSpawner(copilotRuntime(copilot), NodeServices.layer))
+    runtimes.push(withSpawner(copilotRuntime(copilot), nodeServices))
   }
   if (
     options.mode === 'vibe' ||
@@ -227,17 +246,17 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   }
   if (options.mode === 'pi' || options.mode === 'pi-hang') {
     const pi = { binary: process.execPath, args: [options.fakePi, ...(options.mode === 'pi-hang' ? ['--fake-hang'] : [])] }
-    runtimes.push(withSpawner(piRuntime(pi), NodeServices.layer))
+    runtimes.push(withSpawner(piRuntime(pi), nodeServices))
   }
   if (options.mode === 'antigravity' || options.mode === 'antigravity-hang') {
     const antigravity = { binary: process.execPath, args: [options.fakeAntigravity, ...(options.mode === 'antigravity-hang' ? ['--fake-hang'] : [])] }
-    runtimes.push(withSpawner(antigravityRuntime(antigravity), NodeServices.layer))
+    runtimes.push(withSpawner(antigravityRuntime(antigravity), nodeServices))
   }
   // A protocol this repository does not ship: the provider's definition, and the protocols its boot resolves from the
   // `Protocols` layer rather than from an argument to one runtime.
   if (options.mode === 'protocols')
     for (const provider of options.providers ?? [])
-      runtimes.push(withSpawner(externalAgentPlugin(provider.definition), Layer.merge(NodeServices.layer, withProtocols(provider.protocols))))
+      runtimes.push(withSpawner(externalAgentPlugin(provider.definition), Layer.merge(nodeServices, withProtocols(provider.protocols))))
   const plainChatRoot = options.plainChatRoot
   const chatting = (plugin: Plugin<RuntimeServices>): Plugin<RuntimeServices> =>
     plainChatRoot === undefined
@@ -256,7 +275,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     builtins: distribution => [...withoutToolingBuiltins(distribution), agentLoop],
     plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],
   })
-  const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
+  const environment = Layer.mergeAll(nodeServices, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 

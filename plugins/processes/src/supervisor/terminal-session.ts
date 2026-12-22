@@ -6,6 +6,8 @@ const encoder = new TextEncoder()
 export interface TerminalSession {
   readonly command: string
   readonly cwd: string
+  /** The niceness this shell runs at (`LaunchPriority`), or null for the supervisor's own. */
+  readonly priority: number | null
   readonly env: Readonly<Record<string, string>>
   /** Absolute log path; the terminal's output is appended byte for byte, with no header, so a replay redraws the screen. */
   readonly log: string
@@ -31,7 +33,14 @@ export const runTerminalSession = (session: TerminalSession) =>
       const output = yield* Queue.unbounded<string, Cause.Done>()
       const exited = yield* Deferred.make<number>()
       const pty = yield* Effect.acquireRelease(
-        spawnPty({ command: session.command, cwd: session.cwd, env: session.env, cols: session.cols, rows: session.rows }),
+        spawnPty({
+          command: session.command,
+          cwd: session.cwd,
+          env: session.env,
+          priority: session.priority,
+          cols: session.cols,
+          rows: session.rows,
+        }),
         opened =>
           Effect.gen(function* () {
             yield* Effect.sync(() => opened.hangUp()).pipe(Effect.ignore)

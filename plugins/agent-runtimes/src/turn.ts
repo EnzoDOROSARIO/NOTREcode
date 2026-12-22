@@ -349,6 +349,11 @@ export interface TurnDeps {
   readonly keeperHome: string | null
   /** How long a server waits for its keeper to listen, and a keeper for a server to attach (`keeperAttachTimeoutMs`). */
   readonly keeperAttachTimeoutMs: number
+  /**
+   * The niceness a local CLI starts at, and every command it starts with it (`agent-runtimes.processPriority`); null
+   * leaves it at the server's own priority, as on a platform with no `nice`.
+   */
+  readonly launchPriority: number | null
   /** Keeps an idle session's prompt cache warm after a local turn (`claudeCacheWarmMs`); null for a CLI that has none. */
   readonly cacheWarm: { readonly warmer: CliCacheWarmer; readonly lifetimeMs: number; readonly durationMs: number } | null
   /** Claude Code's warm sessions (`agent-runtimes.claudeSessions`): their limits, or null to run a CLI per turn. */
@@ -1516,6 +1521,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         protocol: deps.protocol,
         prompt,
         sessionId: null,
+        launchPriority: deps.launchPriority,
         model: runModel,
         exportDir: null,
         approvalMode,
@@ -1582,6 +1588,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           protocol: deps.protocol,
           prompt,
           sessionId: spooledSession?._tag === 'Session' ? spooledSession.sessionId : null,
+          launchPriority: deps.launchPriority,
           model: runModel,
           exportDir: null,
           approvalMode,
@@ -1749,6 +1756,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               model: runModel,
               effort: input.reasoningEffort ?? null,
               instructions: input.instructions ?? null,
+              // Only a local CLI is niced: a worker's turn runs on another machine (`LaunchPriority`).
+              launchPriority: local ? deps.launchPriority : null,
               askPermission,
               askQuestion,
               editsAllowed: mode === 'auto-edit',

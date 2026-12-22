@@ -4,8 +4,9 @@ import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalImage, ExternalProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Cause, Deferred, Effect, Option, Queue, Record, Ref, Schema, type Scope, Stream } from 'effect'
+import { LaunchPriority } from '@notrecode/host'
+import { ChildProcessSpawner } from 'effect/process'
+import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Record, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
 import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
@@ -410,6 +411,8 @@ export interface CodexAppServerOptions {
   readonly binary: string
   /** Extra arguments, before the server's own `app-server`. */
   readonly extraArgs?: ReadonlyArray<string>
+  /** The niceness the server starts at, and every command its turns start with it (`LaunchPriority`); null is this server's own. */
+  readonly launchPriority?: number | null | undefined
   /** The thread's workspace: the server runs there, as `codex exec` does. */
   readonly cwd: string
   /** Selects the account's CLI profile: a string sets a variable, null removes an inherited one. */
@@ -454,31 +457,34 @@ export interface CodexAppServerSession {
  * Starts (or resumes) the thread's app-server and keeps it until the scope closes, which kills the process: one
  * process per thread, not per turn. A second call for the same thread resumes the stored id on a new process.
  */
-export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Effect<CodexAppServerSession, ExternalAgentFailure, Scope.Scope> =>
+export const codexAppServerThread = (
+  options: CodexAppServerOptions,
+): Effect.Effect<CodexAppServerSession, ExternalAgentFailure, Scope.Scope | FileSystem.FileSystem | Path.Path> =>
   Effect.acquireRelease(
     Effect.gen(function* () {
       const spawner = options.spawner
-      const handle = yield* spawner
-        .spawn(
-          ChildProcess.make(options.binary, [...(options.extraArgs ?? []), 'app-server'], {
-            cwd: options.cwd,
-            env: Record.map(options.environment ?? {}, value => value ?? undefined),
-            stdin: 'pipe',
-            stdout: 'pipe',
-            stderr: 'pipe',
-            extendEnv: true,
-            forceKillAfter: '1 second',
-          }),
-        )
-        .pipe(
-          Effect.mapError(
-            error =>
-              new ExternalAgentFailure({
-                message: `could not start ${options.binary} app-server: ${error.message}`,
-                hint: `Install Codex and make sure "${options.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
-              }),
-          ),
-        )
+      const couldNotStart = (error: { readonly message: string }) =>
+        new ExternalAgentFailure({
+          message: `could not start ${options.binary} app-server: ${error.message}`,
+          hint: `Install Codex and make sure "${options.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
+        })
+      // The program is looked up before `nice` wraps it, so a name nothing installed fails here with the same message a
+      // spawn that found nothing shows (`LaunchPriority.launch`).
+      const command = yield* LaunchPriority.launch({
+        priority: options.launchPriority,
+        binary: options.binary,
+        args: [...(options.extraArgs ?? []), 'app-server'],
+        options: {
+          cwd: options.cwd,
+          env: Record.map(options.environment ?? {}, value => value ?? undefined),
+          stdin: 'pipe',
+          stdout: 'pipe',
+          stderr: 'pipe',
+          extendEnv: true,
+          forceKillAfter: '1 second',
+        },
+      }).pipe(Effect.mapError(couldNotStart))
+      const handle = yield* spawner.spawn(command).pipe(Effect.mapError(couldNotStart))
       const messages = yield* Queue.unbounded<ServerMessage, ExternalAgentFailure>()
       /** The calls each `item/started` announced, by item id: an ask about one of them reads the patch it would apply. */
       const startedItems = new Map<string, typeof CodexItem.Type>()
@@ -730,7 +736,8 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
   request: ProcessRequest<E>,
 ): Effect.fn.Return<
   { readonly exitCode: number | null; readonly signal: string | null; readonly stderr: string; readonly unhandledLines: number; readonly events: number },
-  E | ExternalAgentFailure
+  E | ExternalAgentFailure,
+  FileSystem.FileSystem | Path.Path
 > {
   const killed = yield* Ref.make(false)
   const events = yield* Ref.make(0)
@@ -768,6 +775,7 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         spawner,
         binary: request.binary,
         extraArgs: [...request.extraArgs, ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions })],
+        launchPriority: request.launchPriority,
         cwd: request.cwd,
         environment: request.environment,
         model: request.model,

@@ -2,7 +2,7 @@ import { agentEventsTopic, type AgentInfo, AgentLoopFailure, AgentNotFound, agen
 import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { EventBus } from '@notrecode/events-bus'
-import { Host } from '@notrecode/host'
+import { Host, LaunchPriority } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -764,6 +764,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteStallMs: definition.remoteStallMs ?? 60_000,
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
+        /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
+        launchPriority: LaunchPriority.chosen(definition.launchPriority),
         onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }, wake.runId),
         warmSessions:
           definition.claudeSessions === true && protocol.id === claudeCodeProtocolId

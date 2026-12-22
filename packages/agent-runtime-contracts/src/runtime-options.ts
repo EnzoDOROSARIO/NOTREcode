@@ -36,6 +36,12 @@ export const ExternalRuntimeOptions = Schema.Struct({
    */
   keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /**
+   * The niceness this runtime's CLI runs at, and every command it starts with it (`packages/host/src/launch-priority.ts`):
+   * on a laptop the owner works on, a test run or a web build an agent started then yields to their editor. Off leaves
+   * the CLI at the server's own priority. The built-in `agent-runtimes` entry sets it from `processPriority`.
+   */
+  launchPriority: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 19 })))),
+  /**
    * Claude Code only: answer a thread's turns on one warm `claude -p --input-format stream-json` under its keeper instead
    * of a CLI per turn. Absent leaves a CLI per turn for a runtime built directly; the built-in agent-runtimes entry
    * defaults it to true. False runs a CLI per turn.

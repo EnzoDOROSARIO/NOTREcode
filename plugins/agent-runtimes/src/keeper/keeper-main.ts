@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { claimProcessName, Host, titleProcess } from '@notrecode/host'
+import { claimProcessName, Host, LaunchPriority, titleProcess } from '@notrecode/host'
 import {
   Cause,
   Clock,
@@ -22,7 +22,7 @@ import {
   Stream,
   SubscriptionRef,
 } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ChildProcessSpawner } from 'effect/process'
 import type { Socket } from 'effect/socket'
 import {
   decodeClientFrame,
@@ -119,14 +119,19 @@ const program = Effect.gen(function* () {
 
   const spawnCli = Effect.gen(function* () {
     const child = yield* spawner.spawn(
-      ChildProcess.make(spec.binary, [...spec.args], {
-        cwd: spec.cwd,
-        env: spec.env,
-        extendEnv: false,
-        stdin: 'pipe',
-        stdout: 'pipe',
-        stderr: 'pipe',
-        forceKillAfter: '1 second',
+      yield* LaunchPriority.launch({
+        priority: spec.launchPriority,
+        binary: spec.binary,
+        args: spec.args,
+        options: {
+          cwd: spec.cwd,
+          env: spec.env,
+          extendEnv: false,
+          stdin: 'pipe',
+          stdout: 'pipe',
+          stderr: 'pipe',
+          forceKillAfter: '1 second',
+        },
       }),
     )
     const encoder = new TextEncoder()

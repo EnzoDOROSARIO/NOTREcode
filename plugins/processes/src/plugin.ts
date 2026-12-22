@@ -1,3 +1,4 @@
+import { LaunchPriority } from '@notrecode/host'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -40,6 +41,12 @@ export interface ProcessesOptions {
   readonly notifyPollMs?: number | undefined
   /** Per-command limits for processes notrecode spawns or that its threads own, e.g. `tsrs` at most 1. */
   readonly limits?: ReadonlyArray<CommandLimit> | undefined
+  /**
+   * The niceness a process an agent's thread owns starts at, and every command it starts with it (`processPriority`):
+   * the same setting `agent-runtimes` reads for the CLIs it launches. Null, or a platform without `nice`, starts it at
+   * this server's own priority; a process a person starts (`notre processes start`) always stays there.
+   */
+  readonly processPriority?: number | null | undefined
   /** How long the supervisor waits with nothing running and no request before it stops. Default 10 min. */
   readonly supervisorIdleExitMs?: number | undefined
 }
@@ -91,6 +98,7 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
         spawnTimeoutMs: options.spawnTimeoutMs,
         command: options.command,
         idleExitMs: options.supervisorIdleExitMs,
+        priority: LaunchPriority.chosen(options.processPriority),
       })
       // Attach on boot when a supervisor already runs (a restart or a hot reload); never spawn here, so loading the
       // plugin in a kernel that does no process work costs one file read and no process.

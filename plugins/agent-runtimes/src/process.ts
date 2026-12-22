@@ -1,4 +1,4 @@
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ChildProcessSpawner } from 'effect/process'
 import { deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -6,7 +6,7 @@ import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { ApprovalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
-import { Host } from '@notrecode/host'
+import { Host, LaunchPriority } from '@notrecode/host'
 import {
   Cause,
   Clock,
@@ -298,6 +298,11 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   readonly binary: string
   /** Extra arguments from the runtime settings, before the protocol's own flags. */
   readonly extraArgs: ReadonlyArray<string>
+  /**
+   * The niceness this CLI starts at, and every command it starts with it (`LaunchPriority`): one `nice` in front of the
+   * program, which execs it, so the pid stays the CLI's own. Absent or null starts it at this server's priority.
+   */
+  readonly launchPriority?: number | null | undefined
   readonly cwd: string
   /** Selects the account's CLI profile: a string sets a variable, null removes an inherited one. */
   readonly environment: Record.ReadonlyRecord<string, string | null>
@@ -627,29 +632,30 @@ export const runExternalProcess = <E>(
           ),
         )
       const direct = Effect.gen(function* () {
-        const handle = yield* spawner
-          .spawn(
-            ChildProcess.make(request.binary, [...request.extraArgs, ...args], {
-              cwd: request.cwd,
-              // PWD too: a CLI that reads PWD instead of its own cwd (opencode does) would otherwise start in the terminal's
-              // directory. No account profile names it: a profile selects a login, never a directory.
-              env: { ...environment, PWD: request.cwd },
-              stdin: stdin === null ? 'ignore' : 'pipe',
-              stdout: 'pipe',
-              stderr: 'pipe',
-              extendEnv: false,
-              forceKillAfter: '1 second',
-            }),
-          )
-          .pipe(
-            Effect.mapError(
-              error =>
-                new ExternalAgentFailure({
-                  message: `could not start ${request.binary}: ${error.message}`,
-                  hint: `Install it and make sure "${request.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
-                }),
-            ),
-          )
+        const couldNotStart = (error: { readonly message: string }) =>
+          new ExternalAgentFailure({
+            message: `could not start ${request.binary}: ${error.message}`,
+            hint: `Install it and make sure "${request.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
+          })
+        // A niced launch looks the program up before it spawns `nice` (`LaunchPriority.launch`): that failure is the same
+        // "could not start" a spawn that found nothing shows, with the same next step.
+        const command = yield* LaunchPriority.launch({
+          priority: request.launchPriority,
+          binary: request.binary,
+          args: [...request.extraArgs, ...args],
+          options: {
+            cwd: request.cwd,
+            // PWD too: a CLI that reads PWD instead of its own cwd (opencode does) would otherwise start in the terminal's
+            // directory. No account profile names it: a profile selects a login, never a directory.
+            env: { ...environment, PWD: request.cwd },
+            stdin: stdin === null ? 'ignore' : 'pipe',
+            stdout: 'pipe',
+            stderr: 'pipe',
+            extendEnv: false,
+            forceKillAfter: '1 second',
+          },
+        }).pipe(Effect.mapError(couldNotStart))
+        const handle = yield* spawner.spawn(command).pipe(Effect.mapError(couldNotStart))
         request.register({ kill: Effect.ignore(handle.kill()), pid: handle.pid })
         yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
         if (stdin !== null && prompt !== undefined) {
@@ -877,6 +883,7 @@ export const runExternalProcess = <E>(
               session: session === undefined ? null : { idleMs: session.idleMs, backgroundPinMs: session.backgroundPinMs, threadId: session.threadId },
               binary: request.binary,
               args: [...request.extraArgs, ...args],
+              launchPriority: request.launchPriority ?? null,
               cwd: request.cwd,
               env: { ...environment, PWD: request.cwd },
               owner: { home: keeper.home, pid: host.pid },

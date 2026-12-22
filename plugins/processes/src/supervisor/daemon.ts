@@ -231,7 +231,13 @@ const sweepControl = Effect.fn('sweep control')(function* (fs: FileSystem.FileSy
   )
 })
 
-const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: ReturnType<typeof supervisorControl>, idleExitMs: number) =>
+const supervisorProgram = (
+  paths: ProcessPaths,
+  registry: Registry,
+  control: ReturnType<typeof supervisorControl>,
+  idleExitMs: number,
+  priority: number | null,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -266,12 +272,15 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
               yield* Deferred.succeed(gate, { _tag: 'Spawned' })
             })
           const size = request.terminal
+          // Only a process an agent's thread owns is niced: a person's own `notre processes start` keeps their priority.
+          const niceness = request.thread === null ? null : priority
           const exit = yield* Effect.exit(
             size === null
               ? runSession({
                   command: request.command,
                   cwd: request.cwd,
                   env: request.env,
+                  priority: niceness,
                   log: logFile,
                   header: `--- ${request.name} started ${new Date(started).toISOString()} ---\n`,
                   flushMs,
@@ -280,6 +289,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
               : runTerminalSession({
                   command: request.command,
                   cwd: request.cwd,
+                  priority: niceness,
                   // A pty takes its environment whole, unlike a piped child: without the supervisor's own (HOME, USER,
                   // SHELL, PATH) the login shell starts with no home.
                   env: { ...definedOnly(yield* host.env), ...request.env },
@@ -661,6 +671,12 @@ const idleExitFlag = (argv: ReadonlyArray<string>): number => {
   return Number.isInteger(value) && value > 0 ? value : defaultIdleExitMs
 }
 
+/** `--priority <n>`: the niceness a thread-owned process starts at (`processPriority`), or null for the supervisor's own. */
+const priorityFlag = (argv: ReadonlyArray<string>): number | null => {
+  const value = Number(flag(argv, '--priority'))
+  return Number.isInteger(value) && value > 0 && value <= 19 ? value : null
+}
+
 const program = Effect.gen(function* () {
   const base = yield* Layer.build(NodeServices.layer)
   const argv = yield* Context.get(base, Stdio.Stdio).args
@@ -685,7 +701,7 @@ const program = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => releaseLock(fs, paths, control))
   const sqlite = yield* Layer.build(SqlitePlatform.open({ filename: paths.database }))
   const registry = makeRegistry(Context.get(sqlite, SqlClient.SqlClient))
-  const supervising = supervisorProgram(paths, registry, control, idleExitFlag(argv)).pipe(Effect.provide(base), Effect.provide(sqlite))
+  const supervising = supervisorProgram(paths, registry, control, idleExitFlag(argv), priorityFlag(argv)).pipe(Effect.provide(base), Effect.provide(sqlite))
   // A supervisor a test run started goes with that run, even one killed before its finalizers ran (`testOwnerLoss`).
   return yield* Option.match(yield* testOwnerLoss, { onNone: () => supervising, onSome: loss => Effect.raceFirst(supervising, loss) })
 })

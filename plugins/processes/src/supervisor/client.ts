@@ -21,6 +21,11 @@ export interface SupervisorClientOptions {
   readonly command?: { readonly command: string; readonly args: ReadonlyArray<string> } | undefined
   /** How long a spawned supervisor with nothing running and no request waits before it stops. Default 10 min. */
   readonly idleExitMs?: number | undefined
+  /**
+   * The niceness the supervisor starts a thread-owned process at (`LaunchPriority`); null leaves it at the supervisor's
+   * own. It travels as `--priority` so the spawn, in the supervisor, resolves the platform once.
+   */
+  readonly priority?: number | null | undefined
 }
 
 export interface SupervisorClient {
@@ -75,6 +80,7 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
   const requestTimeoutMs = options.requestTimeoutMs ?? 10_000
   const spawnTimeoutMs = options.spawnTimeoutMs ?? 15_000
   const idleExit = options.idleExitMs === undefined ? [] : ['--idle-exit-ms', String(options.idleExitMs)]
+  const priority = options.priority === null || options.priority === undefined ? [] : ['--priority', String(options.priority)]
 
   const daemonFile = yield* path
     .fromFileUrl(new URL('./daemon.ts', import.meta.url))
@@ -124,7 +130,7 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
       Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
-            ChildProcess.make(entry.command, [...entry.args, '--home', paths.home, ...idleExit], {
+            ChildProcess.make(entry.command, [...entry.args, '--home', paths.home, ...idleExit, ...priority], {
               cwd: paths.root,
               extendEnv: true,
               stdin: 'ignore',
