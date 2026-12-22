@@ -1176,3 +1176,14 @@ Each row is an item of [runtime hardening](work/runtime-hardening.md), named by 
 | ----------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | A view per agent over shared rows, with a merge a person can read | CANDIDATE | Taken from BloodDB ([07](07-deployment-storage.md)); SQLite rows can do it. Starts when two agents have overwritten each other's memory, settings or plan       | 2026-12-23 |
 | Shipping a Blood, Rust or Ultra core instead of fixing TypeScript | DEFERRED  | A native version is written to learn why it is faster ([poc/native-cores](../poc/native-cores/README.md)); it ships only if the fixed TypeScript stays too slow | 2026-12-23 |
+
+## Chord comparison (2026-12-22)
+
+From [research/chord-comparison-2026-12-22.md](../research/chord-comparison-2026-12-22.md).
+
+| Item                                              | Status   | Why                                                                                                                                                                                                               |
+| ------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Row deltas for whole-value watches                | DEFERRED | The one large watch updates at most every 2 s, so a delta saves about 3 KB/s. Build it when a watch above 32 KB is sent several times a second. Keyed rows beat Chord Delta on client CPU.                        |
+| A cap on how many workers one test shard may lose | DEFERRED | It ends on the coordinator's own machine today. The scheduler cannot tell a shard that killed its worker from a worker that was drained, so a plain cap would fail runs that pass now.                            |
+| `shell.run` says when a command only reads        | DEFERRED | After a crash a harmless command is reported as cut off instead of run again, which costs one model step. Needs a reliable way to know.                                                                           |
+| Rehearsing a plugin edit on recent real inputs    | DEFERRED | Two models proposed it unprompted: run the candidate on the last inputs from the journal, record its writes instead of doing them, and show the agent the difference. Needs recorded inputs with secrets removed. |
