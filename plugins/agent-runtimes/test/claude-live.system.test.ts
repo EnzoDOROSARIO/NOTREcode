@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
-import { agentRun, agentSteer } from '@notrecode/agent-loop'
+import { agentRun, agentSteer, agentSteerDeliver } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -504,6 +504,128 @@ describe('steering a warm Claude Code turn', () => {
       assert.include(outcome.text, 'after the interrupt')
       assert.include(JSON.stringify(outcome.results), '"status":"interrupted"', 'the cut tool is reported interrupted, not failed')
       assert.lengthOf(outcome.spawns, 1)
+    }),
+  )
+})
+
+describe('a queued steer taken now', () => {
+  // Owner 2026-12-22: a steer sat "queued for the next step" for an hour beside a long command. The press beside it takes
+  // the message the CLI already holds, so the CLI must read that message once — never a second copy written beside it.
+  live('the CLI reads the message it already holds, once, because its command is interrupted', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = path.dirname(dirs.home)
+      const inputs = path.join(home, 'inputs.log')
+      // Each result waits for this file, so the turn stays in its command until the test lets it end.
+      const gate = path.join(home, 'gate')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_INPUTS: inputs, FAKE_WARM_GATE: gate })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'steer now' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'run the long command' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          // The turn is live on its warm CLI: a steer can be written to it.
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'STEER-NOW clean the bookmarks', mode: 'next-step' })
+          const taken = yield* kernel.invoke(agentSteerDeliver, { runId: run.runId, messageId: steer.messageId ?? '' })
+          // The command it interrupted was held on the gate: letting it open ends that turn and the steer's own.
+          yield* fs.writeFileString(gate, '')
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+          const messages = yield* messagesOf(thread.id)
+
+          return { steer, taken, settled, text: textOf(messages), messages }
+        }),
+      )
+      assert.strictEqual(outcome.taken.delivered, true, 'the warm CLI took the message it already held')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'echo: STEER-NOW clean the bookmarks')
+      // One message, read once: the interrupt delivered the copy the CLI queued, and wrote nothing beside it. The log also
+      // names the turn's own prompt, written at spawn.
+      const read = (yield* fs.readFileString(inputs)).split('\n').filter(Boolean)
+      assert.deepStrictEqual(
+        read.filter(id => id === outcome.steer.messageId),
+        [outcome.steer.messageId],
+        'the CLI read the steer’s message exactly once',
+      )
+      assert.lengthOf(
+        outcome.messages.filter(message => message.parts.some(part => part._tag === 'Text' && part.text === 'STEER-NOW clean the bookmarks')),
+        1,
+      )
+    }),
+  )
+})
+
+describe('a press that arrives after the CLI took the message', () => {
+  // The page presses on what its last event said. A press whose message the CLI already reads (or answered) must write no
+  // interrupt at all: the command in flight is not the one it waited for, and cutting it loses work nobody asked to lose.
+  live('writes no interrupt on the CLI and lets the command it runs go on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = path.dirname(dirs.home)
+      const inputs = path.join(home, 'inputs.log')
+      const interrupts = path.join(home, 'interrupts.log')
+      // Each result waits for this file: the turn stays in its command until the test lets it end.
+      const gate = path.join(home, 'gate')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_INPUTS: inputs, FAKE_WARM_INTERRUPTS: interrupts, FAKE_WARM_GATE: gate })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'late press' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'run the long command' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'TAKE-ME-NOW clean the bookmarks', mode: 'next-step' })
+          const messageId = steer.messageId ?? ''
+          const first = yield* kernel.invoke(agentSteerDeliver, { runId: run.runId, messageId })
+          // The CLI started the steer: its echo is posted once it reads the message, which is what the page's next event
+          // would have said a moment too late.
+          yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: text => text.includes('echo: TAKE-ME-NOW') }),
+            Effect.timeout('20 seconds'),
+          )
+          const late = yield* kernel.invoke(agentSteerDeliver, { runId: run.runId, messageId })
+          const unknown = yield* kernel.invoke(agentSteerDeliver, { runId: run.runId, messageId: 'not-a-message-of-this-turn' })
+          // The command it runs goes on: the gate opens and the turn answers.
+          yield* fs.writeFileString(gate, '')
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+          const messages = yield* messagesOf(thread.id)
+
+          return { first, late, unknown, settled, text: textOf(messages) }
+        }),
+      )
+      assert.strictEqual(outcome.first.delivered, true, 'the first press took the message the CLI held')
+      assert.strictEqual(outcome.late.delivered, true, 'the message the CLI already reads needs no interrupt: it answers, and writes nothing')
+      assert.strictEqual(outcome.unknown.delivered, true, 'a message this turn never held writes nothing either')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'echo: TAKE-ME-NOW clean the bookmarks')
+      const cut = (yield* fs.readFileString(interrupts)).split('\n').filter(Boolean)
+      assert.lengthOf(cut, 1, 'only the first press wrote an interrupt on the CLI')
     }),
   )
 })

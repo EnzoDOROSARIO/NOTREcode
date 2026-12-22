@@ -17,6 +17,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "agent.queue.send",
   "agent.queue.transfer",
   "agent.steer",
+  "agent.steer.deliver",
   "agent.threadRoute",
   "agent.tools",
   "agentPresets.create",
@@ -1099,6 +1100,7 @@ export interface ExposedOperations {
   readonly "agent.queue.send": { readonly kind: "mutation"; readonly input: AgentQueueRemoveInput; readonly output: { readonly sent: { readonly runId: string } | null } }
   readonly "agent.queue.transfer": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly id: string; readonly toThreadId: string }; readonly output: { readonly moved: Queued | null; readonly drafted: boolean } }
   readonly "agent.steer": { readonly kind: "mutation"; readonly input: { readonly runId: string; readonly text: string; readonly attachments?: ReadonlyArray<Text | ToolCall | ToolResult | AttachmentRef | Extension>; readonly mode?: "next-step" | "now"; readonly idempotencyKey?: string }; readonly output: { readonly runId: string; readonly messageSeq?: number; readonly messageId?: string; readonly queuedId?: string; readonly mode?: "next-step" | "now"; readonly delivered: "next-step" | "new-run" | "queued" } }
+  readonly "agent.steer.deliver": { readonly kind: "mutation"; readonly input: { readonly runId: string; readonly messageId: string }; readonly output: { readonly delivered: boolean } }
   readonly "agent.threadRoute": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly route?: Route }; readonly output: { readonly source: "thread" | "call" | "person" | "agent"; readonly route: Route | null } }
   readonly "agent.tools": { readonly kind: "query"; readonly input: { readonly agent?: string; readonly threadId?: string; readonly catalog?: boolean }; readonly output: { readonly agent: string; readonly mode: "none" | "eager" | "deferred"; readonly alwaysLoaded: ReadonlyArray<AlwaysLoadedItem>; readonly loaded: ReadonlyArray<AlwaysLoadedItem>; readonly catalog: { readonly size: number; readonly estimatedTokens: number; readonly operations?: ReadonlyArray<string> }; readonly offered: { readonly tools: number; readonly estimatedTokens: number }; readonly oversized: ReadonlyArray<string> } }
   readonly "agentPresets.create": { readonly kind: "mutation"; readonly input: { readonly preset: { readonly id: string; readonly name: string; readonly description: string; readonly icon?: string; readonly instructions: string; readonly model?: string; readonly tools?: "inherit" | Tools; readonly approvals?: "inherit" | "ask"; readonly memory?: "shared" | "own"; readonly budget?: { readonly maxSteps?: number }; readonly tags?: ReadonlyArray<string> }; readonly where?: "home" | "project" }; readonly output: AgentPresetsCreateOutput }

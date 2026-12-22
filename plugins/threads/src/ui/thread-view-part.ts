@@ -866,6 +866,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** The failed run was retried (`runs.retry`): it works again under the same id. */
   Retried: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
+  /** A queued steering message's Send now, from the timeline: take it now, stopping the command the turn is in. */
+  DeliverSteer: { messageId: Schema.String },
   /** "Ran 3 commands" pressed: the group holding the call `callId` opens, or closes with every call open in it. */
   ToggledCalls: { callId: Schema.String },
   /** A group's line pressed: the call opens to its whole row, scrolled into view in `root` and washed for a moment. */
@@ -895,6 +897,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** A stopped turn still runs `forceStopAfterMillis` after Stop: Stop becomes Force stop. */
   StopOverdue: { runId: Schema.String },
   SteerFailed: { message: Schema.String, text: Schema.optionalKey(Schema.String) },
+  /** A queued steering message was taken now: its delivery flips the bubble itself, on `agent.events`. */
+  SteerTaken: {},
   SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean, key: Schema.optionalKey(Schema.String) },
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
@@ -1941,6 +1945,35 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
   )
 }
 
+/**
+ * A queued steering message's Send now: the runtime interrupts the command the turn is in, so the message it already
+ * holds is read now. Nothing is posted again — the copy the turn waits with is the one it reads — and a runtime with no
+ * live session answers that it reads one only when its command ends, which the composer's error line says.
+ */
+class TakeSteer extends Command.Service<TakeSteer>()('TakeSteer', {
+  args: { runId: Schema.String, messageId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ runId, messageId }) =>
+        agentReads
+          .of()
+          .deliver(client, { runId, messageId })
+          .pipe(
+            Effect.map(answer =>
+              answer.delivered
+                ? ThreadViewMessage.SteerTaken()
+                : ThreadViewMessage.SteerFailed({ message: 'This turn reads a message only when its command ends: Stop it to send this one now.' }),
+            ),
+            Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not send it now: ${describeError(error)}` }))),
+          )
+    }),
+  )
+}
+
 /** Tells the server the reader saw the thread up to `seq`; the model asks only while the page is in view (`away`). */
 class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
   args: { threadId: Schema.String, seq: Schema.Number },
@@ -2031,6 +2064,7 @@ const layer = Layer.mergeAll(
   SteerTurn.layer,
   QueueTurn.layer,
   SteerQueued.layer,
+  TakeSteer.layer,
   SeeThread.layer,
   ReadPlace.layer,
   InterruptTurn.layer,
@@ -2053,6 +2087,7 @@ type ThreadViewServices =
   | LoadTail
   | LoadThumb
   | SteerQueued
+  | TakeSteer
   | RestoreCopied
   | ReadFiles
   | RefreshImage
@@ -3142,6 +3177,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     SteerFailed: (message): ThreadViewStep =>
       only({ ...restoredFrom(model), queuing: unqueued(model.queuing, message.text), ownSend: model.ownSend, sending: null, error: message.message }),
+    SteerTaken: (): ThreadViewStep => only(model),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
       // A press while a send is still answered by the server queues its message, as `submitted` does, instead of
@@ -3466,6 +3502,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
       return { model: next, commands: wholeBodies(next) }
     },
+    DeliverSteer: (message): ThreadViewStep =>
+      model.runId === ''
+        ? only({ ...model, error: 'No turn runs on this thread: send the message as the next one.' })
+        : { model, commands: [TakeSteer.make({ runId: model.runId, messageId: message.messageId })] },
     ToggledCalls: (message): ThreadViewStep => {
       const group = CallGroups.of(rowsOf(model), message.callId)
       if (group === undefined) return only(model)
@@ -4261,6 +4301,7 @@ export const pendingCall = (
 const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
   return Match.valueTags(event, {
     ToggledTool: (event): ThreadViewMessage => ThreadViewMessage.ToggledTool({ callId: event.callId }),
+    DeliverSteer: (event): ThreadViewMessage => ThreadViewMessage.DeliverSteer({ messageId: event.messageId }),
     ToggledCalls: (event): ThreadViewMessage => ThreadViewMessage.ToggledCalls({ callId: event.callId }),
     RevealedTool: (event): ThreadViewMessage => ThreadViewMessage.RevealedTool({ callId: event.callId, root: event.root }),
     ShowedEarlier: (): ThreadViewMessage => ThreadViewMessage.ShowedEarlier(),

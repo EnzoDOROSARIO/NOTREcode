@@ -344,6 +344,7 @@
     "agent.queue.transfer",
     "agent.run",
     "agent.steer",
+    "agent.steer.deliver",
     "agentPresets.list",
     "agentPresets.resolve",
     "agentPresets.set",

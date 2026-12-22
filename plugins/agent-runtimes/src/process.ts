@@ -265,8 +265,16 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
 
       return yield* settles
     })
+  /** Whether a message this turn knows is still unread and unanswered: read means the CLI took it, so no interrupt. */
+  const holds = (uuid: string) =>
+    Effect.sync(() => {
+      const known = tracked.get(uuid)
+
+      return known !== undefined && !Deferred.isDoneUnsafe(known.delivered) && !Deferred.isDoneUnsafe(known.applied)
+    })
   return {
     reserve,
+    holds,
     observe,
     seed,
     running: () => [...running],
@@ -956,7 +964,7 @@ export const runExternalProcess = <E>(
                 }
                 // While this turn runs, a steer may write to its CLI and join it (plans/work/claude-runtime.md S9).
                 if (session !== undefined && tracker !== undefined) {
-                  ClaudeSessions.follow(keeper.runId, { threadId: session.threadId, write: controls.write, reserve: tracker.reserve })
+                  ClaudeSessions.follow(keeper.runId, { threadId: session.threadId, write: controls.write, reserve: tracker.reserve, holds: tracker.holds })
                   yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.unfollow(keeper.runId)))
                 }
                 if (prompt === undefined) return

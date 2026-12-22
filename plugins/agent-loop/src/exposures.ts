@@ -138,6 +138,8 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'agent.steer' },
 
+  { _tag: 'Tool', operation: 'agent.steer.deliver' },
+
   { _tag: 'Tool', operation: 'agent.interrupt' },
 
   {

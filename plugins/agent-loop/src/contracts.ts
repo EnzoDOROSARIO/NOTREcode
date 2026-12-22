@@ -327,6 +327,31 @@ export const steerParts = (input: { readonly text: string; readonly attachments?
   ...(input.attachments ?? []),
 ]
 
+/**
+ * Takes a steering message the running turn already holds now (owner 2026-12-22: a steer said "queued for the next
+ * step" for an hour beside a long command, and nothing could move it). A runtime that holds a live session interrupts the
+ * command it is in, so the message it already waits with is the one it reads next: nothing is posted twice, and the
+ * delivery still arrives on agent.events. `delivered: false` when that runtime holds no live session for the turn (its
+ * turns read a message only when the turn ends): the message then goes when the command does, and stopping the turn is
+ * the way to send it sooner. Never cuts a command on its own: a long command may be doing real work, so a person presses.
+ */
+export const agentSteerDeliver = defineOperation({
+  id: 'agent.steer.deliver',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Interrupts the command a running turn is in so it reads a steering message it already holds now, instead of at that command’s end. `messageId` is the posted message agent.steer answered with (`delivered: "next-step"`); it is read, never posted again, and its delivery still arrives on agent.events. `delivered: false` when the turn’s runtime holds no live session for it: the message goes when the command ends, and agent.interrupt is the way to send it sooner. Runs only when the user asked.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    messageId: Schema.String.annotate({ description: 'The posted steering message (`agent.steer`’s `messageId`) to deliver now.' }),
+  }),
+  output: Schema.Struct({
+    /** Whether the runtime took the message now; false when it reads one only at the turn's end. */
+    delivered: Schema.Boolean,
+  }),
+  error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
+})
+
 export const agentInterrupt = defineOperation({
   id: 'agent.interrupt',
   kind: 'mutation',
@@ -572,6 +597,7 @@ export const agentThreadRoute = defineOperation({
 export const operations = [
   agentRun,
   agentSteer,
+  agentSteerDeliver,
   agentInterrupt,
   agentsList,
   agentsGet,

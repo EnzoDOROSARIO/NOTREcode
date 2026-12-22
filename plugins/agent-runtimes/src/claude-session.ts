@@ -147,6 +147,13 @@ const steerInput = (input: {
 }
 
 /**
+ * What a warm Claude Code reads to stop the command its running turn is in, and nothing else (`interrupt-with-queued-
+ * later.ndjson`, claude 2.1.332): it answers with the messages it still holds (`still_queued`) and starts the first one,
+ * so a message already written with `priority: next` is delivered without being written a second time.
+ */
+const interruptInput = (requestId: string) => `${JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'interrupt' } })}\n`
+
+/**
  * A warm-session turn this process follows now, by run: how to write to its CLI's stdin while it runs (a steer, plans
  * S9), and where each written message is. The turn waits for the result of every message a reservation `expect`s.
  */
@@ -164,6 +171,12 @@ export interface WarmTurn {
       readonly release: Effect.Effect<void>
     }>
   >
+  /**
+   * Whether the turn still waits on the message `uuid`: posted to its CLI, neither read (the CLI started it) nor answered
+   * yet. A press that asks for an interrupt reads this first: a message the CLI already reads is not one an interrupt can
+   * take, and cutting the command in flight would lose work nobody asked to lose.
+   */
+  readonly holds: (uuid: string) => Effect.Effect<boolean>
 }
 const turns = processState({ key: '@notrecode/agent-runtimes/claude-session#turns', make: () => new Map<string, WarmTurn>() })
 
@@ -193,6 +206,7 @@ const idleCapFor = (totalBytes: number) => Math.min(16, Math.max(1, Math.floor(t
 
 export const ClaudeSessions = {
   steerInput,
+  interruptInput,
   /** The warm turn a run is answering in this process, if any. */
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),

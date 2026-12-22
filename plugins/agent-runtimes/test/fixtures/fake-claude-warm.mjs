@@ -10,6 +10,8 @@
 // FAKE_WARM_SUBAGENT_GATE=<file> a message containing SUBAGENT launches a background subagent (`Agent` call, then its
 //                         `task_started`) before its result; the subagent prints a line of its own once this file exists,
 //                         while no turn of the CLI runs, and keeps running
+// FAKE_WARM_INTERRUPTS=<file> one line per interrupt `control_request` read: the request id, so a test proves no press
+//                         cut a command it had nothing to do with
 // FAKE_WARM_IMAGES=<file> one line per user message read: its uuid and the base64 of each image block it carries
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
@@ -61,6 +63,7 @@ const gated = file =>
 const opened = () => gated(gate)
 
 const inputs = process.env.FAKE_WARM_INPUTS
+const interrupts = process.env.FAKE_WARM_INTERRUPTS
 const queue = []
 const read = new Set()
 const heldFile = process.env.FAKE_WARM_HELD
@@ -210,6 +213,7 @@ process.stdin.on('data', chunk => {
     const line = JSON.parse(buffer.slice(0, at))
     buffer = buffer.slice(at + 1)
     if (line.type === 'control_request' && line.request?.subtype === 'interrupt') {
+      if (interrupts !== undefined) appendFileSync(interrupts, `${line.request_id}\n`)
       interrupt(line)
       continue
     }
