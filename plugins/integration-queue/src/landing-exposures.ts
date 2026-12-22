@@ -28,6 +28,9 @@ import {
 const queueEntryLine =
   '{position}. {bookmark}\t{status|map:queued=waiting,running=running,pushed=landed,refused=refused,host-failed=host-failed,cancelled=cancelled}[[\tlane {lane}]][[\t{lander}]][[\tsince {since}]]\t{id}'
 
+/** One integration entry, as `integrations.*` and a thread `landing.enqueue` answer it. */
+export const integrationEntryLine = '{id|head:8}\t{status}\t{thread}\t{target}[[\t{note|firstLine|head:80}]]'
+
 const queueLines = {
   _tag: 'Text',
   lines: [
@@ -69,9 +72,18 @@ const enqueueLines = {
   _tag: 'Text',
   lines: [
     {
-      each: 'entries',
-      lines: [queueEntryLine, { when: '{detail}', lines: [{ status: '   {detail|firstLine|brief:160}' }] }],
-      empty: 'the fleet landing queue is empty',
+      when: '{integration.id}',
+      lines: ['{integration.id|head:8}\t{integration.status}\t{integration.thread}\t{integration.target}[[\t{integration.note|firstLine|head:80}]]'],
+    },
+    {
+      when: '{entries|count|unless:0}',
+      lines: [
+        {
+          each: 'entries',
+          lines: [queueEntryLine, { when: '{detail}', lines: [{ status: '   {detail|firstLine|brief:160}' }] }],
+          empty: 'the fleet landing queue is empty',
+        },
+      ],
     },
     { when: '{warning}', lines: [{ status: 'warning: {warning}' }] },
   ],
@@ -100,7 +112,7 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingQueue.id, render: queueLines, brief: queueBrief },
   { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
   { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] } },
-  { _tag: 'Tool', operation: landingEnqueue.id, cli: { positional: ['id', 'bookmark'] }, render: enqueueLines },
+  { _tag: 'Tool', operation: landingEnqueue.id, cli: { positional: ['thread'] }, render: enqueueLines },
   { _tag: 'Tool', operation: landingReorder.id, cli: { positional: ['bookmark', 'before'] }, render: queueLines },
   { _tag: 'Tool', operation: landingDrop.id, cli: { positional: ['bookmark'] }, render: queueLines },
   { _tag: 'Tool', operation: landingRequeue.id, cli: { positional: ['bookmark'] }, render: queueLines },

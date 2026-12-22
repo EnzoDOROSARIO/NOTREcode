@@ -8,9 +8,7 @@ import {
   integrationsRetry,
   integrationsWatch,
 } from './contracts.ts'
-import { landingExposureEntries } from './landing-exposures.ts'
-
-const entryLine = '{id|head:8}\t{status}\t{thread}\t{target}[[\t{note|firstLine|head:80}]]'
+import { integrationEntryLine, landingExposureEntries } from './landing-exposures.ts'
 
 /** Every operation on every channel: agent tool, MCP tool, the generated `notre integrations …` and `notre landing …` commands, palette action. */
 export const exposures = exposeTools({
@@ -20,38 +18,38 @@ export const exposures = exposeTools({
       _tag: 'Tool',
       operation: integrationsEnqueue.id,
       cli: { positional: ['thread'] },
-      render: { _tag: 'Text', lines: [entryLine] },
+      render: { _tag: 'Text', lines: [integrationEntryLine] },
     },
     {
       _tag: 'Tool',
       operation: integrationsCancel.id,
       cli: { positional: ['id'] },
-      render: { _tag: 'Text', lines: [entryLine] },
+      render: { _tag: 'Text', lines: [integrationEntryLine] },
     },
     {
       _tag: 'Tool',
       operation: integrationsRetry.id,
       cli: { positional: ['id'] },
-      render: { _tag: 'Text', lines: [entryLine] },
+      render: { _tag: 'Text', lines: [integrationEntryLine] },
     },
     {
       _tag: 'Tool',
       operation: integrationsMove.id,
       cli: { positional: ['id'] },
-      render: { _tag: 'Text', lines: [{ each: '', lines: [entryLine], empty: 'nothing waiting in that line' }] },
+      render: { _tag: 'Text', lines: [{ each: '', lines: [integrationEntryLine], empty: 'nothing waiting in that line' }] },
     },
     {
       _tag: 'Tool',
       operation: integrationsDismiss.id,
       cli: { positional: ['thread'] },
-      render: { _tag: 'Text', lines: [{ each: '', lines: [entryLine], empty: 'nothing to dismiss' }] },
+      render: { _tag: 'Text', lines: [{ each: '', lines: [integrationEntryLine], empty: 'nothing to dismiss' }] },
     },
     {
       _tag: 'Tool',
       operation: integrationsList.id,
       render: {
         _tag: 'Text',
-        lines: [{ each: '', lines: [entryLine], empty: 'queue empty; notre integrations enqueue <thread>' }],
+        lines: [{ each: '', lines: [integrationEntryLine], empty: 'queue empty; notre landing enqueue <thread>' }],
       },
     },
     {

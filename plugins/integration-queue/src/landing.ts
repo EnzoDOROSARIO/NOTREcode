@@ -13,7 +13,6 @@ import {
   type LandingStats,
   type LandingWait,
   landingDrop,
-  landingEnqueue,
   landingEntry,
   landingFleetSetup,
   landingHistory,
@@ -54,7 +53,7 @@ import { WorkStamp } from './work-stamp.ts'
  */
 
 /** Where the queue's files are, and what to run to append a line: the plugin's decoded `fleet` option. */
-interface LandingDeps {
+export interface LandingDeps {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly fleet: LandingFleet | undefined
@@ -153,7 +152,7 @@ const missing = (want: string) =>
   new LandingNotFound({
     bookmark: want,
     message: `${want} is not in the fleet landing queue`,
-    hint: 'Run `notre landing queue` to see the lines it holds; enqueue with `notre landing enqueue <id12> <bookmark>`.',
+    hint: 'Run `notre landing queue` to see the lines it holds; enqueue a thread with `notre landing enqueue <thread>`, or a revision with `notre landing enqueue --source revision --id <id12> --bookmark <bookmark>`.',
   })
 
 const requireBookmark =
@@ -197,7 +196,10 @@ const ledgerFailure = (file: string) => (error: { readonly message: string }) =>
  * the operation's own (an unmergeable commit, a red preflight stamp). `land-queue.txt` is never written: the consumer
  * does not read it, so a line there would wait forever.
  */
-const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDeps, input: { readonly id: string; readonly bookmark: string }) {
+export const enqueueLandingRevision = Effect.fn('fleet queue enqueue')(function* (
+  deps: LandingDeps,
+  input: { readonly id: string; readonly bookmark: string },
+) {
   const fleet = yield* fleetOf(deps)
   if (fleet.repo === undefined)
     return yield* Effect.fail(
@@ -224,7 +226,7 @@ const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDep
   yield* ledger.enqueue(input.bookmark, thread === undefined ? 'notrecode' : `thread-${thread}`).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
   if (thread !== undefined) yield* ownPushedLine(deps, { repo: fleet.repo, bookmark: input.bookmark, thread })
 
-  return { entries: yield* entriesNow(deps), ...work }
+  return { integration: null, entries: yield* entriesNow(deps), workItems: work.workItems, warning: work.warning }
 })
 
 /**
@@ -689,7 +691,6 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
           return LandingQueueFiles.entryOf({ ledger, n: input.n })
         }),
     }),
-    contribute(landingEnqueue).impl({ name: 'ledger', run: input => enqueueLine(deps, input) }),
     contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => reorderLine(deps, input) }),
     contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input.bookmark) }),
     contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
