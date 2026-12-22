@@ -435,7 +435,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 90. ✓ The status bar offers the update with the number of new revisions, opening what changed and how to update.
 91. ✓ Selected text in a thread can be annotated from a button beside the selection, on a phone too; the annotations ride with the next message and each quote leads back to its text.
 92. ✓ A thread with a goal shows it above the composer with edit, pause and delete, and any banner there shows its full text without editing.
-93. ◐ Long user messages fold to a few lines with Show all, every message and tool call can show its time, and a long thread loads older messages as the person scrolls up. missing: a long message with no line breaks does not fold.
+93. ◐ Long user messages fold to a few lines with Show all, every message and tool call can show its time, and a long thread loads older messages as the person scrolls up, the room the pages above will take drawn as a placeholder at its height so a fast scroll on a busy machine never shows an empty pane (a six-times-slow fling held nothing on 23 of 97 frames before, none after). missing: a long message with no line breaks does not fold.
 94. ◐ The left rail groups its views into folders the person makes by dragging one view onto another, as phone apps do, with a view to organize them, and its add button offers views without squeezing a page into the rail. missing: folders on a phone.
 95. ✓ The composer shows each @ reference as a chip with the thread, skill, agent or file it names, and sent messages show the same chips.
 96. ✓ The thread header names the effort too, and lists every account and model the thread used with when; the bell opens a notification center like Linear's.

@@ -723,26 +723,31 @@ const styles = {
    * The estimated height of the pages still to load, above the oldest drawn row. Never the browser's scroll anchor: it is
    * remeasured and resized as pages land, and anchoring on it would move the rows it stands for.
    */
-  historyReserve: css.class({ flex: 'none', overflowAnchor: 'none' }),
+  // The reservation clips its placeholder: the placeholder is as tall as the whole reservation and only its top shows.
+  historyReserve: css.class({ flex: 'none', overflowAnchor: 'none', overflow: 'hidden' }),
   /**
-   * Slack's and Vercel's placeholder for history still arriving: two faint bars at the loading edge, seen only by a reader
-   * who outruns the read-ahead. It lives at the foot of the reserved height, where the oldest row will land, and sticks to
-   * the top of the box while the reader is inside that height, so a fast drag to the top shows a skeleton rather than an
-   * empty column.
+   * Slack's and Vercel's placeholder for history still arriving, filling the pane (owner, 2026-12-22: "scrolling too fast
+   * still gives me a white screen"). It spans the whole reserved height and sticks to the top of the box, so wherever the
+   * reader lands inside that height the pane holds a column of message-shaped bars instead of an empty area — one group
+   * per message it stands for (an author line, then two lines of an answer), down the pane's own height.
    */
   earlierPlaceholder: css.class({
     // Never the browser's scroll anchor: anchoring on the bars would move the rows when the page replaces them.
     overflowAnchor: 'none',
     position: 'sticky',
     top: 0,
+    height: '100%',
     display: 'grid',
-    gap: 0.75,
-    paddingBlock: 1,
-    // Shaped as the messages it stands for: an author line, then two lines of an answer.
-    '& > span': { display: 'block', height: '10px', borderRadius: 'sm', backgroundColor: 'bg-hover' },
-    '& > span:nth-child(1)': { width: '64px', height: '8px' },
-    '& > span:nth-child(2)': { width: '72%' },
-    '& > span:nth-child(3)': { width: '48%' },
+    alignContent: 'start',
+    gap: 2.5,
+    paddingBlock: 2,
+    overflow: 'hidden',
+    pointerEvents: 'none',
+    '& > div': { display: 'grid', gap: 0.75 },
+    '& > div > span': { display: 'block', height: '10px', borderRadius: 'sm', backgroundColor: 'bg-hover' },
+    '& > div > span:nth-child(1)': { width: '64px', height: '8px' },
+    '& > div > span:nth-child(2)': { width: '72%' },
+    '& > div > span:nth-child(3)': { width: '48%' },
   }),
   // One row of equal-height tiles (DSH's): a picture is cropped to its tile, the gallery shows it whole.
   files: css.class({
@@ -2843,7 +2848,9 @@ export const Timeline = TimelineDef.make({
                         .key('earlier-placeholder')
                         .class(styles.earlierPlaceholder)
                         .attr('data-part', 'timeline-earlier-placeholder')
-                        .children(h.span, h.span, h.span),
+                        // Twelve message-shaped groups: past any pane's height (a 390 px phone's to a tall window's), so
+                        // the placeholder covers whatever part of the reservation the reader is looking at.
+                        .children(...Array.from({ length: 12 }, (_, group) => h.div.key(`skeleton:${String(group)}`).children(h.span, h.span, h.span))),
                     ),
                   h.div
                     .key(`earlier:${facts.items[0]?.key ?? ''}`)
