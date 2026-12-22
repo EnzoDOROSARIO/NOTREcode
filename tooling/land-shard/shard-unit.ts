@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Clock, Console, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
+import { Clock, Console, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
 import { ShardPlan } from './shard-plan.ts'
@@ -268,7 +268,7 @@ const program = Effect.gen(function* () {
   const speeds: Record<string, string> = {}
   const workers: Record<string, number> = {}
   const active: Array<string> = []
-  const skipped: Array<{ readonly name: string; readonly why: string; readonly maxWorkers: number }> = []
+  const skipped: Array<{ readonly name: string; readonly why: string; readonly maxWorkers: number; readonly cores: string }> = []
   const reserve: Array<{ readonly name: string; readonly workers: number }> = []
   let skipNote = ''
 
@@ -292,7 +292,7 @@ const program = Effect.gen(function* () {
     const probed = yield* probeHost({ name, target, port, speed }, cores, maxw)
     if (probed.workers === 0) {
       skipNote += ` ${name} skipped (${probed.why});`
-      skipped.push({ name, why: probed.why, maxWorkers: Number(maxw) })
+      skipped.push({ name, why: probed.why, maxWorkers: Number(maxw), cores })
       continue
     }
     if (matches(reservePattern, name)) {
@@ -315,12 +315,38 @@ const program = Effect.gen(function* () {
   }
   if (capacity < minCapacity) {
     for (const entry of skipped) {
-      if (entry.why.includes('unreachable')) continue
+      if (entry.why.includes('unreachable') || entry.why === 'landing') continue
       workers[entry.name] = Math.min(2, entry.maxWorkers || 2)
       active.push(entry.name)
+      capacity += workers[entry.name] ?? 0
       skipNote = skipNote.replace(` ${entry.name} skipped`, ` ${entry.name} taken back at ${String(workers[entry.name])}w`)
     }
   }
+  // A host gating its own landing stays out even under the minimum (2026-12-22: m1's run took cachyos back at 2w while
+  // cachyos gated its own batch): the run goes smaller on what is left, or waits for that gate to end when nothing is.
+  const landing = skipped.filter(entry => entry.why === 'landing')
+  for (const entry of landing)
+    skipNote = skipNote.replace(` ${entry.name} skipped (landing);`, ` ${entry.name} left alone (landing, ${String(capacity)}w left);`)
+  const landingWait = Number(yield* envString('SHARD_LANDING_WAIT', '300'))
+  const landingPoll = Number(yield* envString('SHARD_LANDING_POLL', '15'))
+  const waitStart = yield* Clock.currentTimeMillis
+  let waited = 0
+  while (active.length === 0 && landing.length > 0 && waited < landingWait) {
+    yield* Effect.sleep(Duration.seconds(Math.min(landingPoll, landingWait - waited)))
+    waited = Math.round(((yield* Clock.currentTimeMillis) - waitStart) / 1000)
+    for (const entry of landing) {
+      const probed = yield* probeHost(
+        { name: entry.name, target: targets[entry.name] ?? '', port: ports[entry.name] ?? '', speed: speeds[entry.name] ?? '' },
+        entry.cores,
+        String(entry.maxWorkers),
+      )
+      if (probed.workers === 0) continue
+      workers[entry.name] = probed.workers
+      active.push(entry.name)
+      skipNote += ` ${entry.name} free after ${String(waited)}s at ${String(probed.workers)}w;`
+    }
+  }
+  if (active.length === 0 && landing.length > 0) skipNote += ` waited ${String(waited)}s for a landing gate to end;`
   if (active.length === 0) {
     yield* writeText(path.join(out, 'shards.note'), `no shard host reachable:${skipNote}\n`)
     yield* writeText(path.join(out, 'rc'), '75\n')

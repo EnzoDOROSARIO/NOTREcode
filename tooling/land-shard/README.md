@@ -17,7 +17,10 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    `<name> <ssh-target|local> <port> <cores> <max-workers> <speed>`. Each is probed first (load, free memory):
    `workers = min(max, cores − load1, free GB / 1.5)`; under two it is skipped, and an unreachable host is skipped. The
    lander itself (`local`) always keeps two workers, because the other gates run beside its shard. When the hosts left
-   offer fewer than `SHARD_MIN_CAPACITY` (8) workers, the reachable skipped ones are taken back at two workers.
+   offer fewer than `SHARD_MIN_CAPACITY` (8) workers, the reachable skipped ones are taken back at two workers, except a
+   host gating its own landing: it is left alone and the run goes smaller (`<host> left alone (landing, <n>w left)`).
+   With no other host at all, the run waits for that gate to end, re-probing every `SHARD_LANDING_POLL` (15) s for up to
+   `SHARD_LANDING_WAIT` (300) s, then exits 75 (a host failure, never a red).
    `SHARD_EXCLUDE=<regex>` leaves hosts out; `SHARD_RESERVE=<regex>` keeps them in reserve, used only when the others'
    capacity is under `SHARD_MIN_CAPACITY` (main-check reserves the lander, so a run with emi down and cachyos loaded still
    completes; `test/reserve-stub.sh [<shard-unit.ts>]`).
