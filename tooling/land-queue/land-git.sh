@@ -526,13 +526,32 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
   [ -n "${TRIAGE_SKIP:-}" ] && unchecked=""
   # Past the queue's deadline main's record still answers, but nothing reruns on main (see triage).
   [ -f "$G/landq.deadline" ] && unchecked=""
+  # 2026-12-22 (seq 2903): the queue's budget kill took the rerun on main with the gate, ten seconds before it ended red,
+  # and the refusal called the test "not red on main". The rerun now runs in its own process group (`set -m`): the kill
+  # of the gate's group leaves it to finish, its result still goes to the known reds of the main it ran on, and while it
+  # runs `$G/main-rerun.pid` lets the refusal say so. A rerun still running from an earlier gate keeps the worktree. It
+  # runs niced like the static steps: it may run beside the next gate.
+  local busy; busy=$(cat "$MW.rerun.pid" 2>/dev/null)
+  if [ -n "${unchecked// /}" ] && [ -n "$busy" ] && kill -0 "$busy" 2>/dev/null; then
+    echo "; an earlier gate's rerun on main still runs in $MW (pid $busy): these reds stay unchecked, the next refusal retries"
+    unchecked=""
+  fi
   if [ -n "${unchecked// /}" ]; then
     ensure_worktree "$MW" origin/main 'main rerun worktree' || { echo "; the main rerun worktree $MW is not a usable git checkout: its reds stay unchecked, the next refusal retries" ; return 0; }
-    ( cd "$MW" && git checkout -q -f --detach "$main" && git clean -fdq -e node_modules \
-      && timeout 900 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
-      && timeout 1800 pnpm exec vitest run --maxWorkers=2 $unchecked >"$G/main-rerun.log" 2>&1 )
-    # Only a run that finished checks its files: a killed or broken one leaves them unchecked for the next refusal.
-    lander kr-rerun "$KR" "$G/main-rerun.log" $unchecked
+    set -m
+    # Its own pid without $BASHPID, which macOS's /bin/bash 3.2 lacks (an empty pid file would read as no rerun).
+    ( self=$(exec sh -c 'echo "$PPID"'); echo "$self" >"$MW.rerun.pid"; echo "$self" >"$G/main-rerun.pid"; trap 'rm -f "$MW.rerun.pid"' EXIT
+      ( cd "$MW" && git checkout -q -f --detach "$main" && git clean -fdq -e node_modules \
+        && timeout 900 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
+        && timeout 1800 nice -n "${LAND_STATIC_NICE:-10}" pnpm exec vitest run --maxWorkers=2 $unchecked >"$MW.rerun.log" 2>&1 )
+      # Only a run that finished checks its files: a killed or broken one leaves them unchecked for the next refusal.
+      # Another gate may have landed meanwhile: rows go only to the known reds of the main this run checked out.
+      [ "$(sed -n '1s/^main \([^ ]*\).*/\1/p' "$KR" 2>/dev/null)" = "$main" ] && lander kr-rerun "$KR" "$MW.rerun.log" $unchecked
+      # The gate directory is still this gate's only while it holds this run's pid (the next gate empties it).
+      [ "$(cat "$G/main-rerun.pid" 2>/dev/null)" = "$self" ] && cp "$MW.rerun.log" "$G/main-rerun.log" && rm -f "$G/main-rerun.pid"
+    ) </dev/null >/dev/null 2>&1 &
+    local rerun=$!; set +m
+    wait "$rerun"
   fi
   lander kr-main-reds "$KR" "$answered" >"$G/reds.main"
 }
@@ -818,6 +837,8 @@ static_shadow() { # static_shadow <step>...
 red_line() { lander red-line "$1" "$G"; }
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set otherwise
   rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s); load_cap
+  # The main this gate runs against: a refusal at the budget trusts known reds only when they are of this main.
+  git -C "$R" rev-parse origin/main >"$G/main.sha" 2>/dev/null
   # The gate ends itself before the queue's budget can (owner target, 2026-12-13: a batch lands in ≤5 min, ≤10 on a busy
   # host). LAND_GATE_DEADLINE seconds after the unit test step STARTED (install, regen and the static steps never spend
   # it), the rest of the selection is stopped once the floor passed (floor_split: the tree guards and the line's own test

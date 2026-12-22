@@ -119,10 +119,13 @@ export class LaneGate {
    * The lander script naming the tests a gate killed at its budget had already seen fail: per `system` and `tests` step
    * that ended red (an `.rc` other than 0, not one the deadline killed), `<step>\t<count>\t<first failing id>\t<checked>`
    * from its log's FAIL lines (the parse `failing_ids` in land-git.sh makes), less the ids the lander's known reds hold
-   * red on main. Without a known-reds file the ids stay unchecked; a step left with no id prints nothing.
+   * red on main. `checked` is `yes` only when every id left ran on the gate's own main (`main.sha`) and passed: the known
+   * reds are of that main and check its file (`checked *` never covers a system file). Else `running` while the gate's
+   * rerun on main (`main-rerun.pid`) is alive, else `no`. A step left with no id prints nothing.
+   * 2026-12-22 (seq 2903): the mere known-reds file read as checked, and a test main had never run was "not red on main".
    */
   static redSteps(input: { readonly gates: string; readonly knownReds: string }) {
-    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; kr='${input.knownReds}'; for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; ids=$(sed 's/\x1b\[[0-9;]*m//g' "$n.log" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u); c=no; if [ -n "$kr" ] && [ -f "$kr" ]; then ids=$(printf '%s\n' "$ids" | awk 'NR == FNR { if (sub(/^red /, "")) k[$0] = 1; next } $0 != "" && !($0 in k)' "$kr" -); c=yes; fi; [ -n "$ids" ] || continue; printf '%s\t%s\t%s\t%s\n' "$n" "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" "$(printf '%s\n' "$ids" | head -1 | cut -c1-200)" "$c"; done`
+    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; kr='${input.knownReds}'; m=$(cat main.sha 2>/dev/null); km=''; [ -n "$kr" ] && [ -f "$kr" ] && km=$(sed -n '1s/^main \([^ ]*\).*/\1/p' "$kr"); same=0; [ -n "$m" ] && [ "$m" = "$km" ] && same=1; run=no; p=$(cat main-rerun.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && run=running; for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; ids=$(sed 's/\x1b\[[0-9;]*m//g' "$n.log" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u); c=$run; if [ -n "$km" ]; then ids=$(printf '%s\n' "$ids" | awk -v same="$same" 'NR == FNR { if (sub(/^red /, "")) r[$0] = 1; else if (sub(/^checked /, "")) k[$0] = 1; next } $0 == "" || ($0 in r) { next } { f = $0; sub(/ > .*/, "", f); if (!(same && ((f in k) || (("*" in k) && f !~ /\.system\.test\./)))) u = 1; print } END { print (u ? "-" : "+") }' "$kr" -); [ "$(printf '%s\n' "$ids" | tail -1)" = + ] && c=yes; ids=$(printf '%s\n' "$ids" | sed '$d'); fi; [ -n "$ids" ] || continue; printf '%s\t%s\t%s\t%s\n' "$n" "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" "$(printf '%s\n' "$ids" | head -1 | cut -c1-200)" "$c"; done`
   }
 
   /** A lone line's refusal for the red tests its gate had named when the budget ran out; none when it named none. */
@@ -131,7 +134,8 @@ export class LaneGate {
       const [step = '', count = '', first = '', checked = ''] = line.split('\t')
       if (step === '' || first === '') return []
       const more = Number(count) > 1 ? `+${String(Number(count) - 1)} more, ` : ''
-      const against = checked === 'yes' ? 'not red on main' : 'not checked against main'
+      const against =
+        checked === 'yes' ? 'not red on main' : checked === 'running' ? 'main rerun still running, its result goes to known reds' : 'not checked against main'
 
       return [`${step} ${first} (${more}gate-logs/${step}.log on ${input.host}; ${against})`]
     })

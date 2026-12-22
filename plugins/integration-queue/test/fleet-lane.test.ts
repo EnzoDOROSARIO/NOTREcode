@@ -134,7 +134,7 @@ const fixture = Effect.gen(function* () {
   const scenario = (name: string) => fs.writeFileString(path.join(root, 'scenario'), name)
   const events = (seq: number) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.seq === seq).map(row => `${row.state} ${row.detail}`))
 
-  return { fs, path, root, queue, git, origin, lander, lane, scenario, events, sent, spawner }
+  return { fs, path, root, queue, gates, git, origin, lander, lane, scenario, events, sent, spawner }
 })
 
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
@@ -358,16 +358,92 @@ describe('fleet lane', () => {
     ),
   )
 
-  it.live("past its budget a red already in main's known reds is dropped before the refusal names the line's own", () =>
+  it.live("past its budget a red already in main's known reds is dropped, and a test main's rerun passed is named not red on main", () =>
     live(
       Effect.gen(function* () {
-        const { fs, path, root, lane, scenario, events } = yield* fixture
+        const { fs, path, root, gates, lane, scenario, events } = yield* fixture
         yield* scenario('red-slow')
-        yield* fs.writeFileString(path.join(root, 'known-reds.txt'), 'main abc 2026-12-18 05:00:00\nchecked *\nred p/a.system.test.ts > a > b\n')
+        yield* fs.writeFileString(path.join(gates, 'main.sha'), 'abc\n')
+        yield* fs.writeFileString(
+          path.join(root, 'known-reds.txt'),
+          'main abc 2026-12-18 05:00:00\nchecked p/a.system.test.ts\nchecked p/c.system.test.ts\nred p/a.system.test.ts > a > b\n',
+        )
         yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 9, branch: 'l-i' }])
         assert.deepStrictEqual(yield* events(9), [
           'refused red before its 1 s budget ran out: system p/c.system.test.ts > c (gate-logs/system.log on host-a; not red on main)',
         ])
+      }),
+    ),
+  )
+
+  // 2026-12-22 (seq 2903): served-view-swap was refused as "not red on main" because a known-reds file existed; main's
+  // check had never run it, and the lander's own rerun on main found it red ten seconds after the refusal.
+  it.live('past its budget a test that never ran on main is not checked against main, whatever the known reds file holds', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, gates, lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* fs.writeFileString(path.join(gates, 'main.sha'), 'abc\n')
+        yield* fs.writeFileString(
+          path.join(root, 'known-reds.txt'),
+          'main abc 2026-12-18 05:00:00\nchecked *\nchecked p/x.test.ts\nred p/a.system.test.ts > a > b\n',
+        )
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 11, branch: 'l-k' }])
+        assert.deepStrictEqual(yield* events(11), [
+          'refused red before its 1 s budget ran out: system p/c.system.test.ts > c (gate-logs/system.log on host-a; not checked against main)',
+        ])
+      }),
+    ),
+  )
+
+  it.live("past its budget a test checked on another main than the gate's is not checked against main", () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, gates, lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* fs.writeFileString(path.join(gates, 'main.sha'), 'def\n')
+        yield* fs.writeFileString(
+          path.join(root, 'known-reds.txt'),
+          'main abc 2026-12-18 05:00:00\nchecked p/c.system.test.ts\nred p/a.system.test.ts > a > b\n',
+        )
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 12, branch: 'l-l' }])
+        assert.deepStrictEqual(yield* events(12), [
+          'refused red before its 1 s budget ran out: system p/c.system.test.ts > c (gate-logs/system.log on host-a; not checked against main)',
+        ])
+      }),
+    ),
+  )
+
+  it.live('past its budget a rerun on main still going is named, and its result is left to the known reds', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, gates, lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* fs.writeFileString(path.join(gates, 'main.sha'), 'abc\n')
+        yield* fs.writeFileString(path.join(gates, 'main-rerun.pid'), `${String(process.pid)}\n`)
+        yield* fs.writeFileString(path.join(root, 'known-reds.txt'), 'main abc 2026-12-18 05:00:00\nred p/a.system.test.ts > a > b\n')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 13, branch: 'l-m' }])
+        assert.deepStrictEqual(yield* events(13), [
+          'refused red before its 1 s budget ran out: system p/c.system.test.ts > c (gate-logs/system.log on host-a; main rerun still running, its result goes to known reds)',
+        ])
+      }),
+    ),
+  )
+
+  it.live('past its budget a lone line whose only red the rerun on main found red too is never refused for it: the budget split takes it', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, gates, lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* fs.writeFileString(path.join(gates, 'main.sha'), 'abc\n')
+        yield* fs.writeFileString(
+          path.join(root, 'known-reds.txt'),
+          'main abc 2026-12-18 05:00:00\nchecked p/a.system.test.ts\nchecked p/c.system.test.ts\nred p/a.system.test.ts > a > b\nred p/c.system.test.ts > c\n',
+        )
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 14, branch: 'l-n' }])
+        const [failed = '', refused = ''] = yield* events(14)
+        assert.match(failed, /^host-failed gate over its 1 s budget, /u)
+        assert.match(refused, /^refused gate over its budget alone: split the line/u)
       }),
     ),
   )
