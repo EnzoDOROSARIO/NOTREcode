@@ -74,6 +74,8 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   // A lease input is a tag and an id: the id names the lease the recording held, and carries no payload.
   { operations: ['tui.pair'], fields: ['_tag', 'pairing'] },
   { operations: ['ui.contributions'], fields: [] },
+  // Solo, shared or team, asked once connected: the palette offers the first Share on it.
+  { operations: ['sharing.status'], fields: [] },
   // The starters plugin's draft suggestions, read by the id its `DraftSuggestion` declares.
   { operations: ['starters.list'], fields: [] },
   { operations: ['ui.statusItems'], fields: ['threadId'] },

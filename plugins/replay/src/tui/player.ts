@@ -194,6 +194,8 @@ const play = Effect.fn('replay play')(function* (input: {
     Effect.gen(function* () {
       // A lease is live state, like a generation: the replay answers one itself and the recording declares none.
       if (msg._tag === 'Paired' || msg._tag === 'PairEnded') return
+      // The sharing mode is read again after each generation, and a replay has none: the first read folds in, uncounted.
+      if (msg._tag === 'SharingRead') return
       produced.push(msg._tag)
       const at = remainingWitnesses.findIndex(witness => witness.kind === 'witness' && witness.message === msg._tag)
       if (at === -1)
@@ -454,7 +456,8 @@ const play = Effect.fn('replay play')(function* (input: {
         diverged({ kind: 'missing', seq: missing.seq, operation: 'tui', path: 'witness', expected: missing.message, actual: 'nothing produced it' }),
       )
     const claimed = yield* archive.claimed
-    const unclaimed = input.records.find(record => record.kind === 'call' && !claimed.has(record.call))
+    // `sharing.status` is asked once more per generation, which a replay never sees: those reads have no caller here.
+    const unclaimed = input.records.find(record => record.kind === 'call' && record.operation !== 'sharing.status' && !claimed.has(record.call))
     if (whole && unclaimed !== undefined && unclaimed.kind === 'call')
       return yield* Effect.fail(
         diverged({

@@ -117,7 +117,8 @@ export const startTuiRecording = Effect.fn('tui recording start')(function* (opt
           return
         }
         // A generation and a terminal lease are live-only: nothing in the archive answers them, so nothing expects them.
-        if (msg._tag === 'Generation' || msg._tag === 'Paired' || msg._tag === 'PairEnded') return
+        // The sharing mode is read again after each generation: how often a session read it says nothing to a replay.
+        if (msg._tag === 'Generation' || msg._tag === 'Paired' || msg._tag === 'PairEnded' || msg._tag === 'SharingRead') return
         yield* sink.writer.witness(msg._tag)
       }),
     onFrame: frame =>

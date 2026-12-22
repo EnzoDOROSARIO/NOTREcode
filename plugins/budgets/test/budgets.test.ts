@@ -331,11 +331,10 @@ describe('budgets', () => {
             [[fire.triggerId, 2]],
             "the report trigger's judge call and the coordinator wake it started both count against it",
           )
-          assert.deepStrictEqual(
-            calls,
-            ['coordinator', 'child', 'coordinator', 'judge', 'wake'],
-            'the coordinator makes two calls (initial and after the tool result), then the judge call 1e483226352 added and the wake',
-          )
+          // The child runs beside the coordinator, so its call lands before or after the coordinator's second one.
+          assert.strictEqual(calls[0], 'coordinator')
+          assert.deepStrictEqual(calls.slice(1, 3).toSorted(), ['child', 'coordinator'], 'the child and the answer after the tool result')
+          assert.deepStrictEqual(calls.slice(3), ['judge', 'wake'], 'then the report trigger judges, and wakes the coordinator')
           const totalUsage = yield* kernel.invoke(usageReport, { groupBy: 'model' })
           assert.deepStrictEqual(
             totalUsage.groups.map(group => [group.key, group.calls]),

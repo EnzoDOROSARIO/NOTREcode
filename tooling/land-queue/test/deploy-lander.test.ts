@@ -32,7 +32,7 @@ const fixture = (input: { readonly source: string; readonly remote: string }) =>
         `echo "$*" >>'${path.join(dir, 'ssh.log')}'`,
         'host=${@: -2:1}; cmd=${@: -1}',
         '[ "$host" = down ] && exit 255',
-        `case "$cmd" in *sha256*) shasum -a 256 '${path.join(dir, 'remote.sh')}' ;; true) exit 0 ;; *) exit 1 ;; esac`,
+        `case "$cmd" in *sha256*) if command -v sha256sum >/dev/null; then sha256sum '${path.join(dir, 'remote.sh')}'; else shasum -a 256 '${path.join(dir, 'remote.sh')}'; fi ;; true) exit 0 ;; *) exit 1 ;; esac`,
       ].join('\n'),
     )
     yield* fs.chmod(path.join(bin, 'jj'), 0o755)

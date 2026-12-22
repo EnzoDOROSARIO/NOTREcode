@@ -290,6 +290,18 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
       operationId === 'tui.pair'
         ? Effect.succeed(replayLease)
         : Effect.gen(function* () {
+            // A session recorded before the terminal asked this holds no answer: its mode stays unknown, as on a server that
+            // does not say, and nothing it drew depended on it.
+            if (operationId === 'sharing.status' && !options.tape.some(record => record.kind === 'call' && record.operation === operationId))
+              return yield* Effect.fail(
+                new ResolutionError({
+                  operationId,
+                  kind: 'MissingImpl',
+                  involved: ['replay', operationId],
+                  message: 'this recording never asked whether the installation is shared',
+                  hint: replayHint,
+                }),
+              )
             // A call by id names an operation a plugin declared (a card's query, a draft's suggestions): with no contract
             // here, the recorded JSON is compared and answered as it is.
             const claimed = yield* claim(operationId, known.get(operationId)?.input ?? Schema.Json, input)

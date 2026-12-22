@@ -18,7 +18,6 @@ import { projectChecksPlugin } from '../../../plugins/project-checks/src/index.t
 import { type CheckDefinition, type CheckRun, checksRuns } from '../../../plugins/project-checks/src/contracts.ts'
 import { runsList, runsWatch } from '../../../plugins/runs/src/index.ts'
 import { builtin, local } from '../../../packages/runtime/src/index.ts'
-import { withoutToolingBuiltins } from '../../../packages/runtime/src/testing-builtins.ts'
 import { messagesList, threadsCreate } from '../../../plugins/threads/src/contracts.ts'
 import { workspaceRoot } from '../../../plugins/tools-core/src/contracts.ts'
 import { RepairProposal, RepairRequest, proposalKeyOf } from '../repair-preview.ts'
@@ -421,8 +420,11 @@ const boot = (input: { readonly workspace: string; readonly calls: { count: numb
     builtins: distribution => [
       // The queue below is this boot's own (paused, submit-only) and the scratch workspace is its root: the tooling a
       // default installation ships stays out, or the generation gets two of each.
-      ...withoutToolingBuiltins(distribution).filter(
-        entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks', 'budgets'].includes(entry.id),
+      ...distribution.filter(
+        entry =>
+          !['integration-queue', 'workspace', 'tools', 'plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks', 'budgets'].includes(
+            entry.id,
+          ),
       ),
       builtin({
         id: 'models',

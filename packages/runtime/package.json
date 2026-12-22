@@ -24,7 +24,7 @@
     "./setting-kinds": "./src/setting-kinds.ts",
     "./trust": "./src/trust.ts",
     "./builtins": "./src/builtins.ts",
-    "./testing": "./src/testing-builtins.ts",
+    "./testing": "./src/testing.ts",
     "./runtime-operations": "./src/runtime-plugin.ts"
   },
   "dependencies": {
