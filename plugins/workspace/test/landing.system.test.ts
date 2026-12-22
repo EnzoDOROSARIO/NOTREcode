@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
+import { runsPlugin } from '@notrecode/runs'
 import { Effect, FileSystem, Path } from 'effect'
+import { integrationsList } from '../../integration-queue/src/contracts.ts'
+import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import {
   workspacesAutoLand,
   workspacesCreate,
@@ -102,7 +105,7 @@ describe('workspaces.landing and workspaces.landAll', () => {
     () =>
       Effect.gen(function* () {
         const { root } = yield* initRepo
-        const kernel = yield* workspaceKernel()
+        const kernel = yield* workspaceKernel({ plugins: [runsPlugin(), integrationQueuePlugin({ paused: true })] })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const ready = yield* kernel.invoke(workspacesCreate, { thread: 'ready', project: root })
@@ -124,9 +127,10 @@ describe('workspaces.landing and workspaces.landAll', () => {
         assert.deepStrictEqual(undescribed, { outcome: 'skipped', note: '1 revision needs a description' })
 
         const landed = yield* kernel.invoke(workspacesLandReady, { thread: 'ready', checkedCommit: yield* commitOf('ready') })
-        assert.strictEqual(landed.outcome, 'landed')
-        const rows = (yield* kernel.invoke(workspacesLanding, {})).projects[0]?.rows ?? []
-        assert.strictEqual(rows.find(row => row.thread === 'ready')?.state, 'clean', 'it landed through workspaces.integrate')
+        assert.strictEqual(landed.outcome, 'queued', landed.note)
+        const entries = yield* kernel.invoke(integrationsList, { thread: 'ready' })
+        assert.lengthOf(entries, 1)
+        assert.strictEqual(entries[0]?.status, 'queued')
 
         yield* kernel.invoke(workspacesAutoLand, { project: root, enabled: false })
         assert.isFalse((yield* kernel.invoke(workspacesLanding, {})).projects[0]?.autoLand)

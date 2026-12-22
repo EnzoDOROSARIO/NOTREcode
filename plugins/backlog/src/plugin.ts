@@ -12,7 +12,7 @@ import { reviewsAccept, reviewsMode, reviewsOpen, reviewsReject, reviewsRequestC
 import { messagesSend } from '@notrecode/threads/contracts'
 import { workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { migrate } from '@notrecode/storage'
-import { Effect, type Layer, PubSub, Schedule, Schema, Stream } from 'effect'
+import { Effect, type Layer, Option, PubSub, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import {
@@ -240,6 +240,40 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
 
       const logged = (what: string) =>
         Effect.catchCause((cause: unknown) => Effect.logWarning(`backlog: ${what}; the observed operation is unaffected`, { cause: String(cause) }))
+
+      const SettledEntry = Schema.Struct({
+        id: Schema.String,
+        thread: Schema.String,
+        status: Schema.Literals(['landed', 'conflicted', 'refused', 'failed']),
+        note: Schema.NullOr(Schema.String),
+        conflicts: Schema.Array(Schema.String),
+      })
+      const decodeSettledEntry = Schema.decodeUnknownOption(SettledEntry)
+      const watchHandle = yield* KernelHandle
+      const watchLandings = Effect.flatMap(watchHandle.ready, kernel =>
+        Effect.gen(function* () {
+          if (Option.isNone(yield* Effect.option(kernel.operation('integrations.watch')))) return
+          yield* kernel.streamEncoded('integrations.watch', {}).pipe(
+            Stream.runForEach(element =>
+              Effect.gen(function* () {
+                const entry = Option.getOrUndefined(decodeSettledEntry(element))
+                if (entry === undefined) return
+                yield* backlog
+                  .onLandingSettled({
+                    entryId: entry.id,
+                    thread: entry.thread,
+                    status: entry.status,
+                    note: entry.note,
+                    conflicts: entry.conflicts,
+                  })
+                  .pipe(logged('a settled landing did not update its item'))
+              }),
+            ),
+            Effect.catchCause(cause => Effect.logWarning('backlog: the landing watch stopped', { cause: String(cause) })),
+          )
+        }),
+      )
+      yield* Effect.forkScoped(watchLandings)
 
       // `@backlog:<id>` in a person's message: the item reaches the thread's turns (`mentions.ts`).
       const mentions = yield* backlogMentions(id => backlog.get(id))

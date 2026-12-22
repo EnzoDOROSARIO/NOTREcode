@@ -6,8 +6,8 @@ import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { type Review, reviewsAccept } from '@notrecode/reviews/contracts'
-import { workspacesCreate, workspacesGet, workspacesIntegrate } from '@notrecode/workspace/contracts'
-import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Semaphore } from 'effect'
+import { workspacesCreate, workspacesGet } from '@notrecode/workspace/contracts'
+import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Schema, Semaphore } from 'effect'
 import { type BoardShape, BoardRules } from './board.ts'
 
 const { byPriority, hasLink, renderTemplate, withLink, withoutLink, workflowPrompt } = BoardRules
@@ -86,6 +86,17 @@ const reserving = (item: Item, host: string, at: number) =>
   withLink({ ...item, links: item.links.filter(link => link.type !== 'host') }, { type: 'host', target: host, relation: 'attempt', at })
 
 type Integration = NonNullable<Review['integration']>
+
+const EnqueuedIntegration = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  note: Schema.NullOr(Schema.String),
+  conflicts: Schema.Array(Schema.String),
+})
+const EnqueuedLanding = Schema.Struct({ integration: Schema.NullOr(EnqueuedIntegration) })
+const decodeEnqueuedLanding = Schema.decodeUnknownEffect(EnqueuedLanding)
+const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
+const decodeInnerFailure = Schema.decodeUnknownOption(InnerFailure)
 
 const messageOf = (error: { readonly _tag: string }): string => ('message' in error && typeof error.message === 'string' ? error.message : error._tag)
 const hintOf = (error: { readonly _tag: string }): string | undefined => ('hint' in error && typeof error.hint === 'string' ? error.hint : undefined)
@@ -1257,28 +1268,46 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
 
   /**
    * Whether the accepted attempt's work is on its base, for `doneWhen: integrated`. The integration `reviews.accept`
-   * already ran is reused; otherwise the thread workspace is integrated here, as the person who accepted.
+   * already ran is reused; otherwise the thread workspace is enqueued through the landing queue, as the accepting person.
    */
   const integrationOf = (threadId: string, given: Integration | null) =>
     Effect.gen(function* () {
       if (given !== null) return given
-      if (!(yield* operationLoaded(workspacesIntegrate.id)))
-        return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace is not loaded, so nothing was integrated' } satisfies Integration
+      if (!(yield* operationLoaded('landing.enqueue')))
+        return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'the landing queue is not loaded, so nothing was enqueued' } satisfies Integration
       const kernel = yield* Kernel
-      const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: threadId }))
+      const item = (yield* store.byLink('thread', threadId)).find(each =>
+        each.links.some(link => link.type === 'thread' && link.target === threadId && link.relation === 'attempt'),
+      )
+      const input =
+        item === undefined ? { source: 'thread', thread: threadId } : { source: 'thread', thread: threadId, description: `b:${item.id} ${item.title}` }
+      const result = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', input))
 
-      if (result._tag === 'Failure')
+      if (result._tag === 'Failure') {
+        const inner = result.failure._tag === 'OperationFailed' ? Option.getOrUndefined(decodeInnerFailure(result.failure.error)) : undefined
+        const detail = inner === undefined ? result.failure._tag : `${inner._tag}${inner.message === undefined ? '' : `: ${inner.message}`}`
         return {
           baseAdvanced: false,
           upToDate: false,
           conflicts: 0,
-          note: `workspaces.integrate failed (${result.failure._tag}): ${messageOf(result.failure)}`,
+          note: `landing.enqueue failed (${detail}); run \`notre landing enqueue ${threadId}\` after fixing it.`,
         } satisfies Integration
+      }
+      const decoded = yield* Effect.result(decodeEnqueuedLanding(result.success))
+      if (decoded._tag === 'Failure' || decoded.success.integration === null)
+        return {
+          baseAdvanced: false,
+          upToDate: false,
+          conflicts: 0,
+          note: 'landing.enqueue answered no integration entry; nothing was enqueued.',
+        } satisfies Integration
+      const entry = decoded.success.integration
+
       return {
-        baseAdvanced: result.success.baseAdvanced,
-        upToDate: result.success.upToDate,
-        conflicts: result.success.conflicts.length,
-        note: result.success.note,
+        baseAdvanced: entry.status === 'landed',
+        upToDate: false,
+        conflicts: entry.conflicts.length,
+        note: entry.note ?? `queued for landing as integration ${entry.id.slice(0, 8)} (${entry.status})`,
       } satisfies Integration
     })
 
@@ -1330,7 +1359,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
                     {
                       ...latest,
                       attention: 'blocked',
-                      attentionNote: `accepted but not integrated: ${why}. Fix it, run workspaces.integrate for thread ${input.threadId}, then move b:${item.id} to done`,
+                      attentionNote: `accepted but not integrated: ${why}. Fix it, enqueue it again with landing.enqueue for thread ${input.threadId}, then move b:${item.id} to done`,
                     },
                     { actor: backlogService, kind: 'attention', text: `review ${input.reviewId} accepted; waiting for integration` },
                   )
@@ -1352,6 +1381,48 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
   /** The observed decision, unless `backlog.move` accepted that review and settled it itself. */
   const onReviewObserved = (input: Parameters<typeof onReviewDecided>[0]) =>
     Effect.suspend(() => (settledByMove.delete(input.reviewId) ? Effect.void : onReviewDecided(input)))
+
+  /** A landing the queue settled: a waiting item moves to done on `landed`, or keeps its blocked note on a park. */
+  const onLandingSettled = (input: {
+    readonly entryId: string
+    readonly thread: string
+    readonly status: 'landed' | 'conflicted' | 'refused' | 'failed'
+    readonly note: string | null
+    readonly conflicts: ReadonlyArray<string>
+  }) =>
+    Effect.gen(function* () {
+      const items = yield* ofThread(input.thread)
+      yield* Effect.forEach(
+        items,
+        item =>
+          serialized(
+            Effect.gen(function* () {
+              const latest = yield* load(item.id)
+              if (latest.status !== 'review') return
+              const waiting = latest.attention === 'blocked' && (latest.attentionNote ?? '').includes('accepted but not integrated')
+              if (!waiting) return
+              if (input.status === 'landed') {
+                yield* move(latest, 'done', backlogService, `landing ${input.entryId.slice(0, 8)} landed and integrated`, {
+                  claim: null,
+                  attention: 'none',
+                  attentionNote: null,
+                })
+                return
+              }
+              const why = input.note ?? (input.conflicts.length > 0 ? `${input.conflicts.length} conflicts` : input.status)
+              yield* commit(
+                {
+                  ...latest,
+                  attention: 'blocked',
+                  attentionNote: `landing ${input.entryId.slice(0, 8)} parked (${input.status}): ${why}. Fix it, enqueue it again with landing.enqueue for thread ${input.thread}, then move b:${latest.id} to done`,
+                },
+                { actor: backlogService, kind: 'attention', text: `landing ${input.entryId.slice(0, 8)} ${input.status}` },
+              )
+            }),
+          ),
+        { discard: true },
+      )
+    })
 
   /** `b:<id>` in a thread message: link the thread and (by default) move an open item to doing. */
   const onMessage = (input: { readonly thread: string; readonly text: string }) =>
@@ -1563,6 +1634,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     onReviewOpened,
     onReviewSkipped,
     onReviewDecided: onReviewObserved,
+    onLandingSettled,
     onMessage,
     reconcileRuns,
     importBatch,

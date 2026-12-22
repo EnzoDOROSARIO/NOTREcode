@@ -3,7 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { questionsList } from '@notrecode/agent-loop/questions'
 import { runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Clock, Effect, type FileSystem } from 'effect'
+import { Clock, Effect, type FileSystem, Option, Schema } from 'effect'
 import {
   type LandAllOutcome,
   type LandingProject,
@@ -19,7 +19,6 @@ import {
   workspacesLandReady,
   workspacesRevision,
 } from './contracts.ts'
-import { publishAutoLanded } from './notification.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { type LandingFacts, LandingModel } from './landing-model.ts'
@@ -65,6 +64,15 @@ const projectName = (project: string): string =>
     .split('/')
     .filter(part => part !== '')
     .at(-1) ?? project
+
+const EnqueuedIntegration = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  note: Schema.NullOr(Schema.String),
+  conflicts: Schema.Array(Schema.String),
+})
+const EnqueuedLanding = Schema.Struct({ integration: Schema.NullOr(EnqueuedIntegration) })
+const decodeEnqueuedLanding = Schema.decodeUnknownEffect(EnqueuedLanding)
 
 /**
  * `workspaces.landing` and `workspaces.landAll`: the landing board across every project (DSH's Workspaces page, GitHub's
@@ -195,16 +203,6 @@ export const landingContributions = (deps: {
       return { projects: LandingModel.orderProjects(projects), activity: live.known ? ('known' as const) : ('unknown' as const) }
     })
 
-  /** One auto-landing, as the inbox shows it: what landed, and how to take it back. */
-  const announce = (input: { readonly row: LandingRow; readonly project: string; readonly revisions: ReadonlyArray<{ readonly changeId: string }> }) =>
-    publishAutoLanded({
-      thread: input.row.thread,
-      title: `Landed “${input.row.title === '' ? input.row.workspace : input.row.title}” on ${input.row.base}`,
-      body: `${input.revisions.length} revision(s) landed by Auto in ${projectName(input.project)}. To take them back: \`jj revert -r '${input.revisions
-        .map(revision => revision.changeId.slice(0, 12))
-        .join(' | ')}' --onto ${input.row.base}\` in ${input.project}. To stop it, turn Auto off for ${projectName(input.project)} in Workspaces.`,
-    })
-
   const landReady = (input: { readonly thread: string; readonly checkedCommit: string }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -219,14 +217,18 @@ export const landingContributions = (deps: {
       live.working.delete(input.thread)
       const row = yield* rowOf(recorded, live, defaultStaleAfterDays)
       if (row.state !== 'ready') return skipped(row.reason === '' ? `It is ${row.state}, not ready.` : row.reason)
-      const landed = yield* kernel.invoke(workspacesIntegrate, { thread: input.thread }).pipe(Effect.option)
-      if (landed._tag === 'None') return skipped(`It did not land: run \`notre workspaces integrate ${input.thread}\` to see why.`)
-      if (landed.value.conflicts.length > 0)
-        return { outcome: 'conflicted' as const, note: `${landed.value.conflicts.length} conflicted revision(s) against ${landed.value.base}; nothing moved.` }
-      if (!landed.value.baseAdvanced) return skipped(landed.value.note ?? `${landed.value.base} did not move.`)
-      yield* announce({ row, project: recorded.project, revisions: landed.value.revisions })
+      if (Option.isNone(yield* Effect.option(kernel.operation('landing.enqueue'))))
+        return skipped('It did not land: the landing queue is not loaded; enable integration-queue so Auto can enqueue landings.')
+      const enqueued = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: input.thread }))
+      if (enqueued._tag === 'Failure') return skipped(`It did not land: landing.enqueue failed (${enqueued.failure._tag}).`)
+      const decoded = yield* Effect.result(decodeEnqueuedLanding(enqueued.success))
+      if (decoded._tag === 'Failure' || decoded.success.integration === null) return skipped('It did not land: landing.enqueue answered no integration entry.')
+      const entry = decoded.success.integration
 
-      return { outcome: 'landed' as const, note: `Landed ${landed.value.revisions.length} revision(s) on ${landed.value.base}.` }
+      return {
+        outcome: 'queued' as const,
+        note: `Queued integration ${entry.id.slice(0, 8)} (${entry.status}) for ${row.base}; read it with \`notre integrations list ${input.thread}\`.`,
+      }
     })
 
   return [

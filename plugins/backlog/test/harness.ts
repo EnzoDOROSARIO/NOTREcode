@@ -9,6 +9,8 @@ import { envelopesPlugin, reviewsPlugin } from '@notrecode/reviews'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin, type WorkspaceOptions } from '@notrecode/workspace'
+import { integrationQueuePlugin } from '../../integration-queue/src/plugin.ts'
+import type { IntegrationQueueOptions } from '../../integration-queue/src/contracts.ts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -45,6 +47,8 @@ export interface SessionOptions {
   readonly backlog?: BacklogPluginOptions
   /** Loads workspace (per-thread JJ workspaces) with these options. */
   readonly workspaces?: WorkspaceOptions
+  /** Loads the landing queue with these options, when the test routes landings through it. */
+  readonly integrationQueue?: IntegrationQueueOptions
 }
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
@@ -75,6 +79,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
             ),
           ]),
         ]),
+    ...(options.integrationQueue === undefined ? [] : [entry('integration-queue', () => [integrationQueuePlugin(options.integrationQueue ?? {})])]),
   ]
   const runtime = local({
     project: null,

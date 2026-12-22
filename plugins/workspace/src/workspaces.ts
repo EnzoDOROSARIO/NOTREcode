@@ -773,7 +773,7 @@ export const workspaceContributions = ({
               {
                 by: 'workspace',
                 reason: `${TextKit.plural({ count: count, one: 'unlanded revision' })} in ${workspace.value.path}`,
-                hint: `Land them with workspaces.integrate { thread: "${input.thread}" }, or drop them with workspaces.remove (force: true), then archive.`,
+                hint: `Land them with landing.enqueue { thread: "${input.thread}" }, or drop them with workspaces.remove (force: true), then archive.`,
               },
             ],
           }
@@ -1806,7 +1806,7 @@ export const workspaceContributions = ({
                 thread: workspace.thread,
                 path: workspace.path,
                 changed,
-                hint: 'Integrate the work first with `workspaces.integrate`, or pass `force: true` to discard it.',
+                hint: 'Land the work first with `landing.enqueue`, or pass `force: true` to discard it.',
               })
           }
           // Submodules first: removing the superproject's worktree also removes their folders.
