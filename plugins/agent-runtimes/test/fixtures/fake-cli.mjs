@@ -7,7 +7,24 @@ const flag = name => {
   const index = argv.indexOf(name)
   return index >= 0 ? argv[index + 1] : null
 }
-const write = line => process.stdout.write(`${JSON.stringify(line)}\n`)
+const print = (line, printed) => process.stdout.write(`${JSON.stringify(line)}\n`, printed)
+// A message written with a `uuid` is followed by name, as the real CLI does (recorded, claude 2.1.314 and 2.1.332,
+// fixtures/claude-live/two-turns.ndjson): `started`, a result listing it in `user_message_uuids`, then `completed`. A
+// warm session's turn ends on that name and on nothing else, since the CLI keeps running while its stdin is open.
+const answering = []
+const lifecycle = (uuid, state) => print({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: flag('--resume') ?? 'sess-1' })
+const read = uuid => {
+  if (uuid === undefined) return
+  answering.push(uuid)
+  lifecycle(uuid, 'started')
+}
+const write = (line, printed) => {
+  if (line.type !== 'result' || answering.length === 0) return print(line, printed)
+  const answered = answering.splice(0)
+  print({ ...line, user_message_uuids: answered })
+  for (const uuid of answered) lifecycle(uuid, 'completed')
+  if (printed !== undefined) process.stdout.write('', printed)
+}
 
 // A test may ask it to name what the CLI received: the argv after this script, so a runtime's own args show against the
 // protocol's flags, and the profile variable that selects its home.
@@ -274,9 +291,8 @@ if (mode === 'hang') {
         message: { content: [{ type: 'text', text: `answers:${JSON.stringify(answers)}` }] },
       })
       // Like `claude -p`, a turn whose result is printed ends and the CLI exits, its stdin still open or not.
-      process.stdout.write(
-        `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: session, usage: { input_tokens: 10, output_tokens: 5 } })}\n`,
-        () => process.exit(0),
+      write({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: session, usage: { input_tokens: 10, output_tokens: 5 } }, () =>
+        process.exit(0),
       )
     }
     write({
@@ -308,6 +324,7 @@ if (mode === 'hang') {
           .filter(block => block.type === 'text')
           .map(block => block.text)
           .join('\n')
+        read(line.uuid)
         // Only this prompt asks; any other turn plays the recorded one, with its stdin still open until the result.
         if (text.includes('ask batch')) ask(batchQuestions)
         else if (text.includes('ask single')) ask(singleQuestions)

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents } from '@notrecode/agent-loop/contracts'
+import { KeeperClient } from '@notrecode/agent-runtimes/keeper/client'
 import { Host } from '@notrecode/host'
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Option, Path, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
@@ -294,7 +295,11 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
     yield* fs.chmod(shim, 0o755)
     yield* fs.writeFileString(
       path.join(home, 'config.json'),
-      JSON.stringify({ approvals: { mode: 'full-access' }, plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { mcpGateway: false } } } } }),
+      JSON.stringify({
+        approvals: { mode: 'full-access' },
+        // The turn's warm session stops once idle (10 min by default): short here, so the case sees its CLI and keeper go.
+        plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { mcpGateway: false, claudeIdleMs: 1_000 } } } },
+      }),
     )
     const env = {
       NOTRECODE_SHARED_SERVER: 'off',
@@ -375,17 +380,35 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
       'cursors only grow: nothing was delivered twice',
     )
 
-    // Nothing outlives its owner: the keeper went with its CLI, and the new server goes with the pipe.
+    // Nothing outlives its owner: the idle session's CLI stops, its keeper goes with it, and the new server goes with the pipe.
     yield* eventually(
       Effect.map(host.isAlive(cliPid), alive => !alive),
       '30 seconds',
       'the CLI to end with its turn',
     )
     const keepers = path.join(home, 'agent-runtimes', 'keepers')
+    const left = fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     yield* eventually(
-      Effect.map(fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])), names => names.length === 0),
+      Effect.map(left, names => !names.some(name => name.endsWith('.json'))),
       '30 seconds',
       'the keeper to exit and remove its record',
+    )
+    // Beside the record a keeper leaves its end log (kept a week), and its spool when the CLI printed past the last line a
+    // server read: here only the CLI's own note that it finished the message, printed after the result that ended the turn.
+    const files = (yield* left).filter(name => !name.endsWith('.end.jsonl'))
+    const unread = yield* Effect.forEach(files, name =>
+      Effect.map(KeeperClient.readSpoolFile(path.join(keepers, name)), spool =>
+        Option.match(spool, { onNone: () => [], onSome: ({ acked, lines }) => lines.flatMap(line => (line.seq > acked ? [line.text] : [])) }),
+      ),
+    )
+    assert.isTrue(
+      files.every(name => name.endsWith('.spool.jsonl')),
+      `only a spool may stay: ${files.join(', ')}`,
+    )
+    assert.deepStrictEqual(
+      unread.flat().filter(line => !(line.includes('"command_lifecycle"') && line.includes('"completed"'))),
+      [],
+      'no server missed a line of the turn',
     )
     yield* served.closeOwnerPipe
     // The successor a one-shot `notre serve --restart` started holds no owner pipe: it is this test's to stop.

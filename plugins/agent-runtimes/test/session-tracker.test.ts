@@ -1,0 +1,97 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { makeTracker } from '../src/process.ts'
+import { SessionLines } from '../src/session-lines.ts'
+
+/**
+ * When a warm Claude Code turn settles, line by line: the lines are the recorded CLI's (fixtures/claude-live, claude
+ * 2.1.314 and 2.1.332), read the way a new server reads them again from the keeper's spool.
+ */
+
+const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ dir: Schema.String, data: Schema.Json })))
+
+/** The lines one recorded CLI printed, as its keeper spools them. */
+const printed = (capture: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const file = yield* path.fromFileUrl(new URL(`./fixtures/claude-live/${capture}.ndjson`, import.meta.url))
+    const text = yield* fs.readFileString(file)
+    const records = yield* Effect.forEach(
+      text.split('\n').filter(line => line.trim() !== ''),
+      line => decodeRecord(line),
+    )
+
+    return records.filter(record => record.dir === 'stdout').map(record => JSON.stringify(record.data))
+  })
+
+/** The messages a line answers: none unless it is a result that names them. */
+const answers = (line: string) => {
+  const read = Option.getOrUndefined(SessionLines.decode(line))
+  return read?.type === 'result' ? (read.user_message_uuids ?? []) : []
+}
+const completes = (line: string, uuid: string) => {
+  const read = Option.getOrUndefined(SessionLines.decode(line))
+  return read?.type === 'command_lifecycle' && read.command_uuid === uuid && read.state === 'completed'
+}
+
+const lifecycle = (uuid: string, state: string) => JSON.stringify({ type: 'command_lifecycle', command_uuid: uuid, state })
+const result = (...uuids: ReadonlyArray<string>) => JSON.stringify({ type: 'result', subtype: 'success', user_message_uuids: uuids })
+const answer = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'still writing' }] } })
+
+/** Replays lines into the tracker of a resumed turn: the line that settled it, and what it wrote to the CLI again. */
+const replay = (uuids: ReadonlyArray<string>, lines: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const tracker = yield* makeTracker(uuids, false)
+    const written: Array<string> = []
+    tracker.continueHeld(uuid => Effect.sync(() => void written.push(uuid)))
+    const settled = yield* Effect.forEach(lines, tracker.observe)
+
+    return { settledAt: settled.indexOf(true), written, held: tracker.held() }
+  })
+
+describe('the warm session tracker', () => {
+  it.effect('started then completed is not an answer: the turn waits for the result that names its message', () =>
+    Effect.gen(function* () {
+      const replayed = yield* replay(['m1'], [lifecycle('m1', 'started'), lifecycle('m1', 'completed')])
+      assert.deepStrictEqual(replayed, { settledAt: -1, written: [], held: [] })
+    }),
+  )
+
+  it.effect('started, completed, then the result settles on the result, once', () =>
+    Effect.gen(function* () {
+      const replayed = yield* replay(['m1'], [lifecycle('m1', 'started'), lifecycle('m1', 'completed'), result('m1')])
+      assert.deepStrictEqual(replayed, { settledAt: 2, written: [], held: [] })
+    }),
+  )
+
+  it.effect('completed while the answer still streams neither settles the turn nor writes to the CLI again', () =>
+    Effect.gen(function* () {
+      const replayed = yield* replay(['m1'], [lifecycle('m1', 'started'), answer, lifecycle('m1', 'completed'), answer, answer, result('m1')])
+      assert.deepStrictEqual(replayed, { settledAt: 5, written: [], held: [] })
+    }),
+  )
+
+  it.effect('a recorded steer completes before its result: replayed, it settles on the result that names it', () =>
+    Effect.gen(function* () {
+      const lines = yield* printed('real-warm-steer')
+      const steer = 'ff1628ff-d3f3-41a8-9bca-dce313a095a1'
+      const answered = lines.findIndex(line => answers(line).includes(steer))
+      const completed = lines.findIndex(line => completes(line, steer))
+      assert.isTrue(completed >= 0 && completed < answered, 'the CLI completed the steer before its result')
+      const replayed = yield* replay([steer], lines)
+      assert.deepStrictEqual(replayed, { settledAt: answered, written: [], held: [] })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a recorded turn read again from its first line settles on its own result', () =>
+    Effect.gen(function* () {
+      const lines = yield* printed('two-turns')
+      const first = lines.findIndex(line => answers(line).length > 0)
+      assert.isAtLeast(first, 0, 'the capture holds an answered turn')
+      const replayed = yield* replay(answers(lines[first] ?? ''), lines)
+      assert.deepStrictEqual(replayed, { settledAt: first, written: [], held: [] })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})

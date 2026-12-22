@@ -126,7 +126,7 @@ interface WarmStart {
  */
 export const heldContinuation = 'The server restarted while you were answering my last message. Continue from where you stopped.'
 
-const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>, wake: boolean) {
+export const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>, wake: boolean) {
   const tracked = new Map<string, { readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>()
   /**
    * The session's background tasks still running, wherever they started, and the ones this turn saw end. A turn that
