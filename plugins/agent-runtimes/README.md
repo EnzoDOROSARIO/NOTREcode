@@ -221,7 +221,10 @@ Its keeper is named by the thread, the account and the CLI's arguments (a resume
 signature is another generation. A turn writes each pending message as its own stream-json line named by the message
 id, and settles at the `result` whose `user_message_uuids` lists them all. The keeper stops the session once nobody
 used it for `claudeIdleMs` (default 10 min), never while a background task runs unless that lasts past
-`claudeBackgroundPinMs` (default 30 min); the next turn then starts a claude that resumes the session.
+`claudeBackgroundPinMs` (default 30 min); the next turn then starts a claude that resumes the session. A claude that
+waits for an answer (a permission, a question) with nobody attached for `claudeUnansweredMs` (default 15 min) is stopped
+too, since only a server can answer it and none comes back while this plugin is off; one that still works is left to
+finish. The keeper's end log names the reason, `unanswered`.
 `maxWarmIdleSessions` bounds only idle sessions (default one per 2 GB of memory, at most 16): over it, the least
 recently used idle one stops before a new one starts, and a running turn is never refused or delayed. A message sent to a running
 warm turn (`agent.steer`) is posted and written to the CLI's live stdin named by its message id: `next-step` as

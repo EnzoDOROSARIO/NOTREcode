@@ -357,7 +357,7 @@ export interface TurnDeps {
   /** Keeps an idle session's prompt cache warm after a local turn (`claudeCacheWarmMs`); null for a CLI that has none. */
   readonly cacheWarm: { readonly warmer: CliCacheWarmer; readonly lifetimeMs: number; readonly durationMs: number } | null
   /** Claude Code's warm sessions (`agent-runtimes.claudeSessions`): their limits, or null to run a CLI per turn. */
-  readonly warmSessions: { readonly idleMs: number; readonly backgroundPinMs: number; readonly maxWarmIdle: number } | null
+  readonly warmSessions: { readonly idleMs: number; readonly backgroundPinMs: number; readonly unansweredMs: number; readonly maxWarmIdle: number } | null
   /**
    * A warm turn settled while its CLI's background tasks still run: start watching that session from keeper line `after`,
    * so their late output reaches the thread in a wake turn (plans/work/claude-runtime.md S10).
@@ -1571,7 +1571,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const account = Option.isSome(record) ? record.value.account : null
         yield* Ref.set(currentAccount, account)
         yield* Ref.set(currentHost, 'local')
-        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, maxWarmIdle: 1 }
+        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, unansweredMs: 900_000, maxWarmIdle: 1 }
         // A steer written into the running turn after it started is in the thread, not in the run's recorded line: this
         // drive waits for its answer too, or the steer's own answer is posted by no run (2026-12-12, a steer across a
         // restart). Only a steer the session actually read counts: a crash between posting it and writing it to the CLI

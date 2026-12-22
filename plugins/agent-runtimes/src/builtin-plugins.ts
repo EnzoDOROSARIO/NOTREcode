@@ -51,6 +51,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...(config.claudeCacheWarmMinTokens === undefined ? {} : { claudeCacheWarmMinTokens: config.claudeCacheWarmMinTokens }),
   }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
+  const unansweredLimit = config.claudeUnansweredMs === undefined ? {} : { claudeUnansweredMs: config.claudeUnansweredMs }
   const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
   const compactWindow = config.claudeCompactWindow === undefined ? {} : { claudeCompactWindow: config.claudeCompactWindow }
   const claudeOptions = {
@@ -63,6 +64,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...idleLimit,
     ...cacheWarm,
     ...pinLimit,
+    ...unansweredLimit,
     ...warmCap,
   }
   // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.

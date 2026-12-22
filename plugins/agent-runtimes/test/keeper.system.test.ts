@@ -23,7 +23,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 const fakeTurn = (options: {
   readonly attachTimeoutMs: number
   readonly script?: string
-  readonly session?: { readonly idleMs: number; readonly backgroundPinMs: number }
+  readonly session?: { readonly idleMs: number; readonly backgroundPinMs: number; readonly unansweredMs: number }
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -311,7 +311,8 @@ describe('a warm session keeper', () => {
       Effect.gen(function* () {
         const turn = yield* fakeTurn({
           attachTimeoutMs: 10_000,
-          session: { idleMs: 1_000, backgroundPinMs: 60_000 },
+          // A CLI that works is not one that waits for an answer: the shorter limit leaves it alone.
+          session: { idleMs: 1_000, backgroundPinMs: 60_000, unansweredMs: 500 },
           script: `read turn; echo '{"type":"system","subtype":"init"}'; sleep 3; echo '{"type":"result"}'; read next`,
         })
         // The server leaves mid-turn (a crash or a takeover): nobody attached while the CLI still answers.
@@ -330,6 +331,89 @@ describe('a warm session keeper', () => {
           '{"type":"result"}',
           'the next server settles the turn from the answer',
         )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
+
+  const asks = `echo '{"type":"control_request","request_id":"ask-1","request":{"subtype":"can_use_tool"}}'`
+
+  it.live(
+    'a CLI whose question was answered is left to finish with nobody attached',
+    () =>
+      Effect.gen(function* () {
+        const turn = yield* fakeTurn({
+          attachTimeoutMs: 10_000,
+          session: { idleMs: 1_000, backgroundPinMs: 60_000, unansweredMs: 500 },
+          script: `read turn; ${asks}; read answer; echo '{"type":"system","subtype":"answered"}'; sleep 3; echo '{"type":"result"}'; read next`,
+        })
+        const controls = yield* Deferred.make<{ readonly write: (text: string) => Effect.Effect<void> }>()
+        yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          launch: { input: '{"type":"user"}\n', end: false },
+          onConnected: each => Effect.asVoid(Deferred.succeed(controls, each)),
+          onAttached: () => Effect.void,
+          onLine: line =>
+            line.text.includes('control_request')
+              ? Effect.flatMap(Deferred.await(controls), each => each.write('{"type":"control_response","response":{"request_id":"ask-1"}}\n'))
+              : Effect.void,
+          until: text => Effect.succeed(text.includes('answered')),
+        }).pipe(Effect.scoped)
+        yield* exited(turn.record.pid)
+        const spooled = Option.getOrThrow(yield* KeeperClient.readSpool({ home: turn.home, runId: 'run-keeper-test' }))
+        assert.include(
+          spooled.lines.map(line => line.text),
+          '{"type":"result"}',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
+
+  it.live(
+    'a CLI that asks is not ended while a wake turn, which may answer it, is attached; it is once that one leaves',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const turn = yield* fakeTurn({
+          attachTimeoutMs: 10_000,
+          session: { idleMs: 60_000, backgroundPinMs: 60_000, unansweredMs: 500 },
+          script: `read turn; ${asks}; read go; sleep 2; echo '{"type":"system","subtype":"still-here"}'; read answer`,
+        })
+        const reader = yield* Deferred.make<void>()
+        const reading = yield* Effect.forkChild(
+          Effect.andThen(
+            Deferred.await(reader),
+            KeeperClient.attach({
+              record: turn.record,
+              control: false,
+              after: 0,
+              authorize: Effect.void,
+              launch: { input: null, end: false },
+              onAttached: () => Effect.void,
+              onLine: () => Effect.void,
+              until: text => Effect.succeed(text.includes('still-here')),
+            }).pipe(Effect.scoped),
+          ),
+        )
+        yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          launch: { input: '{"type":"user"}\n', end: false },
+          onConnected: each => each.write('go\n'),
+          onAttached: () => Effect.void,
+          onLine: () => Effect.void,
+          until: text => Effect.as(Deferred.succeed(reader, undefined), text.includes('control_request')),
+        }).pipe(Effect.scoped)
+        yield* Fiber.join(reading)
+        yield* exited(turn.record.pid)
+        const spooled = Option.getOrThrow(yield* KeeperClient.readSpool({ home: turn.home, runId: 'run-keeper-test' }))
+        assert.isTrue(
+          spooled.lines.some(line => line.text.includes('still-here')),
+          'the CLI outlived the limit while the reader was there',
+        )
+        const log = yield* fs.readFileString(KeeperClient.endLogOf({ path, home: turn.home, runId: 'run-keeper-test' }))
+        assert.include(log, '"cause":"unanswered"')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     40_000,
   )

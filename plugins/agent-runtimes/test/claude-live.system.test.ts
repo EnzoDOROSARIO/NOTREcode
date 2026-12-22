@@ -1217,6 +1217,46 @@ describe('a warm Claude Code turn across a server crash', () => {
     }),
   )
 
+  // No server may ever come back for the CLI (its plugin is off): the keeper alone ends one that waits for an answer.
+  live('a CLI that asks while no server is left is ended by its keeper, and the turn still goes on when a server returns', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_START_GATE: files.gate })
+      const options = {
+        ...dirs,
+        mode: 'claude' as const,
+        keepers: true,
+        claudeBinary: claude,
+        runtimeOptions: { claudeSessions: true, claudeUnansweredMs: 300 },
+      }
+      const crashed = yield* session(options, serverDiesMidTurn('nobody left', 'ASKS with nobody left'))
+      const cli = yield* sessionKeeper(dirs.home)
+      yield* fs.writeFileString(files.gate, '')
+      const left = yield* host
+        .isAlive(cli.pid)
+        .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeoutOption('10 seconds'))
+      assert.isTrue(Option.isSome(left), 'the keeper still holds a CLI nobody can answer')
+      assert.isFalse(yield* host.isAlive(cli.childPid), 'the CLI ended with its keeper')
+      assert.include(yield* fs.readFileString(KeeperClient.endLogOf({ path, home: dirs.home, runId: cli.runId })), '"cause":"unanswered"')
+      const resumed = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const run = yield* kernel.invoke(runsResume, { runId: crashed.runId })
+
+          return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
+        }),
+      )
+      assert.strictEqual(resumed.run.state, 'completed', resumed.run.reason ?? '')
+      assert.include(resumed.text, 'permission: ')
+    }),
+  )
+
   live('a session keeper that died after the answer settles the turn from its spool, never as uncertain', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

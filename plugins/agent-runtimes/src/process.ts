@@ -84,6 +84,7 @@ interface WarmSession {
   readonly messages: ReadonlyArray<{ readonly uuid: string; readonly text: string; readonly images: ReadonlyArray<ExternalImage> }>
   readonly idleMs: number
   readonly backgroundPinMs: number
+  readonly unansweredMs: number
   /** Idle sessions kept warm under this home at most: over it, the least recently used idle one stops first. */
   readonly maxWarmIdle: number
   /** A wake turn: no message, it reads the session `keeperId` printed after line `after`, up to its next result. */
@@ -888,7 +889,15 @@ export const runExternalProcess = <E>(
             (yield* KeeperClient.start(spawner, {
               home: keeper.home,
               runId: keeperId,
-              session: session === undefined ? null : { idleMs: session.idleMs, backgroundPinMs: session.backgroundPinMs, threadId: session.threadId },
+              session:
+                session === undefined
+                  ? null
+                  : {
+                      idleMs: session.idleMs,
+                      backgroundPinMs: session.backgroundPinMs,
+                      unansweredMs: session.unansweredMs,
+                      threadId: session.threadId,
+                    },
               binary: request.binary,
               args: [...request.extraArgs, ...args],
               launchPriority: request.launchPriority ?? null,

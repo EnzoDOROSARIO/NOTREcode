@@ -37,6 +37,7 @@ import {
   socketLines,
 } from './wire.ts'
 import { makeBackgroundTasks } from './background-tasks.ts'
+import { makeOpenAsks } from './open-asks.ts'
 
 /**
  * The keeper: one small process per external CLI turn (plans/03-harness.md, zero-downtime restart). It owns the CLI child
@@ -202,7 +203,9 @@ const program = Effect.gen(function* () {
    * (2026-12-17 13:20, three turns).
    */
   let answering = false
+  const asks = makeOpenAsks()
   const countTurn = (line: string) => {
+    asks.printed(line)
     // A resumed CLI completes a message its session already held with no result (resume-same-uuid.ndjson, claude 2.1.332).
     const answered =
       answering && Option.exists(decodeTaskLine(line), each => each.type === 'result' || (each.type === 'command_lifecycle' && each.state === 'completed'))
@@ -212,9 +215,10 @@ const program = Effect.gen(function* () {
   /** Lines a server writes to the CLI's stdin: a warm session's `user` line starts a turn its CLI then answers. */
   const toCli = (text: string) =>
     Effect.suspend(() => {
-      const asks = spec.session !== null && !answering && text.split('\n').some(line => Option.exists(decodeTaskLine(line), each => each.type === 'user'))
-      if (asks) answering = true
-      return Effect.andThen(asks ? SubscriptionRef.set(pin, background.summary()) : Effect.void, Queue.offer(input, text))
+      asks.written(text)
+      const starts = spec.session !== null && !answering && text.split('\n').some(line => Option.exists(decodeTaskLine(line), each => each.type === 'user'))
+      if (starts) answering = true
+      return Effect.andThen(starts ? SubscriptionRef.set(pin, background.summary()) : Effect.void, Queue.offer(input, text))
     })
   const acked = yield* Ref.make(0)
   const finished = yield* Deferred.make<void>()
@@ -222,8 +226,8 @@ const program = Effect.gen(function* () {
   let killBy: number | undefined
   let endInputBy: number | undefined
   let doneBy: number | undefined
-  /** The timer that closed a warm session's stdin when its idle reap fired, for the end log. */
-  let idleCause: 'idle' | 'background-pin' | undefined
+  /** The timer that ended a warm session's CLI, for the end log. */
+  let idleCause: 'idle' | 'background-pin' | 'unanswered' | undefined
   const senderOf = (cause: KeeperEnd['cause']) => {
     switch (cause) {
       case 'kill':
@@ -255,6 +259,8 @@ const program = Effect.gen(function* () {
   /** How many controlling connections are attached: while there is none, a reader may answer what the CLI asks. */
   const controlling = yield* Ref.make(0)
   const lastSeen = yield* Ref.make(yield* Clock.currentTimeMillis)
+  /** When the last connection left; unlike `lastSeen`, a line the CLI prints does not move it. */
+  const leftAt = yield* Ref.make(yield* Clock.currentTimeMillis)
   const token = globalThis.crypto.randomUUID()
 
   const session = (socket: Socket.Socket) =>
@@ -280,7 +286,9 @@ const program = Effect.gen(function* () {
           Effect.gen(function* () {
             yield* Ref.update(attached, count => count - 1)
             if (controls) yield* Ref.update(controlling, count => count - 1)
-            yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
+            const now = yield* Clock.currentTimeMillis
+            yield* Ref.set(lastSeen, now)
+            yield* Ref.set(leftAt, now)
           }),
         )
         const send = (frame: KeeperFrame) => conn.write(encodeKeeperFrame(frame))
@@ -430,13 +438,22 @@ const program = Effect.gen(function* () {
    * turn left unanswered and no background task running (or past `backgroundPinMs` either way), by closing its CLI's
    * stdin as an idle CLI expects, or when its CLI ended with nobody attached. A CLI that ended with lines no server
    * acknowledged leaves the spool: the turn that resumes the session settles from it.
+   *
+   * A CLI that waits for an answer is the exception: only a server can give it, and none may come back (the runtime's
+   * plugin is off). Once nobody was attached for `unansweredMs` it is stopped, whatever else it runs, and its spool stays,
+   * so a server that does come back resumes the CLI's session. A wake turn's reader counts as attached: it may answer.
    */
   if (spec.session !== null) {
     const session = spec.session
     const idle = Effect.gen(function* () {
       if ((yield* Ref.get(attached)) > 0) return false
       if (yield* Deferred.isDone(ended)) return true
-      const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastSeen))
+      const now = yield* Clock.currentTimeMillis
+      if (asks.waiting() && now - (yield* Ref.get(leftAt)) > session.unansweredMs) {
+        idleCause = 'unanswered'
+        return true
+      }
+      const quiet = now - (yield* Ref.get(lastSeen))
       const pinned = quiet > session.backgroundPinMs
       const reap = quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || pinned)
       if (reap) idleCause = pinned && (background.summary().tasks > 0 || answering) ? 'background-pin' : 'idle'
@@ -448,14 +465,21 @@ const program = Effect.gen(function* () {
       Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
     )
     if (how === 'idle' && child !== null && !(yield* Deferred.isDone(ended))) {
-      yield* Queue.end(input)
-      const closed = yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds'))
-      if (Option.isNone(closed)) yield* stopCli(child)
+      if (idleCause === 'unanswered') {
+        // Not by closing its stdin: a CLI could take that for a refusal and work on with nobody there.
+        yield* stopCli(child)
+        yield* Deferred.await(ended)
+      } else {
+        yield* Queue.end(input)
+        const closed = yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds'))
+        if (Option.isNone(closed)) yield* stopCli(child)
+      }
     }
     if (how === 'killed') yield* logEnd({ cause: 'kill' })
     else if (idleCause !== undefined) yield* logEnd({ cause: idleCause })
     else yield* logEnd({ cause: endInputBy === undefined ? 'cli-exit' : 'end-input' })
-    if (how === 'killed' || (yield* Ref.get(acked)) >= lines.length) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
+    const settled = idleCause !== 'unanswered' && (yield* Ref.get(acked)) >= lines.length
+    if (how === 'killed' || settled) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
     return yield* leave
   }
 

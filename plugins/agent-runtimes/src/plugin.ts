@@ -777,6 +777,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 idleMs: definition.claudeIdleMs ?? 600_000,
                 /** Four hours, as t3code pins a session that still runs background work. */
                 backgroundPinMs: definition.claudeBackgroundPinMs ?? 1_800_000,
+                /** Fifteen minutes: a restart or an update is over long before (plans/09-decisions.md). */
+                unansweredMs: definition.claudeUnansweredMs ?? 900_000,
                 maxWarmIdle: definition.maxWarmIdleSessions ?? (yield* warmIdleDefault),
               }
             : null,
