@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Clock, Effect, FileSystem, Path } from 'effect'
-import { desktop, notreCli, openSession, phone, platform, seeAttached, seeGone, stubCli } from '@notrecode/web-testing'
+import { desktop, notreCli, openSession, phone, platform, seeAttached, seeGone, stubCli } from '@notrecode/web-plugin/testing'
 
 /**
  * The model picker offers the reasoning efforts the selected model takes, as its own CLI reports them, never a fixed
  * list: a model with seven levels shows seven, one with two shows two, one with none shows no effort row. The levels
  * come from the model cache a Codex run leaves in its profile, so no CLI runs here. Screenshots under
- * `apps/web/artifacts/picker-efforts/` with `NOTRECODE_SCREENSHOTS=1`.
+ * `plugins/models/artifacts/picker-efforts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
@@ -62,7 +62,9 @@ describe('web: the efforts the model picker offers', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           yield* notreCli(home, ['config', 'set', 'ai-accounts.enabled', 'true'])
           yield* notreCli(home, ['config', 'set', 'agent-runtimes.enabled', 'true'])
           yield* notreCli(home, ['config', 'set', 'ai-accounts.cli', JSON.stringify({ codex: { binary: yield* stubCli('codex') } })])

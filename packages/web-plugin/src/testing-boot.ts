@@ -41,6 +41,7 @@ export const letGuestIn = boot.letGuestIn
 export const foldContextColumn = boot.foldContextColumn
 export const pairedTools = boot.pairedTools
 export const notreCli = boot.notreCli
+export const stubCli = boot.stubCli
 export const clearApprovalsChoice = boot.clearApprovalsChoice
 export const scriptedTurns = boot.scriptedTurns
 export const servedBundle = boot.servedBundle
