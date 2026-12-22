@@ -8,6 +8,7 @@ import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocatio
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { runsGet } from '@notrecode/runs'
 import { type Message, messagesList, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -182,7 +183,9 @@ const boot = <A, E>(
       project: null,
       pluginLoad: 'off',
       builtins: distribution => [
-        ...distribution.filter(entry => entry.id !== 'backlog'),
+        // A fixture workspace root serves the turns here, so the tooling a default installation ships (the queue, and the
+        // `workspace` and `tools` it requires) stays out.
+        ...withoutToolingBuiltins(distribution).filter(entry => entry.id !== 'backlog'),
         builtin({
           id: 'agent-loop',
           description: 'The native agent loop; every case here starts an external CLI turn instead.',

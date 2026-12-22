@@ -7,6 +7,7 @@ import { instructionsPlugin } from '@notrecode/instructions'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { envelopesPlugin, reviewsPlugin } from '@notrecode/reviews'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin, type WorkspaceOptions } from '@notrecode/workspace'
 import { integrationQueuePlugin } from '../../integration-queue/src/plugin.ts'
@@ -89,7 +90,9 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     project: null,
     pluginLoad: 'off',
     builtins: distribution => [
-      ...distribution.filter(each => each.id !== 'reviews' && each.id !== 'backlog'),
+      // The landing queue ships on and drags `workspace` and `tools` with it: this suite adds its own entries for those
+      // (a scripted landing, a scratch tools-core, the workspace records it names), so the built-in ones stay out.
+      ...withoutToolingBuiltins(distribution).filter(each => each.id !== 'reviews' && each.id !== 'backlog'),
       ...extra,
       builtin({ id: 'backlog', description: 'backlog', enabledByDefault: true, config: NoConfig, plugins: () => [backlogPlugin(options.backlog ?? {})] }),
     ],

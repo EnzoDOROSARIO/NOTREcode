@@ -11,6 +11,7 @@ import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
+import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import {
   messagesList,
   messagesSend,
@@ -180,7 +181,12 @@ const session = <A, E>(
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => !['triggers', 'delegation', ...omitBuiltins].includes(entry.id)), ...extra],
+    // A lead's turn here mounts its own approval policy and a fixture workspace root: the tooling the default ships (the
+    // queue, and the `workspace` and `tools` it requires) stays out, or the generation gets two of each.
+    builtins: distribution => [
+      ...withoutToolingBuiltins(distribution).filter(entry => !['triggers', 'delegation', ...omitBuiltins].includes(entry.id)),
+      ...extra,
+    ],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(delegation), ...fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))

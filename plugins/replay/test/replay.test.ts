@@ -88,8 +88,15 @@ const maskedMachine = Layer.effect(
 
 const recordSession = Effect.gen(function* () {
   const home = yield* scratchHome({
-    // Starters is off by default and this session's draft asks for its rows: the recording keeps the call it made.
-    plugins: { builtin: { starters: { enabled: true }, 'agent-loop': { config: { agents: [{ id: 'default', tools: [], approvalMode: 'ask' }] } } } },
+    // Starters is off by default and this session's draft asks for its rows: the recording keeps the call it made. The
+    // landing queue ships on and its screens keep reading, so it stays off here: the session has to fall quiet to settle.
+    plugins: {
+      builtin: {
+        starters: { enabled: true },
+        'integration-queue': { enabled: false },
+        'agent-loop': { config: { agents: [{ id: 'default', tools: [], approvalMode: 'ask' }] } },
+      },
+    },
   })
   const gate = yield* Deferred.make<void>()
   const live = localConnection({
@@ -181,8 +188,15 @@ const answers = (record: ReplayRecord, call: string): boolean => (record.kind ==
 
 const recordInterruption = Effect.gen(function* () {
   const home = yield* scratchHome({
-    // Starters is off by default and this session's draft asks for its rows: the recording keeps the call it made.
-    plugins: { builtin: { starters: { enabled: true }, 'agent-loop': { config: { agents: [{ id: 'default', tools: ['demo.wait'] }] } } } },
+    // Starters is off by default and this session's draft asks for its rows: the recording keeps the call it made. The
+    // landing queue ships on and its screens keep reading, so it stays off here: the session has to fall quiet to settle.
+    plugins: {
+      builtin: {
+        starters: { enabled: true },
+        'integration-queue': { enabled: false },
+        'agent-loop': { config: { agents: [{ id: 'default', tools: ['demo.wait'] }] } },
+      },
+    },
   })
   const gate = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()

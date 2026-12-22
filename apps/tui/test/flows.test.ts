@@ -66,6 +66,9 @@ describe('flows', () => {
               builtin: {
                 // Off so the status bar has no inbox badge racing the snapshots; the feature hides instead of failing.
                 inbox: { enabled: false },
+                // The queue ships on and requires `workspace`, which requires `tools`: this flow runs on its own demo
+                // tools and a home with no project, so the built-in tooling stays off.
+                'integration-queue': { enabled: false },
                 'agent-loop': { config: { agents: [{ id: 'default', tools: ['demo.touch', 'demo.wait'], approvalMode: 'ask' }] } },
               },
             },

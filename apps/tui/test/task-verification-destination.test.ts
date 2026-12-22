@@ -69,6 +69,9 @@ const config = {
   plugins: {
     builtin: {
       inbox: { enabled: false },
+      // This screen's turn runs on a shell tools stand-in, so the tooling the default ships (the queue, and the
+      // `workspace` and `tools` it requires) stays off in this home.
+      'integration-queue': { enabled: false },
       backlog: { enabled: true },
       'task-collab': { enabled: true },
     },

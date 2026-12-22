@@ -82,6 +82,12 @@ const toolsIn = (root: string) => {
   })
 }
 
+/**
+ * The home's one switch: the landing queue ships on and requires `workspace`, which requires `tools`. This suite mounts
+ * both by hand (a real tools-core and workspace plugin on a scratch root), so the built-in entries stay off here.
+ */
+const homeConfig = { plugins: { builtin: { inbox: { enabled: false }, 'integration-queue': { enabled: false } } } }
+
 /** The connection a thread with a real JJ workspace needs: tools-core, workspace, and the real reviews plugin. */
 const connect = (options: { readonly home: string; readonly root: string }) =>
   localConnection({
@@ -211,7 +217,7 @@ describe('the Review screen on a real workspace', () => {
         const path = yield* Path.Path
         const repo = yield* initRepo
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-root-' })
-        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
+        const home = yield* scratchHome(homeConfig)
         const connection = connect({ home, root })
         yield* Effect.addFinalizer(() => connection.close)
         const thread = yield* connection.invoke(threadsCreate, { title: 'Review a clean tree' })
@@ -244,7 +250,7 @@ describe('the Review screen on a real workspace', () => {
         const path = yield* Path.Path
         const repo = yield* initRepo
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-root-' })
-        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
+        const home = yield* scratchHome(homeConfig)
         const connection = connect({ home, root })
         yield* Effect.addFinalizer(() => connection.close)
         const thread = yield* connection.invoke(threadsCreate, { title: 'Review the parser' })

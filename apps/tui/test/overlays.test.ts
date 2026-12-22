@@ -21,7 +21,14 @@ describe('overlays, the inbox screen and mouse', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({
-            plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default', tools: ['demo.touch'], approvalMode: 'ask' }] } } } },
+            plugins: {
+              builtin: {
+                // The queue ships on and requires `workspace`, which requires `tools`: this flow runs on its own demo
+                // tools and a home with no project.
+                'integration-queue': { enabled: false },
+                'agent-loop': { config: { agents: [{ id: 'default', tools: ['demo.touch'], approvalMode: 'ask' }] } },
+              },
+            },
           })
           const connection = localConnection({
             home,

@@ -157,7 +157,9 @@ const shows = (seen: Seen, text: string) => seen.model.overlay._tag === 'OpResul
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+// The landing queue ships on, and it requires `workspace`, which requires `tools`. This screen stands in for the queue
+// itself (its own `integrations.list` and `integrations.cancel`), so the built-in entry stays off in this home.
+const config = { plugins: { builtin: { inbox: { enabled: false }, 'integration-queue': { enabled: false } } } }
 
 describe('the landing queue screen', () => {
   live(

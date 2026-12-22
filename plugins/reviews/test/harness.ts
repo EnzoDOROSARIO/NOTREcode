@@ -6,6 +6,7 @@ import { instructionsPlugin } from '@notrecode/instructions'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { type RunState, runsWatch } from '@notrecode/runs'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
@@ -94,7 +95,9 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'reviews'), ...extra],
+    // The queue ships on and drags `workspace` and `tools` with it: this suite brings its own tools entry (and the
+    // approval policy it can mount), so the built-in ones stay out.
+    builtins: distribution => [...withoutToolingBuiltins(distribution).filter(entry => entry.id !== 'reviews'), ...extra],
     plugins: options.plugins ?? [],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))

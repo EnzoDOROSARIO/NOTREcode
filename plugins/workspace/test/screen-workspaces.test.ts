@@ -108,7 +108,9 @@ describe('the workspaces screen', () => {
     () =>
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
-        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
+        // The screen stands in for the queue's rows and the workspace records: the built-in entry (and the `workspace`
+        // and `tools` it requires) stays off here, or the generation is rejected for a second implementation.
+        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, 'integration-queue': { enabled: false } } } })
         const connection = localConnection({
           home,
           project: null,

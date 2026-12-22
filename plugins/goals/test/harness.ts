@@ -15,6 +15,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsWatch } from '@notrecode/runs'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { builtin, local } from '@notrecode/runtime'
+import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { type Fire, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -159,8 +160,13 @@ export const session = <A, E>(input: {
     project: null,
     pluginLoad: 'off',
     // The config built-in writes a thread's route (`agent-loop.modelRoute`), the one a goal round runs on.
+    // The tooling a default installation ships (the queue, and the `workspace` and `tools` it requires) stays out: a
+    // scenario brings its own `workspace.root` for the checks it declares.
     builtins: distribution =>
-      withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'goals', 'config', 'project-checks'].includes(entry.id)), ...extra]),
+      withConfigBuiltin([
+        ...withoutToolingBuiltins(distribution).filter(entry => !['triggers', 'delegation', 'goals', 'config', 'project-checks'].includes(entry.id)),
+        ...extra,
+      ]),
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       goalsPlugin(input.goals),

@@ -7,6 +7,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
+import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, type Duration, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import {
@@ -264,9 +265,10 @@ export const session = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
+      // The tooling a default installation ships (the queue, and the `workspace` and `tools` it requires) stays out: this
+      // suite's turns park on their own plugin's ask, and its home names no project for a root to scope.
       builtins: distribution => [
-        // The integration queue brings `workspace` with it, and a turn here has no folder to run in.
-        ...distribution.filter(entry => !['chat-bridge', 'integration-queue'].includes(entry.id)),
+        ...withoutToolingBuiltins(distribution).filter(entry => entry.id !== 'chat-bridge'),
         builtin({
           id: 'models',
           description: 'Scripted models.',

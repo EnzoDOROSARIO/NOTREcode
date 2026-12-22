@@ -20,6 +20,7 @@ import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-c
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import { runsList, runsRetry, runsStart } from '@notrecode/runs'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
+import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -129,7 +130,11 @@ const session = <A, E>(input: {
     project: null,
     pluginLoad: 'off',
     builtins: distribution => [
-      ...distribution.filter(entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id)),
+      // The tooling a default installation ships (the queue, and the `workspace` and `tools` it requires) stays out: this
+      // scenario brings its own `workspace.root` for the checks it declares.
+      ...withoutToolingBuiltins(distribution).filter(
+        entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id),
+      ),
       builtin({ id: 'plans', description: 'Plans under test.', enabledByDefault: true, config: NoConfig, plugins: () => [plansPlugin()] }),
       // The loop defines `agent.run` and registers `agent.turn`, the kind a round's turn runs as. It loads lazily, as the
       // real profile loads it, so this file never imports the loop's module graph itself.

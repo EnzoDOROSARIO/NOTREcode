@@ -8,6 +8,7 @@ import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-c
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { builtin, local } from '@notrecode/runtime'
+import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { runKind, runsStart, runsWatch } from '@notrecode/runs'
 import { RunScope } from '@notrecode/runs/authoring'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
@@ -166,7 +167,9 @@ export const session = <A, E>(input: {
     pluginLoad: 'off',
     builtins: distribution =>
       withConfigBuiltin([
-        ...distribution.filter(
+        // The tooling a default installation ships (the queue, and the `workspace` and `tools` it requires) stays out: a
+        // scenario's checks run on the scratch `workspace.root` this harness contributes.
+        ...withoutToolingBuiltins(distribution).filter(
           entry =>
             !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks', 'config'].includes(entry.id) &&
             !(agent !== undefined && entry.id === 'agent-loop'),

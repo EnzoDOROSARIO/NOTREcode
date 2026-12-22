@@ -37,8 +37,9 @@ const shows = (seen: Seen, operation: string) => seen.model.overlay._tag === 'Op
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** Every built-in the TUI boots but the one this session never needs. */
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+/** Every built-in the TUI boots but the ones this session never needs: the inbox badge, and the tooling this screen
+ * stands in for (the landing queue ships on and requires `workspace`, which requires `tools`). */
+const config = { plugins: { builtin: { inbox: { enabled: false }, 'integration-queue': { enabled: false } } } }
 
 /**
  * The file and shell tools with a workspace of their own: the SDK's connection carries neither `Workspace` nor `ShellJobs`,
