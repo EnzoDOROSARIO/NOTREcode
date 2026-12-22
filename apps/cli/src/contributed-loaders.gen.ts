@@ -93,6 +93,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['packs export', () => import('@notrecode/plugin-manager/cli/packs').then(module => module.exportPack)],
   ['portals attach', () => import('@notrecode/portals/cli/portals').then(module => module.portalsAttachCommand)],
   ['processes logs', () => import('@notrecode/processes/cli/processes').then(module => module.processesLogsCommand)],
+  ['logs', () => import('@notrecode/processes/cli/logs').then(module => module.logsCommand)],
   ['pair', () => import('@notrecode/relay/cli/relay').then(module => module.pair)],
   ['devices list', () => import('@notrecode/relay/cli/relay').then(module => module.listDevices)],
   ['devices confirm', () => import('@notrecode/relay/cli/relay').then(module => module.confirmDeviceCommand)],

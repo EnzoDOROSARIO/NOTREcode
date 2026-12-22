@@ -362,14 +362,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'logs',
-    summary:
-      'Diagnostic logs: this home’s shared server log (redacted); -f follows, --level drops lines below one. A process’s output: notre processes logs <name>.',
-    target: local('this home’s shared server log file'),
-    json: 'not JSON: it prints the log lines themselves',
-    remote: { localOnly: "reads this machine's shared server log" },
-  },
-  {
     path: 'tools',
     summary:
       'The tools this installation exposes, one id per line, a page at a time (`--limit`, `--offset`, `--query`); `notre tools describe <id…>` prints their input and output schemas.',

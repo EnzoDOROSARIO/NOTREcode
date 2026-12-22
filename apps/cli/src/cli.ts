@@ -416,29 +416,6 @@ const trust = (generated: Generated) =>
 
 const repeated = (name: string, description: string) => Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description))
 
-const logs = Command.make(
-  'logs',
-  {
-    lines: Flag.optional(Flag.Int('lines')).pipe(Flag.withDescription('Lines from the end (default 200).')),
-    follow: Flag.Boolean('follow').pipe(
-      Flag.withAlias('f'),
-      Flag.withDefault(false),
-      Flag.withDescription('Keep printing what the log appends until the server stops.'),
-    ),
-    level: Flag.optional(Flag.String('level')).pipe(Flag.withDescription('Minimum level: warn drops info, error keeps only errors.')),
-  },
-  config =>
-    run(
-      () => import('./commands/logs.ts'),
-      module =>
-        module.logsCommand.logs({
-          lines: Option.getOrUndefined(config.lines),
-          follow: config.follow,
-          level: Option.getOrUndefined(config.level),
-        }),
-    ),
-).pipe(described('logs'))
-
 const toolsSelection = {
   operations: repeated('operations', 'Only these operation ids (repeatable): `notre tools --operations a --operations b`.'),
   include: repeated('include', 'Extra ids or `prefix.*` patterns to expose on top of the marked ones (repeatable).'),
@@ -979,7 +956,6 @@ const builders = [
   ['plugins', (generated: Generated) => plugins(generated)],
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
-  ['logs', () => logs],
   ['tools', (generated: Generated) => toolsGroup(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['lkg', (generated: Generated) => lkg(generated)],
