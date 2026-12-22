@@ -112,11 +112,11 @@ describe('notre lkg (built bundle, real processes)', () => {
           // 2b. A build whose short commands work but whose server crashes is refused too (the Bun binary once did this).
           const brokenServe = path.join(tmp, 'broken-serve')
           yield* fs.copy(dist, brokenServe)
-          const serveChunk = (yield* fs.readDirectory(path.join(brokenServe, 'chunks'))).find(
-            name => name.startsWith('serve-') && !name.startsWith('serve-ui-'),
-          )
-          assert.isDefined(serveChunk, '`notre serve` loads its own chunk')
-          yield* fs.writeFileString(path.join(brokenServe, 'chunks', serveChunk ?? ''), "throw new ReferenceError('deliberately broken serve')\n")
+          // `serve-<8 character hash>.mjs` alone: `serve-control-…` and its neighbours load for other commands, and breaking the
+          // one the directory happened to list first left a healthy server for the gate to pass.
+          const serveChunks = (yield* fs.readDirectory(path.join(brokenServe, 'chunks'))).filter(name => /^serve-[\w-]{8}\.mjs$/u.test(name))
+          assert.lengthOf(serveChunks, 1, '`notre serve` loads its own chunk')
+          yield* fs.writeFileString(path.join(brokenServe, 'chunks', serveChunks[0] ?? ''), "throw new ReferenceError('deliberately broken serve')\n")
           const serveRefused = yield* notre('lkg', 'promote', '--from', brokenServe)
           assert.strictEqual(serveRefused.exitCode, 5, serveRefused.stderr)
           assert.include(serveRefused.stderr, 'refused by the health gate: serve (node)')
