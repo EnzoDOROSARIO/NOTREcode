@@ -579,21 +579,23 @@ export const makePluginManagerPlugin = (options: {
               run(
                 checkoutUpdate.apply({
                   moved: ({ directory, files }) =>
-                    hot
-                      .covers({ root: directory, files })
-                      .pipe(
-                        Effect.flatMap(covered =>
-                          LandPolicy.reach({ files, hot: true, covered }) === 'in-place' ? hot.release({ reload: true }) : Effect.void,
-                        ),
-                      ),
+                    LandPolicy.reachOf({
+                      files,
+                      hot: true,
+                      covers: served => hot.covers({ root: directory, files: served }),
+                    }).pipe(Effect.flatMap(reach => (reach === 'in-place' ? hot.release({ reload: true }) : Effect.void))),
                 }),
               ).pipe(Effect.ensuring(hot.release({ reload: false }))),
             )
       const scheduleRestart = (applied: UpdateApplied) =>
         Effect.gen(function* () {
-          const covered =
-            hot === null || applied.files === null || checkoutDirectory === null ? false : yield* hot.covers({ root: checkoutDirectory, files: applied.files })
-          if (autoRestart === 'off' || !LandPolicy.restartsAfter({ applied, hot: hot !== null, covered })) return
+          if (autoRestart === 'off') return
+          const restart = yield* LandPolicy.restartsAfter({
+            applied,
+            hot: hot !== null,
+            covers: files => (hot === null || checkoutDirectory === null ? Effect.succeed(false) : hot.covers({ root: checkoutDirectory, files })),
+          })
+          if (!restart) return
           const kernel = yield* Kernel
           const runsDriving = Effect.option(kernel.operation('runs.driving')).pipe(
             Effect.flatMap(found =>
