@@ -266,6 +266,15 @@ workstream asks" is the asks intake, unchanged.
 
 ## 4. Slices
 
+Order (owner, 2026-12-22: "we will need to prio this once the current goals are 100% finished"): this plan is the first work after the four
+current plans. Before slice 1, a survey lists the checks written by hand today that a guard could replace (owner, same message: "think if
+there are stuff we could refactor using this rather than some currently hardcoded stuff").
+
+How the four words fit together: an **operation** does the work; a **guard** is a condition checked before or around an operation (its `admit`
+or `around` phase); a **decision callback** answers when the condition needs a judgment instead of code; a **composition** wires several
+operations, guards and decisions into one flow. They mix. The overlap to remove is the condition itself, written today in guards, in plan
+steps, in a goal's done-when and in triggers: §2.1 makes it one.
+
 Size: S ≤ 150 lines, M ≤ 400. `Exec` = a flash executor can do it from this text; `Opus` = needs design judgment or
 cross-plugin moves. Every check is the one file's test with `--run`, on the fleet runner (`node --run test:remote`).
 
