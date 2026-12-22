@@ -925,11 +925,12 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     echo "swept the leftovers this gate started:$pids" >"$G/sweep.log"
     echo "swept the leftovers this gate started:$pids"
   }
-  kill_group() { # kill_group <pid>: the job's group, plus its children's groups (GNU timeout puts its command in its own)
-    local p=$1 c g groups=" -$p"
-    for c in $(ps -o pid=,ppid= -A 2>/dev/null | awk -v p="$p" '$2 == p { print $1 }'); do
-      g=$(ps -o pgid= -p "$c" 2>/dev/null | tr -d ' ')
-      [ -n "$g" ] && groups="$groups -$g"
+  kill_group() { # kill_group <pid>: every group in the job's tree (GNU timeout puts its command in its own, at any depth)
+    local p=$1 t g own groups=" -$p"
+    own=$(ps -o pgid= -p $$ | tr -d ' ')
+    for t in $(proc_tree "$p"); do
+      g=$(ps -o pgid= -p "$t" 2>/dev/null | tr -d ' ')
+      [ -n "$g" ] && [ "$g" != "$own" ] && case "$groups " in *" -$g "*) ;; *) groups="$groups -$g" ;; esac
     done
     for g in $groups; do kill -TERM -- "$g" 2>/dev/null; done
     sleep 1
