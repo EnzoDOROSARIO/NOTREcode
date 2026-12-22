@@ -6,6 +6,7 @@ import { Effect, Layer, type Schema } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../../src/web/kernel-client.ts'
 import { pageActions } from '../../src/web/shell-actions.ts'
+import { pluginUiChunksLoaded } from '../../src/web/shell/plugin-contributions.ts'
 import { makeShellRoot, type ShellRootOptions } from '../../src/web/shell/root.ts'
 import { ThemePart } from '@notrecode/web-plugin/theme-part'
 import { pageSettingsPart } from '@notrecode/web-plugin/settings-sections-part'
@@ -82,6 +83,10 @@ export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
     const root = yield* BrowserHost.mountEffect(ShellRoot, {}, element, { head: false }).pipe(
       Effect.provide(Layer.mergeAll(memoryStore, Layer.provideMerge(ThemePart.hostLayer, Layer.succeed(KernelClient, KernelClient.of(scene.client))))),
     )
+    // The shell warms its plugin UI's chunks as it connects, without anyone waiting on them: a test that ends first leaves
+    // those imports running, and their module requests are asked of an environment that is being torn down (vitest then
+    // fails whichever file runs next with EnvironmentTeardownError). Wait here, where the page has just started them.
+    yield* Effect.promise(() => pluginUiChunksLoaded().catch(() => undefined))
 
     const model = (): ShellModel => {
       const current = root.model()
