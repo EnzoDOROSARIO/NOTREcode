@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Path, Ref } from 'effect'
+import { Effect, Fiber, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { makeHotGate } from '../../../packages/runtime/src/hot-gate.ts'
 import { autoRestartOnFor, followLand, LandPolicy, type LandingReading, watchLands, restartWhenIdle } from '../src/auto-restart.ts'
 import type { UpdateApplied } from '../src/contracts.ts'
 
@@ -88,11 +87,15 @@ describe('auto-restart after an update', () => {
 
   it.effect('asks the hot watchers only about the served files: a test, a doc and a UI scene stay inert, an unwatched package restarts', () =>
     Effect.gen(function* () {
-      const gate = yield* makeHotGate
-      yield* gate.watch({ directories: ['/repo/plugins/runs/src'], sourceFiles: true })
+      const watched = ['plugins/runs/src']
+      let asked: ReadonlyArray<string> = []
+      const covers = (served: ReadonlyArray<string>) => {
+        asked = served
+        return Effect.succeed(served.every(file => watched.some(directory => file.startsWith(`${directory}/`))))
+      }
       const files = ['plugins/runs/src/runs-plugin.ts', 'plugins/runs/test/runs.test.ts', 'plugins/runs/README.md', 'plans/x.md']
-      const cover = (served: ReadonlyArray<string>) => gate.covers({ root: '/repo', files: served })
-      assert.equal(yield* LandPolicy.reachOf({ files, hot: true, covers: cover }), 'in-place')
+      assert.equal(yield* LandPolicy.reachOf({ files, hot: true, covers }), 'in-place')
+      assert.deepStrictEqual(asked, ['plugins/runs/src/runs-plugin.ts'], 'the watcher sees only the served source')
       assert.equal(
         yield* LandPolicy.reachOf({
           files: ['plugins/runs/ui/scenes.ts'],
@@ -101,8 +104,9 @@ describe('auto-restart after an update', () => {
         }),
         'nothing',
       )
-      assert.equal(yield* LandPolicy.reachOf({ files: [...files, 'plugins/other/src/other-plugin.ts'], hot: true, covers: cover }), 'restart')
-    }).pipe(Effect.provide(Path.layer)),
+      assert.equal(yield* LandPolicy.reachOf({ files: [...files, 'plugins/other/src/other-plugin.ts'], hot: true, covers }), 'restart')
+      assert.deepStrictEqual(asked, ['plugins/runs/src/runs-plugin.ts', 'plugins/other/src/other-plugin.ts'])
+    }),
   )
 
   it.effect('idle waits until no run is driving, then restarts once', () =>
