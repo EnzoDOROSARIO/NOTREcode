@@ -8,10 +8,10 @@ import { makeParticipantsPlugin } from '@notrecode/participants'
 import { threadsPlugin } from '@notrecode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { webAuthPlugin } from '@notrecode/web-auth'
-import { webRedeem } from '@notrecode/web-auth/contracts'
+import { webRedeem, webRequestStatus } from '@notrecode/web-auth/contracts'
 import { Effect, Exit, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { type InvitesPluginOptions, invitesCreate, invitesList, invitesRevoke, makeInvitesPlugin } from '../src/index.ts'
+import { type InvitesPluginOptions, invitesApprove, invitesCreate, invitesList, invitesRemoveGuest, invitesRevoke, makeInvitesPlugin } from '../src/index.ts'
 
 /**
  * A real database, real threads, members, participants and web-auth: the plugins an invitation actually composes. The
@@ -74,7 +74,8 @@ export interface CreateInviteInput {
 export const createInvite = (kernel: KernelShape, who: Invocation, input: CreateInviteInput, withOrigin = true) => {
   const request: InviteRequest = {
     thread: input.thread,
-    role: input.role ?? 'member',
+    // A link for anyone is View or Comment (D65), so the default role follows the target.
+    role: input.role ?? (input.target === 'anyone' ? 'viewer' : 'member'),
     target: input.target ?? 'person',
   }
   if (input.name !== undefined) request.name = input.name
@@ -90,6 +91,9 @@ export const listInvites = (kernel: KernelShape, who: Invocation, thread: string
 
 export const revokeInvite = (kernel: KernelShape, who: Invocation, id: string) => kernel.invoke(invitesRevoke, { id, confirm: true }).pipe(withInvocation(who))
 
+export const removeGuest = (kernel: KernelShape, who: Invocation, id: string, guest: string) =>
+  kernel.invoke(invitesRemoveGuest, { id, guest, confirm: true }).pipe(withInvocation(who))
+
 /** The code a browser sends back: it lives in the fragment, next to the thread the invitation names. */
 const codeOf = (link: string): string => {
   const marker = '#login='
@@ -97,7 +101,30 @@ const codeOf = (link: string): string => {
   return at === -1 ? '' : link.slice(at + marker.length)
 }
 
-export const redeem = (kernel: KernelShape, link: string) => kernel.invoke(webRedeem, { code: codeOf(link), address: '203.0.113.9', userAgent: 'test-browser' })
+/** The browser's first answer: signed in (a link for anyone), or waiting for the sharer (a named person's link, D65). */
+export const open = (kernel: KernelShape, link: string, userAgent = 'test-browser') =>
+  kernel.invoke(webRedeem, { code: codeOf(link), address: '203.0.113.9', userAgent })
+
+/** One named browser opening the link: the page sends its own browser id, as the served sign-in does (D87). */
+export const openFrom = (kernel: KernelShape, link: string, browser: string) =>
+  kernel.invoke(webRedeem, { code: codeOf(link), address: '203.0.113.9', userAgent: 'test-browser', browser })
+
+/**
+ * A browser that opens the link and is let in: a named person's browser waits, so the sharer (`root`, who made every
+ * invitation here) approves its two words and the page's poll picks up the session. Any other refusal is passed through.
+ */
+export const redeem = (kernel: KernelShape, link: string) =>
+  open(kernel, link).pipe(
+    Effect.catchTag('GuestWaiting', waiting =>
+      Effect.gen(function* () {
+        yield* kernel.invoke(invitesApprove, { code: waiting.matchCode }).pipe(withInvocation(root), Effect.orDie)
+        const status = yield* kernel.invoke(webRequestStatus, { requestId: waiting.requestId }).pipe(Effect.orDie)
+        if (status._tag !== 'Approved') return yield* Effect.die(new Error(`expected Approved, got ${status._tag}`))
+
+        return { token: status.token, sessionId: status.sessionId, participant: status.participant, expiresAt: status.expiresAt, thread: status.thread }
+      }),
+    ),
+  )
 
 /** This plugin's internal reads, called as the owner so the transport exposure does not enter the test. */
 export const guestSessions = (kernel: KernelShape, id: string) =>
@@ -107,7 +134,12 @@ export const guestSessions = (kernel: KernelShape, id: string) =>
       Schema.decodeUnknownEffect(
         Schema.Struct({
           sessions: Schema.Array(
-            Schema.Struct({ participant: Schema.Struct({ id: Schema.String }), createdAt: Schema.Number, revokedAt: Schema.NullOr(Schema.Number) }),
+            Schema.Struct({
+              participant: Schema.Struct({ id: Schema.String }),
+              createdAt: Schema.Number,
+              revokedAt: Schema.NullOr(Schema.Number),
+              removedAt: Schema.NullOr(Schema.Number),
+            }),
           ),
         }),
       ),

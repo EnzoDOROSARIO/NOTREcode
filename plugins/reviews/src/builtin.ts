@@ -17,6 +17,7 @@ export const reviewsBuiltin = {
     requires: { plugins: ['threads', 'runs'] },
     capabilities: { operations: ['reviews.*', 'envelopes.*'] },
   },
+  notificationKinds: async () => (await import('./notification.ts')).reviewNotificationKinds,
   load: async (config: ReviewsSettings) => {
     const [{ reviewsPlugin }, { envelopesPlugin }, { resolveSetting }, { ReviewMode }] = await Promise.all([
       import('./reviews-plugin.ts'),

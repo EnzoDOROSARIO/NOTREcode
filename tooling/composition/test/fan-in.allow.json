@@ -36,7 +36,6 @@
     "packages/runtime-contracts/src/settings.ts": 1036,
     "packages/runtime-contracts/src/text.ts": 1486,
     "packages/runtime-contracts/src/ui.ts": 1452,
-    "packages/runtime-contracts/src/usage-purpose.ts": 1091,
     "packages/runtime-contracts/src/wall-clock.ts": 1388,
     "packages/storage/src/index.ts": 1233,
     "packages/storage/src/platform-sqlite.ts": 1110,

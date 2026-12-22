@@ -2,6 +2,7 @@ import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
@@ -71,9 +72,14 @@ import {
   pluginsUpdate,
   PluginManagerError,
   PluginOperationFailed,
+  sharingStart,
+  sharingStatus,
+  sharingStop,
+  SharingStopRefused,
 } from './contracts.ts'
 import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
+import { PersonalConfig } from './personal-config.ts'
 import { scaffold } from './create.ts'
 import { Marketplace } from './marketplace.ts'
 import { matchesMarketQuery } from './market-match.ts'
@@ -87,6 +93,8 @@ import { Store } from './store.ts'
 import { catalogEntries as catalogRows, installationUpdatesRender } from './exposures.ts'
 import {
   discoverPanel,
+  joinTeamCommand,
+  joinTeamPanel,
   firstRunCard,
   firstVisit,
   packsPanel,
@@ -94,7 +102,12 @@ import {
   pluginRowKind,
   pluginsSettingsSection,
   setupSettingsSection,
+  sharingSettingsSection,
   updateChip,
+  shareEntry,
+  shareThreadCommand,
+  sharingModeStatusItem,
+  sharingStatusItem,
   updatePanel,
   whatsNewPanel,
 } from './ui-metadata.ts'
@@ -110,6 +123,34 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
         message: error.message,
         hint: typeof error.hint === 'string' ? error.hint : 'Check the NOTREcode home directory (NOTRECODE_HOME) and its permissions, then retry.',
       })
+
+/**
+ * `notre sharing status` / `notre sharing start`: the first Share from a terminal, saying what it loads before it does,
+ * and (M62) an opt-in plugin this machine would use that is off, with the command that turns it on.
+ */
+export const sharingStatusRender: RenderSpec = {
+  _tag: 'Text',
+  lines: [
+    '{summary}',
+    // The profile by name (M61): a solo home that selected none is on `minimal`, the solo set's name.
+    { when: '{profile}', lines: ['profile: {profile}'] },
+    { each: 'adds', lines: ['  + {name} ({id})'] },
+    { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on, `notre sharing start --team` with presence and multiplayer'] },
+    { each: 'holds', lines: ['  still shared: {label}'] },
+    { each: 'optional', lines: ['  {name} ({id}) is off: {note}. Turn it on: `{command}`'] },
+    // Each mode's set (M55), with the switches the person wrote themselves, which neither mode overrides.
+    {
+      each: 'sets',
+      where: { field: 'profile', equals: 'solo' },
+      lines: ['solo (minimal) leaves off:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:on= stays on by your own switch}'] }],
+    },
+    {
+      each: 'sets',
+      where: { field: 'profile', equals: 'team' },
+      lines: ['team turns on:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:off= stays off by your own switch}'] }],
+    },
+  ],
+}
 
 /** Offered as tools to agents and MCP callers; the destructive ones carry the MCP warning and require `confirm: true`. */
 const exposures = exposeTools({
@@ -244,6 +285,34 @@ const exposures = exposeTools({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
+    { _tag: 'Tool' as const, operation: sharingStatus.id, render: sharingStatusRender },
+    {
+      _tag: 'Tool' as const,
+      operation: sharingStart.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          { each: 'files', empty: 'Sharing was already on: nothing written', lines: ['wrote {file}: {change}'] },
+          '{status.summary}',
+          { when: '{status.profile}', lines: ['profile: {status.profile}'] },
+        ],
+      },
+    },
+    // `notre sharing stop`: back to solo, or the refusal with each thing still shared (the error's message and hint).
+    {
+      _tag: 'Tool' as const,
+      operation: sharingStop.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          { each: 'files', empty: 'Already solo: nothing written', lines: ['wrote {file}: {change}'] },
+          { each: 'kept', lines: ['kept: {label}'] },
+          '{status.summary}',
+          // Back to the solo set, by its name (M61): `minimal` unless the person selected another profile.
+          { when: '{status.profile}', lines: ['profile: {status.profile}'] },
+        ],
+      },
+    },
     {
       _tag: 'Tool' as const,
       operation: onboardingPlace.id,
@@ -524,7 +593,9 @@ export const makePluginManagerPlugin = (options: {
     setup: Effect.gen(function* () {
       const control = yield* PluginControl
       const path = yield* Path.Path
-      const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>()
+      const services = PersonalConfig.unviewed(
+        yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>(),
+      )
       const digest = yield* Layer.build(Digest.layerWebCrypto)
       const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })
       const active = yield* control.active
@@ -714,7 +785,7 @@ export const makePluginManagerPlugin = (options: {
       const recommended = Recommended.make({ catalog: catalogOf(false), manager })
       const contributions: ReadonlyArray<Contribution> = [
         contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
-        contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
+        contribute(pluginsInfo).impl({ name: 'manager', run: input => PersonalConfig.viewed(run(manager.info(input)), PersonalConfig.info) }),
         contribute(pluginsAnatomy).impl({ name: 'manager', run: input => run(manager.anatomy(input)) }),
         contribute(pluginsImpact).impl({ name: 'manager', run: input => run(manager.impact(input)) }),
         contribute(pluginsAsset).impl({
@@ -743,6 +814,18 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsEnable).impl({ name: 'manager', run: input => run(manager.enable(input)) }),
         contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
         contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
+        contribute(sharingStatus).impl({ name: 'manager', run: () => run(manager.sharingStatus) }),
+        contribute(sharingStart).impl({ name: 'manager', run: input => run(manager.sharingStart(input)) }),
+        // A refusal keeps its tag and its holds: Settings lists them, and normalizing would turn them into a bare message.
+        contribute(sharingStop).impl({
+          name: 'manager',
+          run: () =>
+            manager.sharingStop.pipe(
+              Effect.mapError(error => (error instanceof SharingStopRefused ? error : normalize(error))),
+              Effect.provideContext(digest),
+              Effect.provideContext(services),
+            ),
+        }),
         contribute(pluginsWhatsNew).impl({ name: 'manager', run: input => run(whatsNew.read(input)) }),
         contribute(pluginsWhatsNewAck).impl({ name: 'manager', run: input => run(whatsNew.ack(input)) }),
         contribute(installationUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.status()) }),
@@ -753,12 +836,12 @@ export const makePluginManagerPlugin = (options: {
         contribute(installationUpdate).finalize({ name: 'auto-restart', map: applied => Effect.as(scheduleRestart(applied), applied) }),
         contribute(installationKeepLocalChanges).impl({ name: 'manager', run: () => run(checkoutUpdate.keep()) }),
         contribute(installationDropLocalChanges).impl({ name: 'manager', run: input => run(checkoutUpdate.drop(input)) }),
-        contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
-        contribute(packsPreview).impl({ name: 'manager', run: input => run(manager.packsPreview(input)) }),
-        contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),
-        contribute(packsRemove).impl({ name: 'manager', run: input => run(manager.packsRemove(input)) }),
-        contribute(packsUpdate).impl({ name: 'manager', run: input => run(manager.packsUpdate(input)) }),
-        contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
+        contribute(packsList).impl({ name: 'manager', run: () => PersonalConfig.viewed(run(manager.packsList), PersonalConfig.summaries) }),
+        contribute(packsPreview).impl({ name: 'manager', run: input => PersonalConfig.planned(run(manager.packsPreview(input))) }),
+        contribute(packsInstall).impl({ name: 'manager', run: input => PersonalConfig.planned(run(manager.packsInstall(input))) }),
+        contribute(packsRemove).impl({ name: 'manager', run: input => PersonalConfig.planned(run(manager.packsRemove(input))) }),
+        contribute(packsUpdate).impl({ name: 'manager', run: input => PersonalConfig.planned(run(manager.packsUpdate(input))) }),
+        contribute(packsExport).impl({ name: 'manager', run: input => PersonalConfig.viewed(run(manager.packsExport(input)), PersonalConfig.pack) }),
         contribute(presetsList).impl({ name: 'manager', run: () => run(manager.presetsList) }),
         contribute(presetsPreview).impl({ name: 'manager', run: input => run(manager.presetsPreview(input)) }),
         contribute(presetsApply).impl({ name: 'manager', run: input => run(manager.presetsApply(input)) }),
@@ -912,12 +995,19 @@ export const makePluginManagerPlugin = (options: {
         entries: [
           pluginsSettingsSection,
           setupSettingsSection,
+          sharingSettingsSection,
           discoverPanel,
           packsPanel,
           pluginPanel,
           whatsNewPanel,
           updatePanel,
           updateChip,
+          shareEntry,
+          shareThreadCommand,
+          joinTeamPanel,
+          joinTeamCommand,
+          sharingStatusItem,
+          sharingModeStatusItem,
           pluginRowKind,
           firstRunCard,
           firstVisit,

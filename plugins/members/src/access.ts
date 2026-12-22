@@ -10,6 +10,8 @@ import {
   PromptRead,
   redactedResult,
   redactToolContent,
+  StartedBy,
+  StartedByCreator,
   type Thread,
   type ThreadsEvent,
   threadsGet,
@@ -19,6 +21,7 @@ import {
   threadsTitles,
   threadsWatch,
 } from '@notrecode/threads/contracts'
+import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
 import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
 
@@ -120,6 +123,23 @@ const Target = Schema.Struct({
 type Target = typeof Target.Type
 const decodeTarget = Schema.decodeUnknownOption(Target)
 
+/**
+ * `annotations.send` moves the caller's drafts to the thread `to` names before it posts them there (multiplayer M14), so
+ * that thread is decided on the same right as its own: drafts never land where their send would be refused. `new` is a
+ * fresh thread, decided by the `threads.create` the send makes. Read apart from `Target`, where another operation's `to`
+ * is not a thread.
+ */
+const movesDraftsTo = new Set(['annotations.send'])
+const DraftsDestination = Schema.Struct({ to: Schema.optionalKey(Schema.String) })
+type DraftsDestination = typeof DraftsDestination.Type
+const decodeDraftsDestination = Schema.decodeUnknownOption(DraftsDestination)
+
+/** The other thread a call acts on, decided like its own: `toThreadId`, or the drafts' destination. */
+const destinationOf = (decoded: Target | undefined, drafts: DraftsDestination | undefined) => {
+  if (decoded?.toThreadId !== undefined) return decoded.toThreadId
+  return drafts?.to === 'new' ? undefined : drafts?.to
+}
+
 const ElementRefs = {
   threadId: Schema.optionalKey(Schema.String),
   runId: Schema.optionalKey(Schema.String),
@@ -191,6 +211,76 @@ const decodeSearchHitSpace = Schema.decodeUnknownOption(SearchHitSpace)
 const DraftNotFoundOnTheWire = Schema.Struct({ _tag: Schema.Literal('DraftNotFound') })
 const decodeDraftNotFound = Schema.decodeUnknownOption(DraftNotFoundOnTheWire)
 
+/**
+ * Just what the guest artifact guard reads (multiplayer M40, D106), so members never depends on the artifacts package:
+ * the id the caller named, the thread an artifact was stored for, and its own not-found or invalid id on the wire.
+ */
+const ArtifactNamed = Schema.Struct({ id: Schema.String })
+/**
+ * A whole artifact id, as an `AttachmentRef` carries it. A guest must name one: the store also resolves an 8-character
+ * prefix (`sha256:` and one digit), and its ambiguous answer lists up to ten full ids, which would hand a guest the ids of
+ * files stored with no thread, readable by id alone.
+ */
+const wholeArtifactId = /^sha256:[0-9a-f]{64}$/
+const decodeArtifactNamed = Schema.decodeUnknownOption(ArtifactNamed)
+const ArtifactThread = Schema.Struct({ artifact: Schema.Struct({ uri: Schema.String, thread: Schema.NullOr(Schema.String) }) })
+const decodeArtifactThread = Schema.decodeUnknownOption(ArtifactThread)
+const ArtifactMissingOnTheWire = Schema.Struct({ _tag: Schema.Literals(['ArtifactNotFound', 'ArtifactIdInvalid']) })
+const decodeArtifactMissing = Schema.decodeUnknownOption(ArtifactMissingOnTheWire)
+/** One page of `messages.list` as the guest artifact guard pages through it: the messages, kept encoded, and the next cursor. */
+const MessagesPage = Schema.Struct({ messages: Schema.Array(Schema.Unknown), next: Schema.NullOr(Schema.Number) })
+const decodeMessagesPage = Schema.decodeUnknownOption(MessagesPage)
+/** The `messages.list` input that asks for one such page, after `cursor` when it is not the first. */
+type MessagesPageAsk = { readonly thread: string; readonly limit: number; readonly cursor?: number }
+
+/** The people a message names: its author and everyone it acted for (`onBehalfOf`, `chain`). Read loosely, by id alone. */
+const PersonRef = Schema.Struct({ id: Schema.String })
+const AuthorsPage = Schema.Struct({
+  messages: Schema.Array(Schema.Struct({ author: PersonRef, onBehalfOf: Schema.NullOr(PersonRef), chain: Schema.optionalKey(Schema.Array(PersonRef)) })),
+  next: Schema.NullOr(Schema.Number),
+})
+const decodeAuthorsPage = Schema.decodeUnknownOption(AuthorsPage)
+/** The people a thread's comments name (`comments.list`): each author and whoever resolved a discussion, by id alone. */
+const CommentPeople = Schema.Struct({ comments: Schema.Array(Schema.Struct({ author: PersonRef, resolvedBy: Schema.NullOr(PersonRef) })) })
+const decodeCommentPeople = Schema.decodeUnknownOption(CommentPeople)
+/** Who is on a thread now (`presence.list`): a heartbeat lease, an open view or a run, by participant id alone. */
+const PresentPeople = Schema.Struct({ watchers: Schema.Array(Schema.Struct({ participant: Schema.String })) })
+const decodePresentPeople = Schema.decodeUnknownOption(PresentPeople)
+/** The shares this installation signed for its threads (`shares.list`, federation's), as far as the guest scope reads them. */
+const IssuedShares = Schema.Array(Schema.Struct({ resource: Schema.String, grantee: Schema.String, expiresAt: Schema.Number, revoked: Schema.Boolean }))
+const decodeIssuedShares = Schema.decodeUnknownOption(IssuedShares)
+
+/** The ids a `participants.*` call names, read loosely: the guard sits on another plugin's operations by id. */
+const ProfileIds = Schema.Struct({ ids: Schema.Array(Schema.String) })
+const decodeProfileIds = Schema.decodeUnknownOption(ProfileIds)
+const ProfileNamed = Schema.Struct({ participant: Schema.optionalKey(Schema.String) })
+const decodeProfileNamed = Schema.decodeUnknownOption(ProfileNamed)
+/** Every field kept, so a profile the guard lets through goes out exactly as the participants plugin answered it. */
+const Fields = Schema.Record(Schema.String, Schema.Unknown)
+const decodeFields = Schema.decodeUnknownOption(Fields)
+const ProfilesAnswer = Schema.Struct({ profiles: Schema.Array(Fields) })
+const decodeProfilesAnswer = Schema.decodeUnknownOption(ProfilesAnswer)
+/** The creators a `threads.counts` call narrows to (multiplayer M77), read by id: the guard sits on the threads plugin's operation. */
+const CountsStartedBy = Schema.Struct({ startedBy: Schema.optionalKey(Schema.Array(StartedByCreator)) })
+const decodeCountsStartedBy = Schema.decodeUnknownOption(CountsStartedBy)
+
+/**
+ * An agent asked by its identity (`agent:<handle>@<installation did>`, M33) is the agent its turns author as
+ * (`agent:<handle>`): the guest guard compares the handle the thread's messages carry.
+ */
+const profileKey = (id: string) => /^(agent:[^@]+)@/u.exec(id)?.[1] ?? id
+
+/** What a guest reads for a person outside its threads (M43): the id it already holds, and nothing the person chose. */
+const neutralName = 'Someone'
+/** How many messages the guard reads, at most, to find a file in a guest's thread (20 pages of 500); past that it refuses. */
+const carriedPages = 20
+/**
+ * How long a profile id a guest asked for and that its threads did not name stays answered neutral without reading the
+ * threads again (M49): a page asks for its authors on every render, and an id outside the guest's threads would
+ * otherwise read every comment, presence lease and message page each time. A grant or membership still applies at once.
+ */
+const absentMillis = 10_000
+
 const unavailable = (what: string) =>
   new MembersFailure({
     reason: 'storage',
@@ -251,6 +341,67 @@ export const makeAccess = (options: AccessOptions) => {
         error._tag === 'ThreadNotFound' || error._tag === 'ResolutionError' ? Effect.succeed(undefined) : Effect.fail(unavailable(`read thread ${thread}`)),
       ),
     )
+  }
+
+  /** What the guest artifact guard learned: an artifact's id → its URI and the thread it was stored for (content-addressed, so fixed). */
+  const artifactThreads = new Map<string, { readonly uri: string; readonly thread: string | null }>()
+  /** `<thread> <uri>` pairs a message of that thread was found to carry: found once, a file stays one of the thread's. */
+  const carried = new Map<string, true>()
+
+  /**
+   * The thread an artifact was stored for, as `artifacts.get` records it: `null` when it names none, `undefined` when no
+   * such artifact is here (the operation then reports its own not-found). A failure rather than a guess otherwise.
+   */
+  const threadOfArtifact = (id: string): Effect.Effect<{ readonly uri: string; readonly thread: string | null } | undefined, MembersFailure, Kernel> => {
+    if (artifactThreads.has(id)) return Effect.succeed(artifactThreads.get(id))
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const output = yield* kernel.invokeEncoded('artifacts.get', { id, include: 'none' }).pipe(
+        asLookup,
+        Effect.catch(error => {
+          if (error._tag === 'OperationFailed' && Option.isSome(decodeArtifactMissing(error.error))) return Effect.succeed(undefined)
+          return Effect.fail(unavailable(`read artifact ${id}`))
+        }),
+      )
+      if (output === undefined) return undefined
+      const decoded = Option.getOrUndefined(decodeArtifactThread(output))
+      if (decoded === undefined) return yield* Effect.fail(unavailable(`read artifact ${id}`))
+
+      return remember(artifactThreads, id, { uri: decoded.artifact.uri, thread: decoded.artifact.thread })
+    })
+  }
+
+  /**
+   * Whether a message of `thread` carries the file `uri`, as a reader without `approve` sees the thread (tool content
+   * redacted, so a file only a tool call names is not found). Content-addressed storage keeps the first thread a file
+   * was stored for, so the same picture attached again, or copied by `threads.fork`, names another thread in the
+   * catalog while this thread's timeline shows it. Pages through at most `carriedPages`; past them it is not found.
+   */
+  const carries = (thread: string, uri: string): Effect.Effect<boolean, MembersFailure, Kernel> => {
+    const key = `${thread} ${uri}`
+    if (carried.has(key)) return Effect.succeed(true)
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const quoted = JSON.stringify(uri)
+      let cursor: number | null = null
+      for (let page = 0; page < carriedPages; page++) {
+        const input: MessagesPageAsk = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
+        const output = yield* kernel.invokeEncoded('messages.list', input).pipe(
+          asLookup,
+          Effect.mapError(() => unavailable(`read the messages of thread ${thread}`)),
+        )
+        const decoded = Option.getOrUndefined(decodeMessagesPage(redactToolContent(output)))
+        if (decoded === undefined) return yield* Effect.fail(unavailable(`read the messages of thread ${thread}`))
+        if (decoded.messages.some(message => JSON.stringify(message).includes(quoted))) {
+          remember(carried, key, true)
+          return true
+        }
+        if (decoded.next === null) return false
+        cursor = decoded.next
+      }
+
+      return false
+    })
   }
 
   const threadOfRun = (runId: string): Effect.Effect<string | null | undefined, MembersFailure, Kernel> => {
@@ -429,7 +580,7 @@ export const makeAccess = (options: AccessOptions) => {
       hint: 'Ask an owner or admin of the organization for access (notre members add / notre threads share), then retry.',
     })
 
-  const admit = (operation: string, right: Right) => (decoded: Target | undefined) =>
+  const admit = (operation: string, right: Right) => (decoded: Target | undefined, destinationId: string | undefined) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       if (invocation.participant === lookup) return Verdict.allow
@@ -445,8 +596,8 @@ export const makeAccess = (options: AccessOptions) => {
       if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
       if (!decision.allowed) return Verdict.deny(decision.reason)
-      if (decoded?.toThreadId !== undefined) {
-        const to = yield* factsOf(decoded.toThreadId)
+      if (destinationId !== undefined) {
+        const to = yield* factsOf(destinationId)
         if (to !== undefined) {
           const destination = decide({ snapshot, invocation, operation, right, thread: to, project: to.project })
           if (!destination.allowed) return Verdict.deny(destination.reason)
@@ -459,6 +610,277 @@ export const makeAccess = (options: AccessOptions) => {
     }).pipe(
       Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a thread to the wrong person. ${error.hint}`))),
     )
+
+  /**
+   * Multiplayer M40 (D106): a guest reads a file only from the thread its invitation granted. `artifacts.get` names an
+   * artifact, not a thread, so the thread the artifact was stored for is looked up and decided like any read there; an
+   * artifact stored for no thread (an agent's card that named none) stays readable by its content-addressed id, which only
+   * a reader of a message carrying it knows. A file the catalog files under another thread still opens when a message
+   * of a thread she reads carries it (`carries`), or her own thread's pictures would blank. Anyone but a guest is not
+   * this guard's business: their reads are unchanged.
+   */
+  const guestArtifact =
+    (operation: string) =>
+    <I>(input: I) =>
+      Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        if (invocation.participant === lookup || !Policy.isGuest(subjectOf(invocation))) return Verdict.allow
+        const named = Option.getOrUndefined(decodeArtifactNamed(input))
+        if (named === undefined) return Verdict.allow
+        if (!wholeArtifactId.test(named.id.trim()))
+          return Verdict.deny(`a guest opens a file by its whole id, as a message of its thread carries it; ${named.id.trim()} is not one`)
+        const stored = yield* threadOfArtifact(named.id.trim())
+        if (stored === undefined || stored.thread === null) return Verdict.allow
+        const snapshot = yield* current
+        const thread = yield* factsOf(stored.thread)
+        const decision =
+          thread === undefined
+            ? { allowed: false as const, reason: `artifact ${named.id} belongs to a thread that is gone; a guest reads only the thread it was invited to` }
+            : decide({ snapshot, invocation, operation, right: 'read', thread, project: thread.project })
+        if (decision.allowed) return Verdict.allow
+        // Stored for another thread, the file may still be one her thread shows: the same bytes attached there again, or a
+        // fork's copy. Each thread her invitation lets her read is asked, and only a message she can read there counts.
+        const subject = subjectOf(invocation)
+        for (const [threadId, setting] of snapshot.threads) {
+          if (!setting.grants.some(grant => Policy.grantMatches(grant.participant, subject) && grant.rights.includes('read'))) continue
+          const facts = yield* factsOf(threadId)
+          if (facts === undefined) continue
+          if (!decide({ snapshot, invocation, operation, right: 'read', thread: facts, project: facts.project }).allowed) continue
+          if (yield* carries(threadId, stored.uri)) return Verdict.allow
+        }
+
+        return Verdict.deny(decision.reason)
+      }).pipe(
+        Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a file to the wrong person. ${error.hint}`))),
+      )
+
+  /** `<thread> <participant>` pairs a message or a comment of that thread was found to name: a thread's authors only grow. */
+  const authored = new Map<string, true>()
+  /** `<guest> <participant>` → until when that id, found in none of the guest's threads, skips the costly lookups (M49). */
+  const absent = new Map<string, number>()
+
+  /**
+   * Multiplayer M43: the ids among `ids` a guest may read the profile of. A guest sees the people of the threads its
+   * invitation lets it read, and itself: whoever created one, the installation's owners, whoever a grant there reaches
+   * (other guests of its invitation, an organization's members), a member whose role reads it, and anyone a message
+   * there was written by or for. Paging the messages is the costly part, so it runs only for ids still unknown after the
+   * rest, stops once every id is found, and remembers what it found.
+   *
+   * M49: whoever commented there, resolved a discussion there, or is there now (a presence lease, an open view) is one of
+   * its people too: the guest's page shows them. Those lookups and the paging are skipped, for `absentMillis`, for an id
+   * they already failed to find; each one is best effort, so a thread without comments or presence finds nobody there.
+   *
+   * M54: a person of another installation holding a live share of the thread (their did, the share's grantee) is one of
+   * its people too, since M49 lets them co-edit it and watch it from their own installation.
+   */
+  const guestSees = (options_: { readonly snapshot: Snapshot; readonly invocation: Invocation; readonly ids: ReadonlyArray<string> }) =>
+    Effect.gen(function* () {
+      const { snapshot, invocation } = options_
+      const subject = subjectOf(invocation)
+      const wanted = new Set(options_.ids.map(profileKey).filter(id => id !== subject))
+      const seen = new Set<string>()
+      const missing = () => [...wanted].filter(id => !seen.has(id))
+      const teams = Policy.teamOrgs(snapshot)
+      const holdsReadThere = (
+        setting: { readonly grants: ReadonlyArray<{ readonly participant: string; readonly rights: ReadonlyArray<Right> }> },
+        id: string,
+      ) => setting.grants.some(grant => grant.rights.includes('read') && Policy.grantHolds(snapshot, grant.participant, id))
+      const readable: Array<string> = []
+      // One thread after the other, in the snapshot's order: once every id is found, the threads left are not read.
+      yield* Effect.forEach(
+        snapshot.threads,
+        ([threadId, setting]) =>
+          Effect.gen(function* () {
+            if (missing().length === 0) return
+            if (!setting.grants.some(grant => Policy.grantMatches(grant.participant, subject) && grant.rights.includes('read'))) return
+            const facts = yield* factsOf(threadId)
+            if (facts === undefined) return
+            if (!decide({ snapshot, invocation, operation: 'threads.get', right: 'read', thread: facts, project: facts.project }).allowed) return
+            readable.push(facts.id)
+            for (const id of missing()) {
+              const member =
+                Policy.enforced(snapshot) &&
+                snapshot.memberships.some(row => row.participant === id && !teams.has(row.org)) &&
+                Policy.decide({
+                  snapshot,
+                  subject: id,
+                  installationOwners: options.installationOwners,
+                  operation: 'threads.get',
+                  right: 'read',
+                  thread: facts,
+                  project: facts.project,
+                  defaultVisibility: options.defaultVisibility,
+                }).allowed
+              if (id === facts.createdBy || options.installationOwners.has(id) || holdsReadThere(setting, id) || member || authored.has(`${facts.id} ${id}`))
+                seen.add(id)
+            }
+          }),
+        { discard: true },
+      )
+      const now = yield* Clock.currentTimeMillis
+      const kernel = yield* Kernel
+      // M54: a person of another installation is in the thread through the share this one signed them (their key is
+      // the grantee), as a local person is through a grant: whatever they co-edit or watch there reaches the guest's
+      // page. One read of the shares answers every such id; a revoked or expired share reaches nobody. Not remembered:
+      // a share is revoked in a moment.
+      if (readable.length > 0 && missing().some(id => id.startsWith('did:'))) {
+        const shares = yield* kernel.invokeEncoded('shares.list', { kind: 'thread' }).pipe(
+          asLookup,
+          Effect.map(output => Option.getOrElse(decodeIssuedShares(output), () => [])),
+          Effect.orElseSucceed(() => []),
+        )
+        const suffixes = readable.map(id => `/thread/${id}`)
+        for (const share of shares)
+          if (!share.revoked && share.expiresAt > now && wanted.has(share.grantee) && suffixes.some(suffix => share.resource.endsWith(suffix)))
+            seen.add(share.grantee)
+      }
+      const absentKey = (id: string) => `${subject} ${id}`
+      const looked = new Set(missing().filter(id => (absent.get(absentKey(id)) ?? 0) <= now))
+      const unfound = () => missing().filter(id => looked.has(id))
+      const people = <A>(operation: string, thread: string, decode: (output: Schema.Json) => Option.Option<A>) =>
+        kernel.invokeEncoded(operation, { thread }).pipe(
+          asLookup,
+          Effect.map(output => Option.getOrUndefined(decode(output))),
+          Effect.orElseSucceed(() => undefined),
+        )
+      for (const thread of readable) {
+        if (unfound().length === 0) break
+        const comments = yield* people('comments.list', thread, decodeCommentPeople)
+        for (const comment of comments?.comments ?? [])
+          for (const person of [comment.author, comment.resolvedBy]) {
+            if (person === null) continue
+            remember(authored, `${thread} ${person.id}`, true)
+            if (wanted.has(person.id)) seen.add(person.id)
+          }
+        if (unfound().length === 0) break
+        // Who is there now is not remembered: a lease ends, and the person with it.
+        const present = yield* people('presence.list', thread, decodePresentPeople)
+        for (const watcher of present?.watchers ?? []) {
+          const id = PresenceKey.profileIdOf(watcher.participant)
+          if (id !== undefined && wanted.has(id)) seen.add(id)
+        }
+      }
+      for (const thread of readable) {
+        let cursor: number | null = null
+        for (let page = 0; page < carriedPages && unfound().length > 0; page++) {
+          const input: MessagesPageAsk = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
+          const output = yield* kernel.invokeEncoded('messages.list', input).pipe(
+            asLookup,
+            Effect.mapError(() => unavailable(`read the messages of thread ${thread}`)),
+          )
+          const decoded = Option.getOrUndefined(decodeAuthorsPage(output))
+          if (decoded === undefined) return yield* Effect.fail(unavailable(`read the messages of thread ${thread}`))
+          for (const message of decoded.messages)
+            for (const person of [message.author, message.onBehalfOf, ...(message.chain ?? [])]) {
+              if (person === null) continue
+              remember(authored, `${thread} ${person.id}`, true)
+              if (wanted.has(person.id)) seen.add(person.id)
+            }
+          if (decoded.next === null) break
+          cursor = decoded.next
+        }
+      }
+
+      for (const id of unfound()) remember(absent, absentKey(id), now + absentMillis)
+      return (id: string) => id === subject || seen.has(profileKey(id))
+    })
+
+  /** Whether the profile guards below apply: a guest's own call, never the guards' lookups nor anyone else's. */
+  const guestCall = Effect.map(CurrentInvocation, invocation =>
+    invocation.participant === lookup || !Policy.isGuest(subjectOf(invocation)) ? undefined : invocation,
+  )
+
+  /** `guestSees` on the current snapshot; one that cannot be read leaves the guest itself alone, never everyone. */
+  const guestScope = (invocation: Invocation, ids: ReadonlyArray<string>) =>
+    Effect.flatMap(current, snapshot => guestSees({ snapshot, invocation, ids })).pipe(Effect.orElseSucceed(() => (id: string) => id === subjectOf(invocation)))
+
+  /** `participants.get`: a guest reads itself and the people of its threads; anyone else is refused, as not one of them. */
+  const guestProfile = <I>(input: I) =>
+    Effect.gen(function* () {
+      const invocation = yield* guestCall
+
+      if (invocation === undefined) return Verdict.allow
+      const named = Option.getOrUndefined(decodeProfileNamed(input))?.participant
+      if (named === undefined) return Verdict.allow
+      return (yield* guestScope(invocation, [named]))(named)
+        ? Verdict.allow
+        : Verdict.deny(
+            `${named} is not a participant of a thread guest ${subjectOf(invocation)} was invited to; a guest reads only the profiles of its threads`,
+          )
+    })
+
+  /**
+   * `threads.counts` by creator (multiplayer M77): the store counts every thread, not the ones the caller reads as
+   * `threads.list`'s rows are filtered, so a count of another creator's threads would tell how many they keep where the
+   * caller cannot look. Anyone membership confines counts their own threads alone (`@me`, or their own ref); an agent's
+   * `@me` is the agent, whose threads its person may not read. A refused count leaves the page's pick without numbers.
+   */
+  const creatorCounts = <I>(input: I) =>
+    Effect.gen(function* () {
+      const startedBy = Option.map(decodeCountsStartedBy(input), decoded => decoded.startedBy)
+      if (Option.contains(startedBy, undefined)) return Verdict.allow
+      const invocation = yield* CurrentInvocation
+      if (exempt(yield* current, invocation)) return Verdict.allow
+      const subject = Policy.subjectOf(invocation.participant)
+      const own = (entry: StartedByCreator) =>
+        entry === StartedBy.me
+          ? invocation.participant.id === subject.id && invocation.participant.installation === subject.installation
+          : entry.id === subject.id && (entry.installation ?? null) === (subject.installation ?? null)
+
+      return Option.exists(startedBy, entries => entries !== undefined && entries.every(own))
+        ? Verdict.allow
+        : Verdict.deny(`${subject.id} counts only the threads they started: a count of another creator's would include threads they cannot read`)
+    }).pipe(
+      Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk counting threads the caller cannot read. ${error.hint}`))),
+    )
+
+  /**
+   * `participants.resolve`: a profile outside a guest's threads is answered neutral, in place, so a page of authors
+   * keeps its order and length and a view never breaks on one unknown id: the name, picture, color and nickname the
+   * person chose stay here. An answer the guard cannot read answers no profile.
+   */
+  const guestProfiles = <O, I>(output: O, input: I) =>
+    Effect.gen(function* () {
+      const invocation = yield* guestCall
+      if (invocation === undefined) return output
+      const answer = Option.getOrUndefined(decodeProfilesAnswer(output))
+      if (answer === undefined) return { profiles: [] }
+      const sees = yield* guestScope(invocation, Option.getOrUndefined(decodeProfileIds(input))?.ids ?? [])
+
+      return {
+        profiles: answer.profiles.map(profile =>
+          typeof profile['participant'] === 'string' && sees(profile['participant'])
+            ? profile
+            : {
+                ...profile,
+                installation: null,
+                name: neutralName,
+                defaultName: neutralName,
+                source: 'default',
+                nickname: null,
+                color: 'ink',
+                avatar: null,
+                initials: neutralName.slice(0, 1),
+                updatedAt: null,
+                handle: null,
+                agent: null,
+              },
+        ),
+      }
+    })
+
+  /** `participants.watch`: the ids outside a guest's threads are dropped before it subscribes, so their changes never reach it. */
+  const guestWatched = <I>(input: I) =>
+    Effect.gen(function* () {
+      const invocation = yield* guestCall
+      if (invocation === undefined) return input
+      const fields = Option.getOrUndefined(decodeFields(input))
+      const ids = Option.getOrUndefined(decodeProfileIds(input))?.ids
+      if (fields === undefined || ids === undefined) return input
+      const sees = yield* guestScope(invocation, ids)
+
+      return { ...fields, ids: ids.filter(sees) }
+    })
 
   /** The thread one feed element is about: `undefined` when it names none, `missing` when the thread it names is gone. */
   const threadOfElement = (decoded: typeof Element.Type | undefined) =>
@@ -719,8 +1141,34 @@ export const makeAccess = (options: AccessOptions) => {
       build: operation => ({
         phase: 'admit',
         name: `admit-${operation.id}`,
-        guard: input => admit(operation.id, rightOf(operation.id))(Option.getOrUndefined(decodeTarget(input))),
+        guard: input => {
+          const decoded = Option.getOrUndefined(decodeTarget(input))
+          const drafts = movesDraftsTo.has(operation.id) ? Option.getOrUndefined(decodeDraftsDestination(input)) : undefined
+          return admit(operation.id, rightOf(operation.id))(decoded, destinationOf(decoded, drafts))
+        },
       }),
+    }),
+    contributeEach({
+      select: operation => operation.id === 'artifacts.get',
+      build: operation => ({ phase: 'admit', name: `admit-guest-${operation.id}`, guard: guestArtifact(operation.id) }),
+    }),
+    // Multiplayer M43: a guest reads the profiles of the people of its threads only. Selected by id: members does not
+    // depend on the participants plugin, and an installation without it has nothing to guard.
+    contributeEach({
+      select: operation => operation.id === 'participants.get',
+      build: operation => ({ phase: 'admit', name: `admit-guest-${operation.id}`, guard: guestProfile }),
+    }),
+    contributeEach({
+      select: operation => operation.id === 'threads.counts',
+      build: operation => ({ phase: 'admit', name: `admit-creators-${operation.id}`, guard: creatorCounts }),
+    }),
+    contributeEach({
+      select: operation => operation.id === 'participants.resolve',
+      build: operation => ({ phase: 'finalize', name: `guest-${operation.id}`, band: 'policy', map: guestProfiles }),
+    }),
+    contributeEach({
+      select: operation => operation.id === 'participants.watch',
+      build: operation => ({ phase: 'prepare', name: `guest-${operation.id}`, band: 'policy', map: guestWatched }),
     }),
     contributeEach({
       select: operation => agentChanges.has(operation.id),
@@ -907,5 +1355,5 @@ export const makeAccess = (options: AccessOptions) => {
     ),
   ]
 
-  return { current, changed, invalidate, factsOf, subjectOf, exempt, contributions, lookup: asLookup }
+  return { current, changed, invalidate, factsOf, learn: factsOfThread, subjectOf, exempt, contributions, lookup: asLookup }
 }

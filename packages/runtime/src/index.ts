@@ -1,7 +1,9 @@
 import { type ProfileOptions, runtimeLayer } from './profiles.ts'
 
 export { isBuiltinEnabled } from './builtin-enabled.ts'
-export { builtin, distributionBuiltins, type BuiltinManifest, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
+export { peopleTables, resolveSharing, sharingFromConfig, sharingHolds, type SharingHold, type SharingReason, type SharingState } from './sharing.ts'
+export { homeSharing } from './home-sharing.ts'
+export { builtin, distributionBuiltins, enabledBuiltinIds, type BuiltinManifest, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
 export { forSurface, projectEntries, serverEntries, SurfaceConfig, type SurfaceOverlay } from './surfaces.ts'
 export {
   approvalIssuers,
@@ -58,6 +60,7 @@ export {
 } from './config.ts'
 export { LegacyConfig } from './legacy-config.ts'
 export { type ProfileDocument, type ResolvedProfile, UserProfileProblem, UserProfiles } from './user-profiles.ts'
+export { joinBuiltins, profileSets, teamBuiltins } from './profile-sets.ts'
 export {
   describeComposition,
   parseExtendsEntry,

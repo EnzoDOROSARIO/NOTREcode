@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel/operation'
+import { defineOperation, PlainOptIn } from '@notrecode/kernel/operation'
 import { Context, type Option, Schema } from 'effect'
 
 /**
@@ -120,8 +120,8 @@ export const serverReload = defineOperation({
     "Closes one project's runtime and boots it again from the configuration on disk, so settings that wait for a restart apply. Waits until the project is idle unless `now: true`, which interrupts the turns it runs. Runs only when the user asked.",
   input: Schema.Struct({
     project: Schema.String,
-    /** Required to reload a busy project: it interrupts the runs of that project. No default. */
-    now: Schema.optionalKey(Schema.Literal(true)),
+    /** Required to reload a busy project: it interrupts the runs of that project. No default; `--now`, its own flag. */
+    now: Schema.optionalKey(PlainOptIn),
   }),
   output: Schema.Struct({}),
   error: SharedServerRefused,

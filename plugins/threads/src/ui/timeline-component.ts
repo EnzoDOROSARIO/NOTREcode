@@ -16,12 +16,23 @@ import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { Format } from '@notrecode/web-plugin/format'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { agentToneSlot } from '@notrecode/web-plugin/agent-tile'
+import { Identity } from '@notrecode/web-plugin/identity'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
-import { type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
+import {
+  type AuthorName,
+  type Coauthor,
+  type FileRef,
+  type Item,
+  MessageLines,
+  type SteerStatus,
+  TimelineRead,
+  type ToolRow,
+} from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -334,6 +345,12 @@ const processLine = {
   phone: { position: 'relative', '&::after': { content: '""', position: 'absolute', top: '-10px', bottom: '-10px', left: 0, right: 0 } },
 } as const
 
+/**
+ * A meta item that draws on the message's edge (`data-meta-edge`, presence's reading stripe on a phone) is placed against
+ * its turn, as `data-meta-pinned` keeps the meta line in view: the turn is its containing block only then.
+ */
+const metaEdgeHost = { '&:has([data-meta-edge])': { position: 'relative' } } as const
+
 /** A fold's header line, closed or open: one quiet row, a chevron that turns when open. */
 const foldLine = {
   display: 'flex',
@@ -417,6 +434,62 @@ const styles = {
     phone: { minWidth: 0, overflowWrap: 'anywhere', $raw: { fontSize: 'max(var(--notre-conversation-text, 14px), 15px)' } },
   }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  // The author line with its face (M20 in the timeline): the face before the name, centred on the line.
+  authorFaced: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  /**
+   * The author's face, 18 px: a person's circle in their profile colour with their first initial, an agent's square
+   * corners; a picture sits over the initials inside a ring of the colour, as the presence faces draw it.
+   */
+  face: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '18px',
+    height: '18px',
+    borderRadius: 'full',
+    overflow: 'hidden',
+    fontSize: '3xs',
+    fontWeight: 'semibold',
+    lineHeight: 'none',
+  }),
+  faceAgent: css.class({ borderRadius: 'md' }),
+  /**
+   * "· with Lee" after the author (M41): the people who typed the message with them, in the line's own muted type. Their
+   * faces follow the names, shown while the pointer is on the message and always on touch, where nothing hovers; kept
+   * in the line when hidden, so showing them never moves it.
+   */
+  coauthors: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
+  coauthorFaces: css.class({
+    display: 'inline-flex',
+    gap: 0.25,
+    opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: 'fast',
+    _groupHover: { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { opacity: 1 },
+  }),
+  coauthorFace: css.class({ width: '14px', height: '14px' }),
+  /** An agent's glyph inside its 18 px square (M33): the tile's mark, scaled to the face. */
+  faceGlyph: css.class({ width: '12px', height: '12px' }),
+  faceColor: {
+    cobalt: css.class({ backgroundColor: 'accent', color: 'bg' }),
+    green: css.class({ backgroundColor: 'success', color: 'bg' }),
+    ink: css.class({ backgroundColor: 'fg', color: 'bg' }),
+  },
+  facePhoto: css.class({
+    position: 'absolute',
+    top: '1.5px',
+    left: '1.5px',
+    width: 'calc(100% - 3px)',
+    height: 'calc(100% - 3px)',
+    borderRadius: 'full',
+    objectFit: 'cover',
+    pointerEvents: 'none',
+    userSelect: 'none',
+  }),
   chipState: css.class({
     flex: 'none',
     alignSelf: 'center',
@@ -440,6 +513,7 @@ const styles = {
     alignSelf: 'flex-end',
     maxWidth: 'min(85%, 880px)',
     paneTight: { maxWidth: '100%' },
+    ...metaEdgeHost,
   }),
   bubble: css.class({
     display: 'flex',
@@ -458,7 +532,7 @@ const styles = {
   // Another agent's mail steers the thread but is not the person's: the left side and a rule down its sender and body, the
   // way Slack and Telegram set off a forwarded message, keep the filled right-hand bubble for what the person wrote. The
   // rule is an edge, not a blockquote's hairline, so a quote inside an agent's answer never reads as a mail.
-  turnMail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }),
+  turnMail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, ...metaEdgeHost }),
   mailRule: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -495,7 +569,7 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     phone: { minHeight: '44px' },
   }),
-  turnAgent: css.class({ minWidth: 0 }),
+  turnAgent: css.class({ minWidth: 0, ...metaEdgeHost }),
   quotes: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
   // DSH's annotation (r12-img1): the passage is a link back into the thread, in the accent after a quote mark, cut to
   // one line; the person's comment reads under it in the bubble's own text.
@@ -850,7 +924,9 @@ const styles = {
     _groupHover: { opacity: 1 },
     // A slot item that must stay readable without hover (a count of open comments) marks itself `data-meta-pinned`.
     '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"]), &:has([data-meta-pinned])': { opacity: 1 },
-    '[data-turn="user"] > &': { justifyContent: 'flex-end' },
+    // A slot item that belongs at the row's right end (a reading mark, `data-meta-end`) goes last, at the right on either side.
+    '[data-turn="user"] > &': { justifyContent: 'flex-end', '& > :has([data-meta-end])': { marginLeft: 0 } },
+    '& > :has([data-meta-end])': { order: 1, marginLeft: 'auto' },
     // Every message's row keeps its own line under the message, shown or not: a row hung in the gap below (dshfiles'
     // zero-height tail) lay over the next message's first line whenever that line reached the row's edge (owner
     // 2026-12-14, after 2026-12-12's two narrower hangs), and hovering must never move the rows under the pointer.
@@ -1706,6 +1782,17 @@ export const Timeline = TimelineDef.make({
       const face = MentionChips.faceOf(span, model.mentionLabels[MentionChips.key(span)])
       if (face === null) return Mentions.token(span)
       const mark = face.icon === '' ? [] : [h.span.class(classes(face.icon, chipStyles.icon)).attr('aria-hidden', 'true')]
+      // An agent's chip wears the glyph its square face wears in rows and the presence stack (M35), in its tone's colour.
+      const glyph =
+        face.glyph === '' || !isMask(face.glyph)
+          ? []
+          : [
+              h.span
+                .class(classes(iconMasks[face.glyph], chipStyles.icon))
+                .attr('data-part', 'chip-glyph')
+                .attr('data-agent-glyph', face.glyph)
+                .attr('aria-hidden', 'true'),
+            ]
       const prefix = face.prefix === '' ? [] : [h.span.class(chipStyles.prefix).children(face.prefix)]
       // A thread's chip says what it is doing now: a dot on the chip and the word on its card.
       const thread = span.kind === 'thread' || span.kind === 't' ? resolvedThread(model.mentionLabels[MentionChips.key(span)]) : undefined
@@ -1717,6 +1804,7 @@ export const Timeline = TimelineDef.make({
         .attr('data-mention-chip', span.kind)
         .attr('data-mention-target', span.target)
         .attr('data-state', face.state)
+        .attr('data-agent-tone', face.slot === null ? undefined : String(face.slot))
         .attr('data-thread-state', state === '' ? undefined : state)
         .attr('data-card', (stateWord === '' ? face.card : [stateWord, ...face.card]).join('\n'))
         .attr('data-open-command', face.open?.command ?? '')
@@ -1728,6 +1816,7 @@ export const Timeline = TimelineDef.make({
             .attr('data-part', 'chip-face')
             .class(chipStyles.face)
             .children(
+              ...glyph,
               ...mark,
               h.span.class(chipStyles.label).children(...prefix, face.label),
               ...(state === '' || state === 'idle'
@@ -2161,6 +2250,8 @@ export const Timeline = TimelineDef.make({
               },
               key: `message-meta:${item.key}`,
               inline: true,
+              // A meta item may run a page command, as a tool row's does: a reading mark follows its reader.
+              onEmit: openedPanel,
             })
       const copyButton = h.button
         .attr('type', 'button')
@@ -2304,6 +2395,94 @@ export const Timeline = TimelineDef.make({
     const mailRepeats = mailRepeatsOf(facts.items)
 
     /**
+     * An agent author's face (M33): the glyph it declares, else its name's letter, on its tone in a rounded square, the
+     * tile the Agents panel and presence draw, so one agent wears one mark in every thread and every turn. Carries its
+     * identity so a reader (and a test) can tell which agent across installations spoke.
+     */
+    const agentFace = (agent: NonNullable<AuthorName['agent']>, name: string) => {
+      const glyph = isMask(agent.glyph) ? agent.glyph : ''
+      const tone = agentToneSlot(agent)
+      return h.span
+        .attr('aria-hidden', 'true')
+        .attr('data-part', 'author-face')
+        .attr('data-agent-identity', agent.identity)
+        .attr('data-agent-glyph', glyph === '' ? 'letter' : glyph)
+        .attr('data-agent-tone', String(tone))
+        .class(classes(styles.face, styles.faceAgent, Identity.tints[tone] ?? Identity.tints[0] ?? ''))
+        .children(glyph === '' ? name.slice(0, 1).toUpperCase() : h.span.attr('data-part', 'agent-glyph').class(classes(iconMasks[glyph], styles.faceGlyph)))
+    }
+
+    /** "Lee", "Lee and you", "Lee, Kim and you": names as a sentence says them. */
+    const spokenList = (names: ReadonlyArray<string>) => {
+      const last = names.at(-1) ?? ''
+      return names.length < 2 ? last : `${names.slice(0, -1).join(', ')} and ${last}`
+    }
+
+    /** One person's face, 18 px unless `size` says otherwise: their picture, else their initial in their colour. */
+    const personFace = (profile: AuthorName, size?: string) =>
+      profile.kind === 'agent' && profile.agent != null
+        ? agentFace(profile.agent, profile.name)
+        : h.span
+            .attr('aria-hidden', 'true')
+            .attr('data-part', 'author-face')
+            .class(classes(styles.face, styles.faceColor[profile.color], profile.kind === 'agent' && styles.faceAgent, size ?? false))
+            .children(
+              profile.initials.slice(0, 1),
+              ...(profile.avatar === undefined || profile.kind === 'agent'
+                ? []
+                : [h.img.attr('src', profile.avatar).attr('alt', '').attr('draggable', 'false').attr('data-part', 'author-photo').class(styles.facePhoto)]),
+            )
+
+    /**
+     * "with Lee", or "with Lee and you": the others who typed a person's message with its author (M41). The names are
+     * the text, read aloud and on a phone alike; the faces only repeat them, so they are hidden from a screen reader.
+     */
+    const coauthorsLine = (people: ReadonlyArray<Coauthor>, after: boolean) => {
+      const names = spokenList(people.map(person => person.name))
+      const faces = people.flatMap(person => (person.authorName === undefined ? [] : [personFace(person.authorName, styles.coauthorFace)]))
+      return h.span
+        .class(styles.coauthors)
+        .attr('data-part', 'coauthors')
+        .attr('data-tip', `Typed together with ${names}`)
+        .children(
+          `${after ? '· ' : ''}with ${names}`,
+          ...(faces.length === 0
+            ? []
+            : [
+                h.span
+                  .class(styles.coauthorFaces)
+                  .attr('data-part', 'coauthor-faces')
+                  .children(...faces),
+              ]),
+        )
+    }
+
+    /**
+     * The line over a message: another author's face (picture, else initial in their colour) and name, then who typed
+     * it with them. My own message has a line only when someone typed it with me.
+     */
+    const authorLine = (item: {
+      readonly author: string | undefined
+      readonly authorName: AuthorName | undefined
+      readonly coauthors?: ReadonlyArray<Coauthor> | undefined
+    }) => {
+      const people = item.coauthors ?? []
+      if (item.author === undefined && people.length === 0) return []
+      const profile = item.author === undefined ? undefined : item.authorName
+      return [
+        h.p
+          .class(classes(styles.author, (profile !== undefined || people.length > 0) && styles.authorFaced))
+          .attr('data-part', 'author')
+          .attr('data-tip', profile?.handle ?? undefined)
+          .children(
+            ...(profile === undefined ? [] : [personFace(profile)]),
+            ...(item.author === undefined ? [] : [item.author]),
+            ...(people.length === 0 ? [] : [coauthorsLine(people, item.author !== undefined)]),
+          ),
+      ]
+    }
+
+    /**
      * A mail's head over its body: the sender, the mail it answers as that mail's chip once its read found it (its short
      * id while the read is out or found nothing), and how many identical mails the card stands for.
      */
@@ -2397,17 +2576,7 @@ export const Timeline = TimelineDef.make({
                         .attr('data-part', 'mail-card')
                         .children(mailHead(mail, mailRepeats.counts.get(item.key) ?? 1, refsOf(item.key, triggerOf)), ...body),
                     ]
-                  : [
-                      ...(item.author === undefined
-                        ? []
-                        : [
-                            h.p
-                              .class(styles.author)
-                              .attr('data-tip', item.authorName?.handle ?? undefined)
-                              .children(item.author),
-                          ]),
-                      ...body,
-                    ]),
+                  : [...authorLine(item), ...body]),
                 ...(foldable
                   ? [
                       h.button
@@ -2437,14 +2606,7 @@ export const Timeline = TimelineDef.make({
             .attr('id', item.live ? id('thread-streaming') : undefined)
             .attr('aria-busy', item.live ? 'true' : undefined)
             .children(
-              ...(item.author === undefined
-                ? []
-                : [
-                    h.p
-                      .class(styles.author)
-                      .attr('data-tip', item.authorName?.handle ?? undefined)
-                      .children(item.author),
-                  ]),
+              ...authorLine(item),
               h.div.class(classes(prose, item.live && styles.liveCaret)).children(
                 ...markdownNodes(
                   h,

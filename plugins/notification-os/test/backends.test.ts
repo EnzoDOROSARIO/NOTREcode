@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Participant } from '@notrecode/kernel/invocation'
 import type { NotificationEvent } from '@notrecode/runtime-contracts/notifications'
-import { clickedAction, deliverable, invocationOf } from '../src/index.ts'
+import { clickedAction, DesktopAudience, invocationOf } from '../src/index.ts'
 
 const owner: Participant = { id: 'owner', kind: 'human' }
 
@@ -28,9 +28,9 @@ const event: NotificationEvent = {
 describe('OS notification adapters', () => {
   it('only the recipient’s own events of an allowed kind pop up', () => {
     const kinds = new Set(['web.access-request'])
-    assert.isTrue(deliverable(event, owner, kinds))
-    assert.isFalse(deliverable({ ...event, audience: { _tag: 'Participant', participant: 'bob' } }, owner, kinds))
-    assert.isFalse(deliverable({ ...event, kind: 'runs.approval' }, owner, kinds))
+    assert.isTrue(DesktopAudience.deliverable(event, owner, kinds))
+    assert.isFalse(DesktopAudience.deliverable({ ...event, audience: { _tag: 'Participant', participant: 'bob' } }, owner, kinds))
+    assert.isFalse(DesktopAudience.deliverable({ ...event, kind: 'runs.approval' }, owner, kinds))
   })
 
   it('terminal-notifier gets escaped values and comma-free buttons, and its stdout names the button', () => {
@@ -72,5 +72,14 @@ describe('OS notification adapters', () => {
     )
     assert.deepStrictEqual(call.args, ['--app-name=notrecode', '--urgency=critical', '--', '--help', '&lt;b&gt;x&lt;/b&gt; &amp; y'])
     assert.isUndefined(clickedAction({ _tag: 'NotifySend', command: 'notify-send', actions: true }, 'unknown', event.actions))
+  })
+})
+
+describe('the desktop pops only its own person’s rows (PR #82 review follow-up)', () => {
+  it('shows the owner’s row and nobody else’s, nor a namesake’s from a peer installation', () => {
+    assert.isTrue(DesktopAudience.ownRow({ participant: { id: 'owner', kind: 'human', installation: null } }, owner))
+    assert.isFalse(DesktopAudience.ownRow({ participant: { id: 'bob', kind: 'human', installation: null } }, owner))
+    assert.isFalse(DesktopAudience.ownRow({ participant: { id: 'owner', kind: 'human', installation: 'did:key:zPeer' } }, owner))
+    assert.isFalse(DesktopAudience.ownRow({ participant: { id: 'owner', kind: 'agent', installation: null } }, owner))
   })
 })

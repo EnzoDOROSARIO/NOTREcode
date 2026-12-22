@@ -8,21 +8,32 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
-import { Clock, Effect, Queue, Schema, Stream } from 'effect'
-import { Comment, commentsAdd, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
+import { Clock, Effect, Match, Queue, Schema, Stream } from 'effect'
+import { Comment, commentsAdd, commentsEdit, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
 
 /**
- * Comment, beside a message's Copy (`timeline.message.meta`): a speech bubble with the count of open discussions once
- * there are any, and the message's discussions in a popover (a sheet on a phone), laid out as Linear's and Notion's
+ * Comment, beside a message's Copy (`timeline.message.meta`) and at the end of a tool call's row (`timeline.tool.meta`,
+ * shown on hover until it holds a discussion): a speech bubble with the count of open discussions once there are any,
+ * and the discussions on that message or call in a popover (a sheet on a phone), laid out as Linear's and Notion's
  * comment cards: the message's words as one quoted line on top (Slack's thread header), each discussion with its
  * replies, Resolve and Reply (Linear), then a one-line field that grows as it is written, with the send arrow inside it
  * (Linear, Figma) and, once, who reads comments. With no discussion the card is the quote and the field: the field's
  * "Add a comment…" is the empty state (Notion). A person who may not comment (`canComment`) reads them and gets no field;
- * with no discussion they get no button at all. Every message of a thread follows one shared `comments.watch`.
+ * with no discussion they get no button at all. A discussion whose anchor changed since reads Outdated (GitHub). Every
+ * message and call of a thread follows one shared `comments.watch`. A comment's author edits it in place (Slack's and
+ * GitHub's Edit, then an "edited" mark); a person who may write in the thread's message box quotes a comment there as a
+ * markdown blockquote (Slack's and GitHub's Quote reply), which sends nothing. A person's byline wears their profile
+ * picture once the open card has read it (M31, as the timeline's author line and Linear's comments do); an agent, a
+ * person without one, or a read refused or still under way keeps the name alone.
  */
 
+/** What this island's discussions hang on: the slot it is drawn in says which. */
+const IslandAnchor = Schema.Literals(['message', 'toolCall'])
+type IslandAnchor = typeof IslandAnchor.Type
+
 export const CommentsMessage = UiSchema.TaggedEnum({
-  Configured: { threadId: Schema.String, messageId: Schema.String, excerpt: Schema.String },
+  Configured: { threadId: Schema.String, anchorKind: IslandAnchor, anchorId: Schema.String, excerpt: Schema.String },
   Watched: { answer: ThreadComments, now: Schema.Number },
   WatchFailed: { message: Schema.String },
   Toggled: {},
@@ -36,26 +47,54 @@ export const CommentsMessage = UiSchema.TaggedEnum({
   Resolved: { root: Schema.String, resolved: Schema.Boolean },
   Answered: { cleared: Schema.Boolean },
   Failed: { message: Schema.String },
+  /** Edit pressed on a comment the server says the caller wrote: its words open in a field in its place. */
+  Editing: { comment: Schema.String },
+  EditTyped: { value: Schema.String },
+  EditSaved: {},
+  EditCancelled: {},
+  /** The edit was kept: the field closes, and the watch brings the new words and the edited mark. */
+  Edited: {},
+  /** Quote pressed: the comment goes into the thread's message box as a blockquote, and the card closes. */
+  Quoted: { comment: Schema.String },
+  /** The open card's people's profile pictures, by `ProfilePictures.keyOf`: only the ones that have one. */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
 export type CommentsMessage = typeof CommentsMessage.Type
 
-/** The island's thread and message, read once from the slot's params. */
+/**
+ * The island's thread and anchor, read once from the slot's params: a tool row names its `callId` (and its `tool`, the
+ * quote until a comment keeps its own), a message row its `messageId`.
+ */
 export class Configure extends Command.Service<Configure>()('comments/Configure', { args: {}, success: CommentsMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+      const callId = params['callId'] ?? ''
 
       return () =>
         Effect.succeed(
-          CommentsMessage.Configured({ threadId: params['threadId'] ?? '', messageId: params['messageId'] ?? '', excerpt: params['excerpt'] ?? '' }),
+          callId === ''
+            ? CommentsMessage.Configured({
+                threadId: params['threadId'] ?? '',
+                anchorKind: 'message',
+                anchorId: params['messageId'] ?? '',
+                excerpt: params['excerpt'] ?? '',
+              })
+            : CommentsMessage.Configured({ threadId: params['threadId'] ?? '', anchorKind: 'toolCall', anchorId: callId, excerpt: params['tool'] ?? '' }),
         )
     }),
   )
 }
 
 const Write = Schema.Union([
-  Schema.TaggedStruct('Add', { message: Schema.String, text: Schema.String, replyTo: Schema.NullOr(Schema.String) }),
+  Schema.TaggedStruct('Add', {
+    anchorKind: IslandAnchor,
+    anchorId: Schema.String,
+    text: Schema.String,
+    replyTo: Schema.NullOr(Schema.String),
+  }),
   Schema.TaggedStruct('Resolve', { comment: Schema.String, resolved: Schema.Boolean }),
+  Schema.TaggedStruct('Edit', { comment: Schema.String, text: Schema.String }),
 ])
 
 /** One write through the page's connection: its result comes back through the watch, so success only clears the field. */
@@ -67,18 +106,24 @@ export class WriteComment extends Command.Service<WriteComment>()('comments/Writ
     Effect.gen(function* () {
       const client = yield* KernelClient
 
+      // Each write fails its own way; the island only says why, so the answer and the failure are read as anything.
+      const invoke = (threadId: string, write: typeof Write.Type): Effect.Effect<unknown, unknown> =>
+        Match.valueTags(write, {
+          Add: add =>
+            client.invoke(commentsAdd, {
+              thread: threadId,
+              ...(add.anchorKind === 'toolCall' ? { toolCall: add.anchorId } : { message: add.anchorId }),
+              text: add.text,
+              ...(add.replyTo === null ? {} : { replyTo: add.replyTo }),
+            }),
+          Resolve: resolve => client.invoke(commentsResolve, { thread: threadId, comment: resolve.comment, resolved: resolve.resolved }),
+          Edit: edit => client.invoke(commentsEdit, { thread: threadId, comment: edit.comment, text: edit.text }),
+        })
+
       return ({ threadId, write }) =>
-        (write._tag === 'Add'
-          ? client.invoke(
-              commentsAdd,
-              write.replyTo === null
-                ? { thread: threadId, message: write.message, text: write.text }
-                : { thread: threadId, message: write.message, text: write.text, replyTo: write.replyTo },
-            )
-          : client.invoke(commentsResolve, { thread: threadId, comment: write.comment, resolved: write.resolved })
-        ).pipe(
+        invoke(threadId, write).pipe(
           Effect.match({
-            onSuccess: () => CommentsMessage.Answered({ cleared: write._tag === 'Add' }),
+            onSuccess: () => (write._tag === 'Edit' ? CommentsMessage.Edited() : CommentsMessage.Answered({ cleared: write._tag === 'Add' })),
             onFailure: error => CommentsMessage.Failed({ message: `${describeError(error)}. Try again.` }),
           }),
         )
@@ -104,12 +149,18 @@ const watched = Stream.unwrap(
 
 const Model = Schema.Struct({
   threadId: Schema.String,
-  messageId: Schema.String,
-  /** The message's words as the timeline draws them; a comment's own excerpt (its words when it was made) wins. */
+  anchorKind: IslandAnchor,
+  /** The message id, or the tool call id. */
+  anchorId: Schema.String,
+  /** The message's words (a call's tool) as the timeline draws them; a comment's own excerpt (its words when it was made) wins. */
   excerpt: Schema.String,
-  /** This message's comments, oldest first; `null` until the watch answered: unknown, never "none". */
+  /** This message's (or call's) comments, oldest first; `null` until the watch answered: unknown, never "none". */
   comments: Schema.NullOr(Schema.Array(Comment)),
   canComment: Schema.Boolean,
+  /** The comments the caller wrote and may still edit, as the server says (`editable`): Edit shows on these only. */
+  editable: Schema.Array(Schema.String),
+  /** Whether the caller may write in the thread's message box (`canSend`): Quote shows only then. */
+  canSend: Schema.Boolean,
   now: Schema.Number,
   open: Schema.Boolean,
   draft: Schema.String,
@@ -119,6 +170,14 @@ const Model = Schema.Struct({
   expanded: Schema.Array(Schema.String),
   sending: Schema.Boolean,
   error: Schema.String,
+  /** The comment being edited in place, and its words as they are being changed. */
+  editing: Schema.NullOr(Schema.String),
+  editDraft: Schema.String,
+  /**
+   * Profile pictures of this card's people, by `ProfilePictures.keyOf`: the last read's answer, kept across a close so a
+   * reopen draws them at once, then replaced by the reopen's own read.
+   */
+  faces: Schema.Record(Schema.String, Schema.String),
 })
 type Model = typeof Model.Type
 
@@ -205,6 +264,9 @@ const styles = {
     '&[data-open-count]': { color: 'accent' },
     phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
   }),
+  // A tool row's Comment with nothing open waits for the row's hover or focus, as the message row's actions do; a touch
+  // screen has no hover, so it stays shown there.
+  quiet: css.class({ hoverable: { '[data-part="tool"]:not(:hover):not(:focus-within) &': { opacity: '0' } } }),
   popover: css.class({
     position: 'fixed',
     zIndex: '30',
@@ -291,6 +353,19 @@ const styles = {
     borderInlineStartColor: 'border',
   }),
   byline: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }),
+  // The timeline author line's face at the byline's size: round, centred on the name rather than on its baseline.
+  face: css.class({
+    flex: 'none',
+    alignSelf: 'center',
+    width: '20px',
+    height: '20px',
+    borderRadius: 'full',
+    backgroundColor: 'bg-muted',
+    marginInlineEnd: '-2px',
+  }),
+  // Edit and Quote at the byline's end, quiet as the discussion's Reply and Resolve.
+  commentActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, marginInlineStart: 'auto' }),
+  editor: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   author: css.class({ fontWeight: 'medium', color: 'fg', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
   age: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   text: css.class({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 'normal' }),
@@ -298,6 +373,19 @@ const styles = {
   folded: css.class({ flex: '1 1 0', minWidth: 0, justifyContent: 'flex-start' }),
   foldedText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   resolvedLine: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs', paddingInlineStart: '6px' }),
+  // GitHub's Outdated label: what the discussion quotes is no longer what the anchor holds. A badge with words takes the
+  // badge radius, never a pill (DESIGN.md "Radius and elevation"; the control-radius guard).
+  outdated: css.class({
+    alignSelf: 'flex-start',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'xs',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    lineHeight: 'tight',
+  }),
   foot: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -356,30 +444,137 @@ const fieldRows = (draft: string) => Math.min(6, Math.max(1, draft.split('\n').l
 
 const nameOf = (comment: Comment) => comment.author.name ?? comment.author.id
 
+/** An agent is drawn by its name alone, as the timeline draws its replies: no profile picture is read for it. */
+const isAgent = (author: Comment['author']) => author.kind === 'agent' || author.id.startsWith('agent:') || author.id.startsWith('run:')
+
+const personOf = (author: Comment['author']): Person => ({ id: author.id, installation: author.installation })
+
+/** Whose profile pictures the open card reads: each person who wrote one of its comments, once, in the order they wrote. */
+export const facePeopleOf = (comments: ReadonlyArray<Comment>): ReadonlyArray<Person> => {
+  const people = new Map<string, Person>()
+  for (const comment of comments) {
+    const person = personOf(comment.author)
+    if (!isAgent(comment.author) && !people.has(ProfilePictures.keyOf(person))) people.set(ProfilePictures.keyOf(person), person)
+  }
+  return [...people.values()]
+}
+
+/**
+ * A comment as the thread's message box takes it (Quote): a markdown blockquote under its author, a blank line after so
+ * the person writes below it. Nothing about the comment but its words and author: no ids, no link.
+ */
+export const quoteOf = (comment: Comment) => {
+  const lines = comment.text.trim().split(/\r?\n/u)
+  return `> **${nameOf(comment)}** commented:\n${lines.map(line => (line.trim() === '' ? '>' : `> ${line.trimEnd()}`)).join('\n')}\n\n`
+}
+
 /** A message's discussions: each first comment with its replies, in the order they started. */
 const discussionsOf = (comments: ReadonlyArray<Comment>) =>
   comments.filter(comment => comment.parent === null).map(root => ({ root, replies: comments.filter(comment => comment.parent === root.id) }))
 
 const openCount = (comments: ReadonlyArray<Comment>) => comments.filter(comment => comment.parent === null && comment.resolvedAt === null).length
 
-const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment, reply: boolean) =>
-  h.div
+/** A comment's words being changed in its place: Enter saves (Shift+Enter breaks the line), Cancel keeps them. */
+const editorView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment) =>
+  h.div.class(styles.editor).children(
+    h.div.class(styles.composer).children(
+      h.textarea
+        .class(styles.field)
+        .attr('data-comment-editor', comment.id)
+        .attr('rows', String(fieldRows(model.editDraft)))
+        .attr('aria-label', 'Edit your comment')
+        .value(model.editDraft)
+        .on('input', ({ value }) => CommentsMessage.EditTyped({ value }))
+        .on(
+          'keydown',
+          ({ key, shift, composing }) => {
+            if (composing) return undefined
+            if (key === 'Enter' && !shift) return CommentsMessage.EditSaved()
+            return undefined
+          },
+          { preventDefault: true },
+        ),
+    ),
+    h.div.class(styles.actions).children(
+      h.button
+        .attr('type', 'button')
+        .class(buttonClasses.ghostXs)
+        .attr('data-comment-edit-save', comment.id)
+        .attr('data-tip', 'Save · Enter')
+        .attr('disabled', model.sending || model.editDraft.trim() === '' ? '' : undefined)
+        .on('click', CommentsMessage.EditSaved())
+        .children('Save'),
+      h.button
+        .attr('type', 'button')
+        .class(buttonClasses.ghostXs)
+        .attr('data-comment-edit-cancel', comment.id)
+        .on('click', CommentsMessage.EditCancelled())
+        .children('Cancel'),
+    ),
+  )
+
+/** The author's picture before the name, drawn only once it is read: until then, and without one, the byline is the name. */
+const faceView = (h: Html.H<CommentsMessage>, url: string | undefined) =>
+  url === undefined || url === ''
+    ? null
+    : h.span
+        .class(`${styles.face} ${ProfilePictures.styles.holder}`)
+        .attr('aria-hidden', 'true')
+        .attr('data-comment-face', '')
+        .children(...ProfilePictures.photo(h, url))
+
+const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment, reply: boolean) => {
+  const editable = model.editable.includes(comment.id)
+  const editing = editable && model.editing === comment.id
+  return h.div
     .key(comment.id)
     .class(reply ? `${styles.comment} ${styles.reply}` : styles.comment)
     .attr('data-comment', comment.id)
     .children(
       h.div.class(styles.byline).children(
+        faceView(h, isAgent(comment.author) ? undefined : model.faces[ProfilePictures.keyOf(personOf(comment.author))]),
         h.span.class(styles.author).attr('data-comment-author', '').children(nameOf(comment)),
         h.time
           .class(styles.age)
           .attr('datetime', new Date(comment.createdAt).toISOString())
           .children(TextKit.age({ now: model.now, at: comment.createdAt, style: 'detail' })),
+        // Slack's and GitHub's mark: the words changed since they were written; when, on hover.
+        comment.editedAt !== null &&
+          h.span
+            .class(styles.age)
+            .attr('data-comment-edited', '')
+            .attr('data-tip', `Edited ${TextKit.age({ now: model.now, at: comment.editedAt, style: 'detail' })}`)
+            .children('edited'),
+        (editable || model.canSend) &&
+          !editing &&
+          h.span.class(styles.commentActions).children(
+            editable &&
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.ghostXs)
+                .attr('data-comment-edit', comment.id)
+                .attr('aria-label', 'Edit your comment')
+                .on('click', CommentsMessage.Editing({ comment: comment.id }))
+                .children('Edit'),
+            model.canSend &&
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.ghostXs)
+                .attr('data-comment-quote', comment.id)
+                .attr('aria-label', `Quote ${nameOf(comment)} in the message box`)
+                .attr('data-tip', 'Quote in the message box')
+                .on('click', CommentsMessage.Quoted({ comment: comment.id }))
+                .children('Quote'),
+          ),
       ),
-      h.p
-        .class(styles.text)
-        .attr('data-comment-text', '')
-        .children(...linkNodes(h, comment.text)),
+      editing
+        ? editorView(h, model, comment)
+        : h.p
+            .class(styles.text)
+            .attr('data-comment-text', '')
+            .children(...linkNodes(h, comment.text)),
     )
+}
 
 const discussionView = (h: Html.H<CommentsMessage>, model: Model, discussion: { readonly root: Comment; readonly replies: ReadonlyArray<Comment> }) => {
   const root = discussion.root
@@ -392,7 +587,15 @@ const discussionView = (h: Html.H<CommentsMessage>, model: Model, discussion: { 
     .class(styles.discussion)
     .attr('data-discussion', root.id)
     .attr('data-resolved', resolved ? 'true' : 'false')
+    .attr('data-anchor-state', root.anchorState)
     .children(
+      !folded &&
+        root.anchorState === 'outdated' &&
+        h.span
+          .class(styles.outdated)
+          .attr('data-discussion-outdated', '')
+          .attr('data-tip', 'Changed since this was written: the quote above is how it read then')
+          .children('Outdated'),
       !folded && commentView(h, model, root, false),
       ...(folded ? [] : discussion.replies.map(reply => commentView(h, model, reply, true))),
       h.div.class(styles.actions).children(
@@ -434,12 +637,13 @@ const popoverView = (h: Html.H<CommentsMessage>, model: Model, comments: Readonl
   const ordered = [...discussions.filter(entry => entry.root.resolvedAt === null), ...discussions.filter(entry => entry.root.resolvedAt !== null)]
   const replyingTo = model.replyTo === null ? undefined : comments.find(comment => comment.id === model.replyTo)
   const excerpt = comments[0]?.anchor.excerpt ?? model.excerpt
+  const subject = model.anchorKind === 'toolCall' ? 'this tool call' : 'this message'
   return h.div
     .class(styles.popover)
     .attr('data-comments', 'popover')
     .attr('role', 'dialog')
     .attr('tabindex', '-1')
-    .attr('aria-label', 'Comments on this message')
+    .attr('aria-label', `Comments on ${subject}`)
     .onMount(Popover({}))
     .children(
       h.div
@@ -481,7 +685,7 @@ const popoverView = (h: Html.H<CommentsMessage>, model: Model, comments: Readonl
                 .class(styles.field)
                 .attr('data-comments', 'field')
                 .attr('rows', String(fieldRows(model.draft)))
-                .attr('aria-label', replyingTo === undefined ? 'Comment on this message' : `Reply to ${nameOf(replyingTo)}`)
+                .attr('aria-label', replyingTo === undefined ? `Comment on ${subject}` : `Reply to ${nameOf(replyingTo)}`)
                 .attr('placeholder', replyingTo === undefined ? 'Add a comment…' : `Reply to ${nameOf(replyingTo)}…`)
                 .value(model.draft)
                 .on('input', ({ value }) => CommentsMessage.Typed({ value }))
@@ -519,10 +723,13 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
   init: $ =>
     $.set({
       threadId: '',
-      messageId: '',
+      anchorKind: 'message',
+      anchorId: '',
       excerpt: '',
       comments: null,
       canComment: false,
+      editable: [],
+      canSend: false,
       now: 0,
       open: false,
       draft: '',
@@ -530,25 +737,40 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       expanded: [],
       sending: false,
       error: '',
+      editing: null,
+      editDraft: '',
+      faces: {},
     }).run(Configure.make()),
-  subscriptions: () => [Subscription.make('comments', watched)],
+  subscriptions: ({ model }) => {
+    // Faces are read only while the card is open: a page of closed Comment buttons asks for no profile.
+    const people = model.open && model.comments !== null ? facePeopleOf(model.comments) : []
+    return [Subscription.make('comments', watched), people.length !== 0 && ProfilePictures.watch(people, pictures => CommentsMessage.Faces({ pictures }))]
+  },
   update: {
-    Configured: ($, { threadId, messageId, excerpt }) => $.evolve({ threadId, messageId, excerpt }),
+    Configured: ($, { threadId, anchorKind, anchorId, excerpt }) => $.evolve({ threadId, anchorKind, anchorId, excerpt }),
     Watched: ($, { answer, now }) => {
-      const comments = answer.comments.filter(comment => comment.anchor.id === $.model.messageId)
+      const comments = answer.comments.filter(comment => comment.anchor.kind === $.model.anchorKind && comment.anchor.id === $.model.anchorId)
       const replyTo =
         $.model.replyTo !== null && comments.some(comment => comment.id === $.model.replyTo && comment.resolvedAt === null) ? $.model.replyTo : null
-      return $.evolve({ comments, canComment: answer.canComment, now, replyTo })
+      // An edit stays open only on a comment still shown and still the caller's.
+      const editing =
+        $.model.editing !== null && answer.editable.includes($.model.editing) && comments.some(comment => comment.id === $.model.editing)
+          ? $.model.editing
+          : null
+      return $.evolve({ comments, canComment: answer.canComment, editable: answer.editable, canSend: answer.canSend, now, replyTo, editing })
     },
     WatchFailed: ($, { message }) => $.evolve({ error: message }),
     Toggled: $ => $.evolve({ open: !$.model.open, error: '' }),
-    Closed: $ => $.evolve({ open: false, replyTo: null, error: '' }),
+    Closed: $ => $.evolve({ open: false, replyTo: null, error: '', editing: null, editDraft: '' }),
     Typed: ($, { value }) => $.evolve({ draft: value }),
     Sent: $ => {
       const text = $.model.draft.trim()
       if (text === '' || $.model.sending) return $.evolve({})
       return $.evolve({ sending: true, error: '' }).run(
-        WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Add', message: $.model.messageId, text, replyTo: $.model.replyTo } }),
+        WriteComment.make({
+          threadId: $.model.threadId,
+          write: { _tag: 'Add', anchorKind: $.model.anchorKind, anchorId: $.model.anchorId, text, replyTo: $.model.replyTo },
+        }),
       )
     },
     Replying: ($, { root }) => $.evolve({ replyTo: root }),
@@ -558,6 +780,33 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
     Resolved: ($, { root, resolved }) => $.run(WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Resolve', comment: root, resolved } })),
     Answered: ($, { cleared }) => (cleared ? $.evolve({ sending: false, draft: '', replyTo: null, error: '' }) : $.evolve({ error: '' })),
     Failed: ($, { message }) => $.evolve({ sending: false, error: message }),
+    Editing: ($, { comment }) => {
+      const named = $.model.comments?.find(entry => entry.id === comment)
+      if (named === undefined || !$.model.editable.includes(comment)) return $.evolve({})
+      return $.evolve({ editing: comment, editDraft: named.text, error: '' })
+    },
+    EditTyped: ($, { value }) => $.evolve({ editDraft: value }),
+    EditCancelled: $ => $.evolve({ editing: null, editDraft: '', error: '' }),
+    EditSaved: $ => {
+      const comment = $.model.editing
+      const text = $.model.editDraft.trim()
+      if (comment === null || text === '' || $.model.sending) return $.evolve({})
+      // The same words are no edit: the field closes and nothing is written, so the comment never reads edited for it.
+      if (text === $.model.comments?.find(entry => entry.id === comment)?.text) return $.evolve({ editing: null, editDraft: '' })
+      return $.evolve({ sending: true, error: '' }).run(WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Edit', comment, text } }))
+    },
+    Edited: $ => $.evolve({ sending: false, editing: null, editDraft: '', error: '' }),
+    // Each read is the whole answer for the card's people: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
+    Quoted: ($, { comment }) => {
+      const named = $.model.comments?.find(entry => entry.id === comment)
+      if (named === undefined || !$.model.canSend) return $.evolve({})
+      // The card closes so the message box, where the quote now stands, is in view; nothing is sent. The box is this
+      // thread's (`thread`), never the focused tab's: a Quote pressed in a tab beside it must not cross threads.
+      return $.evolve({ open: false, replyTo: null, error: '', editing: null, editDraft: '' }).emit(
+        IslandEvents.RunCommand({ command: 'composer.type', input: { text: quoteOf(named), append: true, paragraph: true, thread: $.model.threadId } }),
+      )
+    },
   },
   view: (h, model) => {
     const comments = model.comments
@@ -567,7 +816,7 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
     const label = open === 0 ? (comments.length === 0 ? 'Comment' : 'Comments, all resolved') : open === 1 ? '1 open comment' : `${String(open)} open comments`
     const trigger = h.button
       .attr('type', 'button')
-      .class(styles.trigger)
+      .class(model.anchorKind === 'toolCall' && open === 0 && !model.open ? `${styles.trigger} ${styles.quiet}` : styles.trigger)
       .attr('data-comments', 'open')
       .attr('aria-label', label)
       .attr('data-tip', open === 0 ? 'Comment' : label)
@@ -584,7 +833,7 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
   },
 })
 
-/** The island the page loads: each message reads its own params (`local`). */
+/** The island the page loads: each message and tool row reads its own params (`local`). */
 export default {
   component: commentsComponent.pipe(Component.provide([Configure.layer, WriteComment.layer], { local: true })),
   events: IslandEvents,

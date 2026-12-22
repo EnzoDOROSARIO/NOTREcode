@@ -32,6 +32,10 @@ export const WebGuestSession = Schema.Struct({
   createdAt: Millis,
   lastSeenAt: Schema.NullOr(Millis),
   revokedAt: Schema.NullOr(Millis),
+  /** When the sharer removed this one guest (its browser cannot rejoin the same link); `null` while it was not. */
+  removedAt: Schema.NullOr(Millis),
+  /** "Safari on iPhone": a summary of the browser's user agent, never the raw string or an address. */
+  device: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type WebGuestSession = typeof WebGuestSession.Type
 
@@ -76,6 +80,19 @@ export class WebRateLimited extends Schema.TaggedError<WebRateLimited>()('WebRat
 /** The name a person gives the owner, so the owner knows who is asking. Never a credential. */
 const AccessRequesterName = Schema.String.check(Schema.isMaxLength(40))
 
+/**
+ * What a sign-in request asks to become, least first (multiplayer D91): `viewer` reads one thread, `commenter` also
+ * comments on it, `owner` signs the browser in as the approving owner. View and Comment always name a thread.
+ */
+export const AccessRequestRole = Schema.Literals(['viewer', 'commenter', 'owner'])
+export type AccessRequestRole = typeof AccessRequestRole.Type
+
+/** The order an approval may not climb: the owner grants the role asked or one below it, never one above. */
+export const accessRoleRank = { viewer: 0, commenter: 1, owner: 2 } as const satisfies Readonly<Record<AccessRequestRole, number>>
+
+/** A thread id as a pre-auth page may send it: bounded, never checked before the owner decides (no existence oracle). */
+export const AccessRequestThread = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))
+
 /** One pending request as the owner sees it. Never the browser's request id, which only that browser holds. */
 export const AccessRequest = Schema.Struct({
   /** The owner-facing handle: what `web.approveAccess` and `web.denyAccess` take, and `notre web requests` prints. */
@@ -89,6 +106,12 @@ export const AccessRequest = Schema.Struct({
   matchCode: Schema.String,
   createdAt: Millis,
   expiresAt: Millis,
+  /** What the person asked for; a request made before roles existed reads `owner`, which is what it asked. */
+  role: AccessRequestRole,
+  /** The one thread a View or Comment request is for (an owner request may name the page it came from); null: none. */
+  thread: Schema.NullOr(Schema.String),
+  /** That thread's title as the listing owner reads it; absent when the thread is gone or the owner cannot read it. */
+  threadTitle: Schema.optionalKey(Schema.String),
 })
 export type AccessRequest = typeof AccessRequest.Type
 
@@ -100,7 +123,7 @@ export const webRequestAccess = defineOperation({
   id: 'web.requestAccess',
   kind: 'mutation',
   description:
-    'Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool. Runs only when a visitor asked to sign in.',
+    'Ask the installation owner to sign this browser in, or to view or comment on one thread: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. A request naming a thread with no role asks to view; view and comment need a thread. The /web/request route calls it as a service, so it is not offered as a tool. Runs only when a visitor asked to sign in.',
   input: Schema.Struct({
     /** What the visitor calls themselves; shown to the owner. */
     name: Schema.optionalKey(AccessRequesterName),
@@ -108,6 +131,10 @@ export const webRequestAccess = defineOperation({
     address: Schema.optionalKey(Bounded(100)),
     /** The host the browser reached, for "Waiting for the owner to approve on <host>". */
     host: Schema.optionalKey(Bounded(200)),
+    /** The thread the page was opened on (`/?thread=<id>`): what a View or Comment request is for. */
+    thread: Schema.optionalKey(AccessRequestThread),
+    /** What the person asks to become. Default: `viewer` with a thread (least privilege), `owner` without one. */
+    role: Schema.optionalKey(AccessRequestRole),
   }),
   output: Schema.Struct({
     /** The browser's own secret: it polls `web.requestStatus` with it and nothing else ever sees it. */
@@ -131,10 +158,19 @@ const AccessRequestStatus = Schema.Union([
     expiresAt: Millis,
     approveCommand: Schema.String,
     otherHome: Schema.Boolean,
+    /** A guest join: the name of the person who shared the link, who lets the browser in. */
+    sharer: Schema.optionalKey(Schema.String),
   }),
-  Schema.TaggedStruct('Approved', { token: Schema.String, sessionId: Schema.String, participant: WebParticipant, expiresAt: Millis }),
-  Schema.TaggedStruct('Denied', {}),
-  Schema.TaggedStruct('Expired', {}),
+  Schema.TaggedStruct('Approved', {
+    token: Schema.String,
+    sessionId: Schema.String,
+    participant: WebParticipant,
+    expiresAt: Millis,
+    /** A guest join: the one thread the session reaches, which the page opens. */
+    thread: Schema.optionalKey(Schema.String),
+  }),
+  Schema.TaggedStruct('Denied', { sharer: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct('Expired', { sharer: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('Used', {}),
 ])
 type AccessRequestStatus = typeof AccessRequestStatus.Type
@@ -166,23 +202,20 @@ export const webAccessRequests = defineOperation({
   error: WebFailure,
 })
 
-/** `owner` signs the browser in as the approving owner; `viewer` needs a read-only exposure group this installation lacks (v1). */
-const AccessRequestRole = Schema.Literals(['owner', 'viewer'])
-type AccessRequestRole = typeof AccessRequestRole.Type
-
 export const webApproveAccess = defineOperation({
   id: 'web.approveAccess',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
+    'Approve one pending sign-in request: the browser’s next status poll receives a session token. An owner request acts as the approving owner; a view or comment request becomes a guest of its one thread, listed in that thread’s Share so removing it there ends the session. Grants the role asked unless a lesser one is given; never a greater one. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request. Runs only when the user asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({
       description: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
     }),
     as: Schema.optionalKey(
       AccessRequestRole.annotate({
-        description: 'owner signs the browser in as the approving owner; viewer needs a read-only exposure group this installation lacks (default: owner).',
+        description:
+          'viewer reads the request’s thread, commenter also comments on it, owner signs the browser in as you; at most the role asked (default: the role asked).',
       }),
     ),
   }),
@@ -309,15 +342,32 @@ export const webLogin = defineOperation({
   error: WebFailure,
 })
 
+/**
+ * A named person's link binds to the first browser that opens it and waits for the sharer: no session yet, so the redeem
+ * answers this instead of a token. The browser keeps the request id (it polls `web.requestStatus` with it), the sharer
+ * compares the two-word match code and approves or denies. The /web/login route answers it with HTTP 202.
+ */
+// audit-justified error-hint: not a failure: the redeem answers it while the sharer has not let the browser in yet; the page shows the match code and waits, no command to suggest
+export class GuestWaiting extends Schema.TaggedError<GuestWaiting>()('GuestWaiting', {
+  requestId: Schema.String,
+  matchCode: Schema.String,
+  /** The display name of the person who shared the link: "Waiting for Sam to let you in". */
+  sharer: Schema.String,
+  expiresAt: Millis,
+  thread: Schema.String,
+}) {}
+
 export const webRedeem = defineOperation({
   id: 'web.redeem',
   kind: 'mutation',
   description:
-    'Exchange a one-time login code for a browser session token. The /web/login route calls it; a code works once, expires in ten minutes and is rate limited per address. Runs only when the user submits a login code.',
+    'Exchange a one-time login code for a browser session token. The /web/login route calls it; a code works once, expires in ten minutes and is rate limited per address. A named guest link answers GuestWaiting until its sharer approves; a six-character in-person code signs its guest in at once and locks after five wrong tries. Runs only when the user submits a login code.',
   input: Schema.Struct({
     code: Bounded(100),
     userAgent: Schema.optionalKey(Bounded(200)),
     address: Schema.optionalKey(Bounded(100)),
+    /** The page's own browser id (`notrecode.device`): a guest removed from a link is refused there from the same browser. */
+    browser: Schema.optionalKey(Bounded(128)),
     /** The `Host` the code was presented on: a code minted for another origin is refused, and the session is bound to it. */
     host: Schema.optionalKey(Bounded(255)),
   }),
@@ -331,8 +381,10 @@ export const webRedeem = defineOperation({
     sessionId: Schema.String,
     participant: WebParticipant,
     expiresAt: Millis,
+    /** A guest session: the one thread it reaches, so a page opened on `/join` knows where to go. */
+    thread: Schema.optionalKey(Schema.String),
   }),
-  error: WebFailure,
+  error: Schema.Union([WebFailure, WebRateLimited, GuestWaiting]),
 })
 
 export const webResume = defineOperation({
@@ -470,6 +522,10 @@ export const webGuestLogin = defineOperation({
     thread: Bounded(200),
     /** The origin the browser reaches, under the same rules as `web.login`. */
     origin: Schema.optionalKey(WebUrl),
+    /** A named person's link: its first browser waits for the sharer's approval instead of signing in (single use). */
+    approval: Schema.optionalKey(Schema.Boolean),
+    /** Who shared it, by display name, for the waiting page and the "already used" answer. */
+    sharer: Schema.optionalKey(Bounded(100)),
   }),
   output: Schema.Struct({
     /** `<origin>/?thread=<id>#login=<code>`: the fragment never reaches a server log or a `Referer`. */
@@ -480,13 +536,20 @@ export const webGuestLogin = defineOperation({
   error: WebFailure,
 })
 
-/** Who signed in through one invitation: the sessions its prefix minted, revoked ones included. Never a token or address. */
+/**
+ * Who signed in through one invitation, or through a page of them: the sessions each prefix minted, revoked ones
+ * included. Never a token or address. `prefixes` is one call for a whole invitations list (PR #82 review: one call per
+ * row made the list N+1); each session's participant id names the prefix it belongs to.
+ */
 export const webGuestSessions = defineOperation({
   id: 'web.guestSessions',
   kind: 'query',
   description:
-    'The browser sessions one invitation minted, by its guest prefix: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. The invites plugin reads it.',
-  input: Schema.Struct({ prefix: GuestPrefix }),
+    'The browser sessions one invitation minted, by its guest prefix, or those of up to 500 invitations at once by `prefixes`: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. The invites plugin reads it.',
+  input: Schema.Struct({
+    prefix: Schema.optionalKey(GuestPrefix),
+    prefixes: Schema.optionalKey(Schema.Array(GuestPrefix).check(Schema.isMaxLength(500))),
+  }),
   output: Schema.Struct({ sessions: Schema.Array(WebGuestSession) }),
   error: WebFailure,
 })
@@ -499,6 +562,67 @@ export const webGuestRevoke = defineOperation({
     "End every browser session and unused link of one invitation's guests: their next call is refused by the transport, so a revoked guest keeps nothing. The invites plugin calls it after unsharing the thread. Runs only when the user asked.",
   input: Schema.Struct({ prefix: GuestPrefix }),
   output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
+  error: WebFailure,
+})
+
+export const webGuestRemove = defineOperation({
+  id: 'web.guestRemove',
+  kind: 'mutation',
+  description:
+    "End one guest of an invitation and keep its link live for the others: that guest's next call is refused, and its browser cannot sign in with the same link again. The invites plugin calls it after checking the manage right. Runs only when the user asked.",
+  input: Schema.Struct({
+    prefix: GuestPrefix,
+    /** The guest to remove, `<prefix>:<n>` as `web.guestSessions` lists it. */
+    participant: Bounded(100),
+  }),
+  output: Schema.Struct({ sessions: Schema.Int }),
+  error: WebFailure,
+})
+
+/** One browser waiting on a named link: what the sharer compares before letting it in. Never the request id or an address. */
+export const GuestJoin = Schema.Struct({
+  id: Schema.String,
+  prefix: Schema.String,
+  matchCode: Schema.String,
+  device: Schema.NullOr(Schema.String),
+  createdAt: Millis,
+  expiresAt: Millis,
+})
+export type GuestJoin = typeof GuestJoin.Type
+
+/** The browsers waiting on some invitations' links, by guest prefix. The invites plugin reads it; Internal, never a tool. */
+export const webGuestRequests = defineOperation({
+  id: 'web.guestRequests',
+  kind: 'query',
+  description:
+    'The browsers waiting for their sharer on named invitation links, by guest prefix: the match code, a device summary and the expiry. Never a request id or an address. The invites plugin reads it.',
+  input: Schema.Struct({ prefixes: Schema.Array(GuestPrefix).check(Schema.isMaxLength(500)) }),
+  output: Schema.Struct({ requests: Schema.Array(GuestJoin) }),
+  error: WebFailure,
+})
+
+/** The sharer's decision on one waiting browser. The invites plugin calls it after checking the manage right. */
+export const webGuestDecide = defineOperation({
+  id: 'web.guestDecide',
+  kind: 'mutation',
+  description:
+    'Approve or deny one browser waiting on a named invitation link, by its id or match code: only a pending, unexpired join changes. The invites plugin calls it after checking the caller manages the thread. Runs only when the user asked.',
+  input: Schema.Struct({ prefix: GuestPrefix, id: Bounded(100), decision: Schema.Literals(['approve', 'deny']) }),
+  output: Schema.Struct({ request: GuestJoin, decision: Schema.Literals(['approve', 'deny']) }),
+  error: WebFailure,
+})
+
+/**
+ * The in-person code: six characters of a 32-symbol alphabet, single use, fifteen minutes, stored hashed. Whoever types
+ * it on `<origin>/join` takes the invitation's next use with no separate approval: the sharer showing it is the approval.
+ */
+export const webGuestCode = defineOperation({
+  id: 'web.guestCode',
+  kind: 'mutation',
+  description:
+    "Mint a six-character in-person code for one invitation's unused link: single use, fifteen minutes, stored only as a hash, replacing any earlier code. The invites plugin calls it. Runs only when the user asked.",
+  input: Schema.Struct({ prefix: GuestPrefix }),
+  output: Schema.Struct({ code: Schema.String, expiresAt: Millis }),
   error: WebFailure,
 })
 
@@ -590,6 +714,10 @@ export const operations = [
   webGuestLogin,
   webGuestSessions,
   webGuestRevoke,
+  webGuestRemove,
+  webGuestRequests,
+  webGuestDecide,
+  webGuestCode,
   webParticipantRevoke,
   webRequestAccess,
   webRequestStatus,
@@ -600,3 +728,6 @@ export const operations = [
   webOrigins,
   webListenOnLan,
 ] as const
+
+/** The two words both ends of a pairing compare, here so the relay's channel reads them without loading web-auth's runtime. */
+export { wordCodeOf } from './match-words.ts'

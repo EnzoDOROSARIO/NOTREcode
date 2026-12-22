@@ -256,8 +256,21 @@ const drawn = {
       }),
   },
   inbox: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        // The email form is the plugin's other island, the one Settings › Notifications › Email opens.
+        if (scene.startsWith('inbox-email')) {
+          const email = yield* loading(() => import('@notrecode/inbox/ui/email'))
+          yield* mountIsland({
+            component: email.EmailSettings,
+            events: email.EmailSettingsEvents,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+          return
+        }
         const module = yield* loading(() => import('@notrecode/inbox/ui/notifications'))
         yield* mountIsland({
           component: module.NotificationInbox,
@@ -512,10 +525,38 @@ const drawn = {
         })
       }),
   },
-  // The plugin manager's Update NOTREcode panel and its Discover panel (`plugin-manager-discover-*` scenes).
+  // The plugin manager's Update NOTREcode panel, its Discover panel (`plugin-manager-discover-*` scenes) and a solo home's
+  // Share (`plugin-manager-share-*`) and Settings › Sharing (`plugin-manager-sharing-settings-*`).
   'plugin-manager': {
-    draw: ({ element, client, scene }: SceneDraw) =>
+    draw: ({ element, client, scene, state }: SceneDraw) =>
       Effect.gen(function* () {
+        if (scene.startsWith('plugin-manager-sharing-settings')) {
+          const sharing = yield* loading(() => import('@notrecode/plugin-manager/ui/sharing-settings'))
+          yield* mountIsland({
+            component: sharing.default.component,
+            events: sharing.default.events,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+          return
+        }
+        if (scene.startsWith('plugin-manager-share')) {
+          const share = yield* loading(() => import('@notrecode/plugin-manager/ui/share-entry'))
+          // Like the invitations Share: the sheet opens over the page, at the phone's foot.
+          const box = panelBox(element, state === 'phone' ? '100dvh' : '560px')
+          yield* mountIsland({
+            component: share.default.component,
+            events: share.default.events,
+            props: {},
+            element: box,
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+            onEvent: () => {},
+          })
+          yield* pressWhenDrawn(box, '[data-share-entry="open"]')
+          return
+        }
         if (scene.startsWith('plugin-manager-plugins')) {
           const manager = yield* loading(() => import('@notrecode/plugin-manager/ui/manager'))
           yield* mountIsland({

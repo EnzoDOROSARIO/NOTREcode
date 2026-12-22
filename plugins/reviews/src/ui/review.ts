@@ -23,6 +23,7 @@ import { CodeView, type CodeEvent, defaultHighlightMax, readHighlightMax } from 
 import { reanchor, type Placement } from '@notrecode/annotations/anchor'
 import { SourceRevision, vcsResolveSource } from '@notrecode/workspace/vcs-source-contracts'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 /**
  * The Review panel (`plans/work/ui-parity.md`, redesigned in r54 after GitHub's "Files changed", Graphite, Linear's
@@ -44,7 +45,9 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
  * A comment is an annotation draft on the file's line (`annotations.add`, called by id so the annotations plugin stays
  * optional), anchored by the revision it was read at and a hash of the line: after a rewrite it follows its line, and
  * shows as Outdated when the line is gone. It joins the same draft list the Files panel's comments and the timeline's
- * annotations do, sent with the person's next message.
+ * annotations do, sent with the person's next message. Who comments is read from `threads.access` (multiplayer M14): a
+ * person without `comment` (a viewer), like a server without annotations, gets no comment input. The people's
+ * discussions on the workspace's lines (comments, M15) read under each file's code for anyone who reads the thread.
  */
 
 /** The side a comment anchors on: `old` for a deleted line, `new` for anything else. */
@@ -72,22 +75,111 @@ const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(LineComment) })
 const Pinned = Schema.Struct({ root: Schema.String, base: Schema.NullOr(SourceRevision), head: SourceRevision })
 type Pinned = typeof Pinned.Type
 
+/**
+ * One comment of the people's discussions on a line of the workspace (comments, multiplayer M13's `path:line` anchor;
+ * M15 posts a commenter's drafts there): who wrote it, whether the line changed since (`outdated`), and whether it replies
+ * in a discussion. Only the new side: a line anchor names the file as it reads now. `person` is whose picture the line
+ * may show (M37): the author by id and installation, absent for an agent or an author the answer does not place.
+ */
+const Discussion = Schema.Struct({
+  id: Schema.String,
+  path: Schema.String,
+  line: Schema.Int,
+  author: Schema.String,
+  person: Schema.optionalKey(Schema.Struct({ id: Schema.String, installation: Schema.NullOr(Schema.String) })),
+  outdated: Schema.Boolean,
+  reply: Schema.Boolean,
+  text: Schema.String,
+})
+type Discussion = typeof Discussion.Type
+
+/** `comments.list`'s answer as the panel reads it, by operation id: the comments plugin stays optional. */
+const PeopleComment = Schema.Struct({
+  id: Schema.String,
+  anchor: Schema.Struct({ kind: Schema.String, id: Schema.String }),
+  anchorState: Schema.String,
+  parent: Schema.NullOr(Schema.String),
+  author: Schema.Struct({
+    id: Schema.String,
+    name: Schema.NullOr(Schema.String),
+    kind: Schema.optionalKey(Schema.String),
+    installation: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+  text: Schema.String,
+  resolvedAt: Schema.NullOr(Schema.Number),
+})
+const PeopleComments = Schema.Struct({ comments: Schema.Array(PeopleComment) })
+
+/**
+ * Whose picture a comment may show: a person the answer places, by id and the installation it came from (none for one
+ * of this installation). An agent keeps its name alone, as in the comment card, and an answer without an installation
+ * (an older comments plugin) cannot tell a local `lee` from a peer's, so it shows none rather than guess.
+ */
+const personOf = (author: (typeof PeopleComment.Type)['author']): Person | undefined =>
+  author.kind === 'agent' || author.id.startsWith('agent:') || author.id.startsWith('run:') || author.installation === undefined
+    ? undefined
+    : { id: author.id, installation: author.installation }
+
+/** The open discussions on file lines, oldest first, each reply after its first comment; a resolved one is left out. */
+export const discussionsOf = (comments: ReadonlyArray<typeof PeopleComment.Type>): ReadonlyArray<Discussion> => {
+  const resolved = new Set(comments.filter(comment => comment.resolvedAt !== null).map(comment => comment.id))
+  const roots = comments.filter(comment => comment.parent === null && comment.anchor.kind === 'diffLine' && !resolved.has(comment.id))
+  return roots.flatMap(root => {
+    const at = root.anchor.id.lastIndexOf(':')
+    const line = Number(root.anchor.id.slice(at + 1))
+    if (at <= 0 || !Number.isInteger(line)) return []
+    const path = root.anchor.id.slice(0, at)
+    return [root, ...comments.filter(comment => comment.parent === root.id)].map(comment => {
+      const person = personOf(comment.author)
+      return {
+        id: comment.id,
+        path,
+        line,
+        author: comment.author.name ?? comment.author.id,
+        ...(person === undefined ? {} : { person }),
+        outdated: root.anchorState === 'outdated',
+        reply: comment.parent !== null,
+        text: comment.text,
+      }
+    })
+  })
+}
+
+/** Whose faces the panel reads: each person the discussions name, once, in the order they wrote. */
+const facePeopleOf = (discussions: ReadonlyArray<Discussion>): ReadonlyArray<Person> => [
+  ...new Map(discussions.flatMap(entry => (entry.person === undefined ? [] : [[ProfilePictures.keyOf(entry.person), entry.person] as const]))).values(),
+]
+
+/**
+ * The person's rights on the thread (`threads.access`, multiplayer M14), read by operation id as plain words like the
+ * annotations: null while unknown (no members plugin), where nothing is refused and the server stays the one that decides.
+ */
+const ThreadRights = Schema.NullOr(Schema.Array(Schema.String))
+type ThreadRights = typeof ThreadRights.Type
+const AccessAnswer = Schema.Struct({ rights: Schema.Array(Schema.String) })
+const mayComment = (rights: ThreadRights) => rights === null || rights.includes('comment')
 const ReviewsConfig = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })) })
 
 /** This panel's shareable state: the file tree's filter (`p.reviews.<panel>.q`), so a link opens the same files. */
 export const reviewUrl = PanelUrl.make({ plugin: 'reviews', fields: { q: Schema.String }, defaults: { q: '' } })
 
 export const ReviewMessage = UiSchema.TaggedEnum({
-  /** The change set and the comments waiting on it; `comments` is null without the annotations plugin: no comment input. */
+  /**
+   * The change set and the comments waiting on it; `comments` is null without the annotations plugin: no comment input.
+   * `rights` is the person's on the thread (`threads.access`); one without `comment` (a viewer) gets no comment input.
+   */
   Loaded: {
     diff: ThreadDiff,
     comments: Schema.NullOr(Schema.Array(LineComment)),
+    rights: Schema.optionalKey(ThreadRights),
     /** `reviews.markViewedOnScroll`, read with the change set; absent reads as off. */
     markViewedOnScroll: Schema.optionalKey(Schema.Boolean),
     /** The pinned base and head; null when the workspace cannot name them (the files are drawn from their hunks). */
     pinned: Schema.optionalKey(Schema.NullOr(Pinned)),
     /** The code viewer's `highlightMaxBytes` setting. */
     highlightMax: Schema.optionalKey(Schema.Int),
+    /** The people's open discussions on the workspace's lines (comments); absent without the comments plugin. */
+    discussions: Schema.optionalKey(Schema.Array(Discussion)),
   },
   /** The panel was opened without its `threadId` param: its one note is the hint that names it. */
   Refused: { hint: Schema.String },
@@ -124,6 +216,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   SubmittedComment: {},
   Commented: {},
   Failed: { message: Schema.String },
+  /** The discussions' people's profile pictures, by `ProfilePictures.keyOf`: each read's whole answer (M37). */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
   /** The Viewed checkbox (or `v`) flipped one file's mark: drawn at once, written by `MarkViewed`. */
   ToggledViewed: { path: Schema.String },
   MarkedViewed: {},
@@ -166,10 +260,28 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
             Effect.all(
               [
                 client.invoke(reviewsThreadDiff, revision === undefined || revision === '' ? { threadId } : { threadId, revision }),
-                client.invokeById('annotations.list', { threadId }).pipe(
-                  Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
-                  Effect.map(answer => answer.annotations.filter(draft => draft.path !== '')),
-                  Effect.orElseSucceed(() => null),
+                // The person's rights first (unknown without the members plugin), and their drafts only when they comment:
+                // a viewer's panel asks for none.
+                client.invokeById('threads.access', { thread: threadId }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(AccessAnswer)),
+                  Effect.map((access): ThreadRights => access.rights),
+                  Effect.orElseSucceed((): ThreadRights => null),
+                  Effect.flatMap(rights =>
+                    mayComment(rights)
+                      ? client.invokeById('annotations.list', { threadId }).pipe(
+                          Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
+                          Effect.map(answer => ({ rights, comments: answer.annotations.filter(draft => draft.path !== '') })),
+                          Effect.orElseSucceed(() => ({ rights, comments: null })),
+                        )
+                      : Effect.succeed({ rights, comments: null }),
+                  ),
+                ),
+                // The people's discussions on lines, which everyone who reads the thread reads (a viewer too); none
+                // without the comments plugin.
+                client.invokeById('comments.list', { thread: threadId }, { readOnly: true }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(PeopleComments)),
+                  Effect.map(answer => discussionsOf(answer.comments)),
+                  Effect.orElseSucceed((): ReadonlyArray<Discussion> => []),
                 ),
                 // The panel's own setting; out of reach (no config plugin, a guest) reads as off.
                 client.invokeById('config.get', { plugin: 'reviews' }, { readOnly: true }).pipe(
@@ -192,8 +304,8 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
               { concurrency: 'unbounded' },
             ).pipe(
               Effect.match({
-                onSuccess: ([diff, comments, markViewedOnScroll, pinned, highlightMax]) =>
-                  ReviewMessage.Loaded({ diff, comments, markViewedOnScroll, pinned, highlightMax }),
+                onSuccess: ([diff, { rights, comments }, discussions, markViewedOnScroll, pinned, highlightMax]) =>
+                  ReviewMessage.Loaded({ diff, comments, rights, markViewedOnScroll, pinned, highlightMax, discussions }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
             ),
@@ -727,6 +839,10 @@ const styles = {
     fontSize: 'xs',
   }),
   commentHead: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  discussionHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  author: css.class({ fontWeight: 'medium', color: 'fg', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  // A reply sits in under the comment it answers (the comments popover's replies).
+  reply: css.class({ marginInlineStart: '24px' }),
   outdated: css.class({ color: 'warning-ink', fontWeight: 'medium' }),
   commentBody: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
   imageFrame: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, minWidth: 0, margin: 0, padding: 1.25 }),
@@ -790,6 +906,10 @@ const ReviewModel = Schema.Struct({
   menu: Schema.String,
   /** The person's comments on the change set's lines; null without the annotations plugin (no comment input then). */
   comments: Schema.NullOr(Schema.Array(LineComment)),
+  /** The people's discussions on the workspace's lines (M15), read with the change set. */
+  discussions: Schema.Array(Discussion),
+  /** Their authors' profile pictures from the last read, by `ProfilePictures.keyOf`; an author without one shows the name alone. */
+  faces: Schema.Record(Schema.String, Schema.String),
   /** The tree's filter, matched against each path. */
   filter: Schema.String,
   /** Files folded or opened by hand, by path; any other file is open unless it is viewed. */
@@ -1051,6 +1171,31 @@ const imageView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
     )
 })
 
+/** The discussions on one file, which read under its code: a line anchor names the file as it reads now. */
+const discussionsIn = (discussions: ReadonlyArray<Discussion>, file: FileRow): ReadonlyArray<Discussion> =>
+  discussions.filter(entry => entry.path === file.path)
+
+/**
+ * One comment of the people's discussions (M15), drawn as the person's drafts are: its author (their picture first once
+ * read, M37), the line it is on, Outdated once the line changed (GitHub), and the words. Replies sit in under their first one.
+ */
+const discussionView = ReviewDef.fragment((h, entry: Discussion, faces: Readonly<Record<string, string>>) =>
+  h.div
+    .attr('data-discussion', entry.id)
+    .class(entry.reply ? `${styles.comment} ${styles.reply}` : styles.comment)
+    .children(
+      h.span
+        .class(styles.discussionHead)
+        .children(
+          ProfilePictures.face(h, entry.person === undefined ? undefined : faces[ProfilePictures.keyOf(entry.person)]),
+          h.span.attr('data-discussion-author', '').class(styles.author).children(entry.author),
+          !entry.reply && h.span.children(`Line ${String(entry.line)}`),
+          entry.outdated && !entry.reply && h.span.attr('data-discussion-outdated', '').class(styles.outdated).children('Outdated'),
+        ),
+      h.p.class(styles.commentBody).children(entry.text),
+    ),
+)
+
 /** The renderer's events for one file: a click places `c`, its own `c` opens the input there. */
 const codeMessage = (file: string, event: CodeEvent) =>
   Match.valueTags(event, {
@@ -1063,7 +1208,12 @@ const codeMessage = (file: string, event: CodeEvent) =>
 const bodyView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
   const comments = fileComments(model, file)
   const editing = model.editing !== null && model.editing.file === file.path ? model.editing : null
-  const foot = [...(editing === null ? [] : [editorView(h, model, editing)]), ...comments.map(each => commentView(h, each.comment, each.placement))]
+  const discussions = discussionsIn(model.discussions, file)
+  const foot = [
+    ...discussions.map(entry => discussionView(h, entry, model.faces)),
+    ...(editing === null ? [] : [editorView(h, model, editing)]),
+    ...comments.map(each => commentView(h, each.comment, each.placement)),
+  ]
   if (file.hunks.length === 0)
     return h.div.class(styles.fileBody).children(
       isDrawnImage(file)
@@ -1101,9 +1251,11 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
               chunk: model.chunks[file.path] ?? { count: 0, delta: 1 },
               search: 0,
               collapse: true,
-              marks: comments
-                .filter(each => each.placement._tag !== 'Outdated')
-                .map(each => ({ side: codeSide(each.comment.side), line: each.placement.line })),
+              marks: [
+                ...comments.filter(each => each.placement._tag !== 'Outdated').map(each => ({ side: codeSide(each.comment.side), line: each.placement.line })),
+                // A discussion's line carries comments too; one written on a line since changed has no line to mark.
+                ...discussions.filter(entry => !entry.reply && !entry.outdated).map(entry => ({ side: 'head' as const, line: entry.line })),
+              ],
               highlightMax: model.highlightMax,
             }).pipe(Mount.map(event => codeMessage(file.path, event))),
           ),
@@ -1578,6 +1730,8 @@ export const ReviewNoDeps = ReviewDef.make({
       treeOpen: false,
       dirs: [],
       comments: null,
+      discussions: [],
+      faces: {},
       pinned: null,
       texts: {},
       highlightMax: defaultHighlightMax,
@@ -1587,7 +1741,7 @@ export const ReviewNoDeps = ReviewDef.make({
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { diff, comments, markViewedOnScroll, pinned, highlightMax }) => {
+    Loaded: ($, { diff, comments, rights, markViewedOnScroll, pinned, highlightMax, discussions }) => {
       const file = diff.files.some(known => known.path === $.model.file)
         ? $.model.file
         : ((shownFiles(diff, '').find(known => !known.viewed) ?? shownFiles(diff, '')[0])?.path ?? '')
@@ -1595,7 +1749,8 @@ export const ReviewNoDeps = ReviewDef.make({
       const loaded = $.evolve({
         threadId: diff.threadId,
         diff,
-        comments: comments === null ? null : [...comments],
+        comments: comments === null || !mayComment(rights ?? null) ? null : [...comments],
+        discussions: [...(discussions ?? [])],
         file,
         editing: null,
         draft: '',
@@ -1682,6 +1837,8 @@ export const ReviewNoDeps = ReviewDef.make({
       return $.evolve({ busy: true, error: '' }).run(comment)
     },
     Commented: $ => $.evolve({ busy: false, editing: null, draft: '' }).run(LoadThreadDiff.make()),
+    // Each read is the whole answer for the people shown: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     ToggledViewed: ($, { path }) => {
       const diff = $.model.diff
@@ -1723,6 +1880,8 @@ export const ReviewNoDeps = ReviewDef.make({
   subscriptions: ({ model }) => [
     Subscription.make('reviewUrl', reviewUrl.changes.pipe(Stream.map(values => ReviewMessage.ReadUrl(values)))),
     model.markViewedOnScroll ? Subscription.make('scrolledPast', model.threadId, () => scrolledPast) : false,
+    // The discussions' authors' faces, read again when the people change or a picture may have (M37).
+    facePeopleOf(model.discussions).length !== 0 && ProfilePictures.watch(facePeopleOf(model.discussions), pictures => ReviewMessage.Faces({ pictures })),
   ],
   view: (h, model) => {
     const key = { 'data-review-panel': '' }

@@ -39,7 +39,7 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@notrecode/kernel/vocabulary', () => import('@notrecode/kernel/vocabulary')],
   ['@notrecode/kernel/when-loaded', () => import('@notrecode/kernel/when-loaded')],
   ['@notrecode/mcp', () => loadPlugin('@notrecode/mcp')],
-  ['@notrecode/mcp/contracts', () => import('@notrecode/mcp/contracts')],
+  ['@notrecode/mcp/contracts', () => import('@notrecode/mcp/contracts').then(contracts => contracts.load())],
   ['@notrecode/runtime', () => import('@notrecode/runtime')],
   ['@notrecode/docklayout/contracts', () => import('@notrecode/docklayout/contracts')],
   ['@notrecode/runtime-contracts/exposure', () => import('@notrecode/runtime-contracts/exposure')],
@@ -57,6 +57,7 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@notrecode/runtime-contracts/page-commands', () => import('@notrecode/runtime-contracts/page-commands')],
   ['@notrecode/runtime-contracts/redacted-string', () => import('@notrecode/runtime-contracts/redacted-string')],
   ['@notrecode/runtime-contracts/secrets', () => import('@notrecode/runtime-contracts/secrets')],
+  ['@notrecode/runtime-contracts/notifications', () => import('@notrecode/runtime-contracts/notifications')],
   ['@notrecode/runtime-contracts/services', () => import('@notrecode/runtime-contracts/services')],
 ])
 

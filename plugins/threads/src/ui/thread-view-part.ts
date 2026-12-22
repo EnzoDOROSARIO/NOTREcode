@@ -10,6 +10,7 @@ import {
   ThreadModelRoute,
 } from '@notrecode/web-plugin/agent-reads'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -24,6 +25,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
@@ -46,6 +48,7 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import {
+  AuthorName,
   CallGroups,
   type Item,
   type SteerStatus,
@@ -77,6 +80,7 @@ import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { pageUrl } from '@notrecode/web-plugin/page-url'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 
@@ -256,6 +260,10 @@ const AuthorProfile = Schema.Struct({
   initials: Schema.String,
   color: Schema.Literals(['cobalt', 'green', 'ink']),
   handle: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The profile picture's content hash (`participants.avatar` reads its bytes); `null` or absent draws the initials. */
+  avatar: Schema.optionalKey(Schema.NullOr(Schema.Struct({ hash: Schema.String }))),
+  /** The agent an author is (M33): identity, handle, glyph and tone; absent for a person and from an older server. */
+  agent: AuthorName.fields.agent,
 })
 
 /**
@@ -266,6 +274,7 @@ const AuthorProfile = Schema.Struct({
 const Names = Schema.Record(Schema.String, AuthorProfile)
 const ResolvedProfiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, ...AuthorProfile.fields })) })
 const decodeProfiles = Schema.decodeUnknownOption(ResolvedProfiles)
+const decodePicture = Schema.decodeUnknownOption(Schema.Struct({ mediaType: Schema.String, base64: Schema.String }))
 
 const StartMode = Schema.Literals(['folder', 'workspace'])
 const StartVcs = Schema.NullOr(Schema.Literals(['jj', 'git', 'multi']))
@@ -327,9 +336,12 @@ export const ThreadViewModel = Schema.Struct({
   /**
    * This page's last send that starts a turn, posted after the message of seq `after`: drawn as the last message until
    * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
-   * its key; cleared when the send did not post.
+   * its key; cleared when the send did not post. `key`: the correlation id it was posted under in a thread another
+   * installation hosts, which picks its copy among other installations' (`TimelineInput.sending.key`); `''` elsewhere.
    */
-  ownSend: Schema.NullOr(Schema.Struct({ after: Schema.Number, text: Schema.String, files: Schema.Array(Pending) })),
+  ownSend: Schema.NullOr(Schema.Struct({ after: Schema.Number, text: Schema.String, files: Schema.Array(Pending), key: Schema.String })),
+  /** How many sends this page named for a thread another installation hosts (`peerSendKey`): each press gets its own. */
+  peerSends: Schema.Number,
   /**
    * The idempotency key of the message being sent: kept when a send failed before anything posted (its answer may have
    * been lost), so pressing Send again posts once; `''` once a message posted, so the next one gets its own.
@@ -428,6 +440,8 @@ export const ThreadViewModel = Schema.Struct({
   names: Names,
   /** Authors whose name was asked for: a snapshot repeats the same ids, and one ask per author is enough. */
   askedNames: Schema.Array(Schema.String),
+  /** The authors' profile pictures as `data:` URLs by hash: `''` while one loads or after it failed (the initials stay). */
+  pictures: Schema.Record(Schema.String, Schema.String),
   /** Files picked, dropped or pasted, sent with the next message. */
   pending: Schema.Array(Pending),
   /**
@@ -711,6 +725,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   },
   /** `participants.resolve` answered for the authors the timeline had no profile for. */
   ReceivedNames: { profiles: Schema.Array(Profile) },
+  /** An author's profile picture arrived, or could not be read (`url: ''`). */
+  ReceivedPicture: { hash: Schema.String, url: Schema.String },
+  /** A person the timeline names may have a new picture (`ProfilePictures.changes`, M44): read their profiles again. */
+  ProfilesChanged: {},
   /**
    * The thread's most recent run, read when the view opens (a reload shows the run state it ended in). `active`: it is
    * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
@@ -903,6 +921,23 @@ class ResolveNames extends Command.Service<ResolveNames>()('ResolveNames', { arg
   )
 }
 
+/** One author's profile picture, by its hash: `participants.avatar`'s bytes as a `data:` URL, `''` when it cannot be read. */
+class LoadPicture extends Command.Service<LoadPicture>()('LoadPicture', { args: { hash: Schema.String }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ hash }) =>
+        // A picture is named by its content hash, so this tab reads each one once and keeps it.
+        client.invokeById('participants.avatar', { hash }, { readOnly: true, keep: true }).pipe(
+          Effect.flatMap(answer => Effect.fromOption(decodePicture(answer))),
+          Effect.map(bytes => ThreadViewMessage.ReceivedPicture({ hash, url: `data:${bytes.mediaType};base64,${bytes.base64}` })),
+          // A picture that cannot be read leaves the initials: the author line never waits on it.
+          Effect.orElseSucceed(() => ThreadViewMessage.ReceivedPicture({ hash, url: '' })),
+        )
+    }),
+  )
+}
 /** A page of a thread's messages is asked for once, and read from the client until that thread's events drop it. */
 const messagesOnce = { keep: true } as const
 
@@ -1791,6 +1826,7 @@ const AwaitStop = Command.make('AwaitStop', { args: { runId: Schema.String, mill
 const layer = Layer.mergeAll(
   LoadContext.layer,
   ResolveNames.layer,
+  LoadPicture.layer,
   LoadEarlier.layer,
   LoadMessage.layer,
   InvalidateMessages.layer,
@@ -1823,6 +1859,7 @@ type ThreadViewServices =
   | LoadReplayPage
   | InvalidateMessages
   | ResolveNames
+  | LoadPicture
   | LoadEarlier
   | LoadMessage
   | LoadThumb
@@ -1852,7 +1889,14 @@ export interface ThreadViewStep {
 /** Author ids the timeline would draw that this page has neither resolved nor asked for, in one batch (≤200). */
 const missingNames = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>) =>
   [
-    ...new Set(messages.flatMap(message => (message.author.id in model.names || model.askedNames.includes(message.author.id) ? [] : [message.author.id]))),
+    ...new Set(
+      messages.flatMap(message =>
+        // The people who typed a message with its author (M41) are named on its author line too.
+        [message.author.id, ...DraftCoauthorParts.of(message.parts).map(person => person.id)].filter(
+          id => !(id in model.names) && !model.askedNames.includes(id),
+        ),
+      ),
+    ),
   ].slice(0, 200)
 
 /**
@@ -2006,7 +2050,12 @@ const liveItemsOf = (model: ThreadViewModel) => {
     subagentSince: MirroredWorks.workingSince(model),
     waiting: model.waitingOut,
     steers: model.steers,
-    names: new Map(Object.entries(model.names)),
+    names: new Map(
+      Object.entries(model.names).map(([participant, profile]) => {
+        const picture = profile.avatar == null ? '' : (model.pictures[profile.avatar.hash] ?? '')
+        return [participant, { ...profile, avatar: picture === '' ? undefined : picture }]
+      }),
+    ),
     expanded: model.expanded,
     pinned: tool => pageRegistry.of().hasItems(`timeline.card:${TimelineRead.kernelTool(tool)}`),
     partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
@@ -2017,7 +2066,7 @@ const liveItemsOf = (model: ThreadViewModel) => {
   // A message this page sent shows at once, marked as sending, instead of a bare "Working": a new thread waits seconds
   // for its workspace before the message lands (owner 2026-12-11). A steer joins a running turn and is drawn by its
   // own status.
-  return timelineItems(model.ownSend === null ? input : { ...input, sending: model.ownSend })
+  return timelineItems(model.ownSend === null ? input : { ...input, sending: { ...model.ownSend, ...underPeerKey(model) } })
 }
 
 /** A press that arrived while the composer read files waits for them, instead of sending the words alone. */
@@ -2080,10 +2129,27 @@ const unqueued = (entries: ThreadViewModel['queuing'], text: string | undefined)
 }
 
 /** A send that starts a turn (not a steer into one): the message also shows in the timeline at once (`ownSend`). */
-const sendingFresh = (model: ThreadViewModel): ThreadViewModel => ({
+const sendingFresh = (model: ThreadViewModel, key = ''): ThreadViewModel => ({
   ...sendingFrom(model, model.pending),
-  ownSend: { after: model.messages.at(-1)?.seq ?? 0, text: model.draft.trim(), files: model.pending },
+  ownSend: { after: model.messages.at(-1)?.seq ?? 0, text: model.draft.trim(), files: model.pending, key },
 })
+
+/**
+ * Names this page's sends among those of every page of every installation: made once as the module loads, so `update`
+ * stays a function of its model and message.
+ */
+const pageSends = `send:${Intent.fresh().slice(0, 12)}`
+
+/**
+ * The correlation id a fresh send in a thread another installation hosts posts under (M54): its copy comes back under
+ * a did, as every other installation's people's do, and only this id tells it apart. A WebMCP send keeps the id it
+ * came with. A retry of a send that may have posted (`sendKey` kept) keeps the last name: its copy carries that one.
+ */
+const peerSendKey = (model: ThreadViewModel, correlationId: string) => {
+  if (!underPeerKey(model).underPeerKey) return { key: '', peerSends: model.peerSends }
+  const peerSends = model.sendKey === '' || model.peerSends === 0 ? model.peerSends + 1 : model.peerSends
+  return { key: correlationId === '' ? `${pageSends}:${peerSends}` : correlationId, peerSends }
+}
 
 /** A send that did not land: its words and pictures go back into the composer, before whatever was typed since. */
 const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
@@ -2202,6 +2268,14 @@ const sentAgent = (model: ThreadViewModel): ThreadViewModel['agent'] => {
 }
 
 /**
+ * The agent of another installation a message is written to (M54): the first `@agent:<handle>@<did>` it mentions,
+ * offered by the `@` list in a thread that installation shares. Its turn runs where that agent lives, on its model, so
+ * the send names it in place of this page's pick (and no route of this page's): the message is delivered to it there.
+ */
+const peerAgentOf = (text: string): string | undefined =>
+  Mentions.parse(text).find(mention => mention.kind === 'agent' && /^[^@]+@did:[^@]+$/u.test(mention.target))?.target
+
+/**
  * A press while the last send is still unanswered: Send already emptied the field, so what it holds now (and the files
  * added since) goes to the thread's queue in order instead of being dropped. A press with nothing new does nothing.
  */
@@ -2263,21 +2337,24 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         }),
       ],
     }
+  const peer = peerAgentOf(text)
+  const sent = peer === undefined ? sentAgent(model) : { id: peer, model: '' }
+  const named = peerSendKey(model, correlationId)
   return {
     // The previous run is over: a run id set again means this send's run, or another page's that won the revision. Its
     // step goes too, or the finished turn reads as running until the new one starts and its footer blinks out and back.
-    model: { ...sendingFresh(model), busy: true, runId: '', live: idleStep },
+    model: { ...sendingFresh(model, named.key), peerSends: named.peerSends, busy: true, runId: '', live: idleStep },
     commands: [
       SendMessage.make({
         threadId: model.threadId,
         text,
-        agentId: sentAgent(model).id,
-        model: sentAgent(model).model,
+        agentId: sent.id,
+        model: sent.model,
         effort: model.effort,
-        route: model.route,
+        route: peer === undefined ? model.route : null,
         keepRoute: false,
         files: model.pending,
-        correlationId,
+        correlationId: named.key === '' ? correlationId : named.key,
         idempotencyKey: model.sendKey,
         ...annotationsOf(model),
         ...(model.setup === null ? {} : { workspace: model.setup }),
@@ -2300,6 +2377,9 @@ const othersFrom = (model: ThreadViewModel, event: MessagesEvent): ThreadViewMod
   return author.kind !== 'human' || author.id === model.me ? model : { ...model, others: { participant: author.id, kind: 'sent', at: event.message.at } }
 }
 
+/** A thread another installation hosts is opened by its resource id: this page's messages come back under its peer key. */
+const underPeerKey = (model: ThreadViewModel) => ({ underPeerKey: model.threadId.startsWith('notre://') })
+
 /**
  * The server's copy of this page's send shows the pictures the person picked, by their bytes, until nothing: its
  * thumbnails would otherwise blank the pictures the sending bubble already showed while they load.
@@ -2307,7 +2387,8 @@ const othersFrom = (model: ThreadViewModel, event: MessagesEvent): ThreadViewMod
 const sentThumbs = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage>): Record<string, string> => {
   const sent = model.ownSend
   if (sent === null) return {}
-  const echoes = (message: ThreadMessage) => message.seq > sent.after && message.author.kind === 'human' && (model.me === '' || message.author.id === model.me)
+  const echoes = (message: ThreadMessage) =>
+    message.seq > sent.after && message.author.kind === 'human' && TimelineRead.echoesSend(message, model.me, { ...underPeerKey(model), key: sent.key })
   const echo = arrived.find(echoes)
   if (echo === undefined || model.messages.some(echoes)) return {}
   const picked = sent.files.filter(file => Attachments.isImage(file.mediaType))
@@ -2979,20 +3060,43 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // of any of them asks the server. Nothing else drops them, which is why a render or a seek never reads them again.
       return { ...settled, commands: [...settled.commands, InvalidateMessages.make({ threadId: model.threadId, from: lowestSeq(message.event) })] }
     },
-    ReceivedNames: (message): ThreadViewStep =>
-      only({
-        ...model,
-        // Merged: one answer names the authors it asked for, and an answer for another author arrives on its own.
-        names: {
-          ...model.names,
-          ...Object.fromEntries(
-            message.profiles.map(profile => [
-              profile.participant,
-              { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color, handle: profile.handle ?? null },
-            ]),
-          ),
+    ReceivedNames: (message): ThreadViewStep => {
+      // Each picture is read once per view, whatever the number of its author's messages: a hash is the picture's content.
+      const hashes = [...new Set(message.profiles.flatMap(profile => (profile.avatar == null ? [] : [profile.avatar.hash])))].filter(
+        hash => model.pictures[hash] === undefined,
+      )
+      return {
+        model: {
+          ...model,
+          // Merged: one answer names the authors it asked for, and an answer for another author arrives on its own.
+          names: {
+            ...model.names,
+            ...Object.fromEntries(
+              message.profiles.map(profile => [
+                profile.participant,
+                {
+                  name: profile.name,
+                  kind: profile.kind,
+                  initials: profile.initials,
+                  color: profile.color,
+                  handle: profile.handle ?? null,
+                  avatar: profile.avatar ?? null,
+                  agent: profile.agent ?? null,
+                },
+              ]),
+            ),
+          },
+          pictures: { ...model.pictures, ...Object.fromEntries(hashes.map(hash => [hash, ''])) },
         },
-      }),
+        commands: hashes.map(hash => LoadPicture.make({ hash })),
+      }
+    },
+    ReceivedPicture: (message): ThreadViewStep => only({ ...model, pictures: { ...model.pictures, [message.hash]: message.url } }),
+    ProfilesChanged: (): ThreadViewStep => {
+      const ids = facePeople(model)
+      // ReceivedNames replaces each answered profile whole: a new hash loads its picture, a removed one leaves the initials.
+      return model.replay || ids.length === 0 ? only(model) : { model, commands: [ResolveNames.make({ ids })] }
+    },
     ReceivedEarlier: (message): ThreadViewStep => {
       // Only the open that asked can take the answer, and only the page it is still waiting for: a reply for a thread
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
@@ -3501,6 +3605,16 @@ const replaySubscriptions = <M>(
   ]
 }
 
+/**
+ * The people whose faces the timeline draws: the authors it named who are not agents (an agent wears its own tile, and
+ * its look changes with its definition, not its profile picture). Sorted, so the same people follow one subscription.
+ */
+const facePeople = (model: ThreadViewModel) =>
+  Object.entries(model.names)
+    .filter(([, profile]) => profile.kind !== 'agent')
+    .map(([id]) => id)
+    .toSorted()
+
 /** `panel` prefixes each key (the shell passes the panel id) and names the composer whose Answering chip the seat follows. */
 const subscriptions = <M>(
   model: ThreadViewModel,
@@ -3552,6 +3666,15 @@ const subscriptions = <M>(
                 Subscription.make(`${prefix}mirrored`, model.threadId, threadId => MirroredWorks.follow(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}background`, model.threadId, threadId => ThreadBackground.follow(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
+                // The authors' faces were read once; a picture changed since (theirs, saved here, or seen on coming back)
+                // reads them again, so the timeline redraws it with no reload (M44).
+                ...(facePeople(model).length === 0
+                  ? []
+                  : [
+                      Subscription.make(`${prefix}faces`, facePeople(model).join(','), ids =>
+                        ProfilePictures.changes(ids.split(',')).pipe(Stream.map(() => wrap(ThreadViewMessage.ProfilesChanged()))),
+                      ),
+                    ]),
               ]),
         ]),
     ...replaySubscriptions(model, wrap, prefix),
@@ -3584,6 +3707,7 @@ const emptyModel: ThreadViewModel = {
   sending: null,
   queuing: [],
   ownSend: null,
+  peerSends: 0,
   sendKey: '',
   recall: null,
   live: idleStep,
@@ -3627,6 +3751,7 @@ const emptyModel: ThreadViewModel = {
   imageMenu: null,
   names: {},
   askedNames: [],
+  pictures: {},
   pending: [],
   preparing: 0,
   held: '',
@@ -3781,6 +3906,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.waitingOut,
     model.steers,
     model.names,
+    model.pictures,
     model.expanded,
     seenThrough(model),
     pageRegistry.of().version(),

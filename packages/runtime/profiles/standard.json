@@ -207,6 +207,9 @@
         "chat-discord": {
           "source": "notrecode:standard"
         },
+        "chat-slack": {
+          "source": "notrecode:standard"
+        },
         "backup": {
           "source": "notrecode:standard"
         },
@@ -285,6 +288,10 @@
         },
         "invites": {
           "source": "notrecode:standard"
+        },
+        "multiplayer": {
+          "source": "notrecode:standard",
+          "enabled": false
         },
         "drop": {
           "source": "notrecode:standard"

@@ -44,6 +44,7 @@ import {
   type ChildStatus,
   delegationActivity,
   delegationChildCounts,
+  delegationLineage,
   delegationFill,
   DelegationFailure,
   DelegationRefused,
@@ -199,6 +200,13 @@ const migrations: ReadonlyArray<Migration> = [
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.andThen(sql`ALTER TABLE delegations ADD COLUMN limit_resumed_run TEXT`, sql`ALTER TABLE delegations ADD COLUMN limit_resumed_at INTEGER`),
     ),
+  },
+  {
+    // Kept as 007 after upstream's 007/008: applied migrations are recorded by id, and serves already ran this one.
+    // A delegation found by its run (`delegation.lineage`, a child's step, a resume): presence asks the lineage of each
+    // run a follower sees (M38), which scanned every delegation without it (M43). Additive: no row changes.
+    id: '007-delegations-run-m43',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`CREATE INDEX IF NOT EXISTS delegations_run ON delegations (run_id)`),
   },
 ]
 
@@ -2121,6 +2129,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationChildCounts).impl({
           name: 'threads',
           run: input => Effect.map(childCounts(input.threads), counts => ({ counts: [...counts].map(([thread, count]) => ({ thread, count })) })),
+        }),
+        contribute(delegationLineage).impl({
+          name: 'threads',
+          run: input =>
+            Effect.map(byRuns(input.runIds), rows => ({
+              lineage: rows.flatMap(row => (row.parent_run === null ? [] : [{ runId: row.run_id, parentRunId: row.parent_run }])),
+            })),
         }),
         contribute(delegationSettled).impl({
           name: 'threads',

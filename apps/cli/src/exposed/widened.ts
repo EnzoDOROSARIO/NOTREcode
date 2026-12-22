@@ -7,7 +7,9 @@ import type { NarrowWatch } from './watched-kernel.ts'
  * Operations whose call reached a built-in outside the set their plan derives, on some boot: their commands boot every
  * built-in. This build's list is checked in here (a guard test keeps it to operations this build exposes); an
  * installation adds what its own boots met (`learnedFile`), so the next call of that command starts whole at once instead
- * of starting narrowed, missing and either booting twice (a query) or stopping (a write).
+ * of starting narrowed, missing and either booting twice (a query) or stopping (a write). A plugin whose operation calls
+ * others by id says so on its contract (`callsOthersById`, read where the manifest records boot sets): list here only what
+ * the boot audit found and no contract declares yet.
  */
 export const knownWidened: ReadonlyArray<string> = [
   // apps/cli/bench/boot-audit.md, 2026-12-12: each answered differently on its derived set than on every built-in. Their

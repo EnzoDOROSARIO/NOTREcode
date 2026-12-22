@@ -82,6 +82,24 @@ const notificationSeverities = ['blocking', 'failed', 'ready', 'info'] as const
 export const NotificationSeverity = Schema.Literals(notificationSeverities)
 export type NotificationSeverity = typeof NotificationSeverity.Type
 
+/**
+ * A kind written as data (M69): what a plugin whose code does not run in the server's process (an isolated install, a
+ * plugin written in another language) declares in its manifest's `notifications`. It names no producer and no owner, since
+ * those are the plugin's own (`service:<plugin>`), and no payload schema, since a manifest holds no code: its payload is any
+ * JSON object. The id still starts with `<plugin>.` and the runtime refuses one that does not.
+ */
+export const NotificationKindData = Schema.Struct({
+  id: Schema.String.check(
+    Schema.isMaxLength(200),
+    Schema.isPattern(/^[a-z0-9][a-z0-9._-]*\.[a-zA-Z0-9][a-zA-Z0-9._-]*$/u, { message: 'a kind id is "<plugin>.<name>": letters, digits, ".", "_" or "-"' }),
+  ),
+  title: BoundedTitle,
+  severity: NotificationSeverity,
+  /** Bumped when what its notices mean changes; 1 when absent. */
+  version: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+})
+export type NotificationKindData = typeof NotificationKindData.Type
+
 const NotificationActionStyle = Schema.Literals(['primary', 'secondary', 'danger'])
 type NotificationActionStyle = typeof NotificationActionStyle.Type
 
@@ -569,6 +587,8 @@ export class NotificationKinds {
           Effect.catchTag('ResolutionError', error => Effect.succeed(invokeFailed(`${error.kind}: ${error.message}`))),
           Effect.catchTag('InvalidInput', error => Effect.succeed(invokeFailed(`InvalidInput: ${error.message}`))),
           Effect.catchTag('PlanDrift', error => Effect.succeed(invokeFailed(`PlanDrift: ${error.message}`))),
+          // An isolated producer's publish refused by its host (M73) reads why and what to declare, not a stack.
+          Effect.catchTag('OperationDenied', error => Effect.succeed(invokeFailed(`OperationDenied: ${error.reason}. ${error.hint}`))),
           reportsCause,
           Effect.catchCause(cause => Effect.succeed(invokeFailed(causeMessage(cause)))),
         )
@@ -599,6 +619,7 @@ export class NotificationKinds {
         resolvedAt: input.resolvedAt,
       }
       return yield* kernel.invoke(notifyResolve, input.sourceRevision === undefined ? event : { ...event, sourceRevision: input.sourceRevision }).pipe(
+        Effect.catchTag('OperationDenied', error => Effect.succeed(invokeFailed(`OperationDenied: ${error.reason}. ${error.hint}`))),
         reportsCause,
         Effect.catchCause(cause => Effect.succeed(invokeFailed(causeMessage(cause)))),
       )
@@ -629,6 +650,13 @@ interface WrittenMention {
   readonly onBehalfOf: ProducedNotificationKind['owner'] | null
   readonly text: string
   readonly title: string
+  /** Where in the thread the text hangs, so its rows open there: a message, or a tool call by its call id. */
+  readonly anchor?: { readonly kind: 'message' | 'toolCall'; readonly id: string } | undefined
+  /**
+   * On a reply: the people already in its discussion, each with the title of the row telling them of it. The inbox
+   * tells each who may still read the thread, unless the text mentions them or they wrote it.
+   */
+  readonly discussion?: ReadonlyArray<{ readonly participant: ProducedNotificationKind['owner']; readonly title: string }> | undefined
 }
 
 /** One writer's observer of its own write, handing each text to the inbox's `record`. */

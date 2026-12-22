@@ -12,6 +12,7 @@ import {
   RemoteStalls,
   remoteStallPartKind,
 } from '../contracts.ts'
+import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
 import { MailTexts } from './mail-text.ts'
 import { Option, Schema } from 'effect'
@@ -71,8 +72,22 @@ export const AuthorName = Schema.Struct({
   avatar: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
   /** The participant id behind a generated name, answered to the owner only: the author line's tooltip. */
   handle: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
+   * The agent this author is (M33): its identity across installations, the handle its tone hashes from, its glyph and
+   * its chosen tone slot. Absent for a person, and from a server older than the field, which draws the initial.
+   */
+  agent: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ identity: Schema.String, handle: Schema.String, glyph: Schema.String, tone: Schema.NullOr(Schema.Int) })),
+  ),
 })
 export type AuthorName = typeof AuthorName.Type
+
+/**
+ * Someone else whose words a person's message holds, typed with them in the thread's shared composer (multiplayer M41,
+ * D109): named on its author line, "Sam · with Lee", their face beside the name on hover. "you" when it is me.
+ */
+export const Coauthor = Schema.Struct({ id: Schema.String, name: Schema.String, authorName: Schema.optionalKey(AuthorName) })
+export type Coauthor = typeof Coauthor.Type
 
 /** One row the timeline draws, as data: what `timelineItems` answers and the Effect UI timeline decodes. */
 export const TimelineItem = Schema.Union([
@@ -91,6 +106,8 @@ export const TimelineItem = Schema.Union([
     at: Schema.Number,
     /** Sent by this page and not acknowledged yet: drawn at once, marked as sending, instead of a bare "Working". */
     pending: Schema.optionalKey(Schema.Boolean),
+    /** The others who typed it with its author, from the part the drafts plugin records on a co-typed send. */
+    coauthors: Schema.optionalKey(Schema.Array(Coauthor)),
   }),
   Schema.TaggedStruct('Prose', {
     key: Schema.String,
@@ -253,7 +270,29 @@ export interface TimelineInput {
     readonly after: number
     readonly text: string
     readonly files: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly dataUrl: string; readonly imageRef?: string }>
+    /**
+     * The thread is another installation's (M49): the copy comes back under the person's peer key, a did, never `me`, so
+     * the first human message under a did after `after` is it. The host's own people write under their plain ids.
+     */
+    readonly underPeerKey?: boolean
+    /**
+     * The correlation id the send was posted under, kept by the host on its copy: with it, that copy alone is the echo.
+     * Under a peer key every person of every other installation writes under a did too, so with three installations
+     * "the first did" could be someone else's words (M54). Absent or `''`: matched by author, as before.
+     */
+    readonly key?: string
   }
+}
+
+/** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
+const echoesSend = (
+  message: { readonly author: { readonly id: string }; readonly correlationId: string },
+  me: string,
+  sending: { readonly underPeerKey?: boolean; readonly key?: string },
+): boolean => {
+  if (sending.key !== undefined && sending.key !== '') return message.correlationId === sending.key
+  const author = message.author.id
+  return me === '' || author === me || (sending.underPeerKey === true && author.startsWith('did:'))
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -327,6 +366,18 @@ const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boo
   })
 
 const nameOf = (id: string, names: ReadonlyMap<string, AuthorName> | undefined): string => names?.get(id)?.name ?? id.replace(/^agent:/, '')
+
+/** The people a message records as having typed it with its author, each once, never its author. */
+const coauthorsOf = (message: ThreadMessage, me: string, names: ReadonlyMap<string, AuthorName> | undefined): ReadonlyArray<Coauthor> => {
+  const seen = new Set([message.author.id])
+  return DraftCoauthorParts.of(message.parts).flatMap(person => {
+    if (seen.has(person.id)) return []
+    seen.add(person.id)
+    if (person.id === me) return [{ id: person.id, name: 'you' }]
+    const authorName = names?.get(person.id)
+    return [authorName === undefined ? { id: person.id, name: nameOf(person.id, names) } : { id: person.id, name: authorName.name, authorName }]
+  })
+}
 
 /**
  * Who the author acts for, when that is someone else: the last hop of its message chain, the person at the root. A
@@ -441,11 +492,12 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     if (isHuman || MailTexts.parse(text) !== null) {
       const files = message.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [fileOf(part)] : []))
       const quotes = Quotes.of(message.parts)
-      const echo = isHuman && sending !== undefined && !echoed && message.seq > sending.after && (input.me === '' || message.author.id === input.me)
+      const echo = isHuman && sending !== undefined && !echoed && message.seq > sending.after && echoesSend(message, input.me, sending)
       if (echo) echoed = true
       const key = echo ? sentKey : message.id
       if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {
         if (divided) items.push({ _tag: 'Divider', key: `divider:${key}`, at: message.at })
+        const coauthors = isHuman ? coauthorsOf(message, input.me, input.names) : []
         items.push({
           _tag: 'User',
           key,
@@ -457,6 +509,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           files,
           quotes,
           at: message.at,
+          ...(coauthors.length === 0 ? {} : { coauthors }),
         })
       }
       continue
@@ -885,6 +938,8 @@ export class TimelineRead {
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
   static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
   static readonly unshown = unshownOf
+  /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
+  static readonly echoesSend = echoesSend
   /** A message posted at `at` after one posted at `before` (`0`: none) opens with a date line. */
   static readonly divides = (before: number, at: number): boolean => needsDivider(before, at)
   /** The turn waits on a person and on nothing else: a call is parked on an approval and none runs. */

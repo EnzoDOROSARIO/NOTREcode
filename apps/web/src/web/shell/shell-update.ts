@@ -722,6 +722,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    * keeps it closed and the next visit offers nothing.
    */
   const railOffers = (model: ShellModel): ShellStep => {
+    // Offers wait for the device's saved layout: one landing on the boot default counted as the person's change, so the
+    // restore kept the default and the next save replaced the saved layout with it (`offeredOnRestore` offers then).
+    if (!model.panels.restored) return step(model)
     const offer = railToOffer({
       kinds: options.registry.kinds(),
       open: Object.values(model.panels.layout.panels).map(panel => panel.kind),
@@ -947,8 +950,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(ran.model, [...lifted(reopened.commands, toPanels), ...ran.commands])
       },
       SettledRailUndo: (message): ShellStep => step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model),
-      Followed: (message): ShellStep =>
-        step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null, folded: false } }),
+      Followed: (message): ShellStep => {
+        const follow = { participant: message.participant, name: message.name, color: message.color ?? null, folded: false }
+        return step({ ...model, follow: message.thread === undefined ? follow : { ...follow, thread: message.thread } })
+      },
       // A tucked tag still follows: only the frame's tag goes, into the status bar's chip.
       FoldedFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: true } }),
       RestoredFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: false } }),
@@ -1668,7 +1673,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return step(synced.model, [...result.commands, ...rest, ...moved.commands, ...synced.commands])
   }
 
-  return { init, update: (model: ShellModel, message: ShellMessage) => shownNow(update(model, message)), layout }
+  /** Plugins that loaded before the saved layout arrived make their rail offers once it is restored. */
+  const offeredOnRestore = (model: ShellModel, message: ShellMessage, result: ShellStep): ShellStep => {
+    if (message._tag !== 'GotPanelsMessage' || model.panels.restored || !result.model.panels.restored || !result.model.pluginsLoaded) return result
+    const offered = railOffers(result.model)
+    return step(offered.model, [...result.commands, ...offered.commands])
+  }
+
+  return {
+    init,
+    update: (model: ShellModel, message: ShellMessage) => shownNow(offeredOnRestore(model, message, update(model, message))),
+    layout,
+  }
 }
 
 export type ShellUpdate = ReturnType<typeof makeShellUpdate>

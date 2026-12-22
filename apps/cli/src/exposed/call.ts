@@ -106,6 +106,8 @@ const positionalValue = Effect.fn('positional value')(function* (options: { read
  */
 const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; readonly operationId: string; readonly usage: string }) => {
   if (typeof options.raw !== 'string') return Effect.succeed<unknown>(options.raw)
+  // `--started-by @me`: a word the list's entries accept as it stands, sent as the list of that one entry.
+  if (options.field.type === 'json' && options.field.words?.includes(options.raw) === true) return Effect.succeed<unknown>([options.raw])
   if (options.field.type === 'json') return parseJson({ text: options.raw, what: `--${options.field.flag}`, operationId: options.operationId })
   if (options.field.type === 'integer' || options.field.type === 'number' || options.field.type === 'boolean')
     return positionalValue({ field: options.field, text: options.raw, usage: options.usage })
@@ -415,12 +417,18 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
   const out = yield* Output
   /**
    * A rendered table is laid out here, where the terminal is: the server that answered a `--remote` call has no width
-   * to lend, and a pipe has none either (`80` is what a page hint and a CI log are readable at).
+   * to lend, and a pipe has none either (`80` is what a page hint and a CI log are readable at). Piped, a table whose
+   * prose 80 columns would squeeze to a letter or two prints one block per row instead (`TableLayout.piped`).
    */
-  const humanLines = (value: Rendered): Effect.Effect<ReadonlyArray<RenderedLine>, never, Terminal.Terminal> => {
-    const table = value.table
-    return table === undefined ? Effect.succeed(value.lines) : Effect.map(terminalWidth, width => TableLayout.lines({ table, after: value.after, width }))
-  }
+  const humanLines = (value: Rendered): Effect.Effect<ReadonlyArray<RenderedLine>, never, Terminal.Terminal | Stdio.Stdio> =>
+    Effect.gen(function* () {
+      const table = value.table
+      if (table === undefined) return value.lines
+      const width = yield* terminalWidth
+      const terminal = yield* Effect.flatMap(Stdio.Stdio, stdio => stdio.stdoutIsTerminal)
+
+      return terminal ? TableLayout.lines({ table, after: value.after, width }) : TableLayout.piped({ table, after: value.after, width })
+    })
   yield* render(
     output,
     rendered !== undefined

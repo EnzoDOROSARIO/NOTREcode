@@ -9223,6 +9223,8 @@
               "output": {
                 "thread": "t1",
                 "canComment": true,
+                "editable": [],
+                "canSend": false,
                 "comments": []
               }
             }
@@ -9264,6 +9266,8 @@
               "output": {
                 "thread": "t1",
                 "canComment": true,
+                "editable": ["c2"],
+                "canSend": true,
                 "comments": [
                   {
                     "id": "c1",
@@ -9271,8 +9275,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": null,
                     "author": {
                       "id": "guest:inv:1",
@@ -9282,6 +9288,7 @@
                     },
                     "text": "@Sam should the queue keep the file on disk, or only its path?",
                     "createdAt": 1796486400000,
+                    "editedAt": null,
                     "resolvedAt": null,
                     "resolvedBy": null
                   },
@@ -9291,8 +9298,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": "c1",
                     "author": {
                       "id": "local",
@@ -9302,6 +9311,7 @@
                     },
                     "text": "Only the path: the workspace already holds the file.",
                     "createdAt": 1796488200000,
+                    "editedAt": 1796488500000,
                     "resolvedAt": null,
                     "resolvedBy": null
                   },
@@ -9311,8 +9321,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": null,
                     "author": {
                       "id": "guest:inv:1",
@@ -9322,6 +9334,7 @@
                     },
                     "text": "The retry count belongs in settings.",
                     "createdAt": 1796482800000,
+                    "editedAt": null,
                     "resolvedAt": 1796489400000,
                     "resolvedBy": {
                       "id": "local",
@@ -9331,6 +9344,76 @@
                     }
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "guest:inv:1",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Lee",
+                    "defaultName": "Lee",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "LE",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
               }
             }
           }
@@ -9349,6 +9432,8 @@
               "output": {
                 "thread": "t1",
                 "canComment": true,
+                "editable": ["c2"],
+                "canSend": true,
                 "comments": [
                   {
                     "id": "c1",
@@ -9356,8 +9441,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": null,
                     "author": {
                       "id": "guest:inv:1",
@@ -9367,6 +9454,7 @@
                     },
                     "text": "@Sam should the queue keep the file on disk, or only its path?",
                     "createdAt": 1796486400000,
+                    "editedAt": null,
                     "resolvedAt": null,
                     "resolvedBy": null
                   },
@@ -9376,8 +9464,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": "c1",
                     "author": {
                       "id": "local",
@@ -9387,6 +9477,7 @@
                     },
                     "text": "Only the path: the workspace already holds the file.",
                     "createdAt": 1796488200000,
+                    "editedAt": 1796488500000,
                     "resolvedAt": null,
                     "resolvedBy": null
                   },
@@ -9396,8 +9487,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": null,
                     "author": {
                       "id": "guest:inv:1",
@@ -9407,6 +9500,7 @@
                     },
                     "text": "The retry count belongs in settings.",
                     "createdAt": 1796482800000,
+                    "editedAt": null,
                     "resolvedAt": 1796489400000,
                     "resolvedBy": {
                       "id": "local",
@@ -9416,6 +9510,76 @@
                     }
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "guest:inv:1",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Lee",
+                    "defaultName": "Lee",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "LE",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
               }
             }
           }
@@ -12202,7 +12366,7 @@
                   "rows": [],
                   "actions": [],
                   "island": null,
-                  "strip": "always"
+                  "strip": "never"
                 }
               ]
             }
@@ -12259,7 +12423,7 @@
                   "rows": [],
                   "actions": [],
                   "island": null,
-                  "strip": "always"
+                  "strip": "never"
                 }
               ]
             }
@@ -13962,7 +14126,7 @@
                     "thread": "t1",
                     "runId": "run-scene-1",
                     "kind": "failed",
-                    "needsYou": true,
+                    "needsYou": false,
                     "title": "The run failed: Open a scene by its URL",
                     "body": "The run stopped after 2 steps: the fixture does not match its output. Retry it with `notre runs retry run-scene-1`.",
                     "url": null,
@@ -13989,7 +14153,7 @@
                     "thread": "t1",
                     "runId": null,
                     "kind": "mentioned",
-                    "needsYou": true,
+                    "needsYou": false,
                     "title": "Pat mentioned you in t1",
                     "body": "Can you look at the fixture the capture runner picked?",
                     "url": null,
@@ -14072,10 +14236,10 @@
               "ok": true,
               "output": {
                 "unread": 5,
-                "needsYou": 3,
-                "forYou": 2,
-                "needsAction": 2,
-                "agents": 1,
+                "needsYou": 1,
+                "forYou": 1,
+                "needsAction": 1,
+                "agents": 3,
                 "byKind": []
               }
             }
@@ -14161,7 +14325,7 @@
                     "thread": "t1",
                     "runId": "run-scene-1",
                     "kind": "failed",
-                    "needsYou": true,
+                    "needsYou": false,
                     "title": "The run failed: Open a scene by its URL",
                     "body": "The run stopped after 2 steps: the fixture does not match its output. Retry it with `notre runs retry run-scene-1`.",
                     "url": null,
@@ -14188,7 +14352,7 @@
                     "thread": "t1",
                     "runId": null,
                     "kind": "mentioned",
-                    "needsYou": true,
+                    "needsYou": false,
                     "title": "Pat mentioned you in t1",
                     "body": "Can you look at the fixture the capture runner picked?",
                     "url": null,
@@ -14271,11 +14435,179 @@
               "ok": true,
               "output": {
                 "unread": 5,
-                "needsYou": 3,
-                "forYou": 2,
-                "needsAction": 2,
-                "agents": 1,
+                "needsYou": 1,
+                "forYou": 1,
+                "needsAction": 1,
+                "agents": 3,
                 "byKind": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "inbox-email-populated",
+        "label": "Settings › Notifications › Email: the owner’s relay, a digest and a mail the relay refused",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "config.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "settings": [
+                  {
+                    "key": "inbox.email",
+                    "value": {
+                      "smtp": {
+                        "host": "smtp.fastmail.com",
+                        "port": 587,
+                        "security": "starttls",
+                        "username": "notre@example.com",
+                        "password": "secret:SMTP_PASS"
+                      },
+                      "from": "NOTREcode <notre@example.com>",
+                      "recipients": {
+                        "lee": "lee@example.com"
+                      },
+                      "mode": "digest",
+                      "digestMinutes": 30
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "secrets.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "secrets": [
+                  {
+                    "alias": "SMTP_PASS"
+                  },
+                  {
+                    "alias": "GITHUB_TOKEN"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "members.me",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "local",
+                "subject": "local",
+                "installationOwner": true,
+                "enforced": true,
+                "memberships": []
+              }
+            }
+          },
+          {
+            "operation": "inbox.email.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "mode": "digest",
+                "failed": [
+                  {
+                    "title": "A goal stopped",
+                    "kind": "goals.stopped",
+                    "reason": "550 5.1.1 mailbox unavailable",
+                    "at": 1765998200000
+                  }
+                ],
+                "relay": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "inbox-email-phone",
+        "label": "The email form on a phone, each field and button a 44 px target",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "config.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "settings": [
+                  {
+                    "key": "inbox.email",
+                    "value": {
+                      "smtp": {
+                        "host": "smtp.fastmail.com",
+                        "port": 587,
+                        "security": "starttls",
+                        "username": "notre@example.com",
+                        "password": "secret:SMTP_PASS"
+                      },
+                      "from": "NOTREcode <notre@example.com>",
+                      "recipients": {
+                        "lee": "lee@example.com"
+                      },
+                      "mode": "digest",
+                      "digestMinutes": 30
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "secrets.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "secrets": [
+                  {
+                    "alias": "SMTP_PASS"
+                  },
+                  {
+                    "alias": "GITHUB_TOKEN"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "members.me",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "local",
+                "subject": "local",
+                "installationOwner": true,
+                "enforced": true,
+                "memberships": []
+              }
+            }
+          },
+          {
+            "operation": "inbox.email.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "mode": "digest",
+                "failed": [
+                  {
+                    "title": "A goal stopped",
+                    "kind": "goals.stopped",
+                    "reason": "550 5.1.1 mailbox unavailable",
+                    "at": 1765998200000
+                  }
+                ],
+                "relay": null
               }
             }
           }
@@ -14620,6 +14952,538 @@
                     "initials": "BE",
                     "updatedAt": null,
                     "handle": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "invites-waiting",
+        "label": "A browser waits on Ana’s link with two words, beside a joined guest named with the browser on its device",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "guest:inv_lee:*",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": [
+                  {
+                    "id": "inv_lee",
+                    "thread": "t1",
+                    "role": "commenter",
+                    "target": "person",
+                    "name": "Lee",
+                    "rights": ["read", "comment"],
+                    "createdBy": "local",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "maxUses": 1,
+                    "uses": 1,
+                    "revokedAt": null,
+                    "status": "joined",
+                    "joined": [
+                      {
+                        "participant": "guest:inv_lee:1",
+                        "name": "Lee",
+                        "at": 1796486400000,
+                        "device": "Safari on iPhone"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "inv_ana",
+                    "thread": "t1",
+                    "role": "commenter",
+                    "target": "person",
+                    "name": "Ana",
+                    "rights": ["read", "comment"],
+                    "createdBy": "local",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "maxUses": 1,
+                    "uses": 0,
+                    "revokedAt": null,
+                    "status": "pending",
+                    "joined": []
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.pending",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "pending": [
+                  {
+                    "id": "jr_ana",
+                    "invite": "inv_ana",
+                    "name": "Ana",
+                    "matchCode": "amber-otter",
+                    "device": "Chrome on Android",
+                    "createdAt": 1796489940000,
+                    "expiresAt": 1796490540000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "invites-waiting-phone",
+        "label": "The same waiting row on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "guest:inv_lee:*",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": [
+                  {
+                    "id": "inv_lee",
+                    "thread": "t1",
+                    "role": "commenter",
+                    "target": "person",
+                    "name": "Lee",
+                    "rights": ["read", "comment"],
+                    "createdBy": "local",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "maxUses": 1,
+                    "uses": 1,
+                    "revokedAt": null,
+                    "status": "joined",
+                    "joined": [
+                      {
+                        "participant": "guest:inv_lee:1",
+                        "name": "Lee",
+                        "at": 1796486400000,
+                        "device": "Safari on iPhone"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "inv_ana",
+                    "thread": "t1",
+                    "role": "commenter",
+                    "target": "person",
+                    "name": "Ana",
+                    "rights": ["read", "comment"],
+                    "createdBy": "local",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "maxUses": 1,
+                    "uses": 0,
+                    "revokedAt": null,
+                    "status": "pending",
+                    "joined": []
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.pending",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "pending": [
+                  {
+                    "id": "jr_ana",
+                    "invite": "inv_ana",
+                    "name": "Ana",
+                    "matchCode": "amber-otter",
+                    "device": "Chrome on Android",
+                    "createdAt": 1796489940000,
+                    "expiresAt": 1796490540000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "invites-link-guests",
+        "label": "Two browsers joined through the link for anyone: each is a row with Remove, which ends that guest alone (D86)",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "guest:inv_link:*",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": [
+                  {
+                    "id": "inv_link",
+                    "thread": "t1",
+                    "role": "commenter",
+                    "target": "anyone",
+                    "name": null,
+                    "rights": ["read", "comment"],
+                    "createdBy": "local",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "maxUses": 10,
+                    "uses": 2,
+                    "revokedAt": null,
+                    "status": "joined",
+                    "joined": [
+                      {
+                        "participant": "guest:inv_link:1",
+                        "name": "Ana",
+                        "at": 1796486400000,
+                        "device": "Chrome on Android"
+                      },
+                      {
+                        "participant": "guest:inv_link:2",
+                        "name": null,
+                        "at": 1796489400000,
+                        "device": "Safari on iPhone"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "invites-link-guests-phone",
+        "label": "The same guests of the link on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "guest:inv_link:*",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": [
+                  {
+                    "id": "inv_link",
+                    "thread": "t1",
+                    "role": "commenter",
+                    "target": "anyone",
+                    "name": null,
+                    "rights": ["read", "comment"],
+                    "createdBy": "local",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "maxUses": 10,
+                    "uses": 2,
+                    "revokedAt": null,
+                    "status": "joined",
+                    "joined": [
+                      {
+                        "participant": "guest:inv_link:1",
+                        "name": "Ana",
+                        "at": 1796486400000,
+                        "device": "Chrome on Android"
+                      },
+                      {
+                        "participant": "guest:inv_link:2",
+                        "name": null,
+                        "at": 1796489400000,
+                        "device": "Safari on iPhone"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "invites-team",
+        "label": "Shared with a whole team, which reads its name; Invite by name suggests the caller’s other teams (D73)",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "org:backend",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": []
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "orgs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "enforced": true,
+                "orgs": [
+                  {
+                    "id": "acme",
+                    "name": "Acme",
+                    "isDefault": true,
+                    "createdBy": "local",
+                    "createdAt": 1796403600000,
+                    "members": 9
+                  },
+                  {
+                    "id": "backend",
+                    "name": "Backend",
+                    "isDefault": false,
+                    "createdBy": "local",
+                    "createdAt": 1796403600000,
+                    "members": 4
                   }
                 ]
               }
@@ -15136,6 +16000,13 @@
             }
           },
           {
+            "operation": "memory.proposals",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
             "operation": "tui.pair",
             "reply": {
               "ok": true,
@@ -15183,6 +16054,13 @@
             }
           },
           {
+            "operation": "memory.proposals",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
             "operation": "tui.pair",
             "reply": {
               "ok": true,
@@ -15227,7 +16105,7 @@
                   "project": "notrecode",
                   "thread": null,
                   "redactions": 1,
-                  "createdAt": 1764000000000
+                  "createdAt": 1763999940000
                 },
                 {
                   "id": "note-project-reference",
@@ -15238,7 +16116,7 @@
                   "project": "notrecode",
                   "thread": null,
                   "redactions": 0,
-                  "createdAt": 1764000000000
+                  "createdAt": 1763999880000
                 },
                 {
                   "id": "note-team-review",
@@ -15249,9 +16127,16 @@
                   "project": null,
                   "thread": null,
                   "redactions": 0,
-                  "createdAt": 1764000000000
+                  "createdAt": 1763999820000
                 }
               ]
+            }
+          },
+          {
+            "operation": "memory.proposals",
+            "reply": {
+              "ok": true,
+              "output": []
             }
           },
           {
@@ -15271,12 +16156,438 @@
     ]
   },
   {
+    "plugin": "multiplayer",
+    "file": "plugins/multiplayer/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "multiplayer-empty",
+        "label": "Nothing is shared: the options, and an empty Active exposure",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "multiplayer.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "plugins": {
+                  "shareLinks": false,
+                  "invites": true,
+                  "members": true,
+                  "tunnel": false
+                },
+                "options": [
+                  {
+                    "key": "share-links.publicPages",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "share-links.defaultExpiryDays",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "invites.ttlSeconds",
+                    "plugin": "invites",
+                    "value": 86400,
+                    "available": true
+                  },
+                  {
+                    "key": "invites.maxUses",
+                    "plugin": "invites",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultVisibility",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultApprovals",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  }
+                ],
+                "counts": {
+                  "publicPages": 0,
+                  "invitations": 0,
+                  "guests": 0,
+                  "grants": 0,
+                  "rules": 0,
+                  "tunnel": 0
+                },
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          },
+          {
+            "operation": "multiplayer.exposure",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "rows": [],
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "multiplayer-loading",
+        "label": "What is shared is still being read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "multiplayer-error",
+        "label": "Multiplayer refused the read: a guest, or the plugin is off",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "multiplayer.status",
+            "reply": {
+              "ok": false,
+              "error": "MultiplayerFailure: a guest cannot see what is shared"
+            }
+          },
+          {
+            "operation": "multiplayer.exposure",
+            "reply": {
+              "ok": false,
+              "error": "MultiplayerFailure: a guest cannot see what is shared"
+            }
+          }
+        ]
+      },
+      {
+        "id": "multiplayer-populated",
+        "label": "The owner sees an invitation, its guest and a project rule; public pages are off",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "multiplayer.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "plugins": {
+                  "shareLinks": false,
+                  "invites": true,
+                  "members": true,
+                  "tunnel": false
+                },
+                "options": [
+                  {
+                    "key": "share-links.publicPages",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "share-links.defaultExpiryDays",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "invites.ttlSeconds",
+                    "plugin": "invites",
+                    "value": 86400,
+                    "available": true
+                  },
+                  {
+                    "key": "invites.maxUses",
+                    "plugin": "invites",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultVisibility",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultApprovals",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  }
+                ],
+                "counts": {
+                  "publicPages": 0,
+                  "invitations": 1,
+                  "guests": 1,
+                  "grants": 0,
+                  "rules": 1,
+                  "tunnel": 0
+                },
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          },
+          {
+            "operation": "multiplayer.exposure",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "rows": [
+                  {
+                    "thread": "t1",
+                    "title": "Release notes",
+                    "org": null,
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Bea",
+                    "role": "commenter",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "lastOpenedAt": null,
+                    "kind": "invitation",
+                    "id": "inv_bea"
+                  },
+                  {
+                    "thread": "t1",
+                    "title": "Release notes",
+                    "org": null,
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Bea",
+                    "role": "commenter",
+                    "createdAt": 1796482800000,
+                    "expiresAt": null,
+                    "lastOpenedAt": 1796486400000,
+                    "kind": "guest",
+                    "id": "guest:inv_bea:1"
+                  },
+                  {
+                    "thread": null,
+                    "title": null,
+                    "org": "acme",
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Organization acme",
+                    "role": "member",
+                    "createdAt": 1796482800000,
+                    "expiresAt": null,
+                    "lastOpenedAt": null,
+                    "kind": "rule",
+                    "id": "p_app"
+                  }
+                ],
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "multiplayer-populated-chip",
+        "label": "The thread header’s reach chip for a thread with one guest",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "multiplayer.summary",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "line": "1 guest",
+                "detail": "Links open on https://box.tail1234.ts.net",
+                "reach": "shared",
+                "counts": {
+                  "people": 0,
+                  "guests": 1,
+                  "invitations": 1,
+                  "publicPages": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "multiplayer-phone",
+        "label": "Active exposure on a phone: each row a card",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "multiplayer.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "plugins": {
+                  "shareLinks": false,
+                  "invites": true,
+                  "members": true,
+                  "tunnel": false
+                },
+                "options": [
+                  {
+                    "key": "share-links.publicPages",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "share-links.defaultExpiryDays",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "invites.ttlSeconds",
+                    "plugin": "invites",
+                    "value": 86400,
+                    "available": true
+                  },
+                  {
+                    "key": "invites.maxUses",
+                    "plugin": "invites",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultVisibility",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultApprovals",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  }
+                ],
+                "counts": {
+                  "publicPages": 0,
+                  "invitations": 1,
+                  "guests": 1,
+                  "grants": 0,
+                  "rules": 1,
+                  "tunnel": 0
+                },
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          },
+          {
+            "operation": "multiplayer.exposure",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "rows": [
+                  {
+                    "thread": "t1",
+                    "title": "Release notes",
+                    "org": null,
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Bea",
+                    "role": "commenter",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "lastOpenedAt": null,
+                    "kind": "invitation",
+                    "id": "inv_bea"
+                  },
+                  {
+                    "thread": "t1",
+                    "title": "Release notes",
+                    "org": null,
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Bea",
+                    "role": "commenter",
+                    "createdAt": 1796482800000,
+                    "expiresAt": null,
+                    "lastOpenedAt": 1796486400000,
+                    "kind": "guest",
+                    "id": "guest:inv_bea:1"
+                  },
+                  {
+                    "thread": null,
+                    "title": null,
+                    "org": "acme",
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Organization acme",
+                    "role": "member",
+                    "createdAt": 1796482800000,
+                    "expiresAt": null,
+                    "lastOpenedAt": null,
+                    "kind": "rule",
+                    "id": "p_app"
+                  }
+                ],
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "notification-routing",
     "file": "plugins/notification-routing/ui/scenes.ts",
     "scenes": [
       {
         "id": "notification-routing-empty",
-        "label": "Only the inbox is installed: no channel to interrupt with yet",
+        "label": "Only the inbox is installed: no channel to interrupt with yet, and how to turn desktop notifications on",
         "state": "empty",
         "viewport": "desktop",
         "fixtures": [
@@ -15332,6 +16643,11 @@
                   {
                     "id": "health.finding",
                     "title": "A health check fails",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "disk.lowSpace",
+                    "title": "Free disk space is low",
                     "severity": "failed"
                   },
                   {
@@ -15397,6 +16713,12 @@
                   },
                   {
                     "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
                     "channel": "in-app",
                     "decision": "enabled",
                     "reason": "default"
@@ -15560,6 +16882,11 @@
                     "severity": "failed"
                   },
                   {
+                    "id": "disk.lowSpace",
+                    "title": "Free disk space is low",
+                    "severity": "failed"
+                  },
+                  {
                     "id": "agent.osc",
                     "title": "An agent CLI asks for attention",
                     "severity": "info"
@@ -15742,6 +17069,24 @@
                   },
                   {
                     "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
                     "channel": "in-app",
                     "decision": "enabled",
                     "reason": "default"
@@ -15895,6 +17240,11 @@
                     "severity": "failed"
                   },
                   {
+                    "id": "disk.lowSpace",
+                    "title": "Free disk space is low",
+                    "severity": "failed"
+                  },
+                  {
                     "id": "agent.osc",
                     "title": "An agent CLI asks for attention",
                     "severity": "info"
@@ -16077,6 +17427,24 @@
                   },
                   {
                     "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
                     "channel": "in-app",
                     "decision": "enabled",
                     "reason": "default"
@@ -17461,6 +18829,8 @@
                 "behind": 0,
                 "ahead": 0,
                 "restart": 0,
+                "notRunning": [],
+                "restartPlan": null,
                 "incoming": [],
                 "files": 0,
                 "installs": false,
@@ -17560,6 +18930,8 @@
                 "behind": 4,
                 "ahead": 0,
                 "restart": 0,
+                "notRunning": [],
+                "restartPlan": null,
                 "incoming": [
                   {
                     "commit": "yxvllqnt00000000000000000000000000000000",
@@ -17639,6 +19011,8 @@
                 "behind": 4,
                 "ahead": 0,
                 "restart": 0,
+                "notRunning": [],
+                "restartPlan": null,
                 "incoming": [
                   {
                     "commit": "yxvllqnt00000000000000000000000000000000",
@@ -17976,6 +19350,406 @@
               "output": {
                 "complete": true,
                 "steps": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-share-populated",
+        "label": "Share on a solo home, listing what sharing turns on",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ],
+                "mode": "solo",
+                "profile": null,
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-join-team-populated",
+        "label": "Join a team on a solo home, before Join",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ],
+                "mode": "solo",
+                "profile": null,
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-join-team-phone",
+        "label": "Join a team on a solo home, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ],
+                "mode": "solo",
+                "profile": null,
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-share-phone",
+        "label": "Share on a solo home, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ],
+                "mode": "solo",
+                "profile": null,
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-sharing-settings-populated",
+        "label": "Settings › Sharing on a solo home, with Turn on sharing",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ],
+                "mode": "solo",
+                "profile": null,
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-sharing-settings-phone",
+        "label": "Settings › Sharing on a solo home, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ],
+                "mode": "solo",
+                "profile": null,
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-sharing-settings-team",
+        "label": "Settings › Sharing on a team home, with Switch back to solo",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": true,
+                "reason": "setting",
+                "summary": "Shared: the team profile is on for this installation",
+                "adds": [],
+                "mode": "team",
+                "profile": "team",
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-sharing-settings-team-phone",
+        "label": "Settings › Sharing on a team home, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": true,
+                "reason": "setting",
+                "summary": "Shared: the team profile is on for this installation",
+                "adds": [],
+                "mode": "team",
+                "profile": "team",
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-sharing-settings-held",
+        "label": "Settings › Sharing on a home that shares with people: what keeps it shared, and no way back yet",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": true,
+                "reason": "data",
+                "detail": "members_orgs",
+                "summary": "Shared: this installation holds people data (members_orgs)",
+                "adds": [],
+                "mode": "shared",
+                "profile": null,
+                "holds": [
+                  {
+                    "kind": "data",
+                    "id": "members_orgs",
+                    "label": "1 organization"
+                  },
+                  {
+                    "kind": "data",
+                    "id": "invites",
+                    "label": "3 invitations"
+                  },
+                  {
+                    "kind": "data",
+                    "id": "comments",
+                    "label": "12 comments"
+                  },
+                  {
+                    "kind": "token",
+                    "id": "josselin",
+                    "label": "josselin signs in with a server token"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-sharing-settings-held-phone",
+        "label": "Settings › Sharing on a home that shares with people, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": true,
+                "reason": "data",
+                "detail": "members_orgs",
+                "summary": "Shared: this installation holds people data (members_orgs)",
+                "adds": [],
+                "mode": "shared",
+                "profile": null,
+                "holds": [
+                  {
+                    "kind": "data",
+                    "id": "members_orgs",
+                    "label": "1 organization"
+                  },
+                  {
+                    "kind": "data",
+                    "id": "invites",
+                    "label": "3 invitations"
+                  },
+                  {
+                    "kind": "data",
+                    "id": "comments",
+                    "label": "12 comments"
+                  },
+                  {
+                    "kind": "token",
+                    "id": "josselin",
+                    "label": "josselin signs in with a server token"
+                  }
+                ]
               }
             }
           }
@@ -18607,6 +20381,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "ada"
                   }
                 ],
@@ -18615,7 +20390,8 @@
                 "joined": false,
                 "self": {
                   "participant": "ada",
-                  "session": "web-ada"
+                  "session": "web-ada",
+                  "presenting": false
                 }
               }
             }
@@ -18675,6 +20451,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "ada"
                   },
                   {
@@ -18696,6 +20473,7 @@
                     "activity": null,
                     "following": "ada",
                     "origin": null,
+                    "presenting": false,
                     "participant": "bea"
                   },
                   {
@@ -18714,6 +20492,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "cy"
                   },
                   {
@@ -18740,6 +20519,7 @@
                       "machine": "mac-1",
                       "owner": "you"
                     },
+                    "presenting": false,
                     "participant": "run:r1"
                   }
                 ],
@@ -18748,7 +20528,8 @@
                 "joined": false,
                 "self": {
                   "participant": "ada",
-                  "session": "web-ada"
+                  "session": "web-ada",
+                  "presenting": false
                 }
               }
             }
@@ -18813,6 +20594,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "ada"
                   },
                   {
@@ -18834,6 +20616,7 @@
                     "activity": null,
                     "following": "ada",
                     "origin": null,
+                    "presenting": false,
                     "participant": "bea"
                   },
                   {
@@ -18852,6 +20635,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "cy"
                   },
                   {
@@ -18878,6 +20662,7 @@
                       "machine": "mac-1",
                       "owner": "you"
                     },
+                    "presenting": false,
                     "participant": "run:r1"
                   }
                 ],
@@ -18886,7 +20671,8 @@
                 "joined": false,
                 "self": {
                   "participant": "ada",
-                  "session": "web-ada"
+                  "session": "web-ada",
+                  "presenting": false
                 }
               }
             }
@@ -24893,6 +26679,106 @@
                 "accepted": 0
               }
             }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "pat",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Pat",
+                    "defaultName": "Pat",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "PA",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "ada",
+                    "installation": "did:key:z6MkAda",
+                    "kind": "human",
+                    "name": "Ada",
+                    "defaultName": "Ada",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AD",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "grace",
+                    "installation": "did:key:z6MkGrace",
+                    "kind": "human",
+                    "name": "Grace",
+                    "defaultName": "Grace",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-2",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "GR",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-2"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mOwmZZHU8QwasGoBfS04Nf1nXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaPRAJs8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELANfXEmwhDlsZAAAAAElFTkSuQmCC"
+              }
+            }
           }
         ]
       },
@@ -24946,7 +26832,8 @@
                   },
                   "verified": true,
                   "own": false,
-                  "project": null
+                  "project": null,
+                  "self": "did:key:z6MkGrace"
                 }
               ]
             }
@@ -25012,6 +26899,7 @@
                     "id": "c1",
                     "thread": "notre://z6MkPatKey/thread/t-41",
                     "author": "grace",
+                    "installation": null,
                     "text": "The retry should back off: the API rate-limits after three calls.",
                     "at": 1796482800000
                   },
@@ -25019,10 +26907,111 @@
                     "id": "c2",
                     "thread": "notre://z6MkPatKey/thread/t-41",
                     "author": "pat",
+                    "installation": "did:key:z6MkPatKey",
                     "text": "Agreed — keep the queue in memory for now, we can persist it later.",
                     "at": 1796486400000
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "pat",
+                    "installation": "did:key:z6MkPatKey",
+                    "kind": "human",
+                    "name": "Pat",
+                    "defaultName": "Pat",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "PA",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "ada",
+                    "installation": "did:key:z6MkAda",
+                    "kind": "human",
+                    "name": "Ada",
+                    "defaultName": "Ada",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AD",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "grace",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Grace",
+                    "defaultName": "Grace",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-2",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "GR",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-2"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mOwmZZHU8QwasGoBfS04Nf1nXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaPRAJs8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELANfXEmwhDlsZAAAAAElFTkSuQmCC"
               }
             }
           }
@@ -25138,6 +27127,674 @@
                   }
                 ],
                 "accepted": 0
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "pat",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Pat",
+                    "defaultName": "Pat",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "PA",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "ada",
+                    "installation": "did:key:z6MkAda",
+                    "kind": "human",
+                    "name": "Ada",
+                    "defaultName": "Ada",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AD",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "grace",
+                    "installation": "did:key:z6MkGrace",
+                    "kind": "human",
+                    "name": "Grace",
+                    "defaultName": "Grace",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-2",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "GR",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-2"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mOwmZZHU8QwasGoBfS04Nf1nXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaPRAJs8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELANfXEmwhDlsZAAAAAElFTkSuQmCC"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "team-several",
+        "label": "Two teams: the switcher, open on the one Pat last picked",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "team.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "signed": {
+                    "roster": {
+                      "team": "notre://z6MkPatKey/team/acme",
+                      "name": "acme",
+                      "repoKey": "github.com/acme/app",
+                      "version": 4,
+                      "members": [
+                        {
+                          "installation": "did:key:z6MkPatKey",
+                          "url": "https://pat.acme.dev:7340",
+                          "participant": "pat",
+                          "name": "Pat",
+                          "role": "admin",
+                          "joinedAt": 1793034000000
+                        },
+                        {
+                          "installation": "did:key:z6MkAda",
+                          "url": "https://ada.acme.dev:7340",
+                          "participant": "ada",
+                          "name": "Ada",
+                          "role": "admin",
+                          "joinedAt": 1794675600000
+                        },
+                        {
+                          "installation": "did:key:z6MkGrace",
+                          "url": "https://grace.acme.dev:7340",
+                          "participant": "grace",
+                          "name": "Grace",
+                          "role": "member",
+                          "joinedAt": 1796230800000
+                        }
+                      ],
+                      "issuedAt": 1796403600000
+                    },
+                    "signature": "c2lnbmVk"
+                  },
+                  "verified": true,
+                  "own": true,
+                  "project": "/home/pat/acme/app",
+                  "org": "team-acme"
+                },
+                {
+                  "signed": {
+                    "roster": {
+                      "team": "notre://z6MkLin/team/globex",
+                      "name": "globex",
+                      "repoKey": "github.com/globex/site",
+                      "version": 2,
+                      "members": [
+                        {
+                          "installation": "did:key:z6MkLin",
+                          "url": "https://lin.globex.dev:7340",
+                          "participant": "lin",
+                          "name": "Lin",
+                          "role": "admin",
+                          "joinedAt": 1791306000000
+                        },
+                        {
+                          "installation": "did:key:z6MkPatKey",
+                          "url": "https://pat.acme.dev:7340",
+                          "participant": "pat",
+                          "name": "Pat",
+                          "role": "member",
+                          "joinedAt": 1796317200000
+                        }
+                      ],
+                      "issuedAt": 1796317200000
+                    },
+                    "signature": "c2lnbmVk"
+                  },
+                  "verified": true,
+                  "own": false,
+                  "project": "/home/pat/globex/site",
+                  "self": "did:key:z6MkPatKey",
+                  "picked": true,
+                  "org": "team-globex"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "team.feed",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [
+                  {
+                    "team": "notre://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "steerable",
+                    "updatedAt": 1796486400000,
+                    "run": {
+                      "id": "run-7",
+                      "status": "running"
+                    },
+                    "watchers": 2,
+                    "attended": true,
+                    "thread": "notre://z6MkPatKey/thread/t-41",
+                    "title": "Retry the upload with a queue",
+                    "owner": "Ada"
+                  },
+                  {
+                    "team": "notre://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796486400000,
+                    "run": null,
+                    "watchers": 1,
+                    "attended": true,
+                    "thread": "notre://z6MkPatKey/thread/t-38",
+                    "title": "Speed up the test suite",
+                    "owner": "Grace"
+                  },
+                  {
+                    "team": "notre://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796403600000,
+                    "run": null,
+                    "watchers": 0,
+                    "attended": false,
+                    "thread": "notre://z6MkPatKey/thread/t-35",
+                    "title": "Draft the release notes",
+                    "owner": "Ada"
+                  },
+                  {
+                    "team": "notre://z6MkLin/team/globex",
+                    "project": "github.com/globex/site",
+                    "level": "team",
+                    "updatedAt": 1796486400000,
+                    "run": null,
+                    "watchers": 0,
+                    "attended": false,
+                    "thread": "notre://z6MkLin/thread/g-12",
+                    "title": "Move the site to the new CDN",
+                    "owner": "Lin"
+                  }
+                ],
+                "problems": [],
+                "accepted": 0
+              }
+            }
+          },
+          {
+            "operation": "team.pick",
+            "reply": {
+              "ok": true,
+              "output": {
+                "team": "notre://z6MkLin/team/globex",
+                "name": "globex"
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "pat",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Pat",
+                    "defaultName": "Pat",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "PA",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "ada",
+                    "installation": "did:key:z6MkAda",
+                    "kind": "human",
+                    "name": "Ada",
+                    "defaultName": "Ada",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AD",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "grace",
+                    "installation": "did:key:z6MkGrace",
+                    "kind": "human",
+                    "name": "Grace",
+                    "defaultName": "Grace",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-2",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "GR",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "lin",
+                    "installation": "did:key:z6MkLin",
+                    "kind": "human",
+                    "name": "Lin",
+                    "defaultName": "Lin",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "LI",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-2"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mOwmZZHU8QwasGoBfS04Nf1nXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaPRAJs8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELANfXEmwhDlsZAAAAAElFTkSuQmCC"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "team-several-phone",
+        "label": "Two teams on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "team.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "signed": {
+                    "roster": {
+                      "team": "notre://z6MkPatKey/team/acme",
+                      "name": "acme",
+                      "repoKey": "github.com/acme/app",
+                      "version": 4,
+                      "members": [
+                        {
+                          "installation": "did:key:z6MkPatKey",
+                          "url": "https://pat.acme.dev:7340",
+                          "participant": "pat",
+                          "name": "Pat",
+                          "role": "admin",
+                          "joinedAt": 1793034000000
+                        },
+                        {
+                          "installation": "did:key:z6MkAda",
+                          "url": "https://ada.acme.dev:7340",
+                          "participant": "ada",
+                          "name": "Ada",
+                          "role": "admin",
+                          "joinedAt": 1794675600000
+                        },
+                        {
+                          "installation": "did:key:z6MkGrace",
+                          "url": "https://grace.acme.dev:7340",
+                          "participant": "grace",
+                          "name": "Grace",
+                          "role": "member",
+                          "joinedAt": 1796230800000
+                        }
+                      ],
+                      "issuedAt": 1796403600000
+                    },
+                    "signature": "c2lnbmVk"
+                  },
+                  "verified": true,
+                  "own": true,
+                  "project": "/home/pat/acme/app",
+                  "org": "team-acme"
+                },
+                {
+                  "signed": {
+                    "roster": {
+                      "team": "notre://z6MkLin/team/globex",
+                      "name": "globex",
+                      "repoKey": "github.com/globex/site",
+                      "version": 2,
+                      "members": [
+                        {
+                          "installation": "did:key:z6MkLin",
+                          "url": "https://lin.globex.dev:7340",
+                          "participant": "lin",
+                          "name": "Lin",
+                          "role": "admin",
+                          "joinedAt": 1791306000000
+                        },
+                        {
+                          "installation": "did:key:z6MkPatKey",
+                          "url": "https://pat.acme.dev:7340",
+                          "participant": "pat",
+                          "name": "Pat",
+                          "role": "member",
+                          "joinedAt": 1796317200000
+                        }
+                      ],
+                      "issuedAt": 1796317200000
+                    },
+                    "signature": "c2lnbmVk"
+                  },
+                  "verified": true,
+                  "own": false,
+                  "project": "/home/pat/globex/site",
+                  "self": "did:key:z6MkPatKey",
+                  "picked": true,
+                  "org": "team-globex"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "team.feed",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [
+                  {
+                    "team": "notre://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "steerable",
+                    "updatedAt": 1796486400000,
+                    "run": {
+                      "id": "run-7",
+                      "status": "running"
+                    },
+                    "watchers": 2,
+                    "attended": true,
+                    "thread": "notre://z6MkPatKey/thread/t-41",
+                    "title": "Retry the upload with a queue",
+                    "owner": "Ada"
+                  },
+                  {
+                    "team": "notre://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796486400000,
+                    "run": null,
+                    "watchers": 1,
+                    "attended": true,
+                    "thread": "notre://z6MkPatKey/thread/t-38",
+                    "title": "Speed up the test suite",
+                    "owner": "Grace"
+                  },
+                  {
+                    "team": "notre://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796403600000,
+                    "run": null,
+                    "watchers": 0,
+                    "attended": false,
+                    "thread": "notre://z6MkPatKey/thread/t-35",
+                    "title": "Draft the release notes",
+                    "owner": "Ada"
+                  },
+                  {
+                    "team": "notre://z6MkLin/team/globex",
+                    "project": "github.com/globex/site",
+                    "level": "team",
+                    "updatedAt": 1796486400000,
+                    "run": null,
+                    "watchers": 0,
+                    "attended": false,
+                    "thread": "notre://z6MkLin/thread/g-12",
+                    "title": "Move the site to the new CDN",
+                    "owner": "Lin"
+                  }
+                ],
+                "problems": [],
+                "accepted": 0
+              }
+            }
+          },
+          {
+            "operation": "team.pick",
+            "reply": {
+              "ok": true,
+              "output": {
+                "team": "notre://z6MkLin/team/globex",
+                "name": "globex"
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "pat",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Pat",
+                    "defaultName": "Pat",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "PA",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "ada",
+                    "installation": "did:key:z6MkAda",
+                    "kind": "human",
+                    "name": "Ada",
+                    "defaultName": "Ada",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AD",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "grace",
+                    "installation": "did:key:z6MkGrace",
+                    "kind": "human",
+                    "name": "Grace",
+                    "defaultName": "Grace",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-2",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "GR",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "lin",
+                    "installation": "did:key:z6MkLin",
+                    "kind": "human",
+                    "name": "Lin",
+                    "defaultName": "Lin",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "LI",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-2"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mOwmZZHU8QwasGoBfS04Nf1nXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaPRAJs8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELANfXEmwhDlsZAAAAAElFTkSuQmCC"
               }
             }
           }

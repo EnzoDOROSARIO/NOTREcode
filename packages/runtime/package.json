@@ -28,27 +28,21 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@notrecode/agent-loop": "workspace:*",
-    "@notrecode/agent-mail": "workspace:*",
     "@notrecode/agent-runtimes": "workspace:*",
-    "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
-    "@notrecode/budgets": "workspace:*",
     "@notrecode/cache": "workspace:*",
+    "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/federation": "workspace:*",
-    "@notrecode/goals": "workspace:*",
     "@notrecode/host": "workspace:*",
-    "@notrecode/integration-queue": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/language-host": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/plugin-host": "workspace:*",
     "@notrecode/relay": "workspace:*",
-    "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/server-clients": "workspace:*",
@@ -58,13 +52,10 @@
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
-    "@notrecode/web-auth": "workspace:*",
-    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@notrecode/activity": "workspace:*",
-    "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/compute": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/inbox": "workspace:*",
@@ -73,6 +64,7 @@
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/pairing": "workspace:*",
     "@notrecode/team": "workspace:*",
-    "@notrecode/threads": "workspace:*"
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-auth": "workspace:*"
   }
 }

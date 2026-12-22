@@ -10,6 +10,7 @@ import {
   type ChatLink,
   ChatLinkStatus,
   ChatEffort,
+  ChatGuestRights,
   type ChatPause,
   type ChatRoute,
 } from './contracts.ts'
@@ -144,7 +145,62 @@ export const migrations: ReadonlyArray<Migration> = [
       ).pipe(Effect.asVoid),
     ),
   },
+  {
+    /**
+     * Multiplayer M45 (D116): who a mirrored thread admits as a guest (one row while it is on, so off is the absence of a
+     * row), each person admitted once (a share the owner revoked is never minted again), and the plan a link's verdict
+     * was drafted into. Additive: no existing row or column changes.
+     */
+    id: '009-chat-bridge-guests-m45',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE chat_guest_settings (
+          thread TEXT PRIMARY KEY,
+          rights TEXT NOT NULL,
+          set_by TEXT NOT NULL,
+          set_at INTEGER NOT NULL
+        )`,
+        Effect.andThen(
+          sql`CREATE TABLE chat_guests (
+            thread TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            user TEXT NOT NULL,
+            name TEXT NOT NULL,
+            rights TEXT NOT NULL,
+            admitted_at INTEGER NOT NULL,
+            PRIMARY KEY (thread, platform, user)
+          )`,
+          sql`ALTER TABLE chat_links ADD COLUMN plan TEXT`,
+        ),
+      ).pipe(Effect.asVoid),
+    ),
+  },
+  {
+    /**
+     * Multiplayer M57 (D140): the picture a guest's profile holds, by the platform's key for it, written only once
+     * `participants.setFor` took the bytes. Empty until then, so a failed try is tried again on the next post. Additive.
+     */
+    id: '010-chat-bridge-avatar-m57',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`ALTER TABLE chat_guests ADD COLUMN avatar TEXT NOT NULL DEFAULT ''`.pipe(Effect.asVoid),
+    ),
+  },
+  {
+    /**
+     * Multiplayer M59 (D145): the platform a listened channel is on, so with Discord and Slack bridged together each
+     * listener is handed only its own channels. Null for a channel added before: its id says whose it is.
+     * Additive.
+     */
+    id: '011-chat-bridge-channel-platform-m59',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE chat_channels ADD COLUMN platform TEXT`.pipe(Effect.asVoid)),
+  },
 ]
+
+const GuestSettingRow = Schema.Struct({ rights: ChatGuestRights, set_by: Schema.String })
+const decodeGuestSettings = Schema.decodeUnknownEffect(Schema.Array(GuestSettingRow))
+const decodeAdmitted = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ user: Schema.String, name: Schema.String, rights: Schema.String, avatar: Schema.String })),
+)
 
 const OutboxRow = Schema.Struct({
   message_id: Schema.String,
@@ -205,6 +261,7 @@ const ChannelRow = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   added_by: Schema.NullOr(Schema.String),
   added_at: Schema.NullOr(Schema.Int),
+  platform: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const decodeChannels = Schema.decodeUnknownEffect(Schema.Array(ChannelRow))
 
@@ -219,6 +276,7 @@ const LinkRow = Schema.Struct({
   status: ChatLinkStatus,
   reason: Schema.NullOr(Schema.String),
   summary: Schema.NullOr(Schema.String),
+  plan: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const decodeLinks = Schema.decodeUnknownEffect(Schema.Array(LinkRow))
 const decodeDigests = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ digest: Schema.String })))
@@ -233,6 +291,7 @@ const linkOf = (row: typeof LinkRow.Type): ChatLink => ({
   status: row.status,
   reason: row.reason,
   summary: row.summary,
+  ...(row.plan === undefined || row.plan === null ? {} : { plan: row.plan }),
 })
 
 /** One stored channel row, before the plugin says whether it is the configured one. */
@@ -248,6 +307,7 @@ const channelOf = (row: typeof ChannelRow.Type): StoredChannel => ({
   project: row.project,
   addedBy: row.added_by,
   addedAt: row.added_at,
+  ...(row.platform === undefined || row.platform === null ? {} : { platform: row.platform }),
 })
 
 const pauseOf = (row: typeof PauseRow.Type): ChatPause => ({
@@ -275,15 +335,27 @@ const bindingOf = (row: typeof BindingRow.Type): ChatBinding => ({
 const failure = (what: string) => (cause: unknown) =>
   new ChatBridgeStorageFailed({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database with `notre doctor`, then retry.' })
 
-/** The bridge's tables; no other plugin reads them. */
-export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
+/**
+ * The bridge's tables; no other plugin reads them. `platform` is the one the running adapter speaks (M57, D140
+ * PROPOSED): every binding has carried the platform it was opened on since the first migration, and the store reads only
+ * that platform's, so an installation that moved from Discord to Slack never asks Slack to post into, or read the history
+ * of, a Discord thread. The Discord mirrors stay in the database and come back if the platform does. `none`, an
+ * unconfigured bridge that posts nothing, still reads them all, as before M57. With both platforms bridged together
+ * (M59, D145 PROPOSED) it reads the mirrors of every platform listed, and each binding says which adapter it posts to.
+ */
+export const makeBridgeStore = (sql: SqlClient.SqlClient, platform: string | ReadonlyArray<string>) => {
+  const platforms = typeof platform === 'string' ? [platform] : platform
+  const every = platforms.includes('none')
+  const ours = () => sql.in('platform', platforms)
+  const query = (where: 'thread' | 'place' | 'all', value: string) => {
+    if (where === 'thread')
+      return every ? sql`SELECT * FROM chat_bindings WHERE thread = ${value}` : sql`SELECT * FROM chat_bindings WHERE thread = ${value} AND ${ours()}`
+    if (where === 'place')
+      return every ? sql`SELECT * FROM chat_bindings WHERE place = ${value}` : sql`SELECT * FROM chat_bindings WHERE place = ${value} AND ${ours()}`
+    return every ? sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid` : sql`SELECT * FROM chat_bindings WHERE ${ours()} ORDER BY created_at, rowid`
+  }
   const select = (where: 'thread' | 'place' | 'all', value = '') =>
-    (where === 'thread'
-      ? sql`SELECT * FROM chat_bindings WHERE thread = ${value}`
-      : where === 'place'
-        ? sql`SELECT * FROM chat_bindings WHERE place = ${value}`
-        : sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid`
-    ).pipe(
+    query(where, value).pipe(
       Effect.flatMap(decodeBindings),
       Effect.map(rows => rows.map(bindingOf)),
       Effect.mapError(failure('read the chat bindings')),
@@ -292,12 +364,19 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
     all: select('all'),
     byThread: (thread: string) => Effect.map(select('thread', thread), rows => rows[0]),
     byPlace: (place: string) => Effect.map(select('place', place), rows => rows[0]),
+    /**
+     * Record a mirror. A thread mirrors on one platform at a time: one it still had on another platform, which this store
+     * no longer reads (M57), gives way to the new one, with that mirror's catch-up offer.
+     */
     insert: (binding: ChatBinding) =>
-      sql`INSERT INTO chat_bindings (thread, platform, place, channel, guild, url, name, created_by, created_at)
-          VALUES (${binding.thread}, ${binding.platform}, ${binding.place}, ${binding.channel}, ${binding.guild}, ${binding.url}, ${binding.name}, ${binding.createdBy}, ${binding.createdAt})`.pipe(
-        Effect.asVoid,
-        Effect.mapError(failure('record the chat binding')),
-      ),
+      Effect.andThen(
+        sql`DELETE FROM chat_catch_up WHERE thread IN (SELECT thread FROM chat_bindings WHERE thread = ${binding.thread} AND platform <> ${binding.platform})`,
+        Effect.andThen(
+          sql`DELETE FROM chat_bindings WHERE thread = ${binding.thread} AND platform <> ${binding.platform}`,
+          sql`INSERT INTO chat_bindings (thread, platform, place, channel, guild, url, name, created_by, created_at)
+              VALUES (${binding.thread}, ${binding.platform}, ${binding.place}, ${binding.channel}, ${binding.guild}, ${binding.url}, ${binding.name}, ${binding.createdBy}, ${binding.createdAt})`,
+        ),
+      ).pipe(sql.withTransaction, Effect.asVoid, Effect.mapError(failure('record the chat binding'))),
     setRoute: (thread: string, route: ChatRoute) =>
       sql`UPDATE chat_bindings SET route_model = ${route.model}, route_effort = ${route.effort}, route_agent = ${route.agent} WHERE thread = ${thread}`.pipe(
         Effect.asVoid,
@@ -366,8 +445,8 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
     /** Add channels, all in one transaction; one already there keeps its row. The answer is how many were new. */
     addChannels: (channels: ReadonlyArray<StoredChannel>) =>
       Effect.forEach(channels, channel =>
-        sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at)
-            VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt})
+        sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at, platform)
+            VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt}, ${channel.platform ?? null})
             ON CONFLICT (channel) DO NOTHING RETURNING channel`.pipe(Effect.map(rows => rows.length)),
       ).pipe(
         Effect.map(counts => counts.reduce((all, count) => all + count, 0)),
@@ -376,8 +455,8 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
       ),
     /** Write one channel's settings, creating its row (the configured channel's first change). */
     putChannel: (channel: StoredChannel) =>
-      sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at)
-          VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt})
+      sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at, platform)
+          VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt}, ${channel.platform ?? null})
           ON CONFLICT (channel) DO UPDATE SET profile = excluded.profile, mode = excluded.mode, project = excluded.project`.pipe(
         Effect.asVoid,
         Effect.mapError(failure('save the chat channel')),
@@ -409,6 +488,72 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
         Effect.asVoid,
         Effect.mapError(failure('save the tracked link')),
       ),
+    /** Names the plan drafted from a link's verdict (relative to its project). */
+    setPlan: (link: Pick<ChatLink, 'project' | 'entry'>, plan: string) =>
+      sql`UPDATE chat_links SET plan = ${plan} WHERE project = ${link.project} AND entry = ${link.entry}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save the drafted plan')),
+      ),
+    /** Who a mirrored thread admits as a guest, and on whose behalf; undefined while guests are off. */
+    guests: (thread: string) =>
+      sql`SELECT rights, set_by FROM chat_guest_settings WHERE thread = ${thread}`.pipe(
+        Effect.flatMap(decodeGuestSettings),
+        Effect.map(rows => {
+          const row = rows[0]
+          return row === undefined || row.rights === 'off' ? undefined : { rights: row.rights, setBy: row.set_by }
+        }),
+        Effect.mapError(failure('read the chat guest setting')),
+      ),
+    setGuests: (input: { readonly thread: string; readonly rights: ChatGuestRights; readonly by: string; readonly at: number }) =>
+      (input.rights === 'off'
+        ? sql`DELETE FROM chat_guest_settings WHERE thread = ${input.thread}`
+        : sql`INSERT INTO chat_guest_settings (thread, rights, set_by, set_at) VALUES (${input.thread}, ${input.rights}, ${input.by}, ${input.at})
+              ON CONFLICT (thread) DO UPDATE SET rights = excluded.rights, set_by = excluded.set_by, set_at = excluded.set_at`
+      ).pipe(Effect.asVoid, Effect.mapError(failure('save the chat guest setting'))),
+    /** The rights a person was admitted with on this thread and the name they had then, or undefined when they never were. */
+    admitted: (input: { readonly thread: string; readonly platform: string; readonly user: string }) =>
+      sql`SELECT user, name, rights, avatar FROM chat_guests WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`.pipe(
+        Effect.flatMap(decodeAdmitted),
+        Effect.map(rows => rows[0]),
+        Effect.mapError(failure('read the chat guests')),
+      ),
+    /** Everyone one thread admitted from one platform, for narrowing their shares when the setting narrows (M50). */
+    admittedOn: (input: { readonly thread: string; readonly platform: string }) =>
+      sql`SELECT user, name, rights, avatar FROM chat_guests WHERE thread = ${input.thread} AND platform = ${input.platform}`.pipe(
+        Effect.flatMap(decodeAdmitted),
+        Effect.mapError(failure('read the chat guests')),
+      ),
+    /** A guest's narrowed rights, new display name or picture, in place: the admission itself stays, so a revoke still holds. */
+    updateGuest: (input: {
+      readonly thread: string
+      readonly platform: string
+      readonly user: string
+      readonly name?: string
+      readonly rights?: string
+      readonly avatar?: string
+    }) =>
+      Effect.all([
+        input.avatar === undefined
+          ? Effect.void
+          : sql`UPDATE chat_guests SET avatar = ${input.avatar} WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`,
+        input.name === undefined
+          ? Effect.void
+          : sql`UPDATE chat_guests SET name = ${input.name} WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`,
+        input.rights === undefined
+          ? Effect.void
+          : sql`UPDATE chat_guests SET rights = ${input.rights} WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`,
+      ]).pipe(Effect.asVoid, Effect.mapError(failure('update a chat guest'))),
+    admit: (input: {
+      readonly thread: string
+      readonly platform: string
+      readonly user: string
+      readonly name: string
+      readonly rights: string
+      readonly at: number
+    }) =>
+      sql`INSERT INTO chat_guests (thread, platform, user, name, rights, admitted_at)
+          VALUES (${input.thread}, ${input.platform}, ${input.user}, ${input.name}, ${input.rights}, ${input.at})
+          ON CONFLICT (thread, platform, user) DO UPDATE SET rights = excluded.rights`.pipe(Effect.asVoid, Effect.mapError(failure('record a chat guest'))),
     /** Claim one relay: false when this message was already relayed (a replay, a second observer). */
     claim: (key: string, at: number) =>
       sql`INSERT INTO chat_relays (key, claimed_at) VALUES (${key}, ${at}) ON CONFLICT (key) DO NOTHING RETURNING key`.pipe(

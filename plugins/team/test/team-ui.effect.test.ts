@@ -5,6 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { TeamComment, TeamFeedProblem, TeamFeedRow, TeamMember, TeamView } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import {
   AskRemoveMember,
   Comment,
@@ -13,6 +14,8 @@ import {
   JoinWithLink,
   LoadComments,
   LoadTeam,
+  memberPerson,
+  PickTeam,
   RemoveMember,
   SetLevel,
   SetRole,
@@ -55,6 +58,8 @@ const team = (
     readonly team?: string
     readonly name?: string
     readonly repoKey?: string
+    /** This installation's did, as `team.list` answers it since M37. */
+    readonly self?: string
   } = {},
 ): TeamView => ({
   signed: {
@@ -71,6 +76,7 @@ const team = (
   verified: over.verified ?? true,
   own: over.own ?? true,
   project: over.project === undefined ? '/p/app' : over.project,
+  ...(over.self === undefined ? {} : { self: over.self }),
 })
 
 /** The second team this installation is in: another repository, another roster. */
@@ -112,7 +118,14 @@ const beta = (): TeamView => ({
   project: null,
 })
 
-const comment = (id: string, text: string, author = 'Ada'): TeamComment => ({ id, thread, author, text, at: 1_700_000_200_000 })
+const comment = (id: string, text: string, author = 'Ada', installation?: string | null): TeamComment => ({
+  id,
+  thread,
+  author,
+  ...(installation === undefined ? {} : { installation }),
+  text,
+  at: 1_700_000_200_000,
+})
 
 const problem = (): TeamFeedProblem => ({
   member: did('Grace'),
@@ -170,6 +183,91 @@ describe('Team on Effect UI', () => {
         .toBeAbsent()
         .expect(inMember('Ada', button('Remove')))
         .toExist()
+    }),
+  )
+
+  // M31: a member wears the profile picture of the person they map to, over the initial; anyone who does not map keeps it.
+  it.effect('scene: a member shows their profile picture over the initial once it is read, and keeps the initial without one', () =>
+    Effect.gen(function* () {
+      const photo = (name: string) => inMember(name, Locator.attr('data-part', 'photo'))
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+      assert.deepStrictEqual(s.subscriptions, ['teamUrl'], 'no roster, no face to read')
+      s.resolve(LoadTeam, loaded({ rows: [] }))
+      // This installation created the team, so its owner row is its own person (a local profile); Ada is a peer's.
+      const people = [
+        { id: 'owner', installation: null },
+        { id: 'Ada', installation: did('Ada') },
+      ]
+      const read = ProfilePictures.watch(people, pictures => TeamMessage.Faces({ pictures })).key
+      assert.deepStrictEqual(s.subscriptions, ['teamUrl', read])
+      s.expect(inMember('Ada', Locator.attr('data-member-face', ''))).toHaveText('A')
+      s.expect(photo('Ada')).toBeAbsent()
+
+      s.subscription(read, TeamMessage.Faces({ pictures: { 'owner@': 'data:image/png;base64,AA==' } }))
+      s.expect(photo('owner')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+      // The initial stays under the picture, so a picture that fails to draw leaves the face it had.
+      s.expect(inMember('owner', Locator.attr('data-member-face', ''))).toHaveText('o')
+      s.expect(photo('Ada')).toBeAbsent()
+      s.expect(inMember('Ada', Locator.attr('data-member-face', ''))).toHaveText('A')
+
+      // A later read is the whole answer: the owner removed the picture and Ada set one, so the faces follow it.
+      s.subscription(read, TeamMessage.Faces({ pictures: { [ProfilePictures.keyOf({ id: 'Ada', installation: did('Ada') })]: 'data:image/png;base64,AB==' } }))
+      s.expect(photo('owner')).toBeAbsent()
+      s.expect(inMember('owner', Locator.attr('data-member-face', ''))).toHaveText('o')
+      s.expect(photo('Ada')).toHaveAttribute('src', 'data:image/png;base64,AB==')
+    }),
+  )
+
+  it('maps a member to a person only when that is unambiguous: its own row on a team this installation created, else its installation', () => {
+    const own = team()
+    assert.deepStrictEqual(
+      own.signed.roster.members.map(member => memberPerson(own, member)),
+      [
+        { id: 'owner', installation: null },
+        { id: 'Ada', installation: did('Ada') },
+      ],
+    )
+    // A team this installation joined, from a server that does not say which installation it is: every row is a peer's.
+    const joined = team({ own: false })
+    assert.deepStrictEqual(
+      joined.signed.roster.members.map(member => memberPerson(joined, member)),
+      [
+        { id: 'owner', installation: did('owner') },
+        { id: 'Ada', installation: did('Ada') },
+      ],
+    )
+    // M37: `team.list` names this installation, so on a joined team its own row (Ada's here) is a local person too.
+    const mine = team({ own: false, self: did('Ada') })
+    assert.deepStrictEqual(
+      mine.signed.roster.members.map(member => memberPerson(mine, member)),
+      [
+        { id: 'owner', installation: did('owner') },
+        { id: 'Ada', installation: null },
+      ],
+    )
+  })
+
+  // M37: a comment shows its author's picture before their name when the answer says where the author came from.
+  it.effect('scene: a comment shows its author’s picture once read, and an author the answer does not place shows the name alone', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+      s.resolve(LoadTeam, loaded())
+        .click(inRow(button('Comments')))
+        .resolve(
+          LoadComments,
+          TeamMessage.CommentsLoaded({ thread, comments: [comment('c1', 'Placed', 'grace', did('Grace')), comment('c2', 'Older', 'Ada')] }),
+        )
+      const grace = { id: 'grace', installation: did('Grace') }
+      const people = [{ id: 'owner', installation: null }, { id: 'Ada', installation: did('Ada') }, grace]
+      const read = ProfilePictures.watch(people, pictures => TeamMessage.Faces({ pictures })).key
+      assert.deepStrictEqual(s.subscriptions, ['teamUrl', read], 'one read for the roster and the comments’ authors')
+      const face = (id: string) => Locator.inside(Locator.attr('data-comment', id), Locator.attr('data-part', 'photo'))
+      s.expect(face('c1')).toBeAbsent()
+      s.subscription(read, TeamMessage.Faces({ pictures: { [ProfilePictures.keyOf(grace)]: 'data:image/png;base64,AC==' } }))
+      s.expect(face('c1')).toHaveAttribute('src', 'data:image/png;base64,AC==')
+      // c2 was left before M37: nothing says which Ada wrote it, so it keeps the name alone.
+      s.expect(face('c2')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-comment', 'c2'), Locator.text('Ada'))).toExist()
     }),
   )
 
@@ -389,6 +487,7 @@ describe('Team on Effect UI', () => {
       const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread, title: 'Port the inbox' })] }))
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', betaId))
         .toExist()
@@ -399,6 +498,7 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', thread))
         .toBeAbsent()
         .click(Locator.attr('data-team-choice', teamId))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', teamId))
         .toExist()
@@ -416,6 +516,7 @@ describe('Team on Effect UI', () => {
       first
         .resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread })] }))
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', teamId))
         .toBeAbsent()
@@ -440,6 +541,7 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', thread))
         .toExist()
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         // The filter belonged to the team that was open: the new team's rows are all shown, not "nothing from Ada".
         .expect(Locator.attr('data-feed-row', betaThread))
@@ -563,8 +665,9 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', otherThread))
         .toBeAbsent()
         .click(picker)
-        // The picked team is a link, so a reload and a share land on it.
-        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        // The picked team is a link, so a reload and a share land on it, and this person's next visit opens on it too.
+        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }), PickTeam.make({ team: otherTeamId }))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', otherTeamId))
         .toExist()
@@ -608,13 +711,14 @@ describe('Team on Effect UI', () => {
       second.resolve(LoadTeam, both)
       first
         .click(Locator.attr('data-team-choice', otherTeamId))
-        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .expectHas(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
       first.expect(Locator.attr('data-team', otherTeamId)).toExist()
       second.expect(Locator.attr('data-team', teamId)).toExist().expect(Locator.attr('data-team', otherTeamId)).toBeAbsent()
       // The choice is this panel's own URL state, never the page's: the second panel keeps its model and the page
       // carries no name both panels would have to agree on.
-      second.click(Locator.attr('data-team-choice', teamId)).resolve(teamUrl.writing, undefined)
+      second.click(Locator.attr('data-team-choice', teamId)).resolve(teamUrl.writing, undefined).resolve(PickTeam, TeamMessage.Picked())
       second.expect(Locator.attr('data-team', teamId)).toExist()
       first.expect(Locator.attr('data-team', otherTeamId)).toExist()
     }),
@@ -640,7 +744,8 @@ describe('Team on Effect UI', () => {
       const s = yield* Story.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [] }))
       s.send(TeamMessage.ClickedTeam({ team: otherTeamId }))
-        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .expectHas(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
       assert.strictEqual(s.model.selected, otherTeamId)
       // Back: the address bar names no team, so the panel follows it to the first one.
@@ -648,4 +753,73 @@ describe('Team on Effect UI', () => {
       assert.strictEqual(s.model.selected, '')
     }),
   )
+  describe('one person on several teams (M39, D105)', () => {
+    it.effect('scene: a pick is remembered for this person with team.pick, and the panel opens on it next time', () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+        s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [row()] }))
+          .click(Locator.attr('data-team-choice', otherTeamId))
+          .expectHas(PickTeam.make({ team: otherTeamId }))
+          .resolve(PickTeam, TeamMessage.Picked())
+          .resolve(teamUrl.writing, undefined)
+          .expect(Locator.attr('data-team', otherTeamId))
+          .toExist()
+        // Another visit, with no team in the address: `team.list` marks the remembered one, and the panel opens on it.
+        const next = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+        next
+          .resolve(LoadTeam, loaded({ teams: [team(), { ...globex(), picked: true }], rows: [row(), row({ team: otherTeamId, thread: otherThread })] }))
+          .expect(Locator.attr('data-team', otherTeamId))
+          .toExist()
+          .expect(Locator.inside(Locator.attr('data-team-picker'), Locator.attr('aria-pressed', 'true')))
+          .toHaveText('globex')
+          .expect(Locator.attr('data-feed-row', otherThread))
+          .toExist()
+          .expect(Locator.attr('data-feed-row', thread))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('scene: a link naming a team wins over the remembered pick', () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(TeamNoDeps, {})
+        s.resolve(teamUrl.reading, { picked: teamId, owner: '' })
+          .resolve(LoadTeam, loaded({ teams: [team(), { ...globex(), picked: true }], rows: [row()] }))
+          .expect(Locator.attr('data-team', teamId))
+          .toExist()
+          .expect(Locator.attr('data-team', otherTeamId))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('scene: switching team closes the comments of the team left behind', () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+        s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [row()] }))
+          .click(inRow(button('Comments')))
+          .resolve(LoadComments, TeamMessage.CommentsLoaded({ thread, comments: [comment('c1', 'The race is in the ready line.')] }))
+          .expect(Locator.attr('data-comments', thread))
+          .toExist()
+          .click(Locator.attr('data-team-choice', otherTeamId))
+          .resolve(PickTeam, TeamMessage.Picked())
+          .resolve(teamUrl.writing, undefined)
+          .click(Locator.attr('data-team-choice', teamId))
+          .resolve(PickTeam, TeamMessage.Picked())
+          .resolve(teamUrl.writing, undefined)
+          .expect(Locator.attr('data-comments', thread))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('story: a pick that could not be remembered says why, and the panel stays on the picked team', () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+        s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [] }))
+        s.send(TeamMessage.ClickedTeam({ team: otherTeamId }))
+          .resolve(teamUrl.writing, undefined)
+          .resolve(PickTeam, TeamMessage.Failed({ message: 'TeamFailure: no' }))
+        assert.strictEqual(s.model.selected, otherTeamId)
+        assert.strictEqual(s.model.error, 'TeamFailure: no')
+      }),
+    )
+  })
 })

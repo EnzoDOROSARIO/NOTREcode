@@ -4,9 +4,10 @@
     {
       "id": "publish",
       "title": "Publish a thread",
-      "summary": "Create a live or snapshot read-only link, with text projection and redaction.",
+      "summary": "Create a live or snapshot read-only link, with text projection and redaction; a snapshot can be a range of messages minus hidden ones, or an edited AI summary, previewed on the server first.",
       "surfaces": ["cli", "web"],
-      "operations": ["shareLinks.create", "shareLinks.open"],
+      "operations": ["shareLinks.create", "shareLinks.open", "shareLinks.preview", "shareLinks.summarize", "shareLinks.download"],
+      "settings": ["share-links.publicPages", "share-links.defaultExpiryDays", "share-links.summaryModel"],
       "proof": [
         {
           "kind": "unit",
@@ -19,11 +20,39 @@
           "test": "renders text only: credentials and home paths redacted, tool input and output never shown, the title escaped"
         },
         {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "serves exactly the range minus hidden messages, redacted, and counts what redaction replaced"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "a range snapshot serves the previewed entries and nothing outside the range"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "redacts the messages before the model reads them, and the draft after"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "never expiring is the owner’s; a member gets the default and is refused never"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "is the same static page: no script, inline style, redacted, nothing created"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/share-links/artifacts/share-links-desktop-01-page.png",
           "phone": "plugins/share-links/artifacts/share-links-phone-01-page.png"
         },
-        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-create.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/share-links/artifacts/share-links-create.txt"
+        }
       ]
     },
     {
@@ -38,8 +67,15 @@
           "file": "plugins/share-links/test/share-links.test.ts",
           "test": "a protected link asks for its passphrase, refuses a wrong one and lets a right one in with a grant"
         },
-        { "kind": "unit", "file": "plugins/share-links/test/share-links.test.ts", "test": "an expired link is a 404" },
-        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-protect.txt" },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/share-links.test.ts",
+          "test": "an expired link is a 404"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/share-links/artifacts/share-links-protect.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "plugins/share-links/artifacts/share-links-desktop-02-passphrase.png",
@@ -49,18 +85,44 @@
     },
     {
       "id": "manage",
-      "title": "List and revoke links",
-      "summary": "List your links and revoke a link with explicit confirmation.",
-      "surfaces": ["cli"],
-      "operations": ["shareLinks.list", "shareLinks.revoke"],
+      "title": "List, reset and revoke links",
+      "summary": "List your links, revoke a link with explicit confirmation, or reset it (M61): a new link with the expiry picked (else Public page expiry) in place of the old one, which answers the same 404 as an unknown token from then on; the page keeps its id, snapshot and views. Share's Publish tab and Settings › Multiplayer offer Reset beside Revoke. The terminal's `/pages` lists the same pages with Reset and Revoke (M64), each asked first: Reset names the page and the Public page expiry the new link gets, then shows it once.",
+      "surfaces": ["cli", "tui"],
+      "operations": ["shareLinks.list", "shareLinks.revoke", "shareLinks.reset"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/share-links/test/share-links.test.ts",
           "test": "revoking turns the link off at once and lists it as revoked; the body is the same 404 as an unknown token"
         },
-        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-list.txt" },
-        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-revoke.txt" }
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/share-links.test.ts",
+          "test": "reset mints a new link and kills the old one, keeping the id, snapshot and views, with the expiry picked or the default"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/share-links.test.ts",
+          "test": "reset is refused for a link another participant created, for a revoked link, and for no expiry unless the owner"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/tui-pages.test.ts",
+          "test": "Reset and Revoke each ask first, naming the page, and Reset the Public page expiry: 7 days unset, never at 0"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/tui-pages.test.ts",
+          "test": "Reset shows the new link once, when it ends and that the old one no longer opens"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/share-links/artifacts/share-links-list.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/share-links/artifacts/share-links-revoke.txt"
+        }
       ]
     }
   ]

@@ -26,6 +26,8 @@ export interface SettingsRegistry {
   readonly byKey: ReadonlyMap<string, SettingDefinition>
   /** Built-in config Schemas by plugin id, for validating `plugins.builtin.<id>.config`. */
   readonly builtinSchemas: ReadonlyMap<string, Schema.Codec<unknown, unknown>>
+  /** Built-ins' checks on a written config value beyond its Schema (`BuiltinPlugin.writeProblems`), by plugin id. */
+  readonly builtinWriteProblems: ReadonlyMap<string, NonNullable<BuiltinPlugin['writeProblems']>>
   readonly builtins: ReadonlyArray<{ readonly id: string; readonly enabledByDefault: boolean }>
 }
 
@@ -124,7 +126,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['profile', 'default'],
     description:
-      'The user profile laid over the installation (`notre profiles list`): minimal, full or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',
+      'The user profile laid over the installation (`notre profiles list`): minimal, full, team or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',
     scopes: both,
     machine: true,
     merge: 'installation-first',
@@ -449,6 +451,7 @@ const makeRegistry = (options: { readonly builtins: ReadonlyArray<BuiltinPlugin>
       ),
     ),
     builtinSchemas: new Map(options.builtins.flatMap(entry => (entry.configSchema === undefined ? [] : [[entry.id, entry.configSchema] as const]))),
+    builtinWriteProblems: new Map(options.builtins.flatMap(entry => (entry.writeProblems === undefined ? [] : [[entry.id, entry.writeProblems] as const]))),
     builtins: options.builtins.map(entry => ({ id: entry.id, enabledByDefault: entry.enabledByDefault })),
   }
 }

@@ -121,6 +121,11 @@ export type Overlay =
       readonly query: Field
       /** The user is typing into the filter line: keys edit it instead of moving through the rows. */
       readonly filtering: boolean
+      /**
+       * The words typed after the slash name (`/team 2`), kept while the screen's module loads: the spec says what they do
+       * (`ScreenSpec.argument`), and it is not known until then.
+       */
+      readonly argument?: string | undefined
     }
 
 /** What a status-line chip or a panel header opens: the agent and model picker, the mode form, the connection details, the thread list. */
@@ -301,6 +306,11 @@ export interface Model {
    * status line's numbers (the budget, the context share).
    */
   readonly statusItems: ReadonlyArray<StatusItemText>
+  /**
+   * Whether this installation is solo, shared or shared with the team profile (`sharing.status`), read once connected and
+   * after every plugin generation; `null` until read, or where the server does not say. A solo home offers Share.
+   */
+  readonly sharing: 'solo' | 'shared' | 'team' | null
   /** The selected thread's mode (`agent.context`) and the message it was read through, for the status line's mode chip. */
   readonly context: TuiContextRead | null
   readonly overlay: Overlay
@@ -369,6 +379,7 @@ const initialModel = (options: {
   suggestions: [],
   suggestionsLoaded: false,
   statusItems: [],
+  sharing: null,
   context: null,
   overlay: { _tag: 'None' },
   dialogUnder: null,
@@ -442,6 +453,7 @@ export type Msg =
   /** The dialog `id` was answered: the box closes, and the overlay it covered comes back. */
   | { readonly _tag: 'DialogSettled'; readonly id: string }
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
+  | { readonly _tag: 'SharingRead'; readonly mode: 'solo' | 'shared' | 'team' | null }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null; readonly feature: string }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
@@ -528,6 +540,8 @@ export type Command =
   | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
   /** Reads the plugins' status items (`ui.contributions`) and each one's query, `{threadId}` filled with `thread`. */
   | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null }
+  /** Reads whether the installation is solo, shared or team (`sharing.status`). */
+  | { readonly _tag: 'LoadSharing' }
   /** Reads the thread's context cards (`ui.contributions`) and each one's query. */
   | { readonly _tag: 'LoadCards'; readonly thread: string }
   /** Runs a contributed page command's operation (a key or a card action), then reads the thread's cards again. */
@@ -558,7 +572,14 @@ export type Command =
       readonly id: string
       readonly operation: string
       readonly input: Schema.Json
-      readonly also?: { readonly operation: string; readonly input: Schema.Json; readonly when?: ((primary: Schema.Json) => boolean) | undefined } | undefined
+      readonly also?:
+        | {
+            readonly operation: string
+            readonly input: Schema.Json
+            readonly when?: ((primary: Schema.Json) => boolean) | undefined
+            readonly optional?: true | undefined
+          }
+        | undefined
       /**
        * The filter query this read answers, `''` when the screen shows its own load's rows. Every keystroke starts its own
        * read, so the answer carries the query back: one for a query the line no longer holds is stale and never drawn.

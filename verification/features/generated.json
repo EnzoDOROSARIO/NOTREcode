@@ -777,6 +777,27 @@
         ]
       }
     },
+    "annotations/discuss": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/annotations.discuss.txt",
+          "apps/cli/artifacts/generated/annotations.list.txt"
+        ],
+        "from": [
+          "op:annotations.discuss",
+          "op:annotations.list"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-annotations-desktop.webp",
+          "apps/web/artifacts/generated/panel-annotations-phone.webp"
+        ],
+        "from": [
+          "panel:annotations"
+        ]
+      }
+    },
     "annotations/drafts": {
       "cli": {
         "files": [
@@ -1414,6 +1435,16 @@
         "from": [
           "op:invites.link",
           "op:invites.reset"
+        ]
+      }
+    },
+    "invites/remove-guest": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/invites.removeGuest.txt"
+        ],
+        "from": [
+          "op:invites.removeGuest"
         ]
       }
     },
@@ -2371,6 +2402,18 @@
         ],
         "from": [
           "settings:past-sessions"
+        ]
+      }
+    },
+    "share-links/manage": {
+      "tui": {
+        "files": [
+          "apps/tui/test/__screens__/flow-share-links-pages-80x24.txt",
+          "apps/tui/test/__screens__/flow-share-links-pages-140x24.txt"
+        ],
+        "from": [
+          "snapshot:flow-share-links-pages-80x24",
+          "snapshot:flow-share-links-pages-140x24"
         ]
       }
     },

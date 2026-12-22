@@ -1,7 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
-import { ShareLinksOptions } from './contracts.ts'
+import { ShareLinksOptions } from './config.ts'
 
 /**
  * Read-only public links to a thread (`shareLinks.*`). Off by default: publishing a thread outside the installation is
@@ -13,6 +13,8 @@ export const shareLinksBuiltin = {
   id: 'share-links',
   description: 'Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages.',
   enabledByDefault: false,
+  // A switch turned on here means the installation shares (M34).
+  people: true as const,
   config: ShareLinksOptions,
   manifest: {
     tags: ['collaboration', 'remote'] as const,

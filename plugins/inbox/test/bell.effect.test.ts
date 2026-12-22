@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Effect } from 'effect'
 import type { InboxItem } from '../src/contracts.ts'
 import { BellMessage, Configure, Count, InboxBellNoDeps, List, Write } from '../src/ui/bell.ts'
@@ -161,6 +162,84 @@ describe('the inbox bell', () => {
         .resolve(Write, BellMessage.Done())
       s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
       s.childEmit(Menu, 'inbox-menu', MenuEvents.Picked({ value: 'open-tab' })).emitted(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
+    }),
+  )
+
+  it.effect('a reply’s row opens its thread at the discussion: the message or tool call it hangs on comes into view', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted(true)
+      const replies = [
+        {
+          item: item({ id: 'r1', kind: 'replied', needsYou: false, title: 'sam replied to your comment', anchor: { kind: 'message', id: 'm1' } }),
+          threadTitle: 'Review',
+        },
+        {
+          item: item({ id: 'r2', kind: 'replied', needsYou: false, title: 'sam replied to your comment', anchor: { kind: 'toolCall', id: 'call-1' } }),
+          threadTitle: 'Review',
+        },
+      ]
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows: replies, now }))
+      s.expect(Locator.inside(Locator.attr('data-inbox-row', 'r1'), Locator.attr('aria-label', 'Replied'))).toHaveText('↩')
+      s.childEmit(Menu, 'inbox-menu', MenuEvents.Picked({ value: 'r1' }))
+        .emitted(
+          IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }),
+          IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { messageId: 'm1' } }),
+        )
+        .resolve(Write, BellMessage.Done())
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows: replies, now }))
+      s.childEmit(Menu, 'inbox-menu', MenuEvents.Picked({ value: 'r2' }))
+        .emitted(
+          IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }),
+          IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'call-1' } }),
+        )
+        .resolve(Write, BellMessage.Done())
+    }),
+  )
+
+  // Multiplayer M41: the bell's rows lead with the writer's picture as the Notifications panel's do (M37), read only
+  // while the list is open, so a closed bell reads no profile; an agent and a row without its writer keep their mark.
+  it.effect('a mention or a reply leads with its writer’s picture once read, while the list is open, on the rail and the phone', () =>
+    Effect.gen(function* () {
+      const sam = { id: 'sam', kind: 'human' as const, installation: 'did:key:zSam' }
+      const lee = { id: 'lee', kind: 'human' as const, installation: null }
+      const written = [
+        { item: item({ id: 'm1', kind: 'mentioned', needsYou: false, title: 'sam mentioned you', from: sam }), threadTitle: 'Review' },
+        { item: item({ id: 'r1', kind: 'replied', needsYou: false, title: 'lee replied to your comment', from: lee }), threadTitle: 'Review' },
+        {
+          item: item({
+            id: 'a1',
+            kind: 'mentioned',
+            needsYou: false,
+            title: 'claude mentioned you',
+            from: { id: 'claude', kind: 'agent', installation: null },
+          }),
+          threadTitle: 'Review',
+        },
+        { item: item({ id: 'o1', kind: 'replied', needsYou: false, title: 'someone replied' }), threadTitle: 'Review' },
+      ]
+      const people = [
+        { id: 'sam', installation: 'did:key:zSam' },
+        { id: 'lee', installation: null },
+      ]
+      const read = ProfilePictures.watch(people, pictures => BellMessage.Faces({ pictures })).key
+      const picture = 'data:image/png;base64,AA=='
+      const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-inbox-row', id), locator)
+      for (const compact of [true, false]) {
+        const s = yield* mounted(compact)
+        assert.notInclude(s.subscriptions, read, 'a closed bell reads no profile')
+        if (compact) s.childEmit(Menu, 'inbox-menu', opened)
+        else s.click(Locator.attr('id', 'open-notifications'))
+        s.resolve(List, BellMessage.Listed({ filter: 'for-you', rows: written, now }))
+        assert.include(s.subscriptions, read, 'one read for the people the rows name, never an agent')
+        s.expect(inRow('m1', Locator.attr('data-part', 'photo'))).toBeAbsent()
+        s.expect(inRow('m1', Locator.attr('data-part', 'kind'))).toExist()
+        s.subscription(read, BellMessage.Faces({ pictures: { [ProfilePictures.keyOf(sam)]: picture } }))
+        s.expect(inRow('m1', Locator.attr('data-part', 'photo'))).toHaveAttribute('src', picture)
+        s.expect(inRow('m1', Locator.attr('data-part', 'kind'))).toBeAbsent()
+        s.expect(inRow('r1', Locator.attr('data-part', 'photo'))).toBeAbsent()
+        s.expect(inRow('a1', Locator.attr('data-part', 'kind'))).toExist()
+        s.expect(inRow('o1', Locator.attr('data-part', 'kind'))).toExist()
+      }
     }),
   )
 

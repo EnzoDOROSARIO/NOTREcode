@@ -1,6 +1,6 @@
 import { ConformanceReport } from '@notrecode/conformance/report'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { ServerConfig } from '@notrecode/mcp/contracts'
+import { ServerConfig } from '@notrecode/mcp/contracts/servers'
 import { PromptContent } from '@notrecode/prompt-stash/contracts'
 import { SkillFiles, SkillName } from '@notrecode/skills/contracts'
 import { TriggerSpec } from '@notrecode/triggers/contracts'
@@ -19,6 +19,7 @@ import {
   PluginSummary,
 } from '@notrecode/runtime/plugin-switch-contracts'
 import { PluginPlacement, PluginScreenshot } from '@notrecode/runtime/schemas'
+import { NotificationKindData } from '@notrecode/runtime-contracts/notifications'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Record, Schema, Struct } from 'effect'
 
@@ -87,6 +88,11 @@ export const LockEntry = Schema.Struct({
   command: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The manifest's `placement` when it is not `local`. Recorded and shown; only `local` has a loader (plans/14 K6). */
   placement: Schema.optionalKey(PluginPlacement),
+  /**
+   * The notification kinds the manifest declares as data (M69): written into the shim, so a plugin whose code never runs
+   * in this process still declares the kinds it produces.
+   */
+  notifications: Schema.optionalKey(Schema.Array(NotificationKindData)),
 })
 export type LockEntry = typeof LockEntry.Type
 
@@ -393,6 +399,212 @@ export const pluginsConfigure = defineOperation({
   input: Schema.Struct({ id: Schema.String, config: Schema.NullOr(Schema.Json), ...Scope }),
   output: Schema.Struct({ ...ChangeResult.fields, config: Schema.NullOr(Schema.Json) }),
   error: PluginManagerError,
+})
+
+/**
+ * One thing that keeps an installation shared (multiplayer M42): people rows, another person's server token, a people
+ * switch in a file `sharing.stop` does not write (the project's, a profile's), or a database that could not be read.
+ */
+export const SharingHold = Schema.Struct({
+  kind: Schema.Literals(['data', 'token', 'switch', 'unreadable']),
+  id: Schema.String.annotate({ description: 'The table, the token holder, the switched built-in, or `database`.' }),
+  label: Schema.String.annotate({ description: 'What a person reads: `1 organization`, `bob signs in with a server token`.' }),
+})
+export type SharingHold = typeof SharingHold.Type
+
+/**
+ * Switching back to solo while something here is shared with another person (multiplayer M42): unloading the plugin that
+ * owns it would hide it from them, or lock them out without a word. `holds` lists each, so the person can remove them.
+ */
+export class SharingStopRefused extends Schema.TaggedError<SharingStopRefused>()('SharingStopRefused', {
+  holds: Schema.Array(SharingHold),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * One sharing mode's plugin set (multiplayer M55, D136), as `profileSets` in the runtime declares it: `solo` lists what a
+ * solo home leaves off, `team` what the team profile turns on. `yours` marks a built-in whose switch the person wrote
+ * themselves, which the set never overrides: `on` stays on in solo, `off` stays off in team.
+ */
+export const SharingSet = Schema.Struct({
+  profile: Schema.Literals(['solo', 'team']),
+  plugins: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      yours: Schema.optionalKey(
+        Schema.Literals(['on', 'off']).annotate({ description: 'The switch the person wrote in a config file, which this set leaves as it is.' }),
+      ),
+    }),
+  ),
+})
+export type SharingSet = typeof SharingSet.Type
+
+/** A people switch the person turned on themselves, which `sharing.stop` leaves on (M55): the id, and why in words. */
+export const SharingKept = Schema.Struct({ id: Schema.String, label: Schema.String })
+
+/**
+ * An opt-in plugin that is off here although this machine would use it (M62): today the macOS desktop notifier, through
+ * which an owner decides a browser's sign-in request from a popup. `notre sharing status` names it with the command that
+ * turns it on; it is never turned on for the person.
+ */
+export const SharingOptional = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  note: Schema.String.annotate({ description: 'What stays as it is while it is off, in a few words.' }),
+  command: Schema.String.annotate({ description: 'The command that turns it on.' }),
+})
+export type SharingOptional = typeof SharingOptional.Type
+
+/**
+ * The desktop notifier's line in `sharing.status`, or none: only on macOS, only while this build ships it and it is off.
+ * Linux keeps its status as it was (notify-send is no less opt-in there, but the slice that asked for it named macOS).
+ */
+const desktopNotifierAdvice = (input: {
+  readonly platform: string
+  readonly entry: { readonly id: string; readonly name: string } | undefined
+  readonly enabled: boolean
+}): ReadonlyArray<SharingOptional> =>
+  input.platform !== 'darwin' || input.entry === undefined || input.enabled
+    ? []
+    : [
+        {
+          id: input.entry.id,
+          name: input.entry.name,
+          // What turning it on changes and nothing more: by default it pops `web.access-request` alone, so a join
+          // request reaches the inbox only whether it is on or off.
+          note: 'a browser’s sign-in request reaches the inbox only, not a macOS notification',
+          command: `notre plugins enable ${input.entry.id}`,
+        },
+      ]
+
+/**
+ * Whether the installation shares, and what the first Share would turn on (solo-and-team M1, multiplayer M34). A solo
+ * home leaves the people built-ins off; the Share entry reads this to say what one click changes before it changes it.
+ */
+export const SharingStatus = Schema.Struct({
+  on: Schema.Boolean,
+  reason: Schema.Literals(['profile', 'setting', 'tokens', 'plugin', 'data', 'solo']).annotate({
+    description:
+      '`profile`: the team profile is in effect (`notre profiles use team` or `sharing.start --team`); it switches every people plugin on, and the way back drops it. `setting`: `sharing` in the installation file, which Share writes. `tokens`: a server token for another person. `plugin`: a people plugin was switched on when an older build last ran here, which shared the home then; recognised once at the upgrade and kept in `sharing-recognised.json`. `data`: a row in a people table, recognised once on the first boot that asked and kept the same way. `solo`: none of these. Enabling a people plugin on this build is never a reason: it turns that plugin on alone.',
+  }),
+  detail: Schema.optionalKey(Schema.String.annotate({ description: 'The profile, token holder, plugin or table that decided it.' })),
+  summary: Schema.String.annotate({
+    description: 'One sentence a person reads: `Solo: only you use this installation`, or `Shared:` and why. Settings and `notre status` print it as is.',
+  }),
+  adds: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.String })).annotate({
+    description: 'The built-ins `sharing.start` would load. Empty once the installation shares.',
+  }),
+  mode: Schema.Literals(['solo', 'shared', 'team']).annotate({
+    description: '`team`: shared with the `team` profile on (`sharing.start --team`). `shared`: shared any other way. `solo`: not shared.',
+  }),
+  profile: Schema.NullOr(Schema.String).annotate({
+    description:
+      'The user profile laid over the installation here. A solo home with none says `minimal`, the solo set’s name (M61); a shared home with none says `null`.',
+  }),
+  holds: Schema.Array(SharingHold).annotate({
+    description: 'What switching back to solo would strand, so `sharing.stop` refuses while any is listed. Empty on a solo home.',
+  }),
+  optional: Schema.optionalKey(
+    Schema.Array(SharingOptional).annotate({
+      description: 'Opt-in plugins this machine would use that are off (M62): the macOS desktop notifier. Absent when none applies, as on Linux.',
+    }),
+  ),
+  sets: Schema.optionalKey(
+    Schema.Array(SharingSet).annotate({
+      description:
+        'What each mode changes (M55): `solo` the built-ins it leaves off, `team` those the team profile turns on, each marked with the person’s own switch. Absent from a server older than M55.',
+    }),
+  ),
+})
+export type SharingStatus = typeof SharingStatus.Type
+
+/**
+ * The solo / shared indicator's sentence (plans/work/solo-and-team.md M5): written once here so Settings › People &
+ * sharing, `notre status` and `notre sharing status` say the same words. A shared home says why, since a person who never
+ * pressed Share must be able to see what turned it on.
+ */
+const sharingSummary = (state: {
+  readonly on: boolean
+  readonly reason: SharingStatus['reason']
+  readonly detail?: string | undefined
+  readonly mode?: SharingStatus['mode'] | undefined
+}) => {
+  if (!state.on) return state.reason === 'setting' ? 'Solo: sharing is turned off for this installation' : 'Solo: only you use this installation'
+  if (state.mode === 'team') return 'Shared: the team profile is on for this installation'
+  switch (state.reason) {
+    case 'tokens':
+      return `Shared: ${state.detail ?? 'another person'} signs in here too`
+    case 'plugin':
+      return `Shared: ${state.detail ?? 'a people plugin'} was switched on when this installation was upgraded`
+    case 'data':
+      return state.detail === 'unreadable'
+        ? 'Shared: the database could not be read, so its people data stays on'
+        : `Shared: this installation holds people data (${state.detail ?? 'a people table'})`
+    default:
+      return 'Shared: sharing is turned on for this installation'
+  }
+}
+
+/** How `sharing.status` words its answer: the indicator's sentence and the opt-in plugins a machine would use. */
+export class SharingWords {
+  static readonly summary = sharingSummary
+  static readonly desktopNotifierAdvice = desktopNotifierAdvice
+}
+
+export const sharingStatus = defineOperation({
+  id: 'sharing.status',
+  kind: 'query',
+  exposure: ['admin'],
+  description: 'Whether this installation shares with other people, why, and the plugins the first Share would turn on.',
+  input: Schema.Struct({}),
+  output: SharingStatus,
+  error: PluginManagerError,
+})
+
+export const sharingStart = defineOperation({
+  id: 'sharing.start',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. `team` also makes the `team` profile the installation default, which adds presence and multiplayer. Writes nothing that is already set. Runs only when the user asked.',
+  input: Schema.Struct({
+    team: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Share with a team: the `team` profile (sign-in, members, invitations, comments, presence, multiplayer) becomes the installation default.',
+    }),
+    join: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Share to join a teammate’s team (M61): also switch on federation and the team plugin, recorded as the join’s so `sharing.stop` turns them off again. A switch the person set stays theirs.',
+    }),
+  }),
+  output: Schema.Struct({
+    files: Schema.Array(FileChange),
+    generation: Schema.NullOr(GenerationChange),
+    status: SharingStatus,
+    joined: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: 'With `join`: the built-ins this call switched on for the join, recorded in `sharing-joined.json`.',
+      }),
+    ),
+  }),
+  error: PluginManagerError,
+})
+
+export const sharingStop = defineOperation({
+  id: 'sharing.stop',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Switch back to solo (the `minimal` profile): write `sharing: false`, drop the `team` profile default and the switches a team join turned on, which unloads live what sharing, the team profile and the join turned on; a people plugin the person switched on themselves stays on and is listed in `kept`, and threads, runs and accounts stay. Refused, with each reason, while people data or another person’s token is here. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    files: Schema.Array(FileChange),
+    generation: Schema.NullOr(GenerationChange),
+    status: SharingStatus,
+    kept: Schema.Array(SharingKept).annotate({ description: 'The people plugins the person switched on themselves, left on (M55).' }),
+  }),
+  error: Schema.Union([PluginManagerError, SharingStopRefused]),
 })
 
 /** The released version a change note describes: a version, never a range, a branch or a build timestamp. */
@@ -1617,6 +1829,9 @@ export const operations = [
   pluginsEnable,
   pluginsDisable,
   pluginsConfigure,
+  sharingStatus,
+  sharingStart,
+  sharingStop,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
   installationVersion,

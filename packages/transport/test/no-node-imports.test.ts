@@ -27,6 +27,9 @@ const adapters = [
   "packages/host/src/node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
   "packages/host/src/process-name.ts: from 'node:fs",
+  // The minimal boot-closure probe registers a module load hook before it imports anything, to list every file a solo
+  // boot evaluates: a module load hook is Node's own loader API, and no Effect service observes which modules load.
+  "packages/runtime/test/boot-closure-probe.ts: from 'node:module",
   // Cold segments are zstd files: the Web `CompressionStream` has no zstd format and no Effect service compresses.
   "packages/storage/src/cold-segments.ts: from 'node:zlib",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.

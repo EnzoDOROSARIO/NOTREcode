@@ -2,6 +2,7 @@ import { ApprovalModes, approvalModes, type ApprovalMode } from '@notrecode/runt
 import { Effect, Option, Record, Result, Schema } from 'effect'
 import { LegacyConfig } from './legacy-config.ts'
 import { ProfileParts } from './profile-parts.ts'
+import { teamBuiltins } from './profile-sets.ts'
 import { sharedProfileProblem } from './shared-profile.ts'
 import type {
   ActiveProfile,
@@ -73,12 +74,17 @@ export class ProfileOverlayIncomplete extends Schema.TaggedError<ProfileOverlayI
 export const UserProfileFailure = Schema.Union([UserProfileProblem, ProfileCycle, ProfileMissing, ProfileVersionUnsupported, ProfileOverlayIncomplete])
 export type UserProfileFailure = typeof UserProfileFailure.Type
 
-/** Built-in profiles every installation has; their names are reserved. */
+/**
+ * Built-in profiles every installation has; their names are reserved. `minimal` is also the solo set's name (multiplayer
+ * M61): `sharing.status` says it for a solo home that selected no profile, and `sharing.stop` returns there, without
+ * writing it, so an installation that never chose a profile reads the same file as before.
+ */
 const minimal: UserProfileFile = {
   format: 'notrecode.profile',
   version: 1,
   name: 'minimal',
-  description: 'The defaults: only what every installation runs (threads, runs, the inbox, MCP, goals, reviews…). Changes nothing.',
+  description:
+    'The defaults: only what every installation runs (threads, runs, the inbox, MCP, goals, reviews…), solo until the first Share turns on the people plugins. Changes nothing.',
 }
 
 /**
@@ -98,7 +104,17 @@ const full: UserProfileFile = {
   config: { plugins: { builtin: Object.fromEntries(fullBuiltins.map(id => [id, { enabled: true }])) } },
 }
 
-const builtinProfiles: ReadonlyArray<UserProfileFile> = [minimal, full]
+/** The team profile: its set is `teamBuiltins`, declared with the solo set in `./profile-sets.ts` (M55). */
+const team: UserProfileFile = {
+  format: 'notrecode.profile',
+  version: 1,
+  name: 'team',
+  description:
+    'Sharing with a team: sign-in, members, invitations, comments, presence and multiplayer, with their default permissions (you own the installation, other people’s agent turns ask first).',
+  config: { plugins: { builtin: Object.fromEntries(teamBuiltins.map(id => [id, { enabled: true }])) } },
+}
+
+const builtinProfiles: ReadonlyArray<UserProfileFile> = [minimal, full, team]
 
 /** Where a profile document was found: the distribution's default is a layer, never a lookup result. */
 export interface ProfileDocument {
@@ -571,6 +587,21 @@ const declaredIn = (
 const rank = (mode: ApprovalMode) => (ApprovalModes.isFullAccess(mode) ? approvalModes.indexOf('full-auto') : approvalModes.indexOf(mode))
 
 /**
+ * The built-in team profile's config without the switches the installation file already decided (multiplayer D115):
+ * `notre sharing start --team` selects it to turn the team set on in one key, not to undo a person's own
+ * `enabled: false` (presence a person found noisy stays off). Any other profile keeps winning over the installation, as
+ * a profile a person wrote or picked by name is itself their decision.
+ */
+const teamUndecided = (profile: ResolvedProfile | null, installation: InstallationConfigFile): ProfileConfig => {
+  if (profile === null) return {}
+  const builtin = profile.config.plugins?.builtin
+  if (profile.active.name !== 'team' || profile.active.source !== 'builtin' || builtin === undefined) return profile.config
+  const decided = installation.plugins?.builtin ?? {}
+  const kept = Record.filter(builtin, (settings, id) => !(settings.enabled === true && decided[id]?.enabled === false))
+  return { ...profile.config, plugins: { ...profile.config.plugins, builtin: kept } }
+}
+
+/**
  * The installation document with the distribution's default profile and the selected profile laid over it, so
  * `mergeConfig` then applies the project as usual: distribution defaults, installation, user profile, project. The
  * approval mode a person chose a profile for (flag, environment, installation) replaces the installation's; one a
@@ -594,7 +625,7 @@ const overlay = (options: {
   const listed = distribution.plugins?.builtin ?? {}
   const switched = Record.filterMap(listed, settings => (settings.config === undefined ? Result.failVoid : Result.succeed({ config: settings.config })))
   const defaults = distribution.plugins === undefined ? distribution : { ...distribution, plugins: { ...distribution.plugins, builtin: switched } }
-  const merged = layer(layer(defaults, { plugins: installation.plugins ?? {} }), options.profile?.config ?? {})
+  const merged = layer(layer(defaults, { plugins: installation.plugins ?? {} }), teamUndecided(options.profile, installation))
   const installationMode = installation.approvals?.mode ?? defaults.approvals?.mode
   const profileMode = options.profile?.config.approvals?.mode
   const suggested = options.profile?.active.selectedBy === 'project'

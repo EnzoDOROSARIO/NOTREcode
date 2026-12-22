@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The Packs panel the plugin manager contributes (`VISION.md` line 380): browsing packs, previewing one and installing
@@ -47,6 +49,7 @@ export const pluginsSettingsSection = {
   title: 'Plugins',
   group: 'harness',
   category: 'general',
+  rank: 1,
   icon: 'install',
   keywords: 'plugin extensions add-ons addons marketplace store install enable disable update revert versions packs',
   description: 'Install, turn on or off, update and revert plugins.',
@@ -61,10 +64,33 @@ export const setupSettingsSection = {
   title: 'Setup',
   group: 'harness',
   category: 'general',
+  rank: 9,
   icon: 'listChecks',
   keywords: 'onboarding first run welcome accounts project theme recommended plugins',
   description: 'Walk through the first-run setup again.',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/setup-section' },
+} satisfies UiContribution
+
+/**
+ * Settings › People & sharing › Sharing (multiplayer M36): solo or shared, and why, in the sentence `notre status` prints;
+ * on a solo home, Turn on sharing without a thread to start from. Right after You on a solo home (Members is off there),
+ * so a person looking for Members or Invite reads why they are missing; after Members on a shared one. Ranked above
+ * Plugins (1) on purpose: Settings draws a plugin's settings form under its lowest-ranked section, and that form belongs
+ * under Plugins. The plugin-manager owns `sharing.status` and `sharing.start`, so the section is here even while every
+ * people plugin is off.
+ */
+export const sharingSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'plugin-manager',
+  id: 'sharing',
+  title: 'Sharing',
+  group: 'harness',
+  category: 'people',
+  rank: 1.5,
+  icon: 'home',
+  keywords: 'share sharing solo shared single user turn on invite join code team people members second person installation',
+  description: 'Whether only you use this installation, and turning on sharing for a second person.',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/sharing-settings' },
 } satisfies UiContribution
 
 /**
@@ -160,6 +186,110 @@ export const updateChip = {
   id: 'notrecode-update.chip',
   title: 'Update NOTREcode',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update-chip' },
+} satisfies UiContribution
+
+/**
+ * Share on a solo home (multiplayer M34): stands where the invitations plugin draws Share while sharing is off, and turns
+ * it on at the person's press. Pinned like that Share, so a phone keeps it; once the home shares the header leaves it out
+ * before it loads (`unlessServed`, M36), so a shared home's thread page pays no `sharing.status` read for it.
+ */
+export const shareEntry = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'thread.header.actions',
+  id: 'plugin-manager.share-entry',
+  title: 'Share',
+  pinned: true,
+  requires: ['sharing.start'],
+  // A shared home draws the invitations plugin's Share here: this one is not even loaded, so a thread page asks nothing.
+  unlessServed: ['invites.create'],
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/share-entry' },
+} satisfies UiContribution
+
+/**
+ * "Share this thread" from the palette (M36), not only from the thread header: a page event (`ShareIntent.event`) the
+ * header's Share hears, the invitations plugin's on a shared home and the solo one above on a home only one person uses,
+ * so the palette runs the same first-Share flow as a press and nothing is written until Turn on sharing.
+ */
+export const shareThreadCommand = {
+  _tag: 'PageCommand',
+  plugin: 'plugin-manager',
+  id: 'page.pluginmanager.share',
+  title: 'Share this thread',
+  description:
+    'Open Share for the focused thread. On an installation only the user uses it first lists what sharing turns on; nothing changes until the user presses Turn on sharing. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'human',
+  needsThread: true,
+  run: { _tag: 'PageEvent', event: 'notre:share-thread', input: { threadId: '{threadId}' } },
+  palette: [{ label: 'Share this thread', icon: 'users', keywords: 'share invite people collaborate sharing solo', input: {}, tone: 'thread' }],
+} satisfies UiContribution
+
+/**
+ * Join a team (multiplayer M39, D105): the form a teammate's invite link is pasted into, from any page. It lives here, not
+ * in the team plugin, because a solo home has no team plugin yet: Join turns sharing on and loads it first.
+ */
+export const joinTeamPanel = {
+  _tag: 'PanelKind',
+  plugin: 'plugin-manager',
+  id: 'join-team',
+  title: 'Join a team',
+  category: 'people',
+  icon: 'users',
+  description:
+    'Join a team with the invite link a teammate sent. On an installation only you use, sharing, federation and the Team plugin are turned on first.',
+  keywords: 'join team code invite link teammate',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/join-team' },
+} satisfies UiContribution
+
+/**
+ * "Join with a code" from the palette (M39; D100 left it out because a solo home had no team plugin to join with): it
+ * opens the form above, so nothing is written until the person presses Join there.
+ */
+export const joinTeamCommand = {
+  _tag: 'PageCommand',
+  plugin: 'plugin-manager',
+  id: 'page.pluginmanager.join',
+  title: 'Join with a code',
+  description:
+    'Open the Join a team form, where the user pastes the invite link a teammate sent. On an installation only the user uses, Join turns sharing on and loads federation and the Team plugin first; nothing changes until the user presses Join. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'human',
+  run: { _tag: 'OpenPanel', kind: 'join-team' },
+  palette: [{ label: 'Join with a code', icon: 'users', keywords: 'join team code invite link teammate', input: {} }],
+} satisfies UiContribution
+
+/**
+ * Solo or shared (plans/work/solo-and-team.md M5): one line under `notre status` › Installation, the same sentence
+ * Settings › People & sharing shows. Hidden on a bar: it changes once in an installation's life.
+ */
+export const sharingStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'plugin-manager',
+  id: 'sharing',
+  title: 'Solo or shared',
+  query: { operation: 'sharing.status' },
+  label: ['sharing {summary}'],
+  section: 'Installation',
+  hiddenByDefault: true,
+} satisfies UiContribution
+
+/**
+ * Solo, shared or team as one word on a status line (multiplayer M44): the TUI line and the web bar draw it only once a
+ * person adds it (`tui.statusItems`, the bar's menu), since most homes never change mode. The shared modes draw in the
+ * accent, so a home that lets other people in says so at a glance. `notre status` already prints the `sharing`
+ * sentence, so this item's `lines` names a field `sharing.status` never answers and it prints no second row there.
+ */
+export const sharingModeStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'plugin-manager',
+  id: 'sharing-mode',
+  title: 'Solo, shared or team',
+  query: { operation: 'sharing.status' },
+  label: ['{mode}'],
+  tones: { field: 'mode', values: { shared: 'accent', team: 'accent' } },
+  hiddenByDefault: true,
+  lines: 'statusLines',
 } satisfies UiContribution
 
 /**

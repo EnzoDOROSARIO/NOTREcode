@@ -42,6 +42,7 @@ import {
   delegationPageTurnChildren,
   delegationSubagentsWatch,
   delegationThreadSubagents,
+  delegationLineage,
   delegationTurnChildren,
 } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
@@ -187,6 +188,9 @@ const session = <A, E>(
 }
 
 const alice = human('alice', { correlationId: 'test' })
+
+/** Set while `delegation.threadSubagents` runs: the card test's read counter counts that call's reads only. */
+const Counted = Context.Reference<boolean>('test/Counted', { defaultValue: () => false })
 
 const whoami = defineOperation({
   id: 'fixture.whoami',
@@ -392,6 +396,13 @@ describe('coordinator and subagents', () => {
               assert.strictEqual(child.model, 'scripted/default')
               assert.isNumber(child.lastMessageAt)
             }
+            // Presence reads a subagent as its coordinator's agent (M38): each child run names the turn that delegated it.
+            const lineage = yield* kernel.invoke(delegationLineage, { runIds: [...children.map(child => child.runId), first.runId] })
+            assert.deepStrictEqual(
+              lineage.lineage.map(entry => entry.parentRunId),
+              children.map(() => first.runId),
+              'each child names the delegating turn; the coordinator, delegated by nobody, names none',
+            )
             const ofTurn = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: first.runId })
             assert.deepStrictEqual(
               ofTurn.map(child => [child.source, child.name, child.task, child.state, child.result, child.callId]).toSorted(),
@@ -1277,11 +1288,14 @@ describe('the Subagents card of a thread', () => {
           version: '1.0.0',
           operations: [],
           setup: Effect.succeed([
+            // Counts the card's own reads only: the delegation's background fibers read a child that just settled on
+            // their own clock, and a slower boot (more built-ins loaded) lands those reads inside the counted window.
+            contribute(delegationThreadSubagents).around({ name: 'count', wrap: next => input => Effect.provideService(next(input), Counted, true) }),
             contribute(runsGet).around({
               name: 'count',
               wrap: next => input =>
                 Effect.andThen(
-                  Ref.update(runReads, reads => [...reads, `get ${input.runId}`]),
+                  Effect.flatMap(Effect.service(Counted), card => (card ? Ref.update(runReads, reads => [...reads, `get ${input.runId}`]) : Effect.void)),
                   next(input),
                 ),
             }),
@@ -1289,6 +1303,7 @@ describe('the Subagents card of a thread', () => {
               name: 'count',
               wrap: next => input =>
                 Effect.gen(function* () {
+                  if (!(yield* Effect.service(Counted))) return yield* next(input)
                   yield* Ref.update(runReads, reads => [...reads, `list ${(input.runIds ?? []).join(',')}`])
                   // Holds the first read open so concurrent callers arrive while it runs, as they do over the network.
                   const held = yield* Ref.getAndSet(readGate, Option.none())
@@ -1818,6 +1833,15 @@ describe('a child nobody waits on', () => {
             const archivedParent = yield* kernel.invoke(threadsCreate, { title: 'archived child' })
             yield* kernel.invoke(messagesSend, { thread: archivedParent.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
             yield* kernel.invoke(agentRun, { threadId: archivedParent.id, agent: 'coordinator', wait: true })
+            // The coordinator's turn ends before its child's: archived mid-turn, the child fails on the read-only thread and
+            // rightly wakes its coordinator. The notice that its work still runs says its own turn is over.
+            yield* kernel.stream(messagesWatch, { thread: archivedParent.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => textOf(message).includes('### bg — waiting (fixture.background waiting)')),
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.timeout('10 seconds'),
+            )
             const [archived] = yield* kernel.invoke(agentChildren, { threadId: archivedParent.id })
             yield* kernel.invoke(threadsArchive, { thread: archived?.threadId ?? '' })
             const archivedTurns = yield* turnsOn(archivedParent.id)
@@ -2101,6 +2125,9 @@ const fullAccess = definePlugin({
   ]),
 })
 
+/** The integration queue requires `workspace`, which loads the real `approvals.getMode` beside the fixture's. */
+const withoutApprovals = ['integration-queue']
+
 describe('a delegation over a turn’s MCP gateway', () => {
   // 2026-12-18: under warm sessions a Claude Code turn's gateway names only its thread, so agent.delegate arrived as
   // participant `mcp:claude-code` with a random correlation id, found no calling turn, and the child had no model.
@@ -2136,6 +2163,8 @@ describe('a delegation over a turn’s MCP gateway', () => {
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released), fullAccess],
+          {},
+          withoutApprovals,
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its child.
@@ -2189,6 +2218,8 @@ describe('the model a delegation hands its child', () => {
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released), fullAccess],
+          {},
+          withoutApprovals,
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its children.

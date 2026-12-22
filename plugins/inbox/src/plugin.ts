@@ -12,7 +12,7 @@ import { type ApprovalView, contributeUi, type UiContribution } from '@notrecode
 import { ApprovalViews, uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { entries as catalogRows } from './exposures.ts'
 import { threadFactsContribution } from './thread-facts.ts'
-import { needsYouStatus, notificationsLauncher, notificationsPanel, rowBadge, unreadStatus } from './ui-metadata.ts'
+import { emailSettingsSection, needsYouStatus, notificationsLauncher, notificationsPanel, rowBadge, unreadStatus } from './ui-metadata.ts'
 import { migrate } from '@notrecode/storage'
 import {
   type NotificationEvent,
@@ -44,6 +44,8 @@ import { SqlClient } from 'effect/sql'
 import { effectiveCategories, routeFor } from './categories.ts'
 import {
   type AttentionItem,
+  type DeliveredEvent,
+  type InboxAnchor,
   type InboxAnswer,
   type AttentionKind,
   attentionKinds,
@@ -90,6 +92,7 @@ import { type AudienceResolver, routeRequestOf } from './center/storage-contract
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /** What a mention comes from: a message or a comment, in a thread, by an author (who is never notified of it). */
 interface MentionSource {
@@ -105,6 +108,13 @@ interface Mention extends MentionSource {
   readonly text: string
   /** The row's title: "Lee mentioned you in a comment". */
   readonly title: string
+  /** Where in the thread the rows open: the message or tool call the text hangs on. */
+  readonly anchor?: InboxAnchor | undefined
+  /**
+   * On a reply (multiplayer M27): the people already in its discussion, each with their row's title ("Sam replied to your
+   * comment"). Each who may still read the thread gets a `replied` row, unless the text mentions them or they wrote it.
+   */
+  readonly discussion?: ReadonlyArray<{ readonly participant: ParticipantRef; readonly title: string }> | undefined
 }
 
 /**
@@ -221,6 +231,43 @@ const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
   return live
 })
 
+/**
+ * How much each of the inbox's own rows asks of quiet hours: the severity is what the router weighs against a person's
+ * quiet window (its default breakthrough is `blocking`). An approval is not `blocking` here on purpose: no DECIDED
+ * decision lets an approval interrupt quiet hours (PR #82 review), so it waits like a mention until the person's own
+ * window says it may break through, or the owner decides otherwise.
+ */
+const ownSeverity = {
+  needsApproval: 'info',
+  failed: 'failed',
+  mentioned: 'info',
+  replied: 'info',
+  finished: 'ready',
+  notification: 'info',
+} satisfies Readonly<Record<AttentionKind, DeliveredEvent['severity']>>
+
+/**
+ * What the router is asked about one of the inbox's own rows, and what a per-device channel asks it again: the kind under
+ * the inbox's namespace (`inbox.mentioned`, the id `decidersOf` already uses for approvals) and the thing a person mutes
+ * (the run, else the thread, else the row). No label: an own row's push shows its title only, as it always did.
+ */
+const ownEvent = (item: AttentionItem): DeliveredEvent => ({
+  kind: `inbox.${item.kind}`,
+  severity: ownSeverity[item.kind],
+  subject:
+    item.runId !== null ? { kind: 'run', id: item.runId } : item.thread !== null ? { kind: 'thread', id: item.thread } : { kind: 'inbox.item', id: item.id },
+})
+
+/**
+ * The inbox asking in-process on a recipient's behalf, from that recipient's installation (null for this one): a
+ * Participant audience is read as the asker's installation, which is how a federated `alice@B` stays herself.
+ */
+const inboxAsking = (installation: string | null, correlationId: string): Invocation => ({
+  participant: installation === null ? { id: 'inbox', kind: 'service' } : { id: 'inbox', kind: 'service', installation },
+  scope: {},
+  correlationId,
+})
+
 const toRef = (participant: Participant): ParticipantRef => ({
   id: participant.id,
   kind: participant.kind,
@@ -324,6 +371,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           return Effect.void
         },
         { discard: true },
+      )
+      /** The kinds whose rows offer decisions: what the `answered` view may list once one is answered (M68). */
+      const answerable = [...kinds.values()].flatMap(entry =>
+        (entry.kind.definition.actions ?? []).length === 0 ? [] : [{ producer: entry.kind.producer, kind: entry.kind.id }],
       )
       const withWrites = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(live.writes)(effect)
 
@@ -440,8 +491,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
        * Best effort by design: delivery plugins observe `notifications.deliver`, and their failures must never fail the
        * call that recorded the item. `notify: false` keeps external channels quiet while the row still lands in the inbox.
        */
-      const deliver = (item: AttentionItem, notify: boolean, route: NotificationRoute) =>
-        invoke(notificationsDeliver, { item, notify, route }).pipe(
+      const deliver = (item: AttentionItem, notify: boolean, route: NotificationRoute, event?: DeliveredEvent) =>
+        invoke(notificationsDeliver, event === undefined ? { item, notify, route } : { item, notify, route, event }).pipe(
           Effect.asVoid,
           Effect.catchCause(cause =>
             Effect.andThen(
@@ -465,6 +516,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         readonly body: string
         readonly url: string | null
         readonly source?: NotificationSource | null
+        /** Where in the thread the row opens (a comment's message or tool call). */
+        readonly anchor?: InboxAnchor | undefined
+        /** Who wrote what the row is about (a mention's or a reply's author), whose picture it shows. */
+        readonly from?: ParticipantRef | undefined
         /** The route this notice takes instead of the category it matches (a settings surface's test notice). */
         readonly route?: NotificationRoute | null
         readonly dedupeKey: string
@@ -473,7 +528,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           const route = input.route ?? routeFor({ categories, kind: input.kind, source: input.source ?? null })
-          const item: AttentionItem = {
+          const row: AttentionItem = {
             id: WallClock.randomId(),
             participant: input.participant,
             thread: input.thread,
@@ -488,9 +543,13 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             createdAt: at,
             updatedAt: at,
           }
+          const anchored = input.anchor === undefined ? row : { ...row, anchor: input.anchor }
+          const item = input.from === undefined ? anchored : { ...anchored, from: input.from }
           const change = yield* store.insert({ item, dedupeKey: input.dedupeKey })
           yield* publish(change)
-          yield* deliver(change.item, input.notify, route)
+          // A route the caller named (a settings surface's test notice) is that test's own; every other row is the
+          // inbox's own interruption, which the person's rules and quiet hours decide like any event's.
+          yield* input.route === undefined || input.route === null ? deliverOwn(change.item, input.notify, route) : deliver(change.item, input.notify, route)
 
           return item
         })
@@ -681,7 +740,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             const write: Effect.Effect<InboxChange | undefined, InboxStorageFailure> =
               prior === undefined ? store.insert({ item, dedupeKey: `run:${item.participant.id}:${run.runId}` }) : store.update(item)
             return Effect.flatMap(write, change =>
-              change === undefined ? Effect.void : Effect.andThen(publish(change), deliver(change.item, recipient.notify, route)),
+              change === undefined ? Effect.void : Effect.andThen(publish(change), deliverOwn(change.item, recipient.notify, route)),
             )
           })
         }).pipe(withWrites, logFailure('could not update a run’s attention row'))
@@ -722,37 +781,76 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         })
 
       /**
-       * A mention row per mentioned participant, deduplicated by source (a message, a comment) and recipient, never for the
-       * author.
+       * Whether `participant` may still read `thread` (multiplayer D83): the same `threads.get`, asked as them, that a
+       * notification recipient passes, without the writer's transport grant, which says what the writer's device may
+       * call, not what the person reads. A refusal or a failure is a no.
        */
-      const recordMentions = (source: MentionSource & { readonly id: string; readonly text: string; readonly title: (thread: Thread) => string }) =>
+      const readsThread = (participant: ParticipantRef, thread: string | null) =>
         Effect.gen(function* () {
-          if (parseMentions(source.text).length === 0) return
+          const invocation = yield* CurrentInvocation
+          const actor =
+            participant.installation === null
+              ? { id: participant.id, kind: participant.kind }
+              : { id: participant.id, kind: participant.kind, installation: participant.installation }
+          return yield* threadVisible(thread).pipe(
+            withInvocation({ ...invocation, participant: actor }),
+            Effect.provideService(CallerGrant, undefined),
+            Effect.orElseSucceed(() => false),
+          )
+        })
+
+      /**
+       * A mention row per mentioned participant, deduplicated by source (a message, a comment) and recipient, never for the
+       * author. `readers` (a comment's mentions) also leaves out whoever can no longer read the thread. Answers the ids it
+       * mentioned, so a reply's rows leave them out.
+       */
+      const recordMentions = (
+        source: MentionSource & {
+          readonly id: string
+          readonly text: string
+          readonly title: (thread: Thread) => string
+          readonly anchor?: InboxAnchor | undefined
+          readonly readers?: boolean | undefined
+        },
+      ) =>
+        Effect.gen(function* () {
+          if (parseMentions(source.text).length === 0) return []
           const thread = yield* threadOf(source.thread)
           const candidates = yield* mentionCandidates(source, thread)
           const mentioned = resolveMentions({ text: source.text, candidates }).filter(candidate => candidate.id !== source.author.id)
-          if (mentioned.length === 0) return
+          if (mentioned.length === 0) return []
           const title = thread === undefined ? 'You were mentioned' : source.title(thread)
           const body = TextKit.clip({ text: source.text, max: 500 })
           yield* withWrites(
             Effect.forEach(
               mentioned,
               candidate =>
-                record({
-                  participant: { id: candidate.id, kind: candidate.kind, installation: candidate.installation ?? null },
-                  thread: source.thread,
-                  runId: null,
-                  kind: 'mentioned',
-                  title,
-                  body,
-                  url: null,
-                  dedupeKey: `mention:${candidate.id}:${source.id}`,
-                  notify: true,
+                Effect.gen(function* () {
+                  const participant = { id: candidate.id, kind: candidate.kind, installation: candidate.installation ?? null }
+                  if (source.readers === true && !(yield* readsThread(participant, source.thread))) return
+                  yield* record({
+                    participant,
+                    thread: source.thread,
+                    runId: null,
+                    kind: 'mentioned',
+                    title,
+                    body,
+                    url: null,
+                    anchor: source.anchor,
+                    from: source.author,
+                    dedupeKey: `mention:${candidate.id}:${source.id}`,
+                    notify: true,
+                  })
                 }),
               { concurrency: 1, discard: true },
             ),
           )
-        }).pipe(logFailure('could not record a mention'))
+
+          return mentioned.map(candidate => candidate.id)
+        }).pipe(
+          logFailure('could not record a mention'),
+          Effect.map(ids => ids ?? []),
+        )
 
       const observeMessage = (message: Message) =>
         recordMentions({
@@ -768,8 +866,50 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           : Effect.void
         ).pipe(Effect.as(message))
 
-      /** Another plugin's text (a person's comment) mentions like a message does, under the title it names. */
-      const recordMention = (mention: Mention) => recordMentions({ ...mention, title: () => mention.title })
+      /**
+       * A reply's rows (multiplayer M27): one `replied` row per person already in the discussion, never its author nor
+       * anyone its text mentioned (the mention stands for it), never a guest (an invitation's browser has no inbox), and
+       * only while that person may still read the thread (`readsThread`).
+       */
+      const recordReplies = (mention: Mention, mentioned: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const told = new Set([mention.author.id, ...mentioned])
+          const people = [...new Map((mention.discussion ?? []).map(entry => [entry.participant.id, entry])).values()].filter(
+            entry => !told.has(entry.participant.id) && !isGuestSubject(entry.participant.id),
+          )
+          if (people.length === 0) return
+          const body = TextKit.clip({ text: mention.text, max: 500 })
+          yield* withWrites(
+            Effect.forEach(
+              people,
+              ({ participant, title }) =>
+                Effect.gen(function* () {
+                  if (!(yield* readsThread(participant, mention.thread))) return
+                  yield* record({
+                    participant,
+                    thread: mention.thread,
+                    runId: null,
+                    kind: 'replied',
+                    title,
+                    body,
+                    url: null,
+                    anchor: mention.anchor,
+                    from: mention.author,
+                    dedupeKey: `reply:${participant.id}:${mention.id}`,
+                    notify: true,
+                  })
+                }),
+              { concurrency: 1, discard: true },
+            ),
+          )
+        }).pipe(logFailure('could not record a reply'))
+
+      /**
+       * Another plugin's text (a person's comment) mentions like a message does, under the title it names, but only people
+       * who still read the thread; then its replies.
+       */
+      const recordMention = (mention: Mention) =>
+        Effect.flatMap(recordMentions({ ...mention, title: () => mention.title, readers: true }), mentioned => recordReplies(mention, mentioned))
 
       const threadVisible = (thread: string | null) => {
         if (thread === null) return Effect.succeed(true)
@@ -948,6 +1088,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             severity: input.severity,
             subject: input.subject,
             now: yield* Clock.currentTimeMillis,
+            answerable,
           } satisfies ItemFilter
         })
 
@@ -996,8 +1137,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const action = item.archivedAt === null ? `archive notification ${item.title}` : `notification ${item.title} is already archived`
           if (item.thread !== record.owner.thread)
             return { item, filter, blocker: `notification ${item.title} belongs to another thread; archive it from the inbox.`, action }
-          // A failure or a mention still asks to be read, though only an approval is a Needs action decision.
-          if (item.needsYou || item.kind === 'failed' || item.kind === 'mentioned' || item.waitingOn !== undefined)
+          // A failure, a mention or a reply still asks to be read, though only an approval is a Needs action decision.
+          if (item.needsYou || item.kind === 'failed' || item.kind === 'mentioned' || item.kind === 'replied' || item.waitingOn !== undefined)
             return { item, filter, blocker: `notification ${item.title} still needs you; answer it first.`, action }
 
           return { item, filter, blocker: null, action }
@@ -1114,6 +1255,48 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         route.channels.includes('desktop') ? { ...route, channels: route.channels.filter(channel => channel !== 'desktop') } : route
 
       /**
+       * One row the inbox made itself (a mention, a reply, a run's ask, failure or finish), delivered through the same
+       * policy a published event is (PR #82 review): the router decides this person's channels with their rules and quiet
+       * hours, the category still caps them, and the push it lets through asks again per device. The desktop was not
+       * shown yet, so it stays in the route the policy allows. With no policy, a row that only lands, or a recipient the
+       * router cannot interrupt (an agent), the category routes alone as before; a policy that refused keeps the row and
+       * says why in health, then delivers by category, exactly as a refused event does.
+       */
+      const deliverOwn = (item: AttentionItem, notify: boolean, route: NotificationRoute) =>
+        Effect.gen(function* () {
+          const event = ownEvent(item)
+          const policy = options.deliveryPolicy
+          if (policy === undefined || !notify || item.participant.kind !== 'human') return yield* deliver(item, notify, route, event)
+          const request: RouteRequest = {
+            audience: { _tag: 'Participant', participant: item.participant.id },
+            kind: event.kind,
+            severity: event.severity,
+            subject: event.subject,
+          }
+          // Asked by the inbox in-process, never with the transport caller's grant, and from the recipient's own
+          // installation: a Participant audience is the person under the asker's installation, so `alice` from another
+          // installation is decided with her rules, never the local `alice`'s.
+          const answer = yield* Effect.result(
+            policy
+              .review(request)
+              .pipe(Effect.provideService(CallerGrant, undefined), withInvocation(inboxAsking(item.participant.installation, 'inbox:own-row'))),
+          )
+          if (Result.isFailure(answer)) {
+            yield* reportSuppressed(answer.failure)
+            return yield* deliver(item, notify, route, event)
+          }
+          if (Option.isNone(answer.success)) return yield* deliver(item, notify, route, event)
+          const reviewed = answer.success.value.find(recipient => {
+            const participant = participantRefOf(recipient.participant)
+            return participant !== undefined && recipientKey(participant) === recipientKey(item.participant)
+          })
+          const narrowed = reviewed === undefined ? undefined : narrowedRoute({ legacy: route, allowed: new Set(reviewed.channels) })
+          // Nothing allowed: the row is the whole record, as for an event the policy kept from this person.
+          if (narrowed === undefined) return
+          yield* deliver(item, true, narrowed, event)
+        })
+
+      /**
        * One committed event, delivered through the policy: it answers once per event, and only the intersection of its
        * recipients and channels with what the center already authorized and the category already allows reaches
        * `notifications.deliver`. Nothing here writes a row, and a repeated event carries no `alert`, so a duplicate
@@ -1124,6 +1307,15 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const alerting = input.changes.filter(change => change.alert)
           if (alerting.length === 0) return
           const legacyOf = (change: InboxChange) => routeFor({ categories, kind: change.item.kind, source: change.item.source ?? null })
+          // What a per-device channel asks the router again, and the label it may show: never the body or the payload.
+          const delivered: DeliveredEvent = {
+            kind: input.event.kind,
+            severity: input.event.severity,
+            subject:
+              input.event.subject.label === undefined
+                ? { kind: input.event.subject.kind, id: input.event.subject.id }
+                : { kind: input.event.subject.kind, id: input.event.subject.id, label: input.event.subject.label },
+          }
           const policy = options.deliveryPolicy
           const reviewed: Option.Option<ReadonlyArray<ReviewedRecipient>> = yield* Effect.gen(function* () {
             if (policy === undefined) return Option.none<ReadonlyArray<ReviewedRecipient>>()
@@ -1134,7 +1326,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             return Option.none<ReadonlyArray<ReviewedRecipient>>()
           })
           if (Option.isNone(reviewed)) {
-            yield* Effect.forEach(alerting, change => deliver(change.item, true, offDesktop(legacyOf(change))), { discard: true })
+            yield* Effect.forEach(alerting, change => deliver(change.item, true, offDesktop(legacyOf(change)), delivered), { discard: true })
             return
           }
           const allowed = new Map(
@@ -1148,7 +1340,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             change => {
               const channels = allowed.get(recipientKey(change.item.participant))
               const narrowed = channels === undefined ? undefined : narrowedRoute({ legacy: legacyOf(change), allowed: channels })
-              return narrowed === undefined ? Effect.void : deliver(change.item, true, offDesktop(narrowed))
+              return narrowed === undefined ? Effect.void : deliver(change.item, true, offDesktop(narrowed), delivered)
             },
             { discard: true },
           )
@@ -1290,7 +1482,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         }),
         threadFactsContribution,
         // The thread list's unread count, the rail foot's Notifications and the inbox's status items: gone with the plugin.
-        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher, notificationsPanel, inboxCommand, unreadStatus, needsYouStatus] }),
+        contributeUi({
+          plugin: 'inbox',
+          entries: [rowBadge, notificationsLauncher, notificationsPanel, inboxCommand, unreadStatus, needsYouStatus, emailSettingsSection],
+        }),
         contribute(inboxList).impl({
           name: 'sqlite',
           strength: 'default',

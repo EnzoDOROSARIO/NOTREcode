@@ -17,7 +17,7 @@
         {
           "kind": "unit",
           "file": "plugins/invites/test/invites.test.ts",
-          "test": "a viewer reads but cannot send; a member sends, and only an approving member invite may approve"
+          "test": "a viewer reads but cannot send; an approved named member sends; no guest ever approves (D69)"
         },
         {
           "kind": "unit",
@@ -92,6 +92,56 @@
           "recording": "plugins/invites/artifacts/invites-session.txt"
         }
       ]
+    },
+    {
+      "id": "remove-guest",
+      "title": "Remove one guest of a link for anyone, keeping the link",
+      "summary": "invites.removeGuest ends one guest's session the way a revoke ends live views, while the link and its other guests stay (D86). That browser cannot join again with the same link; another link, or the in-person code, lets it back (D87). Share lists each guest of the link for anyone with Remove, and Settings › Multiplayer removes a guest row through it.",
+      "surfaces": ["web", "cli"],
+      "operations": ["invites.removeGuest"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "ends that guest alone: the others keep the thread, the link stays live, that browser cannot rejoin"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "only a manager removes, only a guest of that invitation, and a second remove is a quiet no-op"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "each guest of the link for anyone is a row with Remove, which asks, then removes that guest alone (D86)"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/invites/test/remove-guest.system.test.ts",
+          "test": "Sam removes Ana alone: her page signs out and the same link refuses her browser, Bo keeps the thread"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/remove-guest/desktop-01-guests.webp",
+          "phone": "plugins/invites/artifacts/remove-guest/phone-02-removed.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-invites-link-guests-1280-dark.webp",
+          "phone": "apps/web/artifacts/scene-invites-link-guests-phone-390-dark.webp"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/generated/invites.removeGuest.txt"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-link-guests", "invites-link-guests-phone"],
+          "screenshots": ["apps/web/artifacts/scene-invites-link-guests-1280-dark.webp", "apps/web/artifacts/scene-invites-link-guests-phone-390-dark.webp"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "kept-links",
@@ -209,7 +259,21 @@
       "title": "Share in the thread header, as Google Docs: invite by name, general access, roles by what they allow, Copy link",
       "summary": "A person who may manage the thread gets Share in its header (kept on a phone), the one place to invite (it replaced the Invite panel), split as Google Docs for the round 40 council: Invite by name (name, role, Invite: the link is copied), General access (Restricted, or anyone with the link and its role: choosing Anyone mints the link, Restricted revokes it after asking), everyone with access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) whose last choice removes them, a Needs approval mark where the thread's policy makes their agent wait (D39), and at the foot who needs approval (everyone but the owner, people who cannot approve, or Nobody, which asks first) beside Copy link, which only copies (the link made in this sheet, else the thread's own address), its QR code behind a small button. Nobody else sees Share.",
       "surfaces": ["web"],
-      "operations": ["threads.access", "invites.list", "invites.create", "invites.revoke", "threads.share", "threads.unshare", "participants.resolve"],
+      "operations": [
+        "threads.access",
+        "invites.list",
+        "invites.create",
+        "invites.revoke",
+        "threads.share",
+        "threads.unshare",
+        "participants.resolve",
+        "shareLinks.preview",
+        "shareLinks.create",
+        "shareLinks.list",
+        "shareLinks.revoke",
+        "shareLinks.summarize",
+        "shareLinks.download"
+      ],
       "proof": [
         {
           "kind": "unit",
@@ -237,15 +301,241 @@
           "test": "who needs approval is picked in the foot: a choice applies, Nobody asks first (D39)"
         },
         {
+          "kind": "scene",
+          "file": "plugins/invites/test/publish.effect.test.ts",
+          "test": "\"Share from here\" starts the range at that message; the pickers and Hide ask the server for the new preview"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/publish.effect.test.ts",
+          "test": "says why it cannot publish, and who can change it: plugin off, public pages off, owner only"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/invites/test/publish.system.test.ts",
+          "test": "the owner publishes from his second message to his third at 1280 px; a stranger’s browser reads only that range, redacted"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/invites/artifacts/multiplayer-share/desktop-01-share.png",
           "phone": "plugins/invites/artifacts/multiplayer-share/phone-01-share.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/publish.effect.test.ts",
+          "test": "Reset asks, then shows the new link with the expiry picked, and the old one no longer opens"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
           "screenshots": ["plugins/invites/artifacts/multiplayer-share/desktop-01-share.png", "plugins/invites/artifacts/multiplayer-share/phone-01-share.png"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "guest-join",
+      "title": "An outsider signs in with a code: a named link waits for the sharer, or a six-character code on /join",
+      "summary": "A named person's link is single-use and binds to the first browser that opens it, which reads \"Waiting for <sharer> to let you in\" with two words; Share's People with access (and a notification) list \"Ana is waiting · amber-otter\" with Approve and Deny, as do `notre invites pending` and `notre invites approve <code>`. Approve signs that browser in with the invitation's role on that thread only; Deny or ten silent minutes says so on the page, and a second browser reads \"This link was already used — ask <sharer> for a new one\". In person, Share shows a six-character code (32 symbols, 15 minutes, single use, stored hashed) with the QR of <origin>/join, where the guest types it with no separate approval; five wrong codes or a burst is rate limited. A link for anyone is View or Comment only, Prompt agents needs a named approved guest, and no link ever approves. A joined guest's row names the browser on its device and when it joined. A browser the owner approved from a thread's sign-in page to View or Comment joins the same way: the numbered guest of a one-use invitation for that thread with the asker's name, listed in Share, so Remove there ends its live view; a viewer's page has no composer or comment bar and the server refuses its writes (multiplayer D92). A person in no team or organization invited as View is that same guest: they read the one thread and nothing else the team has (multiplayer D106).",
+      "surfaces": ["web", "server"],
+      "operations": ["invites.pending", "invites.approve", "invites.deny", "invites.code"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "the first browser waits with two words; Share lists it; a second browser is told the link was used"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "approve starts the session with the invitation’s role on that thread only; the guest scope is unchanged"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "deny reaches the page; the same code cannot be approved afterwards"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "the in-person code signs in on /join with no separate approval, once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "a link for anyone is View or Comment; no invitation approves"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "threads.share refuses queue for a link for anyone and approve or manage for any guest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "a browser waiting on a named link shows as \"Ana is waiting · amber-otter\" with Approve and Deny"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "a pending person shows a six-character code with the QR of /join and the warning; a joined guest names the browser"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "the link for anyone offers View or Comment only; Prompt agents is refused (D65)"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/invites/test/guest-join.system.test.ts",
+          "test": "Sam approves the browser Ana opened his link in; she comments; a second browser on that link is refused; Bo joins with a code on /join"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/guest-join/desktop-03-waiting-row.webp",
+          "phone": "plugins/invites/artifacts/guest-join/phone-02-waiting.webp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "a thread request with no role asks to view; approving it lets that browser read the one thread and write nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "the owner grants what was asked or less, never more"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "removing the admitted person in Share ends their session"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "an approver who may not invite to the thread reads why, and nothing is granted"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/invites/test/access-request.system.test.ts",
+          "test": "Bea asks to view; Sam approves from his inbox; she reads live, never writes, and Remove in Share ends her view"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/access-request/desktop-05-share.webp",
+          "phone": "plugins/invites/artifacts/access-request/phone-04-viewing.webp"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/invites/test/viewer-invite.system.test.ts",
+          "test": "Sam invites Vi as View from Share; she reads the one thread live with no composer, every write and every other read is refused, and Revoke ends her view"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/viewer-invite/desktop-04-share.webp",
+          "phone": "plugins/invites/artifacts/viewer-invite/phone-03-viewing.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-waiting", "invites-waiting-phone"],
+          "screenshots": [
+            "plugins/invites/artifacts/guest-join/desktop-01-invited.webp",
+            "plugins/invites/artifacts/guest-join/phone-02-waiting.webp",
+            "plugins/invites/artifacts/guest-join/desktop-03-waiting-row.webp",
+            "plugins/invites/artifacts/guest-join/phone-04-commented.webp",
+            "plugins/invites/artifacts/guest-join/phone-05-used.webp",
+            "plugins/invites/artifacts/guest-join/desktop-06-code.webp",
+            "plugins/invites/artifacts/guest-join/phone-07-joined.webp",
+            "plugins/invites/artifacts/access-request/phone-01-ask.webp",
+            "plugins/invites/artifacts/access-request/phone-02-waiting.webp",
+            "plugins/invites/artifacts/access-request/desktop-03-inbox.webp",
+            "plugins/invites/artifacts/access-request/phone-04-viewing.webp",
+            "plugins/invites/artifacts/access-request/desktop-05-share.webp",
+            "plugins/invites/artifacts/viewer-invite/desktop-01-invite.webp",
+            "plugins/invites/artifacts/viewer-invite/phone-02-waiting.webp",
+            "plugins/invites/artifacts/viewer-invite/phone-03-viewing.webp",
+            "plugins/invites/artifacts/viewer-invite/desktop-04-share.webp",
+            "plugins/invites/artifacts/viewer-invite/phone-05-revoked.webp"
+          ],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "share-teams",
+      "title": "Share with a team from Invite by name",
+      "summary": "Share's Invite by name also offers the caller's organizations whose name holds what was typed, as \"Backend · 4 members\"; picking one shares the thread with every member of that team through threads.share on org:<id>, at most as a commenter, and mints no link. A team already sharing the thread is not offered again. The list comes with the sheet's own read when it opens, so nothing runs while it is closed (multiplayer D73).",
+      "surfaces": ["web"],
+      "operations": ["orgs.list", "threads.share"],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/share-orgs.effect.test.ts",
+          "test": "scene: typing a team’s name offers it with its member count; picking it shares with the team"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/share-orgs.effect.test.ts",
+          "test": "scene: a team is never granted more than Comment, whatever role is picked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share-orgs.effect.test.ts",
+          "test": "a team’s row offers View and Comment, never Prompt agents; a person’s keeps every role"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/scenes.test.ts",
+          "test": "the team scene decodes as orgs.list, with each team’s member count"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/share-teams-desktop-01-suggested.webp",
+          "phone": "plugins/invites/artifacts/share-teams-phone-02-suggested.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-team"],
+          "screenshots": ["plugins/invites/artifacts/share-teams-desktop-01-suggested.webp", "plugins/invites/artifacts/share-teams-phone-02-suggested.webp"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "phone-requests",
+      "title": "Open a thread to phone requests from Share",
+      "summary": "A person who may manage the thread gets a Phone requests row in Share's General access: Open to phone requests turns on invites.askLink and shows the thread's relay link with its QR code, which a phone with no invitation scans to ask to join; Show link brings it back, Close takes the thread off and the link refuses the next phone. The row reads open again after a reload, as invites.list carries the link, and is absent without the relay. A pending person's Invite a phone (D133) sits beside it. Targets are 44 px on a 390 px phone (multiplayer M63, D152).",
+      "surfaces": ["web"],
+      "operations": ["invites.askLink", "invites.list"],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "Open to phone requests shows the relay link and its QR, Close takes the thread off, and without the relay the row is absent (M63)"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "a thread already open to phone requests reads open after a reload, and a refusal says why (M63)"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/phone-requests/desktop-01-open.webp",
+          "phone": "plugins/invites/artifacts/phone-requests/phone-02-link.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/phone-requests/desktop-03-closed.webp",
+          "phone": "plugins/invites/artifacts/phone-requests/phone-04-closed.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-populated", "invites-phone"],
+          "screenshots": ["plugins/invites/artifacts/phone-requests/desktop-01-open.webp", "plugins/invites/artifacts/phone-requests/phone-02-link.webp"],
           "recordings": []
         }
       }

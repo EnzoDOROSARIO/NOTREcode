@@ -2,7 +2,7 @@ import { LiveConfig, PendingRestart, RuntimeConfig, TrustError, TrustInfo, Trust
 import { contribute } from '@notrecode/kernel/contribution'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ResolutionError } from '@notrecode/kernel/errors'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -28,9 +28,11 @@ import {
   ServerUptime,
 } from '@notrecode/runtime-contracts/serve-restart'
 import { RestartFailures } from './restart-failure.ts'
+import { soloAudience } from './solo-audience.ts'
 import { entries as catalogRows } from './runtime-exposures.ts'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { PersonalFields } from '@notrecode/runtime-contracts/personal-fields'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -225,19 +227,40 @@ export const runtimePlugin = (
             },
           ],
         }),
-        // What no roster plugin's `around` decided: refused with the plugins that decide audiences, never guessed.
+        // What no roster plugin's `around` decided: refused with the plugins that decide audiences, never guessed. A solo
+        // installation (`sharing.ts`) loads no roster, yet its owner must still hear about their own runs: there, every
+        // audience but Team is the owner, as membership answers it before the first organization.
         contribute(notificationsAudience).impl({
           name: 'undecided',
           run: request =>
-            Effect.fail(
-              new NotificationAudienceUnsupported({
+            Effect.gen(function* () {
+              const config = yield* live.current
+              const caller = (yield* CurrentInvocation).participant
+              const ids = config.sharing === false ? soloAudience({ request, owners: ['local', config.participant.id], caller: caller.id }) : []
+              if (ids.length > 0) return ids.map(id => ({ id, kind: 'human' as const, installation: caller.installation ?? null }))
+              return yield* new NotificationAudienceUnsupported({
                 audience: request.audience._tag,
                 message: `no loaded plugin decides the ${request.audience._tag} audience`,
                 hint: 'Turn on members (Owner, Thread, Participant, Caller) with `notre plugins enable members`, or team (Team) with `notre plugins enable team`: an audience is a selector, never a broadcast.',
-              }),
+              })
+            }),
+        }),
+        // A per-person setting (`inbox.email`) resolves whole only for the owner: anyone else reads their own row of it, as
+        // `config.get` answers them (PR #82 review, must-fix 3: `config.resolve inbox.email` named every member's address).
+        contribute(configResolve).impl({
+          name: 'live',
+          run: input =>
+            Effect.flatMap(live.resolve(input), resolved =>
+              PersonalFields.covers(resolved.key)
+                ? Effect.gen(function* () {
+                    if (yield* callerRootedAtOwner) return resolved
+                    const me = PersonalFields.viewerOf((yield* CurrentInvocation).participant)
+
+                    return { ...resolved, value: PersonalFields.value(resolved.key, resolved.value, me) }
+                  })
+                : Effect.succeed(resolved),
             ),
         }),
-        contribute(configResolve).impl({ name: 'live', run: input => live.resolve(input) }),
         contribute(operationsExplain).impl({
           name: 'runtime',
           run: request =>

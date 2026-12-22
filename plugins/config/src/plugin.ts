@@ -40,12 +40,15 @@ import {
   profilesRemove,
   profilesUpdate,
   profilesUse,
+  ProfileRefused,
+  type ProfileWritten,
 } from './profile-contracts.ts'
 import { profileExposures } from './profile-exposures.ts'
+import { PersonalFields, type PersonalViewer } from './personal.ts'
 import { makeProfileService } from './profiles.ts'
 import { SettingsCatalog } from './registry.ts'
 import { PortableSections } from './sections.ts'
-import { makeConfigService } from './service.ts'
+import { ConfigAccess, makeConfigService } from './service.ts'
 import { ConfigStores } from './store.ts'
 
 export interface ConfigPluginOptions {
@@ -78,6 +81,41 @@ const grantsFrom = (handle: KernelHandleShape) =>
     return yield* decodeGrants(listed)
   }).pipe(Effect.catchCause(() => Effect.succeed(null)))
 
+/** `sharing.status`'s answer, as far as the way back to solo reads it: the mode the home is in. */
+const decodeSharingMode = Schema.decodeUnknownOption(Schema.Struct({ mode: Schema.String }))
+
+/** A refusal's encoded body, one field at a time: a body whose hint is missing still says why, and the other way round. */
+const decodeRefusalMessage = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))
+const decodeRefusalHint = Schema.decodeUnknownOption(Schema.Struct({ hint: Schema.String }))
+
+/**
+ * Back to solo through the plugin manager's `sharing.stop` before `minimal` is written (multiplayer M64, D155): a home
+ * that shares stops sharing as Switch back to solo does, and a refusal (a page, a thread or a guest still shared) comes
+ * back with the plugin manager's own reason and hint. A solo home, or a build without the plugin manager, calls nothing.
+ */
+const backToSoloThrough = (handle: KernelHandleShape) =>
+  Effect.gen(function* () {
+    const kernel = yield* handle.current
+    const operations = yield* kernel.operations
+    if (!operations.some(each => each.id === 'sharing.stop')) return
+    const status = decodeSharingMode(yield* kernel.invokeEncoded('sharing.status', {}))
+    if (Option.getOrUndefined(status)?.mode === 'solo') return
+    yield* kernel.invokeEncoded('sharing.stop', {})
+  }).pipe(
+    Effect.catch(error => {
+      const body = error._tag === 'OperationFailed' ? error.error : error
+      const message = Option.getOrUndefined(decodeRefusalMessage(body))?.message
+      const hint = Option.getOrUndefined(decodeRefusalHint(body))?.hint
+      return Effect.fail(
+        new ProfileRefused({
+          name: 'minimal',
+          message: `minimal is the solo set, and going back to solo failed: ${message ?? error._tag}`,
+          hint: hint ?? 'Switch back to solo in Settings › Sharing (`notre sharing stop`) to see what still shares.',
+        }),
+      )
+    }),
+  )
+
 // One `config.changes` hub per store. The runtime's store outlives its generations while each live write builds the next
 // one (and this plugin with it): a hub of the generation's own would leave every open `config.changes` subscriber on the
 // generation it started on, deaf to the writes the next ones serve.
@@ -93,6 +131,17 @@ const changeHubOf = (store: ConfigStoreShape) =>
       return hub
     })
   })
+
+/** A read's answer as its caller may see it: other people's rows of a per-person setting left out for a non-owner. */
+const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: PersonalViewer) => A) =>
+  Effect.flatMap(ConfigAccess.narrowedTo, me => (me === null ? read : Effect.map(read, answer => narrow(answer, me))))
+
+/** A profile `profiles.create` or `profiles.update` wrote, as a non-owner may read it back: the document and its diff narrowed. */
+const profileWritten = (written: ProfileWritten, me: PersonalViewer): ProfileWritten => ({
+  ...written,
+  document: PersonalFields.profileDocument(written.document, me),
+  diff: written.diff.map(row => PersonalFields.profileDiff(row, me)),
+})
 
 /**
  * Settings as operations (`config.*`) over a `ConfigStore`. Reads what the runtime reads at boot, through the same
@@ -176,6 +225,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             projectActive,
             env: name => env.get(name),
             packs: listFrom(handle, 'packs.list', 'profiles.create cannot read packs'),
+            backToSolo: backToSoloThrough(handle),
           })
           return { config, profiles }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, environment), Effect.orDie),
@@ -186,28 +236,179 @@ export const configPlugin = (options: ConfigPluginOptions) =>
       return [
         whenLoaded(exposeTools({ name: 'config-catalog', defaults: true, entries: catalogRows })),
         contribute(configSchema).impl({ name: 'registry', run: input => Effect.flatMap(settingsOf, config => config.schema(input)) }),
-        contribute(configGet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.get(input)) }),
-        contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.set(input)) }),
-        contribute(configUnset).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.unset(input)) }),
-        contribute(configUndo).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.undo(input)) }),
-        contribute(configRevert).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.revert(input)) }),
-        contribute(configHistory).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.history(input)) }),
-        contribute(configDiff).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.diff(input)) }),
-        contribute(configSearch).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.search(input)) }),
-        contribute(configExport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.export(input)) }),
-        contribute(configImport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.import(input)) }),
-        contribute(configWrite).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.write(input)) }),
-        contribute(configLocation).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.location(input)) }),
-        contribute(configChanges).impl({ name: 'pubsub', run: () => Stream.unwrap(Effect.map(settingsOf, config => config.changes)) }),
+        contribute(configGet).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.get(input)),
+              (answer, me) => ({ ...answer, settings: answer.settings.map(setting => PersonalFields.setting(setting, me)) }),
+            ),
+        }),
+        // A write answers with the whole setting before and after, so it narrows as a read does (PR #82 review 2, point 4).
+        contribute(configSet).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.set(input)),
+              PersonalFields.setResult,
+            ),
+        }),
+        contribute(configUnset).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.unset(input)),
+              PersonalFields.setResult,
+            ),
+        }),
+        contribute(configUndo).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.undo(input)),
+              (answer, me) => ({
+                ...PersonalFields.putBack(answer, answer.undone, me),
+                undone: answer.undone === null ? null : PersonalFields.setResult(answer.undone, me),
+              }),
+            ),
+        }),
+        contribute(configRevert).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.revert(input)),
+              (answer, me) => ({ ...PersonalFields.putBack(answer, answer.reverted, me), reverted: PersonalFields.setResult(answer.reverted, me) }),
+            ),
+        }),
+        contribute(configHistory).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.history(input)),
+              (rows, me) => rows.map(row => PersonalFields.history(row, me)),
+            ),
+        }),
+        contribute(configDiff).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.diff(input)),
+              (answer, me) => ({
+                ...answer,
+                groups: answer.groups.map(group => ({ ...group, settings: group.settings.map(entry => PersonalFields.diff(entry, me)) })),
+              }),
+            ),
+        }),
+        contribute(configSearch).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.search(input)),
+              (answer, me) => ({ ...answer, hits: answer.hits.map(hit => ({ ...hit, setting: PersonalFields.setting(hit.setting, me) })) }),
+            ),
+        }),
+        // The share string packs the narrowed settings: narrowing after it is packed would leave the rows in the share.
+        contribute(configExport).impl({
+          name: 'store',
+          run: input =>
+            Effect.flatMap(ConfigAccess.narrowedTo, me =>
+              Effect.flatMap(settingsOf, config =>
+                me === null ? config.export(input) : config.export(input, setting => PersonalFields.exported(setting, me)),
+              ),
+            ),
+        }),
+        contribute(configImport).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.import(input)),
+              (answer, me) => ({ ...answer, changes: answer.changes.map(change => PersonalFields.importChange(change, me)) }),
+            ),
+        }),
+        contribute(configWrite).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.write(input)),
+              (answer, me) => ({ ...answer, changes: answer.changes.map(change => PersonalFields.importChange(change, me)) }),
+            ),
+        }),
+        contribute(configLocation).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.location(input)),
+              (answer, me) => ({ ...answer, document: PersonalFields.scopeDocument(answer.document, me) }),
+            ),
+        }),
+        contribute(configChanges).impl({
+          name: 'pubsub',
+          run: () =>
+            Stream.unwrap(
+              Effect.flatMap(ConfigAccess.narrowedTo, me =>
+                Effect.map(settingsOf, config => (me === null ? config.changes : Stream.map(config.changes, change => PersonalFields.change(change, me)))),
+              ),
+            ),
+        }),
         contribute(profilesList).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.list(input)) }),
-        contribute(profilesGet).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.get(input)) }),
-        contribute(profilesDiff).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.diff(input)) }),
-        contribute(profilesCreate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.create(input)) }),
+        // A profile saved before M51 may still hold everyone's mail address: its reads narrow like `config.get` (M56).
+        contribute(profilesGet).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.get(input)),
+              (detail, me) => ({
+                ...detail,
+                document: PersonalFields.profileDocument(detail.document, me),
+                effective: PersonalFields.profileConfig(detail.effective, me),
+                diff: detail.diff.map(row => PersonalFields.profileDiff(row, me)),
+              }),
+            ),
+        }),
+        contribute(profilesDiff).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.diff(input)),
+              (answer, me) => ({ ...answer, rows: answer.rows.map(row => PersonalFields.profileDiff(row, me)) }),
+            ),
+        }),
+        contribute(profilesCreate).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.create(input)),
+              profileWritten,
+            ),
+        }),
         contribute(profilesUse).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.use(input)) }),
-        contribute(profilesExport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.export(input)) }),
-        contribute(profilesImport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.import(input)) }),
+        contribute(profilesExport).impl({
+          name: 'store',
+          run: input =>
+            Effect.flatMap(ConfigAccess.narrowedTo, me =>
+              Effect.flatMap(profiles, each =>
+                me === null ? each.export(input) : each.export(input, document => PersonalFields.profileDocument(document, me)),
+              ),
+            ),
+        }),
+        contribute(profilesImport).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.import(input)),
+              (answer, me) => ({ ...answer, diff: answer.diff.map(row => PersonalFields.profileDiff(row, me)) }),
+            ),
+        }),
         contribute(profilesRemove).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.remove(input)) }),
-        contribute(profilesUpdate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.update(input)) }),
+        // The edited profile comes back whole, so it narrows as `profiles.get` does (PR #82 review 2, point 4).
+        contribute(profilesUpdate).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.update(input)),
+              profileWritten,
+            ),
+        }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'profiles', entries: profileExposures })].map(whenLoaded),
         contributeUi({ plugin: 'config', entries: [profileSettingsSection, portableSettingsSection, historyPanel, fleetSwitchCommand] }),

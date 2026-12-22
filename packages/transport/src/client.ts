@@ -103,9 +103,11 @@ export interface StreamOptions extends RequestOptions {
   /**
    * A snapshot-style feed (a snapshot, then changes to it): a subscriber that joins a shared stream late first gets what
    * it already sent. Off by default, because a change feed's past events are not news to a late subscriber: it opens
-   * its own stream once the shared one has sent anything.
+   * its own stream once the shared one has sent anything. `'latest'` is a feed whose every element is the whole state
+   * (each a full snapshot): a late subscriber gets only the last one, and the stream keeps taking newcomers however long
+   * it runs, where `true` replays up to `shareHistory` elements and then takes none.
    */
-  readonly replay?: boolean
+  readonly replay?: boolean | 'latest'
   /**
    * Keeps the stream open for `duration` after its last reader leaves, so a view mounted again under the same `key` (a
    * panel's id) reads on from where the last reader stopped, what arrived meanwhile included, with no new request.
@@ -289,6 +291,8 @@ interface Shared {
   history: Array<unknown> | undefined
   /** How many sent elements a newcomer may still be handed: `shareHistory` with replay, 0 without. */
   readonly replayable: number
+  /** A snapshot feed (`replay: 'latest'`): `history` holds the last element only and never closes. */
+  readonly latest: boolean
   readonly listeners: Set<Queue.Queue<unknown, SharedError | Cause.Done>>
   fiber: Fiber.Fiber<void, SharedError> | undefined
   /** `StreamOptions.linger`: how long the request outlives its last listener. */
@@ -468,7 +472,8 @@ export const connect = Effect.fn('client connect')(function* (
   // flight, or a subscription. The request runs in the client's scope, so a caller that gives up does not cancel it for
   // the others; the last one to leave does. A newcomer joins only while the request has sent nothing, unless it replays:
   // a query's answer, or a snapshot-style feed (`StreamOptions.replay`), whose late subscriber first gets every element
-  // sent so far, up to `shareHistory`. Past that, the request takes no newcomer: the next caller opens its own.
+  // sent so far, up to `shareHistory`. Past that, the request takes no newcomer: the next caller opens its own. A feed of
+  // whole snapshots (`replay: 'latest'`) hands a newcomer its last element only, so it takes newcomers for as long as it runs.
   const queries = new Map<string, Shared>()
   const feeds = new Map<string, Shared>()
   // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
@@ -922,7 +927,8 @@ export const connect = Effect.fn('client connect')(function* (
     source.pipe(
       Stream.runForEach(element =>
         Effect.suspend(() => {
-          if (shared.history !== undefined && shared.history.push(element) > shared.replayable) {
+          if (shared.latest) shared.history = [element]
+          else if (shared.history !== undefined && shared.history.push(element) > shared.replayable) {
             shared.history = undefined
             if (shared.linger === undefined && requests.get(key) === shared) requests.delete(key)
           }
@@ -948,7 +954,7 @@ export const connect = Effect.fn('client connect')(function* (
     readonly requests: Map<string, Shared>
     readonly key: string
     readonly source: Stream.Stream<unknown, SharedError>
-    readonly replay: boolean
+    readonly replay: boolean | 'latest'
     /**
      * A feed hands an element over only when its consumer asks for it, so a stalled reader keeps its credit; a query's
      * answer is buffered for its `runHead`, whose subscription may end before the pump offers it.
@@ -965,13 +971,15 @@ export const connect = Effect.fn('client connect')(function* (
           const existing = requests.get(key)
           const shared: Shared = existing ?? {
             history: [],
-            replayable: options.replay ? shareHistory : 0,
+            replayable: options.replay === false ? 0 : shareHistory,
+            latest: options.replay === 'latest',
             listeners: new Set(),
             fiber: undefined,
             linger: options.linger,
             parked: undefined,
           }
-          const missed = [...(shared.history ?? []), ...(shared.parked ?? [])]
+          // A snapshot feed's last element already says everything parked meanwhile.
+          const missed = shared.latest ? Array.from(shared.history ?? []) : [...(shared.history ?? []), ...(shared.parked ?? [])]
           shared.parked = undefined
           shared.listeners.add(listener)
           const stop = Effect.suspend(() => {
@@ -1157,9 +1165,9 @@ export const connect = Effect.fn('client connect')(function* (
           requestOptions?.pin === undefined &&
           requestOptions?.onLagged === undefined
         const decodeOutput = Schema.decodeUnknownEffect(Codecs.json(operation.output))
-        const replay = requestOptions?.replay === true
-        // A replaying stream and one that does not never share: the key says which.
-        const key = `${replay ? 'replay' : 'live'}\n${sharingKey(operation.id, encoded)}`
+        const replay = requestOptions?.replay ?? false
+        // A replaying stream and one that does not never share, nor one that replays the last element only: the key says which.
+        const key = `${replay === 'latest' ? 'latest' : replay ? 'replay' : 'live'}\n${sharingKey(operation.id, encoded)}`
         const linger = requestOptions?.linger
         const shared = join({ requests: feeds, key, source, replay, rendezvous: true })
         // A lingering view reads the shared request through its own lingering one, which parks what the view misses.

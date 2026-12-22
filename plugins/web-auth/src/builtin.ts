@@ -41,6 +41,7 @@ export const webAuthBuiltin = {
         'web.guestLogin',
         'web.guestSessions',
         'web.guestRevoke',
+        'web.guestRemove',
         'web.participantRevoke',
         'web.requestAccess',
         'web.requestStatus',
@@ -51,6 +52,8 @@ export const webAuthBuiltin = {
       permissions: ['net'] as const,
     },
   },
+  // The access-request kinds this package notifies: the runtime reads them whether or not the entry is on.
+  notificationKinds: async () => (await import('./notification.ts')).webAccessNotificationKinds,
   load: async (config: WebAuthOptions) => {
     const [{ operations }, { webAuthPlugin }, { WebSessions }, { webAuthRoute }] = await Promise.all([
       import('./contracts.ts'),

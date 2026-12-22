@@ -69,9 +69,9 @@ describe('transport server entry', () => {
           './http-mount': './src/http-mount.ts',
           './server': './src/server-entry.ts',
           // `packages/replay` digests a recording's footer with this module rather than a second copy of SHA-256.
-          // The sync inspector and a paired tab's sync probe read the client's live keys through this browser-safe module.
-          './sync-snapshot': './src/sync-snapshot.ts',
           './sha256': './src/sha256.ts',
+          // The page's sync inspector: what a page's reads hold now, from the client's own maps; no Node binding.
+          './sync-snapshot': './src/sync-snapshot.ts',
         })
 
         // Every existing `from '@notrecode/transport'` keeps its `serve`/`makeNodeHttpServer`.

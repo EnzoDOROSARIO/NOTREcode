@@ -18,6 +18,7 @@ import {
   type ChatPressAnswer,
   type ChatCommand,
   type ChatCommandAnswer,
+  type ChatHandlers,
   type ChatInbound,
   chatBridgePlugin,
   chatBridgeServe,
@@ -36,20 +37,30 @@ interface Post {
  * the post rather than a clock); `say` hands the bridge a person's message and `command` a slash command, as the
  * platform's listener would, and `command` resolves with the bridge's answer.
  */
-const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
+const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0, platform = 'discord') =>
   Effect.gen(function* () {
     const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined; readonly fromMessage?: string }> = []
     let failedPosts = 0
     let remainingFailures = failPosts
     let listenedGuilds: ReadonlyArray<string> = []
+    let watched: ChatHandlers['places'] = Effect.succeed([])
     const posts: Array<Post> = []
     const history: Array<ChatInbound> = []
     const historyReads: Array<string> = []
+    /** Each `before` the bridge read earlier messages up to (M60). */
+    const earlierReads: Array<string> = []
+    /** What a routed relay tells the next listener failover moved away while it was off (M50). */
+    let movedAway: ReadonlyArray<string> = []
     const posted = yield* Queue.unbounded<Post>()
     const inbound = yield* Queue.unbounded<ChatInbound>()
     const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
     const presses = yield* Queue.unbounded<{ readonly press: ChatPress; readonly answer: Deferred.Deferred<ChatPressAnswer> }>()
 
+    /** The pictures the platform serves by key (M57), and every key the bridge fetched. */
+    const pictures = new Map<string, Uint8Array>()
+    const pictureFetches: Array<string> = []
+    /** While set, every picture fetch waits for it: a slow image host. */
+    let pictureHold: Deferred.Deferred<void> | undefined
     let listeners = 0
     let takeovers = 0
     /** The channels the bot can see; a test adds its own. */
@@ -58,8 +69,10 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
       { channel: 'channel-2', name: 'links', guild: 'guild-1', guildName: 'Notrecode' },
       { channel: 'channel-9', name: 'general', guild: 'guild-9', guildName: 'Friends' },
     ]
+    // Discord's places keep their historical names; another platform's are prefixed, so a test tells them apart (M57).
+    const placeOf = (count: number) => (platform === 'discord' ? `place-${count}` : `${platform}-place-${count}`)
     const adapter: ChatAdapter = {
-      platform: 'discord',
+      platform,
       openThread: input =>
         Effect.sync(() => {
           opened.push(
@@ -68,10 +81,10 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
               : { name: input.name, channel: input.channel, guild: input.guild, fromMessage: input.fromMessage },
           )
           return {
-            place: `place-${opened.length}`,
+            place: placeOf(opened.length),
             channel: input.channel ?? 'channel-1',
             guild: input.guild ?? 'guild-1',
-            url: `https://chat.test/place-${opened.length}`,
+            url: `https://chat.test/${placeOf(opened.length)}`,
           }
         }),
       post: input =>
@@ -94,10 +107,23 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
           const start = messages.findIndex(message => message.id === input.after) + 1
           return Stream.fromIterable(messages.slice(start))
         }),
+      // Earlier messages of a thread (M60): the ones recorded before `before`, oldest first, the bot's own included.
+      earlier: input =>
+        Effect.sync(() => {
+          earlierReads.push(input.before)
+          const messages = history.filter(message => message.place === input.place)
+          const end = messages.findIndex(message => message.id === input.before)
+          const before = end === -1 ? messages : messages.slice(0, end)
+          return before
+            .slice(-input.limit)
+            .map(message => ({ id: message.id, authorName: message.authorName, text: message.text, bot: message.authorId === 'bot' }))
+        }),
       listen: handlers =>
         Effect.gen(function* () {
           listeners++
           listenedGuilds = handlers.guilds
+          watched = handlers.places
+          if (movedAway.length > 0 && handlers.movedAway !== undefined) yield* handlers.movedAway(movedAway)
           yield* handlers.ready()
           yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
           yield* Queue.take(commands).pipe(
@@ -111,6 +137,13 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
             Effect.forkScoped,
           )
         }),
+      avatar: input =>
+        Effect.gen(function* () {
+          pictureFetches.push(input.key)
+          if (pictureHold !== undefined) yield* Deferred.await(pictureHold)
+
+          return pictures.get(input.key)
+        }),
       channels: Effect.sync(() => visible),
       admitGuild: guild =>
         Effect.sync(() => {
@@ -123,7 +156,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
         takeovers++
         return { previous: 'other-host (/scratch/other)' }
       }),
-      connection: Effect.succeed({ platform: 'discord', state: 'ready', bot: 'notrebot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
+      connection: Effect.succeed({ platform, state: 'ready', bot: 'notrebot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
     }
     return {
       adapter,
@@ -132,6 +165,8 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
       listeners: () => listeners,
       takeovers: () => takeovers,
       listenedGuilds: () => listenedGuilds,
+      /** The watch list the bridge hands a listener that polls history (the relay), read now. */
+      places: Effect.suspend(() => watched),
       nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
       /** The next `count` posts fail, as a rate-limited platform answers. */
       failNextPosts: (count: number) =>
@@ -140,6 +175,19 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
         }),
       failedPosts: () => failedPosts,
       historyReads,
+      earlierReads,
+      pictures,
+      pictureFetches,
+      /** Picture fetches wait until `releasePictures`, as a slow image host makes them. */
+      holdPictures: Effect.map(Deferred.make<void>(), hold => {
+        pictureHold = hold
+      }),
+      releasePictures: Effect.suspend(() => (pictureHold === undefined ? Effect.void : Deferred.succeed(pictureHold, undefined))),
+      /** The next listener is told these places moved to another server while it was away, as a routed relay says. */
+      movedWhileAway: (places: ReadonlyArray<string>) =>
+        Effect.sync(() => {
+          movedAway = places
+        }),
       offline: (message: ChatInbound) => Effect.sync(() => history.push(message)),
       say: (message: ChatInbound) =>
         Effect.andThen(
@@ -181,6 +229,18 @@ export interface SessionOptions {
   readonly failPosts?: number
   /** How long the bridge waits before retrying a failed post (default its own 1 second). */
   readonly retryDelay?: Duration.Input
+  /** How long a guest's refused picture waits before it is fetched again (default the bridge's own). */
+  readonly pictureRetry?: Duration.Input
+  /** A home that shares (`sharing: true`), so the people plugins (members, comments) load as a release boots them. */
+  readonly sharing?: boolean
+  /** A real platform adapter (Slack's against its fake, M57) in place of the recording one; `chat` is then unused. */
+  readonly adapter?: ChatAdapter
+  /** The platform the recording adapter says it is (default `discord`), for an installation that switched (M57). */
+  readonly platform?: string
+  /** Platforms bridged beside the first one on the same installation (M59): Slack's adapter beside the recording Discord. */
+  readonly alongside?: ReadonlyArray<ChatAdapter>
+  /** A home another session already used, so a second process sees the first one's database; scratch by default. */
+  readonly home?: string
 }
 
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
@@ -191,14 +251,22 @@ export const session = <A, E>(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
-    const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0)
+    const home = options.home ?? path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
+    if (options.sharing === true) {
+      yield* fs.makeDirectory(home, { recursive: true })
+      // `owner`, the default caller, owns the installation as the person who set the bridge up does: with no
+      // organization only an installation owner may let Discord guests in (D126).
+      const config = { sharing: true, plugins: { builtin: { members: { config: { owners: ['owner'] } } } } }
+      yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config)}\n`)
+    }
+    const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0, options.platform ?? 'discord')
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))
     const runtime = local({
       project: null,
       pluginLoad: 'off',
       builtins: distribution => [
-        ...distribution.filter(entry => entry.id !== 'chat-bridge'),
+        // The integration queue brings `workspace` with it, and a turn here has no folder to run in.
+        ...distribution.filter(entry => !['chat-bridge', 'integration-queue'].includes(entry.id)),
         builtin({
           id: 'models',
           description: 'Scripted models.',
@@ -225,11 +293,13 @@ export const session = <A, E>(
       plugins: [
         ...(options.plugins ?? []),
         chatBridgePlugin({
-          adapter: chat.adapter,
+          adapter: options.adapter ?? chat.adapter,
+          ...(options.alongside === undefined ? {} : { alongside: options.alongside }),
           prompters: options.prompters ?? 'owner',
           promptChannels: options.promptChannels ?? 'all',
           profile: options.profile === null ? undefined : (options.profile ?? 'default'),
           ...(options.retryDelay === undefined ? {} : { retryDelay: options.retryDelay }),
+          ...(options.pictureRetry === undefined ? {} : { pictureRetry: options.pictureRetry }),
         }),
       ],
     })

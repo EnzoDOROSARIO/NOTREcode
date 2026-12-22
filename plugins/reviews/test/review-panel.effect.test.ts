@@ -5,12 +5,14 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { CodeView, defaultHighlightMax } from '@notrecode/web-plugin/code-view'
 import { lineHash } from '@notrecode/annotations/anchor'
 import { Effect } from 'effect'
 import type { ThreadDiff } from '../src/thread-diff.ts'
 import Island, {
   Comment,
+  discussionsOf,
   Review,
   ReviewNoDeps,
   ReviewMessage,
@@ -294,7 +296,7 @@ describe('line comments in the Review panel', () => {
     }),
   )
 
-  it.effect('opens no comment input without the annotations plugin', () =>
+  it.effect('draws no comment hook without the annotations plugin: the lines are text, not buttons', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: null, diff: oneFile() }))
@@ -305,6 +307,174 @@ describe('line comments in the Review panel', () => {
         .mounted(CodeView, { _tag: 'Comment', side: 'head', line: 2 })
         .expect(Locator.attr('data-review-editor'))
         .toBeAbsent()
+        .expect(Locator.attr('data-comment-hook'))
+        .toBeAbsent()
+    }),
+  )
+
+  // Multiplayer M14 (D53): who comments is read from `threads.access`. A commenter (and a member, an owner) holds
+  // `comment` and gets the file's Comment and the renderer's `c`; a viewer holds only `read` and gets neither.
+  it.effect('a commenter gets Comment on each changed file, and the renderer’s `c` opens the input', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], rights: ['read', 'comment'], diff: oneFile() }))
+        .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expectMount(codeOf('a.ts'))
+        .expect(Locator.attr('data-review-comment', 'a.ts'))
+        .toExist()
+        .mounted(CodeView, { _tag: 'Comment', side: 'head', line: 2 })
+        .expect(Locator.attr('data-review-editor', 'new:2'))
+        .toExist()
+    }),
+  )
+
+  it.effect('a viewer gets no Comment: its rights name no comment, so neither the file head nor `c` opens an input', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], rights: ['read'], diff: oneFile() }))
+        .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expectMount(codeOf('a.ts'))
+        .expect(Locator.attr('data-review-comment'))
+        .toBeAbsent()
+        .mounted(CodeView, { _tag: 'Comment', side: 'head', line: 2 })
+        .expect(Locator.attr('data-review-editor'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-comment-hook'))
+        .toBeAbsent()
+    }),
+  )
+})
+
+// Multiplayer M15: the people's discussions on lines (comments, M13's `path:line` anchor) read under their file's code
+// with the line they are on, marked on it, for anyone who reads the thread, a viewer too.
+describe('people’s discussions in the Review panel', () => {
+  it.effect('a discussion reads under its file with its author and line, Outdated once the line changed, its line marked', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.resolve(
+        LoadThreadDiff,
+        ReviewMessage.Loaded({
+          comments: null,
+          rights: ['read'],
+          discussions: [
+            { id: 'c1', path: 'a.ts', line: 2, author: 'Lee', outdated: false, reply: false, text: 'Why more?' },
+            { id: 'c2', path: 'a.ts', line: 2, author: 'Sam', outdated: false, reply: true, text: 'For the tests.' },
+            { id: 'c3', path: 'a.ts', line: 1, author: 'Lee', outdated: true, reply: false, text: 'Keep the base' },
+            { id: 'c4', path: 'a.ts', line: 40, author: 'Lee', outdated: false, reply: false, text: 'Far away' },
+          ],
+          diff: oneFile(),
+        }),
+      )
+        .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expectMount(
+          codeOf('a.ts', {
+            marks: [
+              { side: 'head', line: 2 },
+              { side: 'head', line: 40 },
+            ],
+          }),
+        )
+        .expect(Locator.attr('data-discussion', 'c1'))
+        .toHaveText(/Lee.*Why more\?/u)
+        .expect(Locator.attr('data-discussion', 'c2'))
+        .toHaveText(/Sam.*For the tests\./u)
+        .expect(Locator.attr('data-discussion', 'c3'))
+        .toHaveText(/Lee.*Outdated.*Keep the base/u)
+        .expect(Locator.attr('data-discussion', 'c4'))
+        .toHaveText(/Line 40.*Far away/u)
+        .expect(Locator.attr('data-comment-hook'))
+        .toBeAbsent()
+    }),
+  )
+})
+
+// Multiplayer M37: a discussion's author shows their profile picture before their name, as the comment card does (D89):
+// only for the person the comment names, by id and installation, never for an agent; the panel reads the faces once
+// for the discussions it shows, and a later read replaces them.
+describe('people’s faces in the Review panel’s discussions', () => {
+  it('a comment carries who wrote it: a person by id and installation, an agent none', () => {
+    const at = (
+      id: string,
+      author: { readonly id: string; readonly name: string | null; readonly kind?: string; readonly installation?: string | null },
+      parent: string | null = null,
+    ) => ({
+      id,
+      anchor: { kind: 'diffLine', id: 'a.ts:2' },
+      anchorState: 'current',
+      parent,
+      author,
+      text: id,
+      resolvedAt: null,
+    })
+    assert.deepStrictEqual(
+      discussionsOf([
+        at('c1', { id: 'lee', kind: 'human', installation: null, name: 'Lee' }),
+        at('c2', { id: 'ada', kind: 'human', installation: 'did:key:zAda', name: 'Ada' }, 'c1'),
+        at('c3', { id: 'agent:builder', kind: 'agent', installation: null, name: 'builder' }, 'c1'),
+        // An older comments plugin that names no installation: who it is cannot be told, so no face.
+        at('c4', { id: 'sam', name: null }, 'c1'),
+      ]).map(entry => [entry.id, entry.author, entry.person]),
+      [
+        ['c1', 'Lee', { id: 'lee', installation: null }],
+        ['c2', 'Ada', { id: 'ada', installation: 'did:key:zAda' }],
+        ['c3', 'builder', undefined],
+        ['c4', 'sam', undefined],
+      ],
+    )
+  })
+
+  it.effect('each author’s picture is drawn before their name once read; an agent and a person without one keep the name', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      assert.deepStrictEqual(s.subscriptions, ['reviewUrl'], 'nothing read yet, no face to read')
+      s.resolve(
+        LoadThreadDiff,
+        ReviewMessage.Loaded({
+          comments: null,
+          rights: ['read'],
+          discussions: [
+            { id: 'c1', path: 'a.ts', line: 2, author: 'Lee', person: { id: 'lee', installation: null }, outdated: false, reply: false, text: 'Why more?' },
+            {
+              id: 'c2',
+              path: 'a.ts',
+              line: 2,
+              author: 'Ada',
+              person: { id: 'ada', installation: 'did:key:zAda' },
+              outdated: false,
+              reply: true,
+              text: 'Tests.',
+            },
+            { id: 'c3', path: 'a.ts', line: 2, author: 'builder', outdated: false, reply: true, text: 'Noted.' },
+            { id: 'c4', path: 'a.ts', line: 2, author: 'Lee', person: { id: 'lee', installation: null }, outdated: false, reply: true, text: 'Ok.' },
+          ],
+          diff: oneFile(),
+        }),
+      )
+        .expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expectMount(codeOf('a.ts', { marks: [{ side: 'head', line: 2 }] }))
+      const read = ProfilePictures.watch(
+        [
+          { id: 'lee', installation: null },
+          { id: 'ada', installation: 'did:key:zAda' },
+        ],
+        pictures => ReviewMessage.Faces({ pictures }),
+      ).key
+      assert.deepStrictEqual(s.subscriptions, ['reviewUrl', read], 'one read for the people the discussions name, each once')
+      const photo = (id: string) => Locator.inside(Locator.attr('data-discussion', id), Locator.attr('data-part', 'photo'))
+      s.expect(photo('c1')).toBeAbsent()
+
+      s.subscription(read, ReviewMessage.Faces({ pictures: { 'lee@': 'data:image/png;base64,AA==' } }))
+      s.expect(photo('c1')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+      s.expect(photo('c4')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+      s.expect(photo('c2')).toBeAbsent()
+      s.expect(photo('c3')).toBeAbsent()
+      // The picture adds no words: the line still reads the name, then the text.
+      s.expect(Locator.attr('data-discussion', 'c1')).toHaveText(/^Lee.*Why more\?/u)
+
+      // A later read is the whole answer: Lee removed his picture, Ada set one.
+      s.subscription(read, ReviewMessage.Faces({ pictures: { 'ada@did:key:zAda': 'data:image/png;base64,AB==' } }))
+      s.expect(photo('c1')).toBeAbsent()
+      s.expect(photo('c2')).toHaveAttribute('src', 'data:image/png;base64,AB==')
     }),
   )
 })

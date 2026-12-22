@@ -8,6 +8,7 @@ export const profileSettingsSection = {
   title: 'Profiles',
   group: 'harness',
   category: 'models',
+  rank: 7,
   icon: 'layers',
   // The palette ranks a subsequence of label then keywords: "switch profile" needs a profile word after "switch".
   keywords: 'config configuration switch profile profiles preset layout theme',
@@ -23,6 +24,7 @@ export const portableSettingsSection = {
   title: 'Export and import',
   group: 'harness',
   category: 'models',
+  rank: 8,
   icon: 'download',
   keywords: 'export import share backup move setup profile download upload json',
   description: 'Export the whole setup (settings, plugins, layouts, skills, packs) to a file or a share string, and import one with a preview.',

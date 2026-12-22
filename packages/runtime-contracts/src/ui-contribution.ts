@@ -106,6 +106,11 @@ const MentionChip = Schema.Struct({
   card: Schema.optionalKey(MentionTemplates),
   /** The row field holding an identity tone (an agent's), drawn as the label's colour on its own wash. */
   tone: Schema.optionalKey(FieldPath),
+  /**
+   * The row field holding the glyph its square face wears everywhere else (an agent's `iconMasks` name), drawn before the
+   * label so one agent reads the same in a chip, a row and the presence stack; a blank or unknown name draws none.
+   */
+  glyph: Schema.optionalKey(FieldPath),
   /** The page command a click runs (`{target}` in its input: `page.thread.open`); without one a click pins the card. */
   open: Schema.optionalKey(Schema.Struct({ command: Schema.NonEmptyString, input: JsonObject })),
   /**
@@ -749,6 +754,13 @@ export const UiContribution = Schema.Union([
      * empty picker.
      */
     requires: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    /**
+     * Operation ids that make this item redundant: the page leaves it out, before its body loads, while an enabled
+     * plugin serves any of them. For a stand-in that draws where another plugin's control would (the solo Share stands
+     * where the invitations plugin's Share is once the home shares), so the stand-in costs nothing where it is not needed.
+     * Nothing served is known yet: the item draws, as it does with no `requires`.
+     */
+    unlessServed: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
     /**
      * The `setting.control:<kind>` a settings field draws instead while this item's `requires` is not served: a
      * `SettingControl`'s declared fallback (`x-fallback` on a field overrides it). Other slots ignore it; the field then

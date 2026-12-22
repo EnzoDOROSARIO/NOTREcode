@@ -4,9 +4,9 @@
     {
       "id": "discussions",
       "title": "Comment on a message for the people sharing the thread",
-      "summary": "comments.add starts a discussion on one message (keeping its words as the excerpt and the author's name) or replies in one; comments.resolve resolves or reopens it, named by any of its comments; comments.list and comments.watch read them. Discussions are one level deep, nothing is deleted, and a message the thread does not hold takes none.",
+      "summary": "comments.add starts a discussion on one message (keeping its words as the excerpt and the author's name) or replies in one; comments.resolve resolves or reopens it, named by any of its comments; comments.list and comments.watch read them. Discussions are one level deep, nothing is deleted, and a message the thread does not hold takes none. comments.edit lets a comment's author, and only them, change its words: it then reads edited, and its earlier words are kept (comment_edits).",
       "surfaces": ["cli", "agent", "mcp"],
-      "operations": ["comments.add", "comments.resolve", "comments.list", "comments.watch"],
+      "operations": ["comments.add", "comments.resolve", "comments.edit", "comments.list", "comments.watch"],
       "settings": [],
       "proof": [
         {
@@ -18,6 +18,11 @@
           "kind": "unit",
           "file": "plugins/comments/test/comments.test.ts",
           "test": "the watch sends the thread’s comments, then all of them again after each change"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "only the author edits a comment: the words change, it reads edited, and the watch tells every page"
         },
         {
           "kind": "cli",
@@ -82,9 +87,39 @@
       }
     },
     {
+      "id": "anchors",
+      "title": "Comment on a tool call or a line of the workspace, marked Outdated once that line changes",
+      "summary": "comments.add anchors a discussion on a message, a tool call (toolCall, quoted as the tool and what it acted on) or a line of a file in the thread's workspace (path and line, quoted as that line). Each anchor keeps its excerpt and a digest of what it quotes; every read works out anchorState: a line comment reads outdated once that line was edited or its file is gone, keeping its excerpt, and still takes replies. comments.list narrows by message, toolCall or path and line.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["comments.add", "comments.list", "comments.watch", "fs.readText"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "a comment on a diff line keeps its excerpt and reads Outdated once that line is edited"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "a comment on a tool call quotes the call; an unknown call is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "on a tool row comments on the call: its discussions only, and Enter sends the call id"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "marks a discussion whose anchor changed as Outdated and keeps its quote"
+        }
+      ]
+    },
+    {
       "id": "people-only",
       "title": "The agent never reads a comment",
-      "summary": "Comments live in the plugin's own table, apart from the thread's messages, so the context of the agent's next model call holds the message and never the comment.",
+      "summary": "Comments live in the plugin's own table, apart from the thread's messages, so the context of the agent's next model call holds the message and never the comment, whether it is on a message, a tool call or a line.",
       "surfaces": ["agent"],
       "operations": ["comments.add", "agent.context"],
       "settings": [],
@@ -98,8 +133,8 @@
     },
     {
       "id": "mentions",
-      "title": "A mention in a comment reaches that person's inbox",
-      "summary": "The inbox records the mentions of each comment (comments.add, observed through the inbox's mentionObservers the runtime wires, so neither plugin imports the other): each participant the comment @mentions gets a mentioned row titled with the commenter's name; the commenter never gets one.",
+      "title": "A mention or a reply in a comment reaches that person's inbox",
+      "summary": "The inbox records the mentions of each comment (comments.add, observed through the inbox's mentionObservers the runtime wires, so neither plugin imports the other): each participant the comment @mentions gets a mentioned row titled with the commenter's name; the commenter never gets one. A reply gives the discussion's first author and everyone who replied before (people only, once each, never a guest, who has no inbox) a replied row under its own Replies category; a person it also @mentions gets only the mention, and nobody who can no longer read the thread is told, by a reply or by a comment's mention. Both rows open the thread at the message or tool call the discussion hangs on.",
       "surfaces": ["web"],
       "operations": ["comments.add", "inbox.list"],
       "settings": [],
@@ -108,6 +143,11 @@
           "kind": "unit",
           "file": "plugins/comments/test/comments.test.ts",
           "test": "a comment mentioning @name gives that person a mentioned row naming the commenter, never the commenter"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "a reply gives the discussion’s author and earlier repliers a replied row that opens at it; an @mention there gives only the mention"
         },
         {
           "kind": "system",
@@ -161,6 +201,100 @@
         "web": {
           "scenes": ["comments-bar", "comments-bar-phone"],
           "screenshots": ["plugins/comments/artifacts/desktop-00-comment-bar.png", "plugins/comments/artifacts/phone-01-comment-bar.png"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "edit-and-quote",
+      "title": "Edit your own comment; quote a comment into the message box",
+      "summary": "A comment's author, and only them, edits it in place from the popover (Enter saves, Cancel keeps it); it then reads edited, with when on hover, on every page. A viewer never edits, and nobody edits another person's comment, not even the thread's owner. A person who may write in the thread's message box gets Quote on each comment: the comment goes into the box as a markdown blockquote under its author, as its own paragraph after what is there, and nothing is sent. A commenter or viewer gets no Quote.",
+      "surfaces": ["web"],
+      "operations": ["comments.edit", "comments.watch"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "lets the author edit her comment in place: Save sends the new words, Cancel keeps the old, and it then reads edited"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "Quote puts the comment in the composer as a blockquote, for who may write there, and sends nothing"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/comments/test/comments.system.test.ts",
+          "test": "Lee edits her comment on her phone and it reads edited; Sam quotes it into his message box, and nothing is sent"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/comments/artifacts/desktop-03-quoted.webp",
+          "phone": "plugins/comments/artifacts/phone-03-edited.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["comments-populated", "comments-phone"],
+          "screenshots": ["plugins/comments/artifacts/desktop-03-quoted.webp", "plugins/comments/artifacts/phone-03-edited.webp"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "faces-any-message",
+      "title": "A discussion on any message, under each author's profile picture",
+      "summary": "Comment opens a discussion on a person's message as on an agent's reply, and a commenter's discussion stays a comment for people, never a message to the agent. Each comment's author shows their profile picture before their name when participants.resolve answers a profile of that same person and installation; an agent, a person without a picture, a refused read and a picture still loading keep the name alone, as before. The faces are read once per opened card.",
+      "surfaces": ["web"],
+      "operations": ["comments.add", "comments.watch", "participants.resolve", "participants.avatar"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "shows each person's profile picture beside their name once it is read; an agent, a person without one and a picture still loading keep the name alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/any-message.effect.test.ts",
+          "test": "a commenter opens a discussion on a person's message as on an agent's reply, and it never reaches the agent"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "keys each picture by person and installation, and keeps only the profile of that same person"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "answers no picture when the profiles cannot be read, and asks nothing for nobody"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "watch answers each read whole, and answers nothing when the profiles cannot be read, so the faces drawn stay"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "watch reads again when a picture is saved on this page, and only then"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/scenes.test.ts",
+          "test": "the discussions’ authors wear their pictures on a desktop and on a phone"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/comments/artifacts/desktop-04-faces.webp",
+          "phone": "plugins/comments/artifacts/phone-04-faces.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["comments-populated", "comments-phone"],
+          "screenshots": ["plugins/comments/artifacts/desktop-04-faces.webp", "plugins/comments/artifacts/phone-04-faces.webp"],
           "recordings": []
         }
       }

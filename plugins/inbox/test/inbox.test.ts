@@ -386,6 +386,8 @@ describe('attention inbox', () => {
 
       const bobMention = yield* takeUntil(bobInbox.next, upsertedByKind('mentioned')).pipe(Effect.map(openedOf))
       assert.deepInclude(bobMention.item, { thread: thread.id, participant: bobRef, needsYou: false, title: 'Mentioned in Fix login' })
+      // M37: the row names who wrote it, so it shows their picture.
+      assert.deepStrictEqual(bobMention.item.from, aliceRef)
       assert.include(bobMention.item.body, 'hey @bob and @Claude')
 
       const claudeMention = yield* takeUntil(claudeInbox.next, upsertedByKind('mentioned')).pipe(Effect.map(openedOf))
@@ -519,7 +521,7 @@ describe('attention inbox', () => {
       assert.strictEqual(counts.needsYou, 1)
       assert.deepStrictEqual(
         counts.byKind.map(entry => entry.kind),
-        ['needsApproval', 'failed', 'mentioned', 'finished', 'notification'],
+        ['needsApproval', 'failed', 'mentioned', 'replied', 'finished', 'notification'],
       )
     }).pipe(Effect.provide(database)),
   )
@@ -777,7 +779,7 @@ describe('attention inbox', () => {
       const { categories } = yield* kernel.invoke(notificationsCategories, {}).pipe(withInvocation(alice))
       assert.deepStrictEqual(
         categories.map(entry => entry.id),
-        ['quiet-shell', 'approval', 'failure', 'mention', 'finished', 'terminal', 'notification'],
+        ['quiet-shell', 'approval', 'failure', 'mention', 'reply', 'finished', 'terminal', 'notification'],
       )
       assert.deepStrictEqual(
         yield* kernel.invoke(notificationsRoute, { kind: 'notification', source: { kind: 'shell', id: 'zsh' } }).pipe(withInvocation(alice)),

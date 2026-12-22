@@ -3,10 +3,11 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from 'vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { Identity } from '@notrecode/web-plugin/identity'
 import type { Component } from '@effect/ui'
-import type { PresenceView, Watcher, WatchAnswer } from '../src/contracts.ts'
+import type { PresenceView, Watcher, WatchAnswer } from '../src/contracts/heartbeat.ts'
 import { watchingChip } from '../src/ui-metadata.ts'
-import { Announce, Leave, narrowQuery, ReadVisibility, ResolveColors, SetVisibility, Watch, WatchingMessage, WatchingNoDeps } from '../src/ui/watching.ts'
+import { Announce, Leave, narrowQuery, ReadVisibility, ResolveColors, SetStatus, Watch, WatchingMessage, WatchingNoDeps } from '../src/ui/watching.ts'
 
 /**
  * The watching chip in the thread header (`src/ui/watching.ts`): it heartbeats `presence.watch` at the interval the
@@ -31,6 +32,7 @@ const watcher = (over: Partial<Watcher> & Pick<Watcher, 'participant'>): Watcher
   activity: null,
   following: null,
   origin: null,
+  presenting: false,
   ...over,
 })
 
@@ -55,7 +57,7 @@ const answer = (watchers: ReadonlyArray<Watcher>, heartbeatMillis = 15_000): Wat
   heartbeatMillis,
   ttlMillis: 45_000,
   joined: false,
-  self: { participant: 'ada', session: 'web-ada' },
+  self: { participant: 'ada', session: 'web-ada', presenting: false },
 })
 
 const view = (watchers: ReadonlyArray<Watcher>): PresenceView => {
@@ -70,7 +72,7 @@ const view = (watchers: ReadonlyArray<Watcher>): PresenceView => {
   }
 }
 
-const seen = (watchers: ReadonlyArray<Watcher>, heartbeatMillis?: number) => WatchingMessage.Seen({ answer: answer(watchers, heartbeatMillis) })
+const seen = (watchers: ReadonlyArray<Watcher>, heartbeatMillis?: number) => WatchingMessage.Seen({ answer: answer(watchers, heartbeatMillis), sent: false })
 
 type WatchingModel = Component.Model<typeof WatchingNoDeps>
 
@@ -88,6 +90,9 @@ const sessionOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { re
 const chip = Locator.attr('id', 'presence-chip')
 const tiles = Locator.attr('data-shape', 'circle')
 const opened = PopoverEvents.RequestedOpen({ triggerId: 'presence-chip', reason: 'trigger-press' })
+const status = (value: string) => Locator.attr('data-presence-status', value)
+const idle = Locator.attr('id', 'presence-show-idle')
+const invisibleMark = Locator.attr('data-presence', 'invisible')
 
 describe('the watching chip', () => {
   it('is declared as an island in the thread header, pinned on a phone', () => {
@@ -179,18 +184,70 @@ describe('the watching chip', () => {
     s.emitted(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
   })
 
-  it('Hide where I am starts from the server’s answer and writes the preference', () => {
+  it('Visible · Hide where I am · Invisible starts from the server’s answer and writes the choice (M75)', () => {
     const s = HtmlScene.start(WatchingNoDeps, {})
     s.resolve(Watch, seen([ada, bea]))
     s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
     s.childEmit(Popover, 'presence-list', opened)
     s.expect(Locator.attr('data-part', 'presence-visibility')).toBeAbsent()
-    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true }))
-    s.expect(Locator.attr('id', 'presence-share-where')).toHaveAttribute('aria-checked', 'false')
-    s.click(Locator.attr('id', 'presence-share-where'))
-    s.expectHas(SetVisibility.make({ where: false }))
-    s.resolve(SetVisibility, WatchingMessage.VisibilitySet({ shareWhere: false }))
-    s.expect(Locator.attr('id', 'presence-share-where')).toHaveAttribute('aria-checked', 'true')
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.expect(status('visible')).toHaveAttribute('aria-checked', 'true')
+    s.expect(status('hide-where')).toHaveText('Hide where I am')
+    s.expect(status('invisible')).toHaveAttribute('aria-checked', 'false')
+    s.click(status('hide-where'))
+    s.expectHas(SetStatus.make({ status: 'hide-where' }))
+    s.resolve(SetStatus, WatchingMessage.VisibilitySet({ shareWhere: false, status: 'hide-where', showIdle: true }))
+    s.expect(status('hide-where')).toHaveAttribute('aria-checked', 'true')
+    s.click(status('invisible'))
+    s.expectHas(SetStatus.make({ status: 'invisible' }))
+    s.resolve(SetStatus, WatchingMessage.VisibilitySet({ shareWhere: false, status: 'invisible', showIdle: true }))
+    s.expect(status('invisible')).toHaveAttribute('aria-checked', 'true')
+    s.expect(idle).toBeAbsent()
+  })
+
+  it('a status the server refused goes back to the one it holds, so the header never claims Invisible it is not', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, bea]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.click(status('invisible'))
+    s.expectHas(SetStatus.make({ status: 'invisible' }))
+    s.resolve(SetStatus, WatchingMessage.VisibilityFailed({ error: 'Presence could not be changed' }))
+    s.expect(Locator.attr('data-presence', 'error')).toHaveAttribute('data-tip', 'Presence could not be changed')
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.resolve(Watch, seen([ada, bea]))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.expect(status('visible')).toHaveAttribute('aria-checked', 'true')
+    s.expect(status('invisible')).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('“Show when I’m idle” is on by default and writes the choice alone', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, bea]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.expect(idle).toHaveAttribute('aria-checked', 'true')
+    s.click(idle)
+    s.expectHas(SetStatus.make({ showIdle: false }))
+    s.resolve(SetStatus, WatchingMessage.VisibilitySet({ shareWhere: true, status: 'visible', showIdle: false }))
+    s.expect(idle).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('an Invisible reader’s header says so, alone or with others, from the mark the server puts on its own lease', () => {
+    const alone = HtmlScene.start(WatchingNoDeps, {})
+    alone.resolve(Watch, seen([{ ...ada, invisible: true }]))
+    alone.expect(Locator.attr('data-presence', 'alone')).toExist()
+    alone.expect(invisibleMark).toHaveText('Invisible')
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([{ ...ada, invisible: true }, bea]))
+    s.expect(invisibleMark).toExist()
+    s.expect(chip).toExist()
+    // Visible again on another device: the next view carries no mark, and the word goes.
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.subscription('presence-changes', WatchingMessage.Changed({ view: view([ada, bea]) }))
+    s.expect(invisibleMark).toBeAbsent()
   })
 
   it('a person following the viewer is named beside the stack', () => {
@@ -256,5 +313,71 @@ describe('the watching chip', () => {
     second.expectHas(Leave.make({ session: secondSession }))
     first.expect(chip).toHaveAttribute('aria-expanded', 'true')
     assert.include(first.subscriptions, 'presence-changes')
+  })
+
+  it('tells where this tab is once its scroll rests, not at the next heartbeat; a hidden tab tells nothing (M19)', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    const session = sessionOf(s)
+    s.resolve(Watch, seen([ada, bea]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    assert.include(s.subscriptions, 'place-settles')
+    s.subscription('place-settles', WatchingMessage.PlaceSettled())
+    s.expectHas(Announce.make({ session, following: '' }))
+    s.subscription('visibility', WatchingMessage.Hidden())
+    assert.notInclude(s.subscriptions, 'place-settles')
+  })
+})
+
+// M35: one agent looks the same everywhere, and a subagent run wears its lead's face, its tip saying via whom.
+describe('an agent’s face in the header stack', () => {
+  const identity = 'agent:didi@did:key:z6Mkinstall'
+  const lead = watcher({
+    participant: 'run:r-lead',
+    kind: 'agent',
+    via: 'agent',
+    source: 'run',
+    runId: 'r-lead',
+    agent: { id: 'didi', name: 'Didi', glyph: '', tone: null, identity },
+  })
+  const scout = watcher({
+    participant: 'run:r-scout',
+    kind: 'agent',
+    via: 'agent',
+    source: 'run',
+    runId: 'r-scout',
+    agent: { id: 'scout', name: 'Scout', glyph: '', tone: null, identity, via: { id: 'didi', name: 'Didi' } },
+  })
+
+  it('names its identity, and a subagent wears its lead’s letter and tone with "via" in its name', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, lead, scout]))
+    const leadTile = Locator.attr('data-watcher', 'run:r-lead')
+    const scoutTile = Locator.attr('data-watcher', 'run:r-scout')
+    s.expect(leadTile).toHaveAttribute('data-agent-identity', identity)
+    s.expect(scoutTile).toHaveAttribute('data-agent-identity', identity)
+    s.expect(scoutTile).toHaveText('D')
+    s.expect(leadTile).toHaveText('D')
+    // Neither chose a tone: both take the slot the lead's id hashes to, as the agent directory paints its tile.
+    s.expect(leadTile).toHaveAttribute('data-tone', String(Identity.tone('didi')))
+    s.expect(scoutTile).toHaveAttribute('data-tone', String(Identity.tone('didi')))
+    s.expect(chip).toHaveAttribute('aria-label', /Scout via Didi/u)
+  })
+
+  // M38 (D102): following an agent binds to the agent, not one of its runs, from the thread it is followed in.
+  it('a press follows the agent by its identity from this thread; a subagent, wearing its lead’s identity, by its own run', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, lead, scout]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true }))
+    s.click(Locator.attr('data-follow', identity))
+    s.emitted(IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: identity, name: 'Didi', thread: 't1' } }))
+    s.subscription('following', WatchingMessage.FollowingChanged({ participant: identity }))
+    s.expect(Locator.attr('data-watcher', 'run:r-lead')).toHaveAttribute('data-followed', 'true')
+    s.childEmit(Popover, 'presence-list', opened)
+    s.expect(Locator.attr('data-follow', identity)).toHaveAttribute('aria-pressed', 'true')
+    s.expect(Locator.attr('data-follow', 'run:r-scout')).toHaveAttribute('aria-pressed', 'false')
+    s.click(Locator.attr('data-follow', 'run:r-scout'))
+    s.emitted(IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: 'run:r-scout', name: 'Scout via Didi' } }))
   })
 })

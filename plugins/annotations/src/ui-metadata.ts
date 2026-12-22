@@ -9,7 +9,9 @@ import { Schema } from 'effect'
 
 /**
  * The selection layer of a thread's timeline (`thread.body`, after the timeline): the Annotate action beside a selected
- * passage, the comment box, the drafts' highlights with their numbered margin pins, and the passage a reveal shows.
+ * passage, the comment box, the drafts' highlights with their numbered margin pins, and the passage a reveal shows. Any
+ * posted message is annotated, a person's as an agent's (multiplayer D53): the quote names the message it was taken from.
+ * A viewer only reads, so the layer draws only for a reader who may comment or send (`reader` is `view` for a viewer).
  */
 export const selectionLayer = {
   _tag: 'SlotItem',
@@ -19,7 +21,10 @@ export const selectionLayer = {
   after: ['core:timeline'],
   title: 'Annotations',
   // A new thread has no passage to quote: its page neither draws the layer nor loads it (`threadScope`, thread-regions.ts).
-  when: [{ param: 'scope', not: 'draft' }],
+  when: [
+    { param: 'reader', not: 'view' },
+    { param: 'scope', not: 'draft' },
+  ],
   source: { _tag: 'Island', module: '@notrecode/annotations/ui/layer' },
 } satisfies UiContribution
 
@@ -56,7 +61,9 @@ export const annotationsPanel = {
 
 /**
  * The context column's Annotations card (owner 2026-12-17, item 2; Figma's and GitHub's pending review comments): the
- * passages the person quoted and is about to send, each one press from its place in the thread, with Send. Only while
+ * passages the person quoted and is about to send, each one press from its place in the thread, with Send for a person
+ * who may send to the agent (`canSend`), and Send to people in its place for a commenter (`canDiscuss`, multiplayer M15),
+ * whose drafts become discussions on their lines and never reach the agent. Only while
  * there are drafts: an empty card says nothing a composer chip does not.
  */
 export const annotationsCard = {
@@ -76,7 +83,16 @@ export const annotationsCard = {
     open: { command: 'page.annotations.reveal', input: { id: '{id}' } },
   },
   actions: [
-    { id: 'send', title: 'Send', icon: 'arrowUp', command: 'page.annotations.send', input: {}, primary: true },
+    { id: 'send', title: 'Send', icon: 'arrowUp', command: 'page.annotations.send', input: {}, when: { field: 'canSend' }, primary: true },
+    {
+      id: 'discuss',
+      title: 'Send to people',
+      icon: 'chat',
+      command: 'page.annotations.discuss',
+      input: {},
+      when: { field: 'canDiscuss' },
+      primary: true,
+    },
     { id: 'list', title: 'Show all', command: 'page.annotations.list', input: {}, quiet: true },
   ],
 } satisfies UiContribution
@@ -160,5 +176,17 @@ export const pageCommands = [
     authority: 'human',
     needsThread: true,
     run: { _tag: 'Operation', operation: 'annotations.send', input: { ...thread, to: '{input.to}' } },
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'annotations',
+    id: 'page.annotations.discuss',
+    title: 'Send the annotations to people',
+    description:
+      'Turn every draft annotation of the focused thread into a discussion the people sharing it read, on its file line or its message; nothing goes to the agent. Run only when the user asked.',
+    input: PageCommands.input(Schema.Struct({})),
+    authority: 'human',
+    needsThread: true,
+    run: { _tag: 'Operation', operation: 'annotations.discuss', input: thread },
   },
 ] as const satisfies ReadonlyArray<UiContribution>

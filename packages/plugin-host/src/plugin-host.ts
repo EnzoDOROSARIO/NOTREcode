@@ -29,12 +29,12 @@ import { importClosure } from './closure.ts'
 import { watchTree } from './watch-tree.ts'
 import { type PluginEvent, pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
 import { type ModuleGraph, makeModuleGraph, type PluginModuleLike } from './module-graph.ts'
-import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
+import { type BridgedCall, type CallAs, type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
+import { childFilesFor, isolationNode } from './isolation/child-files.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
 import { type ClosureOf, type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
 import { type PluginApiChildModule, PluginApiShimFailed } from './plugin-api.ts'
-import { findNearbyFile } from './bundle-files.ts'
 
 export interface PluginHostOptions {
   readonly kernel: KernelShape
@@ -87,6 +87,39 @@ export interface PluginHostOptions {
    * register the same instances. A host without it resolves nothing, so a plugin file may import only its own files.
    */
   readonly prepareSource?: (directory: string) => Effect.Effect<ReadonlyArray<PluginApiChildModule>, PluginApiShimFailed, FileSystem.FileSystem | Path.Path>
+  /**
+   * What a plugin file declares beside its plugin, for the host that composes it (the runtime's notification kinds).
+   * The host knows nothing of what it means: see `PluginDeclarations`.
+   */
+  readonly declarations?: PluginDeclarations
+}
+
+/**
+ * A plugin file's declarations, read like a built-in entry's: a file that exports `export` (`notificationKinds`) beside
+ * its plugin hands it to `accept` when it is imported, and the declarations of exactly the plugins a generation is built
+ * from go to `compose` before the kernel builds it, so a setup that reads them (the inbox registering kinds) sees the
+ * set it serves with; a rejected generation hands the set still serving back. An isolated or other-language plugin's
+ * file is a shim holding data (M69): its export is read the same way, for the id that data names, and is the data its
+ * manifest declared, since its own code never runs in this process.
+ */
+export interface PluginDeclarations {
+  readonly export: string
+  /** Checks one file's export for the plugin it defines; a refusal fails that load with the reason, like a bad export. */
+  readonly accept: (request: { readonly key: string; readonly plugin: string; readonly value: unknown }) => Effect.Effect<unknown, { readonly reason: string }>
+  /** The accepted declarations of every plugin the next generation serves, in load order. */
+  readonly compose: (declared: ReadonlyArray<unknown>) => Effect.Effect<void>
+  /**
+   * Whose call each kernel call of an isolated plugin is, read against what `accept` kept for it (M73): a call that only
+   * the plugin's own service may make (publishing the kinds it declared) runs as that service, never as its caller.
+   * Absent, or answering `AsCaller`, the call is its caller's, as every call was before.
+   */
+  readonly bridged?: (request: {
+    readonly plugin: string
+    /** What `accept` returned for this plugin's file; `undefined` when it exports nothing. */
+    readonly declared: unknown
+    readonly operationId: string
+    readonly input: Schema.Json
+  }) => BridgedCall
 }
 
 /** Turns the data a plugin file exports under `export` into a plugin; see `PluginHostOptions.loaders`. */
@@ -100,14 +133,28 @@ export interface ModuleLoader {
     /** Content hash of the file; a loader may use it to stamp what it builds. */
     readonly hash: string
     readonly value: unknown
+    /**
+     * Whose call each kernel call of the plugin it builds is (`PluginDeclarations.bridged`): a loader whose plugin runs
+     * outside this process asks it before each call, and runs an `AsPlugin` one with `asPluginService`. Absent, every
+     * call is its caller's.
+     */
+    readonly callAs?: CallAs
   }) => Effect.Effect<Plugin<unknown>, { readonly reason: string }>
 }
 
 export interface IsolationOptions {
-  /** Node binary for isolated plugins. Default: the one running the host. */
+  /** Node binary for isolated plugins. Default: the one running the host, or the `node` on `PATH` in a compiled binary. */
   readonly nodePath?: string
-  /** What every isolated child may read to import notrecode and Effect. Default: the installation root holding `effect`. */
+  /**
+   * What every isolated child may read to import notrecode and Effect. Default: the installation root holding `effect`,
+   * or the directory a compiled binary writes its child to.
+   */
   readonly runtimeRoots?: ReadonlyArray<string>
+  /**
+   * Where a compiled binary writes the isolated child it carries (M73), since a `node` child cannot read the binary's
+   * embedded files: the installation's data directory. Absent, a binary cannot start an isolated plugin.
+   */
+  readonly childDirectory?: string
   /** Default 30 seconds per phase call. */
   readonly callTimeout?: Duration.Input
   /** How long the child may take to import and set up. Default 15 seconds. */
@@ -147,6 +194,8 @@ interface LoadedPlugin {
   /** `id@version`, the key defects are counted under. */
   readonly owner: string
   readonly check: Option.Option<Effect.Effect<unknown, unknown>>
+  /** What `PluginHostOptions.declarations` accepted from the file, if it declared anything. */
+  readonly declared?: unknown
 }
 
 interface Serving {
@@ -267,6 +316,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     })
   /** What an isolated child registers so its plugin resolves the same modules this process runs. */
   let pluginApiChild: ReadonlyArray<PluginApiChildModule> = []
+  /** The one plugin API file a built child imports, once the isolation settings found one: every specifier names it. */
+  let builtApiUrl: string | undefined
   /** The shim trees written so far: an isolated child may read them, and its plugin resolves through them. */
   let shimRoots: ReadonlyArray<string> = []
   const probations = yield* FiberMap.make<string>()
@@ -298,22 +349,37 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         reason: 'isolated plugins need a process spawner, and this host has none; provide NodeServices.layer to the host',
       })
     const isolation = options.isolation ?? {}
-    // A checkout runs the source; a bundle ships `dist/isolation/isolate-runner.mjs` beside itself (see apps/cli/build.ts).
-    const runner = yield* Effect.gen(function* () {
-      const source = yield* findNearbyFile(fs, path, 'isolation/isolate-runner.ts')
-      if (source !== undefined) return source
-      const bundled = yield* findNearbyFile(fs, path, 'isolation/isolate-runner.mjs')
-      if (bundled !== undefined) return bundled
+    // A checkout runs the source; a bundle ships `dist/isolation/` beside itself, and a compiled binary carries it (see
+    // apps/cli/build.ts), written under the data directory the first time it is needed.
+    const child = yield* childFilesFor({
+      fs,
+      path,
+      directory: isolation.childDirectory,
+      embedded: Effect.promise(() => import('./isolation/embedded-child.ts')).pipe(Effect.map(module => module.embeddedChild)),
+    }).pipe(Effect.mapError(error => new PluginLoadFailed({ reason: error.reason, hint: error.hint })))
+    if (child === undefined)
       return yield* new PluginLoadFailed({
         reason:
-          'the isolated plugin runner is missing: no isolation/isolate-runner.ts (a checkout) or isolation/isolate-runner.mjs (a build) was found beside this program, so a plugin cannot be started in its own process',
-        hint: 'Rebuild the CLI (`node apps/cli/build.ts`), which writes the runner beside the bundle; or run notrecode from a checkout.',
+          'the isolated plugin runner is missing: no isolation/isolate-runner.ts (a checkout) or isolation/isolate-runner.mjs (a build) was found beside this program, and it carries none, so a plugin cannot be started in its own process',
+        hint: 'Rebuild the CLI (`node apps/cli/build.ts`), which writes the runner beside the bundle and into the binary; or run notrecode from a checkout.',
       })
-    })
-    const runtimeRoots = isolation.runtimeRoots ?? (yield* defaultRuntimeRoots(runner))
+    const runner = child.runner
+    const node =
+      isolation.nodePath ??
+      (yield* isolationNode({ fs, path, bun: 'Bun' in globalThis, execPath: host.execPath, searchPath: (yield* host.env)['PATH'] }).pipe(
+        Effect.orElseSucceed(() => undefined),
+      ))
+    if (node === undefined)
+      return yield* new PluginLoadFailed({
+        reason: 'an isolated plugin runs on Node.js, whose permission model confines it, and no `node` was found on PATH',
+        hint: 'Install Node.js 24 or later on PATH, then reload; a plugin granted "trusted" runs in-process and needs no Node.',
+      })
+    // A built child imports one file for the whole plugin API, not each package's own.
+    if (child.pluginApi !== undefined) builtApiUrl = (yield* Effect.orDie(path.toFileUrl(child.pluginApi))).href
+    const runtimeRoots = isolation.runtimeRoots ?? child.roots ?? (yield* defaultRuntimeRoots(runner))
     isolationSettings = {
       spawner: spawner.value,
-      node: isolation.nodePath ?? host.execPath,
+      node,
       runner,
       runtimeRoots,
       callTimeout: isolation.callTimeout ?? '30 seconds',
@@ -383,6 +449,20 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       return roots.filter(root => !roots.some(other => other !== root && root.startsWith(`${other}${path.sep}`)))
     }).pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `the isolation read roots could not be resolved: ${error.message}` })))
 
+  /**
+   * What one file declares beside its plugin (`PluginDeclarations`), checked for the plugin id it loads as: a refusal fails
+   * that file's load with the reason, whether its plugin runs here, isolated or in another language.
+   */
+  const declaredBy = (request: { readonly key: string; readonly plugin: string; readonly module: PluginModuleLike }) => {
+    const declarations = options.declarations
+    const value = declarations === undefined ? undefined : request.module[declarations.export]
+    return declarations === undefined || value === undefined
+      ? Effect.succeed(undefined)
+      : declarations
+          .accept({ key: request.key, plugin: request.plugin, value })
+          .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: ${declarations.export}: ${error.reason}` })))
+  }
+
   /** A shim exporting `isolated`: no plugin code runs here; the plugin runs in its own permission-limited child. */
   const isolatedModule = (request: {
     readonly key: string
@@ -390,6 +470,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     readonly identity: string
     readonly file: string
     readonly isolated: unknown
+    readonly module: PluginModuleLike
   }) =>
     Effect.gen(function* () {
       const spec = yield* Schema.decodeUnknownEffect(IsolatedSpec)(request.isolated).pipe(
@@ -407,7 +488,18 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
 
       const version = `${spec.version}+${request.identity.slice(0, 12)}`
       const owner = `${spec.id}@${version}`
-      const isolated = makeIsolatedPlugin({ spec: { ...spec, grant }, version, entryUrl, root, settings: childSettings, api: pluginApiChild })
+      const declared = yield* declaredBy({ key: request.key, plugin: spec.id, module: request.module })
+      const bridged = options.declarations?.bridged
+      const api = builtApiUrl === undefined ? pluginApiChild : pluginApiChild.map(module => ({ specifier: module.specifier, url: builtApiUrl }))
+      const isolated = makeIsolatedPlugin({
+        spec: { ...spec, grant },
+        version,
+        entryUrl,
+        root,
+        settings: childSettings,
+        api,
+        ...(bridged === undefined ? {} : { callAs: call => bridged({ plugin: spec.id, declared, operationId: call.operationId, input: call.input }) }),
+      })
       const setup = Effect.map(isolated.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
       const stamped: Plugin<unknown> = {
         id: spec.id,
@@ -417,7 +509,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         },
         setup,
       }
-      return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
+
+      return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
 
   /** A file whose export a `ModuleLoader` claims: stamped and metered like any hot plugin. */
@@ -428,10 +521,18 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     readonly file: string
     readonly loader: ModuleLoader
     readonly value: unknown
+    readonly module: PluginModuleLike
   }) =>
     Effect.gen(function* () {
+      // Read only once the plugin is loaded: its id comes from what the loader built, and no call runs before then.
+      let bridgedFor: { readonly plugin: string; readonly declared: unknown } | undefined
+      const bridged = options.declarations?.bridged
+      const callAs: CallAs | undefined =
+        bridged === undefined
+          ? undefined
+          : call => (bridgedFor === undefined ? { _tag: 'AsCaller' } : bridged({ ...bridgedFor, operationId: call.operationId, input: call.input }))
       const plugin = yield* request.loader
-        .load({ key: request.key, file: request.file, hash: request.hash, value: request.value })
+        .load({ key: request.key, file: request.file, hash: request.hash, value: request.value, ...(callAs === undefined ? {} : { callAs }) })
         .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: ${error.reason}` })))
 
       const version = `${plugin.version}+${request.identity.slice(0, 12)}`
@@ -445,7 +546,10 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         },
         setup,
       }
-      return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
+      const declared = yield* declaredBy({ key: request.key, plugin: plugin.id, module: request.module })
+      bridgedFor = { plugin: plugin.id, declared }
+
+      return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
 
   const importModule = (key: string, hash: string, identity: string) =>
@@ -476,19 +580,20 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       const module = yield* load
       // The file can change between hashing and importing; a module is never kept under content it did not come from.
       if ((yield* history.store(file)) !== hash) return yield* new PluginLoadFailed({ reason: `${key} changed while loading; the next file event loads it` })
-      if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, identity, file, isolated: module.isolated })
+      if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, identity, file, isolated: module.isolated, module })
       const loader = (options.loaders ?? []).find(each => module[each.export] !== undefined)
-      if (loader !== undefined) return yield* loadedModule({ key, hash, identity, file, loader, value: module[loader.export] })
+      if (loader !== undefined) return yield* loadedModule({ key, hash, identity, file, loader, value: module[loader.export], module })
       const plugin = module.default
       if (!isPlugin(plugin)) return yield* new PluginLoadFailed({ reason: `${key}: the default export must be a plugin (definePlugin)` })
       if (module.check !== undefined && !isCheck(module.check)) return yield* new PluginLoadFailed({ reason: `${key}: export check must be an Effect` })
+      const declared = yield* declaredBy({ key, plugin: plugin.id, module })
 
       // The kernel's plan identity names plugins by version; an edit that keeps the declared version is still new behavior.
       const version = `${plugin.version}+${identity.slice(0, 12)}`
       const owner = `${plugin.id}@${version}`
       const setup = Effect.map(plugin.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
       const stamped: Plugin<unknown> = plugin.operations ? { id: plugin.id, version, operations: plugin.operations, setup } : { id: plugin.id, version, setup }
-      return { key, hash, identity, plugin: stamped, owner, check: Option.fromNullishOr(module.check) } satisfies LoadedPlugin
+      return { key, hash, identity, plugin: stamped, owner, check: Option.fromNullishOr(module.check), declared } satisfies LoadedPlugin
     }).pipe(Effect.withSpan('plugin import', { attributes: { key } }))
 
   const runCheck = (loaded: LoadedPlugin) =>
@@ -527,6 +632,21 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   }
 
   const everything = (plugins: ReadonlyArray<LoadedPlugin>) => [...base, systemPlugin, ...plugins.map(loaded => loaded.plugin)]
+
+  const declare = (plugins: ReadonlyArray<LoadedPlugin>) =>
+    options.declarations === undefined
+      ? Effect.void
+      : options.declarations.compose(plugins.flatMap(loaded => (loaded.declared === undefined ? [] : [loaded.declared])))
+
+  /**
+   * Every generation the host asks for: the declarations of `plugins` first, so their setups read them, and those of the
+   * plugins still serving again when the kernel rejects it, so the next build never starts from a set nobody serves.
+   */
+  const compose = (plugins: ReadonlyArray<LoadedPlugin>, reload?: { readonly strict?: boolean }) =>
+    declare(plugins).pipe(
+      Effect.andThen(kernel.reload(everything(plugins), reload)),
+      Effect.tapError(() => Effect.flatMap(Ref.get(serving), current => declare(Option.isSome(current) ? current.value.plugins : []))),
+    )
 
   /**
    * Prepares the directories of the files about to be imported, once each: the caller's preparation writes the plugin
@@ -620,13 +740,13 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         runCheck,
         { concurrency: 'unbounded', discard: true },
       )
-      const info = yield* kernel
-        .reload(everything(plugins))
-        .pipe(Effect.catchTag('GenerationRejected', error => Effect.fail(new PluginLoadFailed({ reason: error.errors.map(each => each.message).join('; ') }))))
+      const info = yield* compose(plugins).pipe(
+        Effect.catchTag('GenerationRejected', error => Effect.fail(new PluginLoadFailed({ reason: error.errors.map(each => each.message).join('; ') }))),
+      )
       const excluded = plugins.filter(loaded => !info.plugins.some(each => each.id === loaded.plugin.id && each.version === loaded.plugin.version))
       if (excluded.length > 0) {
         // The kernel commits a generation without a plugin whose setup failed; an edit must never drop a plugin, so serve the previous set again.
-        const back = yield* Effect.result(kernel.reload(everything(Option.isSome(current) ? current.value.plugins : [])))
+        const back = yield* Effect.result(compose(Option.isSome(current) ? current.value.plugins : []))
         const reasons = [
           `setup failed for ${excluded.map(loaded => loaded.key).join(', ')}`,
           ...info.diagnostics,
@@ -722,7 +842,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   /** Keeps the recovery operations reachable when nothing hot has loaded yet. */
   const ensureSystem = Effect.gen(function* () {
     if ((yield* kernel.generation).plugins.some(plugin => plugin.id === systemPlugin.id)) return []
-    const installed = yield* Effect.result(kernel.reload(everything([])))
+    const installed = yield* Effect.result(compose([]))
 
     return installed._tag === 'Failure' ? [`plugins.history and plugins.revert are unavailable: ${installed.failure.message}`] : []
   })
@@ -894,7 +1014,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
           if (outcome._tag === 'Kept') yield* restore
           if (outcome._tag !== 'Unchanged') return outcome
           const current = yield* Ref.get(serving)
-          const rebuilt = yield* Effect.result(kernel.reload(everything(Option.isSome(current) ? current.value.plugins : []), { strict: true }))
+          const rebuilt = yield* Effect.result(compose(Option.isSome(current) ? current.value.plugins : [], { strict: true }))
           if (rebuilt._tag === 'Failure') {
             yield* restore
             return {

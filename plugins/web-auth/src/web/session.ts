@@ -1,5 +1,6 @@
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
+import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { connect, type ClientError, type TransportClient } from '@notrecode/transport/client'
 import { LoginStore, type StoredSession } from '../login-store.ts'
 import { Effect, Option, Schema } from 'effect'
@@ -27,10 +28,38 @@ const Redeemed = Schema.Struct({
   sessionId: Schema.optionalKey(Schema.String),
   participant: LoginParticipant,
   expiresAt: Schema.Int,
+  /** A guest session: the one thread it reaches, which a page opened on `/join` goes to. */
+  thread: Schema.optionalKey(Schema.String),
+})
+
+/**
+ * A named person's link opened in this browser first (HTTP 202): no session yet, the page waits for the sharer to let it
+ * in and polls with the request id, which stays in this tab.
+ */
+const GuestWaitingAnswer = Schema.Struct({
+  _tag: Schema.Literal('GuestWaiting'),
+  requestId: Schema.String,
+  matchCode: Schema.String,
+  sharer: Schema.String,
+  expiresAt: Schema.Int,
+  thread: Schema.String,
 })
 
 /** Why a sign-in failed. The server's own words and recovery path, or the one an unreachable server earns. */
 class LoginFailed extends Schema.TaggedError<LoginFailed>()('LoginFailed', { message: Schema.String, hint: Schema.String }) {}
+
+/** The link bound this browser and it waits for the sharer: the request is kept in this tab, and the page shows it. */
+// audit-justified error-hint: not a failure: the sign-in waits for the sharer to approve this browser; the page shows the match code, no command to suggest
+class LoginWaiting extends Schema.TaggedError<LoginWaiting>()('LoginWaiting', {
+  matchCode: Schema.String,
+  sharer: Schema.String,
+}) {}
+
+/** A signed-in browser, and for a guest the one thread its session reaches. */
+interface SignedIn {
+  readonly session: StoredSession
+  readonly thread: string | undefined
+}
 
 const save = LoginStore.save
 
@@ -58,6 +87,10 @@ const AccessCreated = Schema.Struct({
   otherHome: Schema.Boolean,
 })
 
+/** What a sign-in page asks to become (D91): view or comment on the thread it shows, or sign in as the owner. */
+export const AskedRole = Schema.Literals(['viewer', 'commenter', 'owner'])
+export type AskedRole = typeof AskedRole.Type
+
 /** Optional command: a tab that asked before this field existed still reads its request, and the next poll fills it in. */
 const KeptRequest = Schema.Struct({
   requestId: Schema.String,
@@ -66,6 +99,11 @@ const KeptRequest = Schema.Struct({
   expiresAt: Schema.Int,
   approveCommand: Schema.optionalKey(Schema.String),
   otherHome: Schema.optionalKey(Schema.Boolean),
+  /** A guest join: who shared the link and lets this browser in, and the thread it opens on. */
+  sharer: Schema.optionalKey(Schema.String),
+  thread: Schema.optionalKey(Schema.String),
+  /** A request from a thread's page: what this browser asked to do there, so a reload still says it (D91). */
+  asked: Schema.optionalKey(AskedRole),
 })
 type KeptRequest = typeof KeptRequest.Type
 
@@ -76,10 +114,17 @@ export const AccessStatus = Schema.Union([
     expiresAt: Schema.Int,
     approveCommand: Schema.String,
     otherHome: Schema.Boolean,
+    sharer: Schema.optionalKey(Schema.String),
   }),
-  Schema.TaggedStruct('Approved', { token: Schema.String, sessionId: Schema.optionalKey(Schema.String), participant: LoginParticipant, expiresAt: Schema.Int }),
-  Schema.TaggedStruct('Denied', {}),
-  Schema.TaggedStruct('Expired', {}),
+  Schema.TaggedStruct('Approved', {
+    token: Schema.String,
+    sessionId: Schema.optionalKey(Schema.String),
+    participant: LoginParticipant,
+    expiresAt: Schema.Int,
+    thread: Schema.optionalKey(Schema.String),
+  }),
+  Schema.TaggedStruct('Denied', { sharer: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct('Expired', { sharer: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('Used', {}),
 ])
 export type AccessStatus = typeof AccessStatus.Type
@@ -96,14 +141,27 @@ const failureOf = (options: { readonly response: Response; readonly body: string
   })
 }
 
-/** `POST /web/request`: one pending request; the id it returns is the only way to poll it, and it stays in this tab. */
-const requestAccess = Effect.fn('access request')(function* (name: string): Effect.fn.Return<typeof AccessCreated.Type, LoginFailed> {
+/**
+ * `POST /web/request`: one pending request; the id it returns is the only way to poll it, and it stays in this tab. A
+ * page on a thread sends that thread and the role picked; any other page asks to sign in, as it always did.
+ */
+const requestAccess = Effect.fn('access request')(function* (input: {
+  readonly name: string
+  readonly thread?: string | undefined
+  readonly role?: AskedRole | undefined
+}): Effect.fn.Return<typeof AccessCreated.Type, LoginFailed> {
+  const name = input.name.trim()
+  const asked = {
+    ...(name === '' ? {} : { name: name.slice(0, 40) }),
+    ...(input.thread === undefined || input.thread === '' ? {} : { thread: input.thread }),
+    ...(input.role === undefined ? {} : { role: input.role }),
+  }
   const response = yield* Effect.tryPromise({
     try: () =>
       fetch('/web/request', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(name.trim() === '' ? {} : { name: name.trim().slice(0, 40) }),
+        body: JSON.stringify(asked),
       }),
     catch: error =>
       new LoginFailed({
@@ -186,10 +244,19 @@ const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'the server did not answer')
 
-/** The server's answer: the session token and who it acts as. */
-const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<StoredSession, LoginFailed> {
+/** The code, plus this browser's id when the page has storage: a guest removed from a link is refused there again (D87). */
+const loginBodyOf = (code: string): string => {
+  const browser = BrowserDevice.current()
+  return JSON.stringify(browser === '' ? { code: code.trim() } : { code: code.trim(), browser })
+}
+
+/**
+ * The server's answer: the session token and who it acts as. A named guest link's first browser gets no session yet: the
+ * request is kept in this tab and the sign-in fails with `LoginWaiting`, so the sign-in screen shows the wait.
+ */
+const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<SignedIn, LoginFailed | LoginWaiting> {
   const response = yield* Effect.tryPromise({
-    try: () => fetch('/web/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: code.trim() }) }),
+    try: () => fetch('/web/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: loginBodyOf(code) }),
     catch: error =>
       new LoginFailed({
         message: `could not reach this server: ${reasonOf(error)}`,
@@ -200,6 +267,13 @@ const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<S
     try: () => response.text(),
     catch: error => new LoginFailed({ message: `the sign-in answer could not be read (HTTP ${response.status}): ${reasonOf(error)}`, hint: freshLinkHint }),
   })
+  if (response.status === 202) {
+    const waiting = Schema.decodeUnknownOption(Schema.fromJsonString(GuestWaitingAnswer))(body)
+    if (Option.isNone(waiting)) return yield* Effect.fail(new LoginFailed({ message: 'the server answered a wait this page cannot read', hint: freshLinkHint }))
+    const { requestId, matchCode, sharer, expiresAt, thread } = waiting.value
+    yield* Effect.sync(() => rememberRequest({ requestId, matchCode, host: globalThis.location.host, expiresAt, sharer, thread }))
+    return yield* Effect.fail(new LoginWaiting({ matchCode, sharer }))
+  }
   if (!response.ok) {
     const server = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal))(body)
     return yield* Option.match(server, {
@@ -213,7 +287,7 @@ const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<S
   const session = keptOf(decoded.value)
   yield* Effect.sync(() => save(session))
 
-  return session
+  return { session, thread: decoded.value.thread }
 })
 
 /** A same-origin `POST` that answers a session with no code: kept like a redeemed link; any other answer is `None`. */
@@ -387,6 +461,7 @@ const watchedOn = (client: TransportClient, credential: HeldCredential): Effect.
 export class LoginSession {
   static readonly stored = LoginStore.stored
   static readonly clear = LoginStore.clear
+  static readonly endedSignedIn = LoginStore.endedSignedIn
   static readonly signIn = signIn
   static readonly resume = resume
   static readonly tailnet = tailnet

@@ -14,6 +14,7 @@ import {
   teamInvite,
   teamJoin,
   teamList,
+  teamPick,
   teamPromote,
   teamRemove,
   teamVisibility,
@@ -32,6 +33,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 /**
  * The Team panel (`plans/04-federation-multiplayer.md`, chunk E): the signed roster with its roles, the threads of every teammate this
@@ -125,6 +127,8 @@ export const TeamMessage = UiSchema.TaggedEnum({
   ClickedFilter: { owner: Schema.String },
   /** The team the panel shows: several teams per installation, one open at a time (`?team=`). */
   ClickedTeam: { team: Schema.String },
+  /** `team.pick` kept the choice for this person, so the next visit with no team in the link opens on it too. */
+  Picked: {},
   /** The address bar moved (Back or Forward): the owner and the team it names are the ones shown now. */
   FilteredByUrl: { owner: Schema.String, picked: Schema.String },
   /** The link field holds what was typed into it, unparsed. */
@@ -145,6 +149,8 @@ export const TeamMessage = UiSchema.TaggedEnum({
   Confirmed: { team: Schema.String, member: Schema.String },
   Changed: {},
   Failed: { message: Schema.String },
+  /** The shown team's members' profile pictures, by `ProfilePictures.keyOf`: only the ones that have one. */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
 
 type TeamMessage = typeof TeamMessage.Type
@@ -300,6 +306,24 @@ export class SetRole extends Command.Service<SetRole>()('team-island/SetRole', {
         (role === 'admin' ? client.invoke(teamPromote, { team, member }) : client.invoke(teamDemote, { team, member })).pipe(
           Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }),
         )
+    }),
+  )
+}
+
+/**
+ * `team.pick`: the team this person last opened is remembered by the installation, not the browser, so `/team` in a
+ * terminal and the panel on another device open on the same one (M39, D105).
+ */
+export class PickTeam extends Command.Service<PickTeam>()('team-island/PickTeam', {
+  args: { team: Schema.String },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ team }: { readonly team: string }) =>
+        client.invoke(teamPick, { team }).pipe(Effect.match({ onSuccess: () => TeamMessage.Picked(), onFailure: failed }))
     }),
   )
 }
@@ -463,6 +487,8 @@ const styles = {
   }),
   comment: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm' }),
   author: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  /** A comment's author line: their picture, once read (M37), then the name. */
+  byline: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   draft: css.class({
     boxSizing: 'border-box',
     fontFamily: 'sans',
@@ -515,6 +541,8 @@ const TeamModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** The shown roster's profile pictures from its last read, by `ProfilePictures.keyOf`; a member without one keeps the initial. */
+  faces: Schema.Record(Schema.String, Schema.String),
 })
 
 type TeamModel = typeof TeamModel.Type
@@ -564,7 +592,30 @@ const levelControl = (
       ),
     )
 
-/** One member: an initial, the name and address, the role, and the actions the creator may take on it. */
+/**
+ * The person whose profile picture a member wears (M31), only where the roster says who it is without a guess: this
+ * installation's own row is a person of this installation; every other row is the participant of the installation it
+ * names, which this one knows only once that peer announced its profile here. Its own row is the one `team.list` names as
+ * `self` (M37), or on a team it created the owner's; a server before M37 does not say which row of a joined team is its
+ * own, so that row is read as a peer's and finds no picture.
+ */
+export const memberPerson = (team: TeamView, member: MemberRow): Person =>
+  member.installation === (team.self ?? (team.own ? ownerOf(team.signed.roster.team) : undefined))
+    ? { id: member.participant, installation: null }
+    : { id: member.participant, installation: member.installation }
+
+/**
+ * The person whose picture a comment shows (M37): its author on the installation the answer places them, or none for a
+ * comment the answer does not place (left before M37, or read from an owner that does not say), never a guess.
+ */
+const commentPerson = (comment: TeamComment): Person | undefined =>
+  comment.installation === undefined ? undefined : { id: comment.author, installation: comment.installation }
+
+/** The picture read for `person`, if any: none for a comment that names no person. */
+const faceOf = (model: TeamModel, person: Person | undefined): string | undefined =>
+  person === undefined ? undefined : model.faces[ProfilePictures.keyOf(person)]
+
+/** One member: an initial (their picture over it once read), the name and address, the role, and the creator's actions. */
 const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member: MemberRow) => {
   const owner = team.own && member.installation === ownerOf(team.signed.roster.team)
   return h.li
@@ -572,7 +623,11 @@ const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member
     .class(panelClasses.row)
     .attr('data-member', member.installation)
     .children(
-      h.span.class(styles.avatar).attr('aria-hidden', 'true').children(member.name.slice(0, 1)),
+      h.span
+        .class(classes(styles.avatar, ProfilePictures.styles.holder))
+        .attr('aria-hidden', 'true')
+        .attr('data-member-face', '')
+        .children(member.name.slice(0, 1), ...ProfilePictures.photo(h, model.faces[ProfilePictures.keyOf(memberPerson(team, member))])),
       h.div
         .class(panelClasses.rowMain)
         .children(h.span.class(styles.name).children(member.name), h.span.class(classes(panelClasses.mono, styles.address)).children(member.url)),
@@ -653,7 +708,12 @@ const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
           .key(comment.id)
           .attr('data-comment', comment.id)
           .class(styles.comment)
-          .children(h.span.class(styles.author).children(comment.author), h.span.children(comment.text)),
+          .children(
+            h.span
+              .class(styles.byline)
+              .children(ProfilePictures.face(h, faceOf(model, commentPerson(comment))), h.span.class(styles.author).children(comment.author)),
+            h.span.children(comment.text),
+          ),
       ),
       h.textarea
         .attr('aria-label', 'Comment')
@@ -764,11 +824,12 @@ const ownersOf = (rows: ReadonlyArray<TeamRow>): ReadonlyArray<string> => {
 }
 
 /**
- * The team the panel shows: the one the URL names, else the first this installation is in. A picker implies one team at a
- * time, and a team that is no longer in the list (left elsewhere) falls back to the first rather than an empty panel.
+ * The team the panel shows: the one the URL names, else the one this person picked last (`team.list` marks it), else the
+ * first this installation is in. A picker implies one team at a time, and a team that is no longer in the list (left
+ * elsewhere) falls back rather than showing an empty panel.
  */
 const shownOf = (teams: ReadonlyArray<TeamView>, selected: string): TeamView | undefined =>
-  teams.find(candidate => candidate.signed.roster.team === selected) ?? teams[0]
+  teams.find(candidate => candidate.signed.roster.team === selected) ?? teams.find(candidate => candidate.picked === true) ?? teams[0]
 
 /** Quiet text tabs (GitHub's): the teams of this installation, or the owners whose threads the list keeps. */
 const tabsView = (
@@ -813,6 +874,7 @@ export const TeamNoDeps = TeamDef.make({
       notice: '',
       error: '',
       busy: false,
+      faces: {},
     }).run(
       LoadTeam.make(),
       teamUrl.load(values => TeamMessage.FilteredByUrl(values)),
@@ -827,8 +889,11 @@ export const TeamNoDeps = TeamDef.make({
     ClickedCopy: ($, { link }) => $.run(CopyCode.make({ link })),
     ClickedFilter: ($, { owner }) => $.evolve({ filter: owner }).run(teamUrl.save({ owner })),
     FilteredByUrl: ($, { owner, picked }) => $.evolve({ filter: owner, selected: picked }),
-    // A team's rows are its own: the owner the previous team was narrowed to is cleared, or the new one looks empty.
-    ClickedTeam: ($, { team }) => $.evolve({ selected: team, filter: '' }).run(teamUrl.save({ picked: team, owner: '' })),
+    // A team's rows are its own: the owner the previous team was narrowed to is cleared, or the new one looks empty, and
+    // the comments open on its row close with it. The link keeps this panel's pick; `team.pick` keeps the person's.
+    ClickedTeam: ($, { team }) =>
+      $.evolve({ selected: team, filter: '', commentsOf: '', comments: [], draft: '' }).run(teamUrl.save({ picked: team, owner: '' }), PickTeam.make({ team })),
+    Picked: $ => $.evolve({}),
     Linked: ($, { text }) => $.evolve({ link: text, error: '' }),
     Joining: $ => {
       const parsed = parseLink($.model.link)
@@ -876,11 +941,21 @@ export const TeamNoDeps = TeamDef.make({
     Confirmed: ($, { team, member }) => $.evolve({ busy: true, error: '' }).run(RemoveMember.make({ team, member })),
     Changed: $ => $.evolve({ busy: false, error: '', notice: 'Team updated.' }).run(LoadTeam.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    // Each read is the whole answer for the shown roster: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
-  subscriptions: () => [
-    // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
-    Subscription.make('teamUrl', teamUrl.changes.pipe(Stream.map(values => TeamMessage.FilteredByUrl(values)))),
-  ],
+  subscriptions: ({ model }) => {
+    // The shown team's faces and the open comments' authors, read for those people: other people read their own.
+    const shown = shownOf(model.teams, model.selected)
+    const members = shown === undefined ? [] : shown.signed.roster.members.map(member => memberPerson(shown, member))
+    const authors = model.comments.flatMap(comment => commentPerson(comment) ?? [])
+    const people = [...new Map([...members, ...authors].map(person => [ProfilePictures.keyOf(person), person] as const)).values()]
+    return [
+      // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
+      Subscription.make('teamUrl', teamUrl.changes.pipe(Stream.map(values => TeamMessage.FilteredByUrl(values)))),
+      people.length !== 0 && ProfilePictures.watch(people, pictures => TeamMessage.Faces({ pictures })),
+    ]
+  },
   view: (h, model) => {
     const teams = model.teams
     const shown = shownOf(teams, model.selected)
@@ -921,7 +996,8 @@ export const TeamNoDeps = TeamDef.make({
               joinView(h, model, 'Join with a link'),
             ]
           : [
-              // Several teams on one installation: one of them open at a time, and the pick is the link's `?team=`.
+              // Several teams on one installation: one of them open at a time, the link's `?team=` or else the person's last pick
+              // (`team.pick`, D105), so a reload or another device opens on the team they work in.
               teams.length < 2
                 ? null
                 : tabsView(h, {
@@ -1005,6 +1081,7 @@ export const Team = TeamNoDeps.pipe(
     SetLevel.layer,
     SetRole.layer,
     RemoveMember.layer,
+    PickTeam.layer,
     AskRemoveMember.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )

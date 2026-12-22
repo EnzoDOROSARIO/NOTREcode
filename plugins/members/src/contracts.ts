@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
+import { ApprovalPolicy } from './config.ts'
 
 /**
  * Organizations, projects, members, roles, invitations and per-thread sharing. Schema only: other plugins and clients
@@ -7,8 +8,8 @@ import { Schema } from 'effect'
  */
 
 /**
- * What a participant may do on one thread. `comment` adds and resolves people-only comments (`comments.add`,
- * `comments.resolve`); `queue` sends messages; `steer` runs, steers and stops agents; `manage` renames, archives and shares.
+ * What a participant may do on one thread. `comment` adds, resolves and edits (its own) people-only comments
+ * (`comments.add`, `comments.resolve`, `comments.edit`); `queue` sends messages; `steer` runs, steers and stops agents; `manage` renames, archives and shares.
  */
 export const Right = Schema.Literals(['read', 'comment', 'queue', 'steer', 'approve', 'manage'])
 export type Right = typeof Right.Type
@@ -17,10 +18,10 @@ export const rights: ReadonlyArray<Right> = ['read', 'comment', 'queue', 'steer'
 export const builtinRoles = ['owner', 'admin', 'member', 'commenter', 'viewer'] as const
 export type BuiltinRole = (typeof builtinRoles)[number]
 
-const RoleName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
+export const RoleName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
 const OrgId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/))
 /** An operation id or a `prefix.*` / `*` pattern. */
-const OperationPattern = Schema.String.check(Schema.isPattern(/^(\*|[a-z][A-Za-z0-9-]*(\.[a-z][A-Za-z0-9-]*)*(\.\*)?)$/))
+export const OperationPattern = Schema.String.check(Schema.isPattern(/^(\*|[a-z][A-Za-z0-9-]*(\.[a-z][A-Za-z0-9-]*)*(\.\*)?)$/))
 
 /** Where a member's identity comes from; the id is always the participant id the kernel sees for that caller. */
 export const MemberSource = Schema.Literals(['local', 'token', 'device', 'peer', 'agent'])
@@ -38,6 +39,12 @@ export const Org = Schema.Struct({
   isDefault: Schema.Boolean,
   createdBy: Schema.String,
   createdAt: Millis,
+  /**
+   * The team this organization mirrors (M39, D104), absent on an organization people made. Its members follow the team's
+   * signed roster, so they are changed with `notre team …`, never here, and it never turns membership on: joining a team
+   * must not start refusing this installation's own threads to anyone.
+   */
+  team: Schema.optionalKey(Schema.String),
 })
 export type Org = typeof Org.Type
 
@@ -129,19 +136,49 @@ export const ThreadGrant = Schema.Struct({
   at: Millis,
   /** When the grant stops standing (ms epoch). Absent or `null`: it stands until it is removed. */
   until: Schema.optionalKey(Schema.NullOr(Millis)),
+  /** `project-rule`: added once, when the thread was created in a project with a rule (`orgs.rules.set`); absent: given by a person. */
+  via: Schema.optionalKey(Schema.Literal('project-rule')),
 })
 export type ThreadGrant = typeof ThreadGrant.Type
 
+/** The most a project rule shares: reading, or reading and commenting. Never queue, steer, approve or manage. */
+export const RuleRole = Schema.Literals(['viewer', 'commenter'])
+export type RuleRole = typeof RuleRole.Type
+
+/** The rights each rule role grants on a new thread. */
+export const ruleRights = { viewer: ['read'], commenter: ['read', 'comment'] } as const satisfies Record<RuleRole, ReadonlyArray<Right>>
+
 /**
- * Who must approve an agent's workspace change in a turn someone other than the thread's sharer started (multiplayer
- * D48). The sharer (the thread's creator, or the installation owner) keeps full access, as locally. `everyone` (default,
- * D39: approval required for everyone but the owner): every other person's turn asks; `by-role`: a turn asks unless its
- * person holds `approve` on the thread, since they could approve it themselves; `nobody`: every turn runs as the
- * sharer's would.
+ * A project rule (multiplayer D70): every thread created in `project` from now on is shared once with the members of
+ * `org` at `role`. Never retroactive: threads that exist when the rule is set keep their access.
  */
-export const ApprovalPolicy = Schema.Literals(['everyone', 'by-role', 'nobody'])
-export type ApprovalPolicy = typeof ApprovalPolicy.Type
-export const defaultApprovalPolicy: ApprovalPolicy = 'everyone'
+export const ProjectRule = Schema.Struct({
+  org: OrgId,
+  project: Schema.String,
+  role: RuleRole,
+  setBy: Schema.String,
+  setAt: Millis,
+})
+export type ProjectRule = typeof ProjectRule.Type
+
+/** Where one entry of a thread's access comes from (D72). */
+const AccessSource = Schema.Literals(['owner', 'grant', 'invitation', 'organization', 'project-rule'])
+
+export const AccessEntry = Schema.Struct({
+  /** A participant id, an invitation's `guest:<id>:*` pattern, or `org:<id>` for every member of an organization. */
+  subject: Schema.String,
+  rights: Schema.Array(Right),
+  source: AccessSource,
+  /** The organization an `organization` or `project-rule` entry reaches. */
+  org: Schema.optionalKey(OrgId),
+  /** That organization's name. */
+  name: Schema.optionalKey(Schema.String),
+})
+export type AccessEntry = typeof AccessEntry.Type
+
+// Declared beside the config that names it (`./config.ts`), so the catalog reads the members settings without
+// evaluating these contracts: a solo boot loads no members module past its declaration (M55).
+export { ApprovalPolicy, defaultApprovalPolicy } from './config.ts'
 
 export const ThreadAccess = Schema.Struct({
   thread: Schema.String,
@@ -155,6 +192,16 @@ export const ThreadAccess = Schema.Struct({
   rights: Schema.Array(Right),
   /** False while no organization exists: everyone may do everything, as before membership existed. */
   enforced: Schema.Boolean,
+  /** Who has access and where it comes from: the owner, a direct grant, an invitation, the organization, a project rule. */
+  entries: Schema.optionalKey(Schema.Array(AccessEntry)),
+  /** Someone chose Keep private: the project rules of its project are not applied to it again. */
+  keptPrivate: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether the caller may share this thread now: `threads.share` and every operation decided like it (the creator rule,
+   * e.g. `chatBridge.guests`). Narrower than `manage` in `rights`, which a member's role carries through renaming or
+   * archiving though it shares only the threads it created, so a control that shares is offered only where it works.
+   */
+  mayShare: Schema.optionalKey(Schema.Boolean),
 })
 export type ThreadAccess = typeof ThreadAccess.Type
 
@@ -184,7 +231,10 @@ export const orgsList = defineOperation({
   exposure: ['default'],
   description: 'Organizations the caller belongs to (all of them for an installation owner), with whether membership is enforced.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ enforced: Schema.Boolean, orgs: Schema.Array(Org) }),
+  output: Schema.Struct({
+    enforced: Schema.Boolean,
+    orgs: Schema.Array(Schema.Struct({ ...Org.fields, members: Schema.optionalKey(Schema.Int.annotate({ description: 'How many members it has.' })) })),
+  }),
   error: MembersFailure,
 })
 
@@ -256,7 +306,8 @@ export const orgsRolesRemove = defineOperation({
   id: 'orgs.roles.remove',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Removes a custom role no member holds. Reversible with orgs.roles.set. Owners and admins only. Runs only when the user asked.',
+  description:
+    'Removes a custom role no member holds and no open invitation grants (the refusal names the invitation to revoke). Reversible with orgs.roles.set. Owners and admins only. Runs only when the user asked.',
   input: Schema.Struct({ org, name: RoleName }),
   output: Schema.Struct({ org: OrgId, name: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,
@@ -532,6 +583,59 @@ export const membersHire = defineOperation({
 
 const thread = Schema.NonEmptyString.annotate({ description: 'The thread id.' })
 
+const ruleProject = Schema.NonEmptyString.annotate({
+  description: 'The project (the `project` of its threads); it belongs to the organization whose admins set its rules.',
+})
+
+export const orgsRulesList = defineOperation({
+  id: 'orgs.rules.list',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'Project rules: which organization each project shares its new threads with, and at which role. The rules of projects of organizations the caller belongs to, and the rules that share with them (all of them for an installation owner).',
+  input: Schema.Struct({ project: Schema.optionalKey(ruleProject) }),
+  output: Schema.Struct({ rules: Schema.Array(ProjectRule) }),
+  error: MembersFailure,
+})
+
+export const orgsRulesSet = defineOperation({
+  id: 'orgs.rules.set',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Shares every new thread of a project with an organization: viewer (read) or commenter (read and comment), never more. Applies to new threads only, never to existing ones; each new thread can still be kept private. An owner or admin of the organization the project belongs to, never an agent. Runs only when the user asked; needs `confirm: true`.',
+  input: Schema.Struct({
+    org: OrgId.annotate({ description: 'The organization whose members get access (see orgs.list).' }),
+    project: ruleProject,
+    role: RuleRole.annotate({ description: '`viewer` reads; `commenter` reads and comments. Never more.' }),
+    confirm: Schema.Literal(true),
+  }),
+  output: ProjectRule,
+  error: MembersFailure,
+})
+
+export const orgsRulesRemove = defineOperation({
+  id: 'orgs.rules.remove',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Stops sharing new threads of a project with an organization. Threads already shared keep their access; unshare them one by one. Same callers as orgs.rules.set. Runs only when the user asked.',
+  input: Schema.Struct({ org: OrgId.annotate({ description: 'The organization the rule shares with.' }), project: ruleProject }),
+  output: Schema.Struct({ org: OrgId, project: Schema.String, removed: Schema.Boolean }),
+  error: MembersFailure,
+})
+
+export const threadsKeepPrivate = defineOperation({
+  id: 'threads.keepPrivate',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    "Keeps a thread private: removes the grants its project's rules added and makes it private, and remembers the choice so the rules are never applied to it again. The thread's creator, holders of `manage`, owners and admins, never an agent. Runs only when the user asked.",
+  input: Schema.Struct({ thread }),
+  output: ThreadAccess,
+  error: MembersFailure,
+})
+
 export const threadsAccess = defineOperation({
   id: 'threads.access',
   kind: 'query',
@@ -653,6 +757,64 @@ export const threadsDecide = defineOperation({
   error: MembersFailure,
 })
 
+/** One person or installation on a team's roster, as the organization that mirrors the team lists them. */
+const TeamOrgMember = Schema.Struct({
+  participant: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  role: Schema.Literals(['owner', 'admin', 'member']),
+  source: MemberSource,
+})
+
+/**
+ * Records a team as an organization (M39, D104): one join path, so Settings › Members, `notre orgs list` and the Team
+ * panel list the same teams. The team plugin calls it when it creates, joins or reads a team; nobody else may, so it has
+ * no exposure and no peer entry: only a plugin of this kernel reaches it. An id an organization people made already
+ * holds is left alone.
+ */
+export const orgsTeamsRecord = defineOperation({
+  id: 'orgs.teams.record',
+  kind: 'mutation',
+  description:
+    "Internal: records a team this installation belongs to as an organization whose members follow the team's signed roster. The team plugin calls it on create, join and list; it never turns membership on. A team already recorded keeps its id, and `org` answers the id it is recorded under.",
+  input: Schema.Struct({ org: OrgId, team: Schema.String, name: Schema.String, members: Schema.Array(TeamOrgMember) }),
+  output: Schema.Struct({ org: OrgId, recorded: Schema.Boolean }),
+  error: MembersFailure,
+})
+
+/** Removes the organization a team was recorded as (M39), once this installation left or ended the team. */
+export const orgsTeamsForget = defineOperation({
+  id: 'orgs.teams.forget',
+  kind: 'mutation',
+  description:
+    'Internal: removes the organization a team was recorded as, once this installation left the team. An organization people made is never removed, nor, when `team` is named, one another team holds.',
+  input: Schema.Struct({
+    org: OrgId,
+    team: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The team id the organization was recorded for: that team's organization goes under whichever id it holds, and another team's is left alone.",
+      }),
+    ),
+  }),
+  output: Schema.Struct({ org: OrgId, removed: Schema.Boolean }),
+  error: MembersFailure,
+})
+
+/**
+ * Who may manage one thread now (M63, D152): the invites plugin raises a phone's request to join a thread to each of
+ * them, so whoever manages it may answer, not only whoever opened it to requests. Only a plugin of this kernel reaches
+ * it: no exposure and no peer entry, since the list names people a caller may not see.
+ */
+export const threadsManagers = defineOperation({
+  id: 'threads.managers',
+  kind: 'query',
+  description:
+    'Internal: the people who may manage a thread’s guests now, decided as `threads.share` is (its creator, an org owner or admin, an explicit manage grant; never a member who only renames or archives it); the installation owners while membership is off. Never a guest, an agent or an organization grant.',
+  input: Schema.Struct({ thread }),
+  output: Schema.Struct({ thread, managers: Schema.Array(Schema.String) }),
+  error: MembersFailure,
+})
+
 export const operations = [
   orgsCreate,
   orgsList,
@@ -689,4 +851,11 @@ export const operations = [
   threadsRequest,
   threadsRequests,
   threadsDecide,
+  orgsRulesList,
+  orgsRulesSet,
+  orgsRulesRemove,
+  threadsKeepPrivate,
+  orgsTeamsRecord,
+  orgsTeamsForget,
+  threadsManagers,
 ] as const

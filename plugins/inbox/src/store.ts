@@ -7,6 +7,7 @@ import { ParticipantRef } from '@notrecode/threads/contracts'
 import {
   AttentionItem,
   attentionKinds,
+  InboxAnchor,
   type InboxItem,
   InboxItemNotFound,
   InboxStorageFailure,
@@ -125,7 +126,18 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE UNIQUE INDEX inbox_thread_writers_key ON inbox_thread_writers (thread, participant_id, json_array(installation))`
     }),
   },
-  // Decisions are the only rows `needs_you` marks now; a ready notice with actions is a decide ask.
+  {
+    // Where a comment's row opens in its thread (multiplayer M27): the message or tool call its discussion hangs on, as JSON.
+    id: '007-inbox-anchor',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN anchor TEXT`).pipe(Effect.asVoid),
+  },
+  {
+    // Who wrote what a mention or a reply row is about (multiplayer M37), as JSON: the row shows their picture.
+    id: '008-inbox-from',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN from_participant TEXT`).pipe(Effect.asVoid),
+  },
+  // Decisions are the only rows `needs_you` marks now (a mention, a reply and a failure no longer do); a ready notice
+  // with actions is a decide ask. After the anchor and writer columns: the runner applies missing ids in list order.
   rewriteInBatches({
     id: '007-inbox-tabs-decisions',
     table: 'inbox_items',
@@ -148,6 +160,7 @@ const ParticipantJson = Schema.fromJsonString(ParticipantRef)
 const SourceJson = Schema.fromJsonString(NotificationSource)
 const NoticeJson = Schema.fromJsonString(Notice)
 const SnoozeJson = Schema.fromJsonString(InboxSnooze)
+const AnchorJson = Schema.fromJsonString(InboxAnchor)
 
 const ItemRow = Schema.Struct({
   id: Schema.String,
@@ -175,6 +188,8 @@ const ItemRow = Schema.Struct({
   material: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(Schema.String),
   waiting_on: Schema.NullOr(Schema.String),
+  anchor: Schema.NullOr(AnchorJson),
+  from_participant: Schema.NullOr(ParticipantJson),
 })
 type ItemRow = typeof ItemRow.Type
 
@@ -192,13 +207,16 @@ const decodeClosures = Schema.decodeUnknownEffect(Schema.Array(ClosureRow))
 const encodeParticipant = Schema.encodeEffect(ParticipantJson)
 const encodeSource = Schema.encodeEffect(Schema.NullOr(SourceJson))
 const encodeSnooze = Schema.encodeEffect(Schema.NullOr(SnoozeJson))
+const encodeAnchor = Schema.encodeEffect(Schema.NullOr(AnchorJson))
 
 const columns = `id, participant, thread, run_id, kind, needs_you, title, body, url, source, status, created_at, updated_at,
-  notice, seen_at, archived_at, snooze, expires_at, resolved_at, resolution, source_revision, occurred_at, material, detail, waiting_on`
+  notice, seen_at, archived_at, snooze, expires_at, resolved_at, resolution, source_revision, occurred_at, material, detail, waiting_on, anchor, from_participant`
 
 const toItem = (row: ItemRow, now?: number): InboxItem => {
-  const item = toStoredItem(row, now)
-  return row.waiting_on === null ? item : { ...item, waitingOn: row.waiting_on }
+  const stored = toStoredItem(row, now)
+  const item = row.waiting_on === null ? stored : { ...stored, waitingOn: row.waiting_on }
+  const anchored = row.anchor === null ? item : { ...item, anchor: row.anchor }
+  return row.from_participant === null ? anchored : { ...anchored, from: row.from_participant }
 }
 
 const toStoredItem = (row: ItemRow, now?: number): InboxItem => ({
@@ -270,6 +288,11 @@ export interface ItemFilter {
   readonly severity?: NotificationEvent['severity'] | undefined
   readonly subject?: string | undefined
   readonly now: number
+  /**
+   * The `answered` view's kinds: the registered kinds that declare decisions (M68). Only a row of such a kind left with
+   * none was answered; a question or a failure with nothing to press closes the same way and was never a request.
+   */
+  readonly answerable?: ReadonlyArray<{ readonly producer: string; readonly kind: string }> | undefined
 }
 
 export interface ListFilter extends ItemFilter {
@@ -325,7 +348,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
     AND (snooze IS NULL OR snoozed_until <= ${now})`
 
   const tabWhere = (tab: InboxTab) => {
-    if (tab === 'for-you') return sql`(kind = 'mentioned' OR (kind = 'notification' AND notice_kind = ${mailNoticeKind}))`
+    if (tab === 'for-you') return sql`(kind IN ('mentioned', 'replied') OR (kind = 'notification' AND notice_kind = ${mailNoticeKind}))`
     if (tab === 'needs-action') return sql`kind = 'needsApproval'`
     return sql`(kind IN ('failed', 'finished') OR (kind = 'notification' AND (notice_kind IS NULL OR notice_kind <> ${mailNoticeKind})))`
   }
@@ -338,6 +361,18 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       ...(view === 'needs-you' ? [sql`needs_you = 1`, active(filter.now)] : []),
       ...(view === 'for-you' || view === 'needs-action' || view === 'agents' ? [tabWhere(view), active(filter.now)] : []),
       ...(view === 'archived' ? [sql`archived_at IS NOT NULL`] : []),
+      // Closed as resolved with no action left: the producer rewrote the row into its outcome before closing it (M68).
+      // Only a kind that declares decisions: a closed question or a recovered failure has no action either.
+      ...(view === 'answered'
+        ? [
+            tabWhere('needs-action'),
+            (filter.answerable ?? []).length === 0
+              ? sql`0`
+              : sql.or((filter.answerable ?? []).map(entry => sql`(producer = ${entry.producer} AND notice_kind = ${entry.kind})`)),
+            sql`archived_at IS NULL AND resolved_at IS NOT NULL AND resolution = 'resolved' AND notice IS NOT NULL
+        AND json_array_length(notice, '$.actions') = 0`,
+          ]
+        : []),
       ...(view === 'snoozed'
         ? [
             sql`archived_at IS NULL AND resolved_at IS NULL AND (expires_at IS NULL OR expires_at > ${filter.now})
@@ -651,10 +686,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         Effect.gen(function* () {
           const participant = yield* encodeParticipant(input.item.participant)
           const source = yield* encodeSource(input.item.source)
+          const anchor = yield* encodeAnchor(input.item.anchor ?? null)
+          const from = input.item.from === undefined ? null : yield* encodeParticipant(input.item.from)
           const rows = yield* Effect.flatMap(
-            sql`INSERT INTO inbox_items (id, participant, participant_id, installation, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at, waiting_on)
+            sql`INSERT INTO inbox_items (id, participant, participant_id, installation, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at, waiting_on, anchor, from_participant)
             VALUES (${input.item.id}, ${participant}, ${input.item.participant.id}, ${input.item.participant.installation}, ${input.item.thread}, ${input.item.runId}, ${input.item.kind}, ${input.item.needsYou ? 1 : 0},
-              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}, ${input.item.waitingOn ?? null}) RETURNING ${sql.literal(columns)}`,
+              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}, ${input.item.waitingOn ?? null}, ${anchor}, ${from}) RETURNING ${sql.literal(columns)}`,
             decodeItems,
           )
           const row = rows[0]

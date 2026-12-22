@@ -66,16 +66,20 @@ export const enterServed = async (input: {
       ),
     )
     if (outcome._tag === 'refused') {
+      // A named guest link bound this browser: the sign-in screen reads the kept request and shows the wait.
+      if (outcome.failure._tag === 'LoginWaiting') return showLogin(input.container, { mode: 'signin' })
       if (await enterLocal()) return
       return showLogin(input.container, { mode: 'signin', error: outcome.failure.message, hint: outcome.failure.hint })
     }
-    session = Option.some(outcome.session)
+    session = Option.some(outcome.session.session)
   }
   // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the served page's boot, before any runtime exists: the entry's own boundary
   if (Option.isNone(session)) session = await Effect.runPromise(LoginSession.resume())
   // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the served page's boot, before any runtime exists: the entry's own boundary
   if (Option.isNone(session) && globalThis.location.hostname.endsWith('.ts.net')) session = await Effect.runPromise(LoginSession.tailnet())
   if (Option.isNone(session)) {
+    // `<origin>/join`: the page where an outsider types the in-person code the sharer shows.
+    if (globalThis.location.pathname === '/join') return showLogin(input.container, { mode: 'join' })
     if (await enterLocal()) return
     return showLogin(input.container, { mode: 'signin' })
   }

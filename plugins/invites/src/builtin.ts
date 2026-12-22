@@ -12,6 +12,8 @@ export const invitesBuiltin = {
   description:
     'Invitations into a thread: a browser link for one person or anyone, a viewer or member role, who joined, and a revocation that removes access first.',
   enabledByDefault: true,
+  // Inviting is the first Share: a solo installation leaves it off until then (solo-and-team M1, multiplayer M34).
+  people: true as const,
   config: InvitesOptions,
   manifest: {
     tags: ['collaboration', 'security'] as const,
@@ -21,6 +23,8 @@ export const invitesBuiltin = {
     requires: { plugins: ['threads', 'members', 'web-app', 'web-auth', 'participants'] },
     capabilities: { operations: ['invites.*'] },
   },
+  // Read by the runtime whether or not the entry is enabled: a waiting guest reaches its sharer's inbox (D66).
+  notificationKinds: async () => (await import('./notification.ts')).invitesNotificationKinds,
   // Imported lazily: a boot that never invites never evaluates the plugin, and its tables migrate on the first call.
   load: async (config: InvitesOptions) => {
     const { makeInvitesPlugin } = await import('./plugin.ts')

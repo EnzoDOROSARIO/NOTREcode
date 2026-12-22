@@ -44,6 +44,7 @@ import {
   teamLeave,
   teamLink,
   teamList,
+  teamPick,
   teamPeerAdmin,
   teamPeerFeed,
   teamPeerJoin,
@@ -78,8 +79,34 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const defaultInviteTtlMs = 7 * 24 * 60 * 60 * 1_000
 
+/** The members plugin's team mirror (M39, D104), called by id: the team plugin does not import another plugin's contracts. */
+const orgsTeamsRecordId = 'orgs.teams.record'
+const orgsTeamsForgetId = 'orgs.teams.forget'
+/** `orgs.teams.record`'s answer when the team is recorded under an organization id. */
+const isRecordedOrg = Schema.is(Schema.Struct({ org: Schema.String, recorded: Schema.Literal(true) }))
+
 const toHex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 const hashCode = (code: string) => Effect.promise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))).pipe(Effect.map(toHex))
+
+/**
+ * The organization id a new team is recorded as (M43): `team-`, the team's own id (the last segment of
+ * `notre://<owner>/team/<id>`) in the characters an organization id allows, and 12 hex of a SHA-256 of the whole team id.
+ * The segment is a uuid its owner picks, so another owner could reuse it; the digest names the owner too, and every
+ * installation on the team still reads the same id. A team recorded before M43 under `team-<segment>` keeps that id: the
+ * members plugin answers the id a team already holds.
+ */
+export const orgIdOf = (team: string) =>
+  Effect.map(
+    hashCode(team),
+    digest =>
+      `team-${(
+        team
+          .slice(team.lastIndexOf('/') + 1)
+          .toLowerCase()
+          .replaceAll(/[^a-z0-9._-]/gu, '-') || 'team'
+      ).slice(0, 45)}-${digest.slice(0, 12)}`,
+  )
+
 const newCode = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(18))
   return `mt_${btoa(String.fromCharCode(...bytes))
@@ -174,6 +201,18 @@ export const teamPlugin = definePlugin({
 
     /** The participant a call acts as; a roster entry names it, and a comment is authored by it. */
     const caller = () => Effect.map(CurrentInvocation, invocation => ({ participant: invocation.participant.id }))
+
+    /**
+     * The installation a comment's author came from (M37): a peer call's signed installation (or the installation key that
+     * signed it), and this installation for a local caller, so a face is read for that person and no one else.
+     */
+    const authorInstallation = () =>
+      Effect.gen(function* () {
+        const participant = (yield* CurrentInvocation).participant
+        const peer = yield* Effect.serviceOption(FederatedRequest)
+
+        return Option.isSome(peer) ? (participant.installation ?? participant.id) : (participant.installation ?? local.identity.did)
+      })
 
     /**
      * The installation a `team.peer.*` call comes from. The federation server verifies the signature of `participant.id`
@@ -271,6 +310,46 @@ export const teamPlugin = definePlugin({
         return signed
       })
 
+    /**
+     * One join path (M39, D104): every team this installation created or joined is also an organization, so Settings ›
+     * Members and `notre orgs list` name the same teams the Team panel does. The roster stays the truth: the organization
+     * is written from it whenever this installation stores a new version, and its members are never edited there. A person
+     * of this installation is named as they joined; any other installation by its did. The installation that signs the
+     * roster owns the organization. Written by operation id, so an installation without the members plugin just skips it.
+     */
+    /** The roster version last written per team, and the organization id it is recorded under (`org`), if any. */
+    const recordedVersions = new Map<string, { readonly version: number; readonly org: string | undefined }>()
+    const recordOrg = (row: TeamRow) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(orgsTeamsRecordId)))) return
+        const members = yield* store.members(row.team)
+        const seen = new Set<string>()
+        const rows = members.flatMap(member => {
+          const participant = member.installation === local.identity.did ? member.participant : member.installation
+          if (seen.has(participant)) return []
+          seen.add(participant)
+          const role = member.installation === row.owner ? 'owner' : member.role === 'admin' ? 'admin' : 'member'
+          return [{ participant, name: member.name, role, source: member.installation === local.identity.did ? 'local' : 'peer' }]
+        })
+        const proposed = yield* orgIdOf(row.team)
+        const answer = yield* kernel.invokeEncoded(orgsTeamsRecordId, { org: proposed, team: row.team, name: row.name, members: rows })
+        // Refused when the id is held by an organization people made or by another team: this team then names no org.
+        // A team recorded before M43 answers the id it already holds, which is the one shown.
+        const held = isRecordedOrg(answer) ? answer.org : undefined
+        if (held === undefined) yield* Effect.logWarning(`team ${row.team} is not recorded: ${proposed} already names another organization`)
+        recordedVersions.set(row.team, { version: row.version, org: held })
+      }).pipe(Effect.catchCause(cause => Effect.logWarning(`team ${row.team} could not be recorded as an organization; the next team list retries`, { cause })))
+    const forgetOrg = (team: string) =>
+      Effect.gen(function* () {
+        const recorded = recordedVersions.get(team)?.org
+        recordedVersions.delete(team)
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(orgsTeamsForgetId)))) return
+        // Named by team, the organization goes under whichever id it holds, a pre-M43 one included.
+        yield* kernel.invokeEncoded(orgsTeamsForgetId, { org: recorded ?? (yield* orgIdOf(team)), team })
+      }).pipe(Effect.catchCause(cause => Effect.logWarning(`the organization of team ${team} could not be removed`, { cause })))
+
     const create = (input: typeof teamCreate.input.Type) =>
       Effect.gen(function* () {
         yield* requireLocal
@@ -325,6 +404,7 @@ export const teamPlugin = definePlugin({
               },
               members: signed.roster.members,
             })
+            yield* Effect.flatMap(teamRow(roster.team), recordOrg)
 
             return signed
           }),
@@ -485,6 +565,7 @@ export const teamPlugin = definePlugin({
             members: signed.roster.members,
           }),
         )
+        yield* Effect.flatMap(teamRow(signed.roster.team), recordOrg)
 
         return signed
       })
@@ -516,9 +597,13 @@ export const teamPlugin = definePlugin({
     const list = () =>
       Effect.gen(function* () {
         const rows = yield* store.teams()
+        const picked = yield* store.pickOf((yield* caller()).participant)
         return yield* Effect.forEach(rows, row =>
           Effect.gen(function* () {
             const roster = yield* rosterFrom(row)
+            // A team stored before M39, or a version a feed or a peer's join brought, is written to its organization here.
+            if (recordedVersions.get(row.team)?.version !== row.version) yield* recordOrg(row)
+            const org = recordedVersions.get(row.team)?.org
 
             const signed = { roster, signature: row.signature }
             return {
@@ -528,9 +613,37 @@ export const teamPlugin = definePlugin({
               project: row.project,
               // One person's two installations read as one person: a roster groups by person, never by installation.
               people: Roster.people(roster.members),
+              self: local.identity.did,
+              ...(row.team === picked ? { picked: true } : {}),
+              ...(org === undefined ? {} : { org }),
             }
           }),
         )
+      })
+
+    /**
+     * Remembers the team the caller works in (M39, D105): by id, by name (any case), or by its number in `team.list`
+     * order, so `/team 2` and `/team Beta` pick the same one the panel's switcher would.
+     */
+    const pick = (input: typeof teamPick.input.Type) =>
+      Effect.gen(function* () {
+        yield* requireLocal
+        const who = yield* caller()
+        const rows = yield* store.teams()
+        const wanted = input.team.trim()
+        const byNumber = /^\d+$/u.test(wanted) ? rows[Number(wanted) - 1] : undefined
+        const found = rows.find(row => row.team === wanted) ?? rows.find(row => row.name.toLowerCase() === wanted.toLowerCase()) ?? byNumber
+        if (found === undefined)
+          return yield* failure(
+            'not-found',
+            `no team ${wanted} on this installation`,
+            rows.length === 0
+              ? 'Create one with `notre team create`, or join one with `notre team join <link>`.'
+              : `Pick one of ${rows.map((row, index) => `${index + 1} ${row.name}`).join(', ')}.`,
+          )
+        yield* store.setPick({ participant: who.participant, team: found.team, at: yield* now })
+
+        return { team: found.team, name: found.name }
       })
 
     const leave = (input: typeof teamLeave.input.Type) =>
@@ -551,6 +664,7 @@ export const teamPlugin = definePlugin({
             // Forgetting a team takes back every share this installation issued for it, then drops its rows.
             yield* revokeTeam(row)
             yield* store.deleteTeam(row.team)
+            yield* forgetOrg(row.team)
 
             return { team: row.team, left: true }
           }),
@@ -1012,6 +1126,9 @@ export const teamPlugin = definePlugin({
         ? Effect.fail(Comments.unreadable(thread))
         : Effect.succeed(Comments.targetOf({ thread, self: local.identity.did }))
 
+    /** The two sides a forwarded comment is read between: the thread's owner and this installation. */
+    const ownerOf = (resource: string) => ({ owner: ResourceIds.parse(resource)?.owner ?? local.identity.did, self: local.identity.did })
+
     const comment = (input: typeof teamComment.input.Type) =>
       Effect.gen(function* () {
         const target = yield* commentThreadOf(input.thread)
@@ -1020,24 +1137,35 @@ export const teamPlugin = definePlugin({
           const answer = yield* kernel
             .invoke(peersCall, { resource: target.resource, operation: teamComment.id, input: { thread: target.resource, text: input.text } })
             .pipe(Effect.mapError(asTeamFailure(teamComment.id)))
-          return yield* decodeAnswer(TeamComment, teamComment.id)(answer)
+          const written = yield* decodeAnswer(TeamComment, teamComment.id)(answer)
+          return Comments.fromOwner(written, ownerOf(target.resource))
         }
         const who = yield* caller()
-        const stored = { id: WallClock.randomId(), thread: target.resource, author: who.participant, text: input.text, at: yield* now }
+        const stored = {
+          id: WallClock.randomId(),
+          thread: target.resource,
+          author: who.participant,
+          installation: yield* authorInstallation(),
+          text: input.text,
+          at: yield* now,
+        }
         yield* store.putComment(stored)
 
-        return stored
+        return Comments.toComment(stored, local.identity.did)
       })
 
     const comments = (input: typeof teamComments.input.Type) =>
       Effect.gen(function* () {
         const target = yield* commentThreadOf(input.thread)
-        if (!target.remote) return { comments: yield* store.comments(target.resource) }
+        if (!target.remote) return { comments: (yield* store.comments(target.resource)).map(row => Comments.toComment(row, local.identity.did)) }
         const kernel = yield* Kernel
         const answer = yield* kernel
           .invoke(peersCall, { resource: target.resource, operation: teamComments.id, input: { thread: target.resource } })
           .pipe(Effect.mapError(asTeamFailure(teamComments.id)))
-        return yield* decodeAnswer(Schema.Struct({ comments: Schema.Array(TeamComment) }), teamComments.id)(answer)
+        const read = yield* decodeAnswer(Schema.Struct({ comments: Schema.Array(TeamComment) }), teamComments.id)(answer)
+
+        const sides = ownerOf(target.resource)
+        return { comments: read.comments.map(comment => Comments.fromOwner(comment, sides)) }
       })
 
     /** This installation's own rows of one team: its visible threads, with their run state when the runs plugin is here. */
@@ -1294,6 +1422,7 @@ export const teamPlugin = definePlugin({
       contribute(teamJoin).impl({ name: 'roster', strength: 'default', run: join }),
       contribute(teamLink).impl({ name: 'roster', strength: 'default', run: link }),
       contribute(teamList).impl({ name: 'roster', strength: 'default', run: list }),
+      contribute(teamPick).impl({ name: 'roster', strength: 'default', run: pick }),
       contribute(teamLeave).impl({ name: 'roster', strength: 'default', run: leave }),
       contribute(teamRemove).impl({ name: 'roster', strength: 'default', run: remove }),
       contribute(teamRepos).impl({ name: 'roster', strength: 'default', run: changeRepos }),
@@ -1423,6 +1552,7 @@ export const teamPlugin = definePlugin({
             { _tag: 'Tool', operation: teamJoin.id, cli: { path: ['team', 'join'], positional: ['link'] } },
             { _tag: 'Tool', operation: teamLink.id, cli: { path: ['team', 'link'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamList.id, cli: { path: ['team', 'list'] } },
+            { _tag: 'Tool', operation: teamPick.id, cli: { path: ['team', 'pick'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamLeave.id, cli: { path: ['team', 'leave'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamRemove.id, destructive: true, cli: { path: ['team', 'remove'], positional: ['team', 'member'] } },
             { _tag: 'Tool', operation: teamRepos.id, cli: { path: ['team', 'repos'], positional: ['team'] } },

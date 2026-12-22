@@ -8,6 +8,7 @@
     ".": "./src/plugin.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
     "./settings": "./src/settings.ts",
     "./notification": "./src/notification.ts",
     "./route": "./src/route.ts",
@@ -17,7 +18,8 @@
     "./ui/pair-phone": "./src/ui/pair-phone.ts",
     "./ui/pair-phone-popover": "./src/ui/pair-phone-popover.ts",
     "./ui/sign-out-timer": "./src/ui/sign-out-timer.ts",
-    "./page/login": "./src/web/login-route.ts"
+    "./page/login": "./src/web/login-route.ts",
+    "./match-words": "./src/match-words.ts"
   },
   "dependencies": {
     "@effect/platform-browser": "catalog:",
@@ -37,6 +39,9 @@
   },
   "notrecode": {
     "id": "web-auth",
+    "extends": [
+      "./match-words"
+    ],
     "tui": [
       {
         "screen": "browsers",

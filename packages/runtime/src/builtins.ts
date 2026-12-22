@@ -13,7 +13,8 @@ import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import type { ServerConnections } from '@notrecode/server-clients'
 import type { Secrets } from './secrets.ts'
 import { RelayPortals } from '@notrecode/relay/config'
-import { isBuiltinEnabled } from './builtin-enabled.ts'
+import { type BuiltinSwitches, isBuiltinEnabled } from './builtin-enabled.ts'
+import type { SharingHold, SharingState } from './sharing.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
@@ -46,6 +47,12 @@ export interface BuiltinPlugin {
   readonly enabledByDefault: boolean
   /** When `enabled` is unset, the entry also loads if its config asks for it (budgets: once a budget is defined). */
   readonly enabledWhen?: (config: Schema.Json) => boolean
+  /**
+   * A feature for a second person (members, invitations, comments, shared drafts): off by default while the installation
+   * is solo (`sharing`, solo-and-team M1, multiplayer M34). Switching one on turns that entry on and nothing else: only
+   * Share turns sharing on (PR #82 review 2, point 1).
+   */
+  readonly people?: true
   readonly resolve: (config: Schema.Json) => Effect.Effect<ReadonlyArray<Plugin<RuntimeServices>>, Schema.SchemaError | BuiltinNotInstalled>
   /** The config Schema `resolve` decodes, as data: the settings registry (`@notrecode/config`) reads its fields, defaults and descriptions. */
   readonly configSchema?: Schema.Codec<unknown, unknown>
@@ -92,10 +99,23 @@ export interface BuiltinPlugin {
    */
   readonly offers?: () => Promise<ReadonlyArray<ContributionOffer>>
   /**
+   * What a new value of the entry's config must also pass when `config.*` writes it, beyond its Schema: checked only for
+   * a field the write changes, never at boot, so a value an older binary accepted keeps the installation booting and the
+   * entry itself says what is wrong (multiplayer M67, D161: the chat bridge's plain-http relay address).
+   */
+  readonly writeProblems?: (config: Schema.Json) => ReadonlyArray<BuiltinWriteProblem>
+  /**
    * Root service layers the entry provides while the runtime composes its services (decisions' SQL ring, usage's SQL
    * store): loaded through the entry's own package, so the runtime names no plugin dependency.
    */
   readonly provides?: () => Promise<Layer.Layer<never, unknown, never>>
+}
+
+/** One field a config write may not set as written: its top-level config field, why, and what to do instead. */
+export interface BuiltinWriteProblem {
+  readonly field: string
+  readonly message: string
+  readonly hint: string
 }
 
 /** A runtime profile, as `BuiltinPlugin.profiles` names it. */
@@ -117,6 +137,13 @@ declare module '@notrecode/runtime-contracts/services' {
      * runs before the kernel service exists reads the declared exposure audiences from.
      */
     readonly operations: Effect.Effect<ReadonlyArray<AnyOperation>>
+    /** Whether the running generation shares, and why (`sharing.ts`): what the first Share reads before it writes. */
+    readonly sharing: Effect.Effect<SharingState>
+    /**
+     * What switching back to solo would strand (`sharing.ts` `sharingHolds`): people rows and other people's tokens, read
+     * from the files and the database as they are now, not as the running generation saw them.
+     */
+    readonly sharingHolds: Effect.Effect<ReadonlyArray<SharingHold>>
   }
 }
 
@@ -194,31 +221,12 @@ export const distributionBuiltins = Effect.fn('distribution builtins')(function*
 })
 
 /**
- * The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint; an id
- * only the user profile names is skipped, since one profile serves entry points that ship different built-ins.
+ * How requirements close a set of built-in ids over the entries a profile hosts: what turning some on brings along, and
+ * what must stay out because a requirement is off. Shared by the boot and by the CLI's pre-boot guard, which asks whether
+ * a people built-in loads on a solo home without composing anything.
  */
-export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options: {
-  readonly builtins: ReadonlyArray<BuiltinPlugin>
-  readonly config: NotrecodeConfig
-  /**
-   * Keep only these of the enabled entries, plus what they require: the CLI's one-shot query boot. An id the config
-   * leaves off stays off; the catalog itself is unchanged, so config validation and the settings registry see every entry.
-   */
-  readonly only?: ReadonlyArray<string>
-  /** The profile booting: an entry whose `profiles` leave it out stays declared and never loads. Absent: every entry. */
-  readonly profile?: BuiltinProfile
-}) {
-  const known = new Set(options.builtins.map(entry => entry.id))
-  const profile = options.profile
-  const hosted = options.builtins.filter(entry => profile === undefined || entry.profiles === undefined || entry.profiles.includes(profile))
-  const fromProfile = new Set(options.config.profile?.builtinIds ?? [])
-  const unknown = Object.keys(options.config.plugins.builtin).filter(id => !known.has(id) && !fromProfile.has(id))
-  if (unknown.length > 0)
-    return yield* invalidConfig({
-      file: null,
-      problem: `plugins.builtin names unknown plugins: ${unknown.join(', ')}`,
-      hint: `Use one of ${[...known].join(', ')}; hot plugins go in a plugin directory instead.`,
-    })
+const builtinClosure = (options: { readonly hosted: ReadonlyArray<BuiltinPlugin>; readonly config: { readonly plugins: BuiltinSwitches } }) => {
+  const hosted = options.hosted
   // `requires.plugins` is a dependency, not a note: enabling an entry enables the built-ins it needs, transitively,
   // so a runtime that contributes to `agent.run` never loads without the loop that defines it (the generation would be
   // rejected for everyone who boots this set). A required id this entry point does not ship stays a reported gap
@@ -258,7 +266,50 @@ export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options:
     }
     return kept
   }
-  const enabledIds = withoutOrphans(withRequirements(hosted.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id)))
+  return { withRequirements, withoutOrphans }
+}
+
+/**
+ * The ids of the built-ins a boot composes from these entries under this config: each entry's own switch or default
+ * (`isBuiltinEnabled`, which reads `sharing` for the people entries), closed over `requires.plugins`. Pure: nothing
+ * resolves, so the CLI's pre-boot guard can ask whether a command's plugin loads before anything boots.
+ */
+export const enabledBuiltinIds = (options: {
+  readonly builtins: ReadonlyArray<BuiltinPlugin>
+  readonly config: { readonly plugins: BuiltinSwitches; readonly sharing?: boolean }
+}): ReadonlySet<string> => {
+  const { withRequirements, withoutOrphans } = builtinClosure({ hosted: options.builtins, config: options.config })
+  return withoutOrphans(withRequirements(options.builtins.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id)))
+}
+
+/**
+ * The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint; an id
+ * only the user profile names is skipped, since one profile serves entry points that ship different built-ins.
+ */
+export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options: {
+  readonly builtins: ReadonlyArray<BuiltinPlugin>
+  readonly config: NotrecodeConfig
+  /**
+   * Keep only these of the enabled entries, plus what they require: the CLI's one-shot query boot. An id the config
+   * leaves off stays off; the catalog itself is unchanged, so config validation and the settings registry see every entry.
+   */
+  readonly only?: ReadonlyArray<string>
+  /** The profile booting: an entry whose `profiles` leave it out stays declared and never loads. Absent: every entry. */
+  readonly profile?: BuiltinProfile
+}) {
+  const known = new Set(options.builtins.map(entry => entry.id))
+  const profile = options.profile
+  const hosted = options.builtins.filter(entry => profile === undefined || entry.profiles === undefined || entry.profiles.includes(profile))
+  const fromProfile = new Set(options.config.profile?.builtinIds ?? [])
+  const unknown = Object.keys(options.config.plugins.builtin).filter(id => !known.has(id) && !fromProfile.has(id))
+  if (unknown.length > 0)
+    return yield* invalidConfig({
+      file: null,
+      problem: `plugins.builtin names unknown plugins: ${unknown.join(', ')}`,
+      hint: `Use one of ${[...known].join(', ')}; hot plugins go in a plugin directory instead.`,
+    })
+  const { withRequirements, withoutOrphans } = builtinClosure({ hosted, config: options.config })
+  const enabledIds = enabledBuiltinIds({ builtins: hosted, config: options.config })
   const only = options.only
   const kept = only === undefined ? enabledIds : withoutOrphans(withRequirements([...enabledIds].filter(id => only.includes(id))))
   const enabled = hosted.filter(entry => kept.has(entry.id))

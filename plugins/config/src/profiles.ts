@@ -30,6 +30,11 @@ export interface ProfileServiceOptions {
   readonly env: (name: string) => string | undefined
   /** `packs.list` through the kernel, when the plugin manager serves it. */
   readonly packs: Effect.Effect<Schema.Json | null>
+  /**
+   * Back to solo before `minimal` becomes the default (multiplayer M64, D155): `sharing.stop` through the kernel when
+   * the plugin manager serves it, refused with what still shares. Absent, choosing minimal only writes its name.
+   */
+  readonly backToSolo?: Effect.Effect<void, ProfileRefused>
 }
 
 const sharePrefix = 'notreprofile1.'
@@ -636,6 +641,11 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       // Switching to a profile that carries an approval mode changes what agents may do: a person decides.
       if (resolved.config.approvals?.mode !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
     }
+    // `minimal` is the solo set's name (M61, D148): choosing it as the default is the way back to solo by name, so the
+    // switches sharing turned on go first, through the same `sharing.stop` as Switch back to solo (M64, D155). One project's
+    // choice does not decide whether the installation shares.
+    const solo = name === 'minimal' && input.thisProject !== true && options.backToSolo !== undefined
+    if (solo) yield* options.backToSolo
     const path = input.thisProject === true ? ['profile', 'projects', projectPath ?? ''] : ['profile', 'default']
     const installation = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
     const previous = ConfigDocument.getAt(installation, path)
@@ -645,18 +655,20 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const after = yield* active(projectPath)
 
     const overridden = options.env('NOTRECODE_PROFILE')
+    const hint = (() => {
+      if (overridden !== undefined && overridden !== '')
+        return `NOTRECODE_PROFILE=${overridden} still wins in this process; unset it to use ${name ?? 'the defaults'}.`
+      if (name === null) return 'Back to the defaults (minimal).'
+      if (solo) return 'minimal is the solo set: sharing is off and minimal applies from now on; the next Share turns the people plugins back on.'
+      return `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`notre profiles use --clear\` returns to the defaults.`
+    })()
     return {
       name,
       previous: typeof previous === 'string' ? previous : null,
       key: input.thisProject === true ? 'profile.projects' : 'profile.default',
       active: after.active,
       live,
-      hint:
-        overridden !== undefined && overridden !== ''
-          ? `NOTRECODE_PROFILE=${overridden} still wins in this process; unset it to use ${name ?? 'the defaults'}.`
-          : name === null
-            ? 'Back to the defaults (minimal).'
-            : `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`notre profiles use --clear\` returns to the defaults.`,
+      hint,
     }
   })
 
@@ -665,11 +677,18 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     ...SecretReferences.aliases([JSON.stringify(document)]).map(alias => `secret:${alias}`),
   ]
 
-  const exportProfile = Effect.fn('profiles export')(function* (input: {
-    readonly name: string
-    readonly resolved?: boolean | undefined
-    readonly project?: string | null | undefined
-  }) {
+  /**
+   * `narrow` is what this caller may read of a document before it is scrubbed and packed: a member's export leaves out
+   * other people's rows of a per-person setting, the share string included (M56). Identity for the owner.
+   */
+  const exportProfile = Effect.fn('profiles export')(function* (
+    input: {
+      readonly name: string
+      readonly resolved?: boolean | undefined
+      readonly project?: string | null | undefined
+    },
+    narrow: (document: UserProfileFile) => UserProfileFile = document => document,
+  ) {
     const project = yield* loadedProject(projectOf(input))
     const resolved = yield* resolveNamed(input.name, project)
     const own = resolved.document
@@ -691,7 +710,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     // The same scrub as `config.export`: a profile holds references by Schema, and this is the backstop for a value that
     // slipped through (an installed plugin's untyped config).
     const redacted: Array<string> = []
-    const scrubbed = SecretReferences.redact(yield* toJson(input.resolved === true ? flattened : own), `profile:${own.name}`, redacted)
+    const scrubbed = SecretReferences.redact(yield* toJson(narrow(input.resolved === true ? flattened : own)), `profile:${own.name}`, redacted)
     const document = yield* decodeProfile(scrubbed).pipe(Effect.orDie)
     const result: ProfileExport = { document, share: yield* ConfigShare.pack(sharePrefix, document), references: references(document), redacted }
 

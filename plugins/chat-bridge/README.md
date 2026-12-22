@@ -83,6 +83,47 @@ notre chat-bridge status --remote                                      # discord
 notre chat-bridge bind --thread <thread id> --name "<name>" --remote   # prints the Discord thread link
 ```
 
+### On Slack (M57, D140 PROPOSED)
+
+`chat-bridge.platform slack` puts the same bridge on a Slack channel instead ([`@notrecode/chat-slack`](../chat-slack)):
+a mirror is a Slack thread under a root post named after the NOTREcode thread, answers go into that thread, and guests
+are `bridge:slack:<member id>` under the same guests switch (off, comment, queue). Slack pushes events to an HTTPS
+Request URL rather than holding a socket, so the server must be reachable from Slack (a public host or a tunnel); each
+delivery is checked against the app's signing secret (HMAC-SHA256 over `v0:<timestamp>:<body>`, five minutes at most)
+before anything is read.
+
+Approvals (M59, D144 PROPOSED): a turn waiting in a Slack mirror posts Approve and Deny as Block Kit buttons. A press
+arrives signed on the same Request URL and is decided by the Discord rule: a bridge guest never answers, a prompter
+answers as that person, and the message is rewritten to say who (`✅ Approved by <name>`); a refusal is shown only to
+the person who pressed. `/notre` answers privately in the channel: `bridge [title]` opens a new NOTREcode thread
+mirrored here (prompters only; it starts no turn), `status` says whether the bridge listens here, who may start a turn
+and which profile answers, `profile [id]` shows or (prompters only) sets the channel's agent profile.
+
+In the Slack app: bot scopes `chat:write`, `channels:history`, `groups:history`, `channels:read`, `groups:read`,
+`users:read`, `commands`; Event Subscriptions on, Request URL `https://<server>/chat-bridge/events/slack`, bot events
+`message.channels` and `message.groups`; Interactivity on with the same Request URL; a slash command `/notre` with the
+same Request URL; install it, then `/invite @<bot>` in the channel.
+
+Both at once (M59, D145 PROPOSED): `notre config set chat-bridge.platforms '["discord","slack"]'` with both platforms
+set up runs one bridge over both. Each mirror and listed channel keeps its platform, so each platform reads and posts
+only its own mirrors; a bind opens on the first platform listed unless it names another
+(`chatBridge.bind {thread, platform: "slack"}`), and `notre chat-bridge status` shows both connections.
+
+```sh
+notre secrets set SLACK_BOT_TOKEN                                 # the Bot User OAuth Token (xoxb-…)
+notre secrets set SLACK_SIGNING_SECRET                            # Basic Information › Signing Secret
+notre plugins enable chat-bridge
+notre config set chat-bridge.platform slack
+notre config set chat-bridge.slackChannel <channel id>            # C… or G…
+notre config set chat-bridge.prompters <member id>                # Slack names no bot owner: list who may prompt
+# restart `notre serve`, then paste the Request URL in Slack: it answers the handshake once signed
+notre chat-bridge status --remote                                 # slack: ready as <bot>
+```
+
+A guest's Slack display name and uploaded picture land on their profile (`participants.setFor`, retried on their next
+post when it failed); Slack's generated default picture is left out. The picture is read only from Slack's image hosts,
+never with the bot token.
+
 ### One server per bot
 
 Discord lets any number of Gateway sessions identify with one bot token and sends each the same events (sharding splits
@@ -161,3 +202,16 @@ notre-live chat-bridge bind --thread <thread id> --remote
    from roles and overwrites, add all-or-none with the repair, remove preview, per-channel profile.
 9. `plugins/chat-bridge/test/links.test.ts`: entries written before the turn, verdicts rewrite them (also a rejection),
    pending entries kept when the agent records nothing, a verdict on an untracked entry refused.
+10. `plugins/chat-slack/test/adapter.test.ts` and `plugins/chat-bridge/test/slack.test.ts` (M57): against a fake Slack on a
+    loopback socket, an unsigned, forged, stale or tampered delivery is refused with 401, the Request URL handshake is
+    answered only once signed, bots, edits and other workspaces are dropped, a thread opens under a root post and its
+    replies are read after a cursor; end to end, a signed post by a stranger with guests on `queue` is authored by
+    `bridge:slack:U0ADA`, named and pictured from `users.info`, and the agent answers in the same Slack thread.
+11. `plugins/chat-slack/test/interactions.test.ts`, `plugins/chat-bridge/test/slack-actions.test.ts` and
+    `plugins/chat-bridge/test/both-platforms.test.ts` (M59): Block Kit buttons, unsigned presses and commands refused, a
+    guest's press answered privately and the run left waiting, a prompter's press approving as Ada and rewriting the
+    message, `/notre status|profile|bridge` answered ephemerally with their rights, a slow command answered at its
+    `response_url`; Discord and Slack together, each mirror read and answered only on its own platform.
+12. `plugins/chat-bridge/test/guests-avatar.test.ts`, `plugins/chat-discord/test/avatar.test.ts` (M57): a guest's
+    Discord avatar hash reaches the bridge, the picture is fetched from the CDN once and saved as `image/png`, a new hash
+    replaces it, and a refused `participants.setFor` is retried on the next post.

@@ -122,6 +122,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             const recorded = yield* threadProject(invocation.scope.thread)
+
             const project = recorded !== undefined && recorded.startsWith('/') ? recorded : invocation.scope.project
 
             return { root: project !== undefined && project.startsWith('/') ? project : workspace.root }

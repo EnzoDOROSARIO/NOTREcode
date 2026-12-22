@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { threadsCreate, threadsList, threadsSearch } from '@notrecode/threads/contracts'
+import { threadsCounts, threadsMark } from '@notrecode/threads/facts'
 import { Effect, Exit, FileSystem, Path, Scope } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, sharesAudit } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -42,6 +43,78 @@ describe.concurrent('federation: remote threads reach threads.list through a fed
         assert.isTrue(seen.some(thread => thread.id === first.id) === false, 'the owner id never leaks; the resource id names it')
         assert.strictEqual(seen.filter(thread => thread.id.startsWith('notre://')).length, 1, 'exactly one remote row')
         assert.strictEqual(seen.length, 3, 'two local rows and the remote one')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    15_000, // two installations, a loopback HTTP call between them
+  )
+
+  it.live(
+    "startedBy reads a shared row in its owner's frame: the owner's person is the owner's, never this installation's namesake",
+    () =>
+      Effect.gen(function* () {
+        const { a, b } = yield* startPair
+        const bob = yield* b.participant('bob')
+        const shared = yield* a.kernel.invoke(threadsCreate, { title: 'started on A' })
+        const resource = ResourceIds.of({ owner: a.did, thread: shared.id })
+        const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: ['messages.list'], ttlMs: 60_000 })
+        yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+        // Signed in on B with a token, as the web app does: a local session names no installation, so his rows say `null`.
+        const bobOnB = { id: bob.id, kind: bob.kind }
+        const own = yield* b.kernel.invoke(threadsCreate, { title: 'started on B' }).pipe(as(bobOnB))
+        const ids = (input: typeof threadsList.input.Type) =>
+          Effect.map(b.kernel.invoke(threadsList, input).pipe(as(bobOnB)), page => page.threads.map(thread => thread.id).sort())
+
+        assert.deepStrictEqual(yield* ids({}), [own.id, resource].sort())
+        assert.deepStrictEqual(yield* ids({ startedBy: [{ id: bob.id }] }), [own.id], "Me keeps bob's own rows, not the shared one")
+        assert.deepStrictEqual(
+          yield* ids({ startedBy: [{ id: shared.createdBy.id }] }),
+          [],
+          "A's creator wrote `installation: null` on A: here that names A's person, not a local one of the same id",
+        )
+        assert.deepStrictEqual(yield* ids({ startedBy: [{ id: shared.createdBy.id, installation: a.did }] }), [resource])
+
+        // Search narrows the same way, the shared hits in their owner's frame too (M77 follow-up).
+        const found = (startedBy: typeof threadsSearch.input.Type.startedBy) =>
+          Effect.map(b.kernel.invoke(threadsSearch, { query: 'started', ...(startedBy === undefined ? {} : { startedBy }) }).pipe(as(bobOnB)), output =>
+            output.hits.map(hit => hit.thread.id).sort(),
+          )
+        assert.deepStrictEqual(yield* found(undefined), [own.id, resource].sort())
+        assert.deepStrictEqual(yield* found([{ id: bob.id }]), [own.id])
+        assert.deepStrictEqual(yield* found([{ id: shared.createdBy.id }]), [])
+        assert.deepStrictEqual(yield* found([{ id: shared.createdBy.id, installation: a.did }]), [resource])
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    15_000, // two installations, a loopback HTTP call between them
+  )
+
+  it.live(
+    "threads.counts counts the shared threads the list lists, with the reader's own marks, and asks no owner",
+    () =>
+      Effect.gen(function* () {
+        const { a, b } = yield* startPair
+        const bob = yield* b.participant('bob')
+        const carol = yield* b.participant('carol')
+        const shared = yield* a.kernel.invoke(threadsCreate, { title: 'started on A' })
+        const resource = ResourceIds.of({ owner: a.did, thread: shared.id })
+        const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: ['messages.list'], ttlMs: 60_000 })
+        yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+        yield* b.kernel.invoke(threadsCreate, { title: 'started on B' }).pipe(as(bob))
+        const counts = (input: typeof threadsCounts.input.Type = {}, reader = bob) => b.kernel.invoke(threadsCounts, input).pipe(as(reader))
+
+        yield* b.kernel.invoke(threadsList, {}).pipe(as(bob))
+        const fetches = Effect.map(a.kernel.invoke(sharesAudit, { resource }), trail => trail.length)
+        const asked = yield* fetches
+        const both = yield* counts()
+        assert.strictEqual(both.all, 2, 'the row the list shows is counted')
+        assert.strictEqual(both.sections.idle + both.sections.active + both.sections.done, 1, "the shared thread has a section; bob's empty one is a draft")
+        assert.strictEqual((yield* counts({ localOnly: true })).all, 1)
+        assert.strictEqual((yield* counts({ project: '' })).all, 1)
+        assert.strictEqual((yield* counts({ startedBy: [{ id: shared.createdBy.id, installation: a.did }] })).all, 1)
+        assert.strictEqual((yield* counts({ startedBy: [{ id: shared.createdBy.id }] })).all, 0, "here that names A's person, not a local one of the same id")
+        assert.strictEqual((yield* counts({}, carol)).all, 1, "another participant's counts leave bob's share out")
+
+        yield* b.kernel.invoke(threadsMark, { thread: resource, pinned: true }).pipe(as(bob))
+        const pinned = yield* counts()
+        assert.deepStrictEqual([pinned.pinned, pinned.sections.pinned], [1, 1])
+        assert.strictEqual(yield* fetches, asked, 'a count reads the cached rows only')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     15_000, // two installations, a loopback HTTP call between them
   )

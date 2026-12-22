@@ -8,20 +8,24 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { inboxSettled } from './inbox-feed.ts'
+import { revealOf } from './row-anchor.ts'
 import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
 
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
  * Linear's and Notion's inbox popovers do, instead of a whole panel. Three tabs (multiplayer M10, Linear's For you beside
- * its agents): For you (mentions and mail to you), Needs action (only decisions waiting on you) and Agents (finished and
+ * its agents): For you (mentions, replies in your discussions and mail to you), Needs action (only decisions waiting on you) and Agents (finished and
  * failed runs plus agent notices); the pill counts the unread For you and Needs action rows, never the agents' runs, which keep their tab count. Rows
  * grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its
  * hover actions mark it read or archive it. "Mark all read" heads the list, a day's "Mark read" heads its unread rows
  * (owner 2026-12-17), and "Open in a tab" opens the full
- * Notifications panel.
+ * Notifications panel. A mention or a reply leads with its writer's picture once read (multiplayer M41, the panel's
+ * M37 rows), read only while the list is open.
  *
  * A wide screen draws a 30 px rail square and the kit's Menu (keyboard rows, Escape and an outside press close it); the
  * phone's menu draws a worded row and a bottom sheet. Every read and write is an `inbox.*` operation.
@@ -45,6 +49,8 @@ export const BellMessage = UiSchema.TaggedEnum({
   PressedRead: { ids: Schema.Array(Schema.String) },
   PressedArchive: { id: Schema.String },
   Done: {},
+  /** The pictures of the people the open list's mention and reply rows name, by `ProfilePictures.keyOf` (M41). */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
 type BellMessage = typeof BellMessage.Type
 
@@ -165,23 +171,6 @@ export const bellChanges = inboxSettled.pipe(
   Stream.catchCause(() => Stream.empty),
 )
 
-const iconMask = {
-  display: 'inline-flex',
-  flex: 'none',
-  width: '16px',
-  height: '16px',
-  backgroundColor: 'currentColor',
-  maskRepeat: 'no-repeat',
-  maskPosition: 'center',
-  maskSize: 'contain',
-} as const
-
-const glyphs = {
-  bell: css.class(iconMask, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9'/%3E%3Cpath d='M10 21h4'/%3E%3C/svg%3E")`,
-  }),
-}
-
 const styles = {
   host: css.class({ display: 'contents' }),
   /** The rail square: the shell's 30 px header button, with the pill over its top right corner. */
@@ -281,6 +270,8 @@ const styles = {
     outline: 'none',
   }),
   backdrop: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
+  /** A writer's picture in the kind mark's 22 px box, so a row with one lines up with a row without. */
+  lead: css.class({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: '22px', height: '22px' }),
   sheet: css.class({
     position: 'fixed',
     insetInline: 0,
@@ -314,6 +305,8 @@ const Model = Schema.Struct({
   rows: Schema.NullOr(Schema.Array(Row)),
   now: Schema.Number,
   error: Schema.String,
+  /** The rows' writers' pictures from the last read, by `ProfilePictures.keyOf`; a row without one keeps its mark. */
+  faces: Schema.Record(Schema.String, Schema.String),
 })
 type Model = typeof Model.Type
 
@@ -322,12 +315,15 @@ type BellH = Html.H<BellMessage>
 
 const timeOf = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
 
-const rowContent = (h: BellH, row: Row) => {
+const rowContent = (h: BellH, model: Model, row: Row) => {
   const kind = kinds[row.item.kind]
   const unread = row.item.status === 'unread'
+  const writer = InboxRows.writerOf(row.item)
+  const picture = writer === undefined ? undefined : model.faces[ProfilePictures.keyOf(writer)]
   return [
     unread ? h.span.class(styles.unreadDot).attr('aria-label', 'Unread') : null,
-    InboxRows.kindMark(h, row.item.kind),
+    // A mention or a reply leads with who wrote it once their picture is read, as the panel's row does (M37), else its mark.
+    picture === undefined ? InboxRows.kindMark(h, row.item.kind) : h.span.class(styles.lead).children(ProfilePictures.face(h, picture)),
     h.span
       .class(styles.text)
       .children(
@@ -388,11 +384,15 @@ const readNow = (model: Model, ids: ReadonlyArray<string> | 'all') => {
 
 export const InboxBellNoDeps = Def.make({
   init: $ =>
-    $.set({ compact: null, ...lastCounts(), open: false, filter: 'for-you', rows: null, now: 0, error: '' })
+    $.set({ compact: null, ...lastCounts(), open: false, filter: 'for-you', rows: null, now: 0, error: '', faces: {} })
       .run(Configure.make())
       .run(Count.make()),
   subscriptions: ({ model }) => [
     Subscription.make('inbox', bellChanges),
+    model.open &&
+      model.rows !== null &&
+      InboxRows.writersOf(model.rows.map(row => row.item)).length !== 0 &&
+      ProfilePictures.watch(InboxRows.writersOf(model.rows.map(row => row.item)), pictures => BellMessage.Faces({ pictures })),
     // The sheet is a dialog: Escape closes it wherever the focus is (the wide menu handles its own).
     model.open &&
       model.compact === false &&
@@ -419,15 +419,14 @@ export const InboxBellNoDeps = Def.make({
       // A thread that lost its model opens on its picker, as the row's Pick a model does in the panel.
       const picker = row.item.answers?.find(answer => answer.primary && answer.command === 'page.thread.open' && answer.input['picker'] === true)
       if (picker !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'thread.open', input: picker.input }))
-      return read.emit(
-        row.item.thread === null
-          ? IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} })
-          : IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.item.thread } }),
-      )
+      if (row.item.thread === null) return read.emit(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
+      // A comment's row opens at its discussion: the message or tool call it hangs on comes into view.
+      return read.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.item.thread } }), ...revealOf(row.item.anchor))
     },
     PressedRead: ($, { ids }) => $.evolve(readNow($.model, ids)).run(Write.make({ write: 'read', ids })),
     PressedArchive: ($, { id }) => $.evolve({ rows: $.model.rows?.filter(row => row.item.id !== id) ?? null }).run(Write.make({ write: 'archive', ids: [id] })),
     Done: $ => $,
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
@@ -452,7 +451,7 @@ export const InboxBellNoDeps = Def.make({
           .attr('data-tip', 'Notifications')
           .class(buttonClasses.ghost, styles.menuRow)
           .on('click', BellMessage.Toggled({ open: !model.open }))
-          .children(h.span.attr('aria-hidden', 'true').children(h.span.class(glyphs.bell)), 'Notifications', pill(styles.menuBadge)),
+          .children(h.span.attr('aria-hidden', 'true').children(h.span.class(iconMasks.bell)), 'Notifications', pill(styles.menuBadge)),
         model.open &&
           h.div
             .class(styles.layer)
@@ -482,7 +481,7 @@ export const InboxBellNoDeps = Def.make({
                             .attr('data-inbox-row', row.item.id)
                             .class(styles.open)
                             .on('click', BellMessage.Picked({ value: row.item.id }))
-                            .children(...rowContent(h, row)),
+                            .children(...rowContent(h, model, row)),
                           actionsOf(h, row),
                         ),
                     ),
@@ -528,7 +527,7 @@ export const InboxBellNoDeps = Def.make({
             .attr('data-tip', 'Notifications')
             .attr('data-tip-side', 'right')
             .class(buttonClasses.iconHeader, styles.rail)
-            .children(h.span.attr('aria-hidden', 'true').children(h.span.class(glyphs.bell)), pill(styles.railBadge)),
+            .children(h.span.attr('aria-hidden', 'true').children(h.span.class(iconMasks.bell)), pill(styles.railBadge)),
           menu.positioner(h.div.class(styles.positioner)).children(
             menu
               .popup(h.div.class(styles.popup))
@@ -546,7 +545,7 @@ export const InboxBellNoDeps = Def.make({
                           .item({ element: h.div, value: row.item.id })
                           .attr('data-inbox-row', row.item.id)
                           .class(styles.open)
-                          .children(...rowContent(h, row)),
+                          .children(...rowContent(h, model, row)),
                         actionsOf(h, row),
                       ),
                   ),

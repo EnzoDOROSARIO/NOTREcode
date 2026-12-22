@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, Fiber, Queue, Redacted } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type DiscordMessage, mirrorIntents, runGatewaySession } from '../src/gateway.ts'
+import { DiscordGateway, type DiscordMessage, mirrorIntents } from '../src/gateway.ts'
 import { fakeGateway, messageCreate } from './fake-gateway.ts'
 
 const token = Redacted.make('test-bot-token')
@@ -10,7 +10,7 @@ const session = Effect.gen(function* () {
   const gateway = yield* fakeGateway
   const received = yield* Queue.unbounded<DiscordMessage>()
   const ready = yield* Queue.unbounded<string>()
-  const fiber = yield* runGatewaySession({
+  const fiber = yield* DiscordGateway.runSession({
     socket: gateway.socket,
     token,
     admitsGuild: guild => Effect.succeed(guild === 'guild-1'),

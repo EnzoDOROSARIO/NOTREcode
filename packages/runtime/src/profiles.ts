@@ -62,6 +62,7 @@ import {
 import * as Digest from 'effect/crypto/Digest'
 import { type BuiltinPlugin, distributionBuiltins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import { distributedBuiltinIds } from './distribution-entries.ts'
+import { resolveSharing, type SharingHold, sharingFromConfig, sharingHolds } from './sharing.ts'
 import { lastEntryPerId } from './surfaces.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import {
@@ -78,7 +79,7 @@ import {
 } from './config.ts'
 import { makeLockAdmit } from './content-hash.ts'
 import { ConfigStores } from './config-store.ts'
-import { notificationInstallationLayer } from './notification-installation.ts'
+import { installedNotificationKinds, KindDeclarations, notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
 import { Contributions, makeContributions } from '@notrecode/runtime-contracts/contributions'
 import { HostLifetime, RuntimeDefaults, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
@@ -100,7 +101,7 @@ import type { MountedRoute } from '@notrecode/transport/http-mount'
 import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
 import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
-import { applyStagedRestore } from './backup-staged.ts'
+import { applyStagedRestore, restorePending } from './backup-staged.ts'
 import { PluginSources } from './plugin-index.ts'
 
 /**
@@ -339,7 +340,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         },
         plugins: { ...file.plugins, load, sources: load === 'off' ? [] : sources },
       })
-      const config = withOverrides(loaded, activeSources)
+      const merged = withOverrides(loaded, activeSources)
       const lifetime = {
         submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false,
         recoverRuns: options.recoverRuns !== false && profile !== 'worker',
@@ -347,6 +348,34 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
       const catalog = lastEntryPerId(options.builtins === undefined ? distribution : options.builtins(distribution))
+      // Whether the people built-ins load (`sharing.ts`): decided before resolution, from the files, the answer kept in
+      // `sharing-recognised.json` and, when neither says, one read-only look at the database whose answer the boot keeps.
+      // Opened apart from the runtime's connection, which opens later.
+      const storageDrivers = [sqliteDriver, ...(options.storageDrivers ?? [])]
+      const readonlyDatabase = (each: NotrecodeConfig) =>
+        Layer.unwrap(
+          openStorage({
+            drivers: storageDrivers,
+            filename: each.sqlite,
+            settings: each.storage,
+            readonly: true,
+            // The kernel (and so the secret backends) is not up yet: a storage token resolves from the environment or
+            // the home's secrets directory, as the runtime's own connection resolves it before boot.
+            resolveSecret: ref =>
+              Effect.flatMap(Effect.service(Secrets), secrets => secrets.resolve(ref)).pipe(
+                Effect.provide(layerEnvSecrets({ mapping: each.secrets, homeSecrets: `${paths.home}/secrets` })),
+              ),
+          }),
+        )
+      yield* fs.makeDirectory(merged.dataDir, { recursive: true })
+      // A restore into this home's open database staged it; it replaces the old file before SQLite opens, and before
+      // sharing is decided, so the answer is the restored database's. One still staged is not kept: the next start asks.
+      yield* applyStagedRestore(merged.sqlite)
+      const keep = !(yield* restorePending(merged.sqlite))
+      const sharingOf = (each: NotrecodeConfig, ofHome: NotrecodeConfig) =>
+        resolveSharing({ catalog, config: each, installation: ofHome, home: paths.home, database: readonlyDatabase(each), keep })
+      const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged, installationConfig)))
+      const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
       // Root service layers a built-in entry provides through its own package (decisions' SQL ring, usage's SQL store).
       const providedLayers = yield* Effect.forEach(catalog, entry => {
         const provides = entry.provides
@@ -372,9 +401,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
       const federationMount = yield* makeFederationMount
       const webAppMount = yield* makeWebAppMount
-      yield* fs.makeDirectory(config.dataDir, { recursive: true })
-      // A restore into this home's open database staged it; it replaces the old file before SQLite opens.
-      yield* applyStagedRestore(config.sqlite)
       const hotOn = options.hot === true && profile !== 'worker'
       const info = yield* Ref.make<RuntimeInfo>({
         profile,
@@ -489,7 +515,23 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           project: paths.project === null ? null : store.location({ scope: 'project', project: paths.project }),
         },
         projectTrusted,
-        read: Effect.map(readDocuments(), each => ({ ...each.fresh.config, project: paths.project })),
+        // A configuration that does not decide sharing reads as this generation resolved it, so `plugins.list` reports a
+        // people built-in off on a solo home instead of enabled and missing.
+        read: Effect.flatMap(readDocuments(), each =>
+          Effect.map(Ref.get(sharingRef), running => ({
+            ...each.fresh.config,
+            project: paths.project,
+            sharing: (sharingFromConfig({ config: each.fresh.config }) ?? running).on,
+          })),
+        ),
+        sharing: Ref.get(sharingRef),
+        // The files as they are now (a token added since boot counts) and the database through its own read-only
+        // connection; a file that cannot be read is a hold, so a refusal never rests on a guess that nothing is there.
+        sharingHolds: readDocuments().pipe(
+          Effect.flatMap(each => sharingHolds({ config: each.fresh.config, database: readonlyDatabase(each.fresh.config) })),
+          Effect.provideContext(platform),
+          Effect.orElseSucceed((): ReadonlyArray<SharingHold> => [{ kind: 'unreadable', id: 'database' }]),
+        ),
         active: Effect.gen(function* () {
           const active = yield* Ref.get(activeRef)
           const probation = yield* Ref.get(probationRef)
@@ -520,7 +562,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const storage = BootTrace.layer(
         'DB open/migrate',
         yield* openStorage({
-          drivers: [sqliteDriver, ...(options.storageDrivers ?? [])],
+          drivers: storageDrivers,
           filename: config.sqlite,
           settings: config.storage,
           // Before the kernel boots, so a storage token resolves from the environment or the home's secrets directory.
@@ -533,6 +575,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         profile === 'server' && config.plugins.builtin['server-clients']?.enabled !== false
           ? yield* makeConnectionRegistry({ httpIdleMillis: settingsFrom(config).httpIdleMillis })
           : undefined
+      // What the plugin files of each generation declare (M65): refused when one claims a kind any built-in declares.
+      const pluginFileKinds = yield* KindDeclarations.makePluginFileKinds({
+        builtin: Effect.promise(() => installedNotificationKinds(KindDeclarations.declaringEntries({ catalog, distribution }))),
+      })
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
         ...providedLayers,
@@ -568,7 +614,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
         // The notification kinds this build's producers declare, the channels installed now, and the mention writers.
-        notificationInstallationLayer({ currentConfig, catalog }),
+        notificationInstallationLayer({ currentConfig, catalog, distribution, pluginFiles: pluginFileKinds.kinds }),
         // What the carried entries offer each other's contribution points, read once by the first setup that asks.
         Layer.succeed(
           Contributions,
@@ -625,11 +671,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),
               settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
               network: config.plugins.isolationNetwork,
+              // A compiled binary writes the isolated child it carries here (M73): a node child cannot read the binary.
+              childDirectory: Context.get(platform, Path.Path).join(config.dataDir, 'isolation-child'),
             },
             loaders: [languages.loader],
             // A dropped-in plugin file imports @notrecode/kernel, effect and the rest: the shims written per source make
             // those resolve to this process's copies instead of a package the installation does not have on disk.
             prepareSource: preparePluginApiSource,
+            // A plugin file's `notificationKinds`, read as a built-in entry's are, for the inbox and Notification rules.
+            declarations: pluginFileKinds.declarations,
             // An installed plugin loads only while its files hash to the integrity its lock entry pins.
             // The plugin manager (when loaded) puts a reverted version's lock entry back; without it there is no lock to follow.
             afterRevert: result =>
@@ -733,7 +783,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               installation: read.freshInstallationOnly,
               projectSources: report === null ? [] : projectSourcesOf(report),
             })
-            const next = withOverrides(held.config, nextCandidates)
+            const unshared = withOverrides(held.config, nextCandidates)
+            const nextSharing = yield* sharingOf(unshared, read.freshInstallationOnly).pipe(Effect.provideContext(platform))
+            const next: NotrecodeConfig = { ...unshared, sharing: nextSharing.on }
             const changed = [
               ...LiveConfigRules.changedRuntimeKeys(previous.file, read.fresh.config),
               ...LiveConfigRules.changedBuiltins(previous.file, read.fresh.config).map(id => `plugins.builtin.${id}`),
@@ -761,6 +813,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               base: ownIds(),
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
+            const previousSharing = yield* Ref.getAndSet(sharingRef, nextSharing)
             yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
             yield* Ref.set(profileRef, read.fresh.profile)
             const pendingRestart: ReadonlyArray<PendingRestart> = held.held
@@ -782,6 +835,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                   Effect.all([
                     Ref.set(activeRef, previousActive),
                     Ref.set(installedSettings, previousSettings),
+                    Ref.set(sharingRef, previousSharing),
                     Ref.set(live, previous),
                     Ref.set(info, previousInfo),
                     Ref.set(federationMount, previousMount),

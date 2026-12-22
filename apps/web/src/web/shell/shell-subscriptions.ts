@@ -29,7 +29,7 @@ import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
-import { LayoutDevice } from './layout-device.ts'
+import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { Regions } from './regions.ts'
 import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
@@ -497,7 +497,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   // the stored one (saving now would overwrite it with the default).
   pageLayout.provide(
     Effect.suspend(() => {
-      const device = viewer.guest() ? '' : LayoutDevice.current()
+      const device = viewer.guest() ? '' : BrowserDevice.current()
       if (device === '' || latest?.panels.restored !== true) return Effect.succeed(device)
       const document = options.shell.layout.helpers.deviceDocument(latest.panels)
       return KernelClient.use(client => kernelStore({ device, invoke: client.invoke }).save(document)).pipe(Effect.as(device))
@@ -572,10 +572,15 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       // The rail's Undo toast stays six seconds, then goes; a newer hide starts its own.
       // Follow mode (M2) loads with the first follow.
-      Subscription.make('follow', model.follow?.participant ?? '', participant =>
+      // An agent is followed from a thread (M38): its runs there, so following it from another thread is another follow.
+      Subscription.make('follow', [model.follow?.participant ?? '', model.follow?.thread ?? ''] as const, ([participant, thread]) =>
         participant === ''
           ? Stream.empty
-          : Stream.unwrap(Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(Effect.map(follow => follow.Follow.track(participant)))).pipe(
+          : Stream.unwrap(
+              Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(
+                Effect.map(follow => follow.Follow.track(participant, thread === '' ? undefined : thread)),
+              ),
+            ).pipe(
               Stream.map(heard =>
                 heard._tag === 'Moved'
                   ? ShellMessage.FollowMoved({ thread: heard.thread, panel: heard.panel, anchor: heard.anchor })

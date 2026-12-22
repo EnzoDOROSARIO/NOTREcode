@@ -1,4 +1,4 @@
-import { settingKindKey } from './settings.ts'
+import { settingKindKey } from './setting-keys.ts'
 import { Schema } from 'effect'
 
 /**

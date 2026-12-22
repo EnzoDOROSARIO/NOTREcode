@@ -117,6 +117,20 @@ export const delegationChildCounts = defineOperation({
 })
 
 /**
+ * Whose subagents these runs are (M38): each delegated run's coordinator turn, the run that called `agent.delegate`, so
+ * presence draws a subagent as its coordinator's agent ("Scout via Didi") the way it does a child run (`parentRunId`).
+ */
+export const delegationLineage = defineOperation({
+  id: 'delegation.lineage',
+  kind: 'query',
+  description:
+    'Internal to presence: the coordinator turn (`parentRunId`) that delegated each of these runs, for the runs a delegation started within a turn. Not exposed. Read-only.',
+  input: Schema.Struct({ runIds: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
+  output: Schema.Struct({ lineage: Schema.Array(Schema.Struct({ runId: Schema.String, parentRunId: Schema.String })) }),
+  error: DelegationError,
+})
+
+/**
  * Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced
  * ones, and never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then
  * claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on
@@ -509,6 +523,7 @@ export const operations = [
   agentDelegate,
   agentChildren,
   delegationChildCounts,
+  delegationLineage,
   delegationFill,
   delegationActivity,
   delegationTurnChildren,

@@ -514,6 +514,38 @@ describe('positional arguments follow the input schema', () => {
   )
 })
 
+// Multiplayer M77: the server reads `@me` as the caller, so the command line names "threads I started" with no id of its own.
+describe('notre threads list --started-by', () => {
+  const list = builtinOperations.find(candidate => candidate.operation === 'threads.list')
+  const [command] = list === undefined ? [] : exposedPlan.commands({ operations: [list] })
+  const inputWith = (startedBy: string) =>
+    command === undefined
+      ? Effect.die('no threads list command')
+      : generatedInput({
+          command,
+          values: command.fields.map(field => (field.flag === 'started-by' ? startedBy : undefined)),
+          positionals: command.positionals.map(() => undefined),
+          input: undefined,
+        }).pipe(Effect.provide(Stdio.layerTest({})))
+
+  it.effect('sends @me, alone or beside a named creator, for the server to read as the caller', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* inputWith('["@me"]'), { startedBy: ['@me'] })
+      assert.deepStrictEqual(yield* inputWith('["@me", {"id": "bob"}]'), { startedBy: ['@me', { id: 'bob' }] })
+    }),
+  )
+
+  it.effect('takes @me as a bare word, and still refuses a word the list does not know as not JSON', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* inputWith('@me'), { startedBy: ['@me'] })
+      const refused = yield* Effect.flip(inputWith('bob'))
+      assert.strictEqual(refused.code, 'invalid_value')
+      assert.include(refused.message, '--started-by is not JSON')
+      assert.include(command?.fields.find(field => field.flag === 'started-by')?.description ?? '', 'or `@me` alone')
+    }),
+  )
+})
+
 /** A third-party plugin the CLI has never heard of: four operations, all exposed with `exposeTools`. */
 const notesFiles = {
   'notrecode.plugin.json': JSON.stringify({

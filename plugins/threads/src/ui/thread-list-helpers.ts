@@ -1,22 +1,8 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Thread } from '../contracts.ts'
 import { Option } from 'effect'
-import type { ThreadFilter, ThreadSort } from './list-url.ts'
+import { type CreatorRef, ListScope, type ThreadFilter, type ThreadSort } from './list-url.ts'
 import { projectName, projectNames } from './project-names.ts'
-
-/**
- * Who started a thread, when that is not the person looking at it. The viewer is the participant the page signed in as;
- * without one (the served page before its session loads, the dev transport) only another installation is labelled, so a
- * row never names the person reading it. Chunk F adds the client and host an origin row records.
- */
-const creator = (thread: Pick<Thread, 'createdBy'>, viewer: Option.Option<string>): Option.Option<string> =>
-  Option.isSome(viewer)
-    ? thread.createdBy.id === viewer.value
-      ? Option.none()
-      : Option.some(thread.createdBy.id)
-    : thread.createdBy.installation === null
-      ? Option.none()
-      : Option.some(thread.createdBy.id)
 
 /** A project group's key: the project path, or `''` for threads that carry none. */
 const projectKey = (thread: Pick<Thread, 'project'>): string => thread.project ?? ''
@@ -42,31 +28,137 @@ export interface ThreadProjectGroup {
   readonly collapsed: boolean
 }
 
+/** A `notre://<key>/thread/<id>` row another installation hosts: the did of that owner. */
+const sharedOwnerOf = (threadId: string): string | undefined => {
+  const match = /^notre:\/\/(z[1-9A-HJ-NP-Za-km-z]+)\/thread\//.exec(threadId)
+  return match === null ? undefined : `did:key:${match[1]}`
+}
+
+/**
+ * Who reads the list (`viewer`): the participant the page speaks for, and this installation's did. Both stay empty until
+ * the connection answers; the did stays empty without federation.
+ */
+interface ListReader {
+  readonly participant: Option.Option<string>
+  readonly installation: Option.Option<string>
+}
+
+/**
+ * Who started a row, as this installation names them (multiplayer M77), the way the server's `StartedBy.keeps` reads a
+ * shared row in its owner's frame: a row another installation hosts names its creators as its owner does, so its own
+ * person (`installation: null` there) is that owner's, and our own person who started it there (our did, `self`) is
+ * ours. A paired server's row (`server:…`) belongs to the same owner, so it reads as this installation's.
+ */
+const creatorRef = (thread: Pick<Thread, 'id' | 'createdBy'>, self: Option.Option<string>): CreatorRef => {
+  const owner = sharedOwnerOf(thread.id)
+  const installation = owner !== undefined && thread.createdBy.installation === null ? owner : thread.createdBy.installation
+  return ListScope.localRef({ id: thread.createdBy.id, installation }, self)
+}
+
+/** Who started a row, as `p.threads.by` keys them: `ListScope.creatorKey` of `creatorRef`. */
+const creatorKey = (thread: Pick<Thread, 'id' | 'createdBy'>, self: Option.Option<string> = Option.none()): string =>
+  ListScope.creatorKey(creatorRef(thread, self))
+
+/** Whether the reader started this row: their participant, on this installation (a shared row's included). */
+const mine = (thread: Pick<Thread, 'id' | 'createdBy'>, reader: ListReader): boolean =>
+  Option.contains(reader.participant, creatorKey(thread, reader.installation))
+
+/**
+ * Who started a thread, when that is not the person looking at it. Without a reader (the served page before its session
+ * loads, the dev transport) only another installation is labelled, so a row never names the person reading it. Chunk F
+ * adds the client and host an origin row records.
+ */
+const creator = (thread: Pick<Thread, 'id' | 'createdBy'>, reader: ListReader): Option.Option<string> => {
+  const theirs = Option.isSome(reader.participant) ? !mine(thread, reader) : creatorRef(thread, reader.installation).installation !== null
+  return theirs ? Option.some(thread.createdBy.id) : Option.none()
+}
+
+/** How the list heads and ranks one creator: Me first (`'0'`), then people, then agents and clients, each by name. */
+interface CreatorName {
+  readonly key: string
+  readonly label: string
+  readonly rank: string
+}
+
+/** Names the list knows for a creator key (the faces it read), and who reads the list. */
+interface CreatorNames {
+  readonly reader: ListReader
+  readonly names: Readonly<Record<string, string>>
+}
+
+export type CreatorNaming = (thread: Thread) => CreatorName
+
+/** A client's or agent's id without the `mcp:` or `agent:` its participant carries: `mcp:claude-code` reads `claude-code`. */
+const bareId = (id: string): string => id.replace(/^(mcp|agent):/, '')
+
+/**
+ * How the list names each row's creator for the creator order and groups: Me for the reader's own, the name the list
+ * knows, or the id. The rank sorts Me first, then people by name, then everyone else (agents, clients) by name; the key
+ * closes it so two namesakes never merge.
+ */
+const creatorNaming =
+  ({ reader, names }: CreatorNames): CreatorNaming =>
+  thread => {
+    const key = creatorKey(thread, reader.installation)
+    if (Option.contains(reader.participant, key)) return { key, label: 'Me', rank: '0' }
+    const label = names[key] ?? bareId(thread.createdBy.id)
+    const tier = thread.createdBy.kind === 'human' ? '1' : '2'
+    return { key, label, rank: `${tier}${label.toLocaleLowerCase()}\u0000${key}` }
+  }
+
+/** Whether a row stays under `by` (live upserts the server did not filter): every row with none picked, Me as the reader. */
+const startedByKeeps = (thread: Pick<Thread, 'id' | 'createdBy'>, by: string, reader: ListReader): boolean => {
+  const creators = ListScope.creators(by)
+  if (creators.length === 0) return true
+  const key = creatorKey(thread, reader.installation)
+  return creators.some(each =>
+    each === ListScope.me ? Option.contains(reader.participant, key) : ListScope.creatorKey(ListScope.creatorRef(each, reader.installation)) === key,
+  )
+}
+
 type ThreadOrder = (left: Thread, right: Thread) => number
 const byTitle: ThreadOrder = (left, right) => left.title.localeCompare(right.title)
 const byTitleDesc: ThreadOrder = (left, right) => right.title.localeCompare(left.title)
+/** Without a naming every creator ranks the same: the creator order is the newest first. */
+const unnamed: CreatorNaming = () => ({ key: '', label: '', rank: '' })
+const byCreator =
+  (naming: CreatorNaming, within: ThreadOrder): ThreadOrder =>
+  (left, right) => {
+    const l = naming(left).rank
+    const r = naming(right).rank
+    return l < r ? -1 : l > r ? 1 : within(left, right)
+  }
 
-/** The rows in the order the list's `sort` asks for: newest first, oldest first, or by title either way. */
-const threadOrders = {
-  recent: (left, right) => right.updatedAt - left.updatedAt,
-  oldest: (left, right) => left.updatedAt - right.updatedAt,
-  title: byTitle,
-  'title-desc': byTitleDesc,
-} satisfies Record<ThreadSort, ThreadOrder>
-const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort): ReadonlyArray<Thread> => [...threads].sort(threadOrders[sort])
+const newestUpdated: ThreadOrder = (left, right) => right.updatedAt - left.updatedAt
+
+/** The rows in the order the list's `sort` asks for: newest first, oldest first, by title either way, or by creator. */
+const threadOrders = (naming: CreatorNaming) =>
+  ({
+    recent: newestUpdated,
+    oldest: (left, right) => left.updatedAt - right.updatedAt,
+    title: byTitle,
+    'title-desc': byTitleDesc,
+    creator: byCreator(naming, newestUpdated),
+  }) satisfies Record<ThreadSort, ThreadOrder>
+const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort, naming: CreatorNaming = unnamed): ReadonlyArray<Thread> =>
+  [...threads].sort(threadOrders(naming)[sort])
 
 /**
  * The rows a run works on, in an order a message or a running/waiting flip never changes (owner, 2026-12-13): newest
  * started first, oldest started first, or by title. `updatedAt` moves on every message, so it would shuffle the rows a
  * person is watching; `createdAt` does not, so only a thread starting or ending its run moves a row.
  */
-const activeOrders = {
-  recent: (left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id),
-  oldest: (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
-  title: byTitle,
-  'title-desc': byTitleDesc,
-} satisfies Record<ThreadSort, ThreadOrder>
-const orderActive = (threads: ReadonlyArray<Thread>, sort: ThreadSort): ReadonlyArray<Thread> => [...threads].sort(activeOrders[sort])
+const newestStarted: ThreadOrder = (left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id)
+const activeOrders = (naming: CreatorNaming) =>
+  ({
+    recent: newestStarted,
+    oldest: (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+    title: byTitle,
+    'title-desc': byTitleDesc,
+    creator: byCreator(naming, newestStarted),
+  }) satisfies Record<ThreadSort, ThreadOrder>
+const orderActive = (threads: ReadonlyArray<Thread>, sort: ThreadSort, naming: CreatorNaming = unnamed): ReadonlyArray<Thread> =>
+  [...threads].sort(activeOrders(naming)[sort])
 
 /**
  * The threads the list draws for its `filter`: every unarchived one, the ones the caller has not read, or the archived
@@ -92,6 +184,7 @@ const projectGroups = (
   collapsed: ReadonlyArray<string>,
   sort: ThreadSort = 'recent',
   known: ReadonlyArray<string> = [],
+  naming: CreatorNaming = unnamed,
 ): ReadonlyArray<ThreadProjectGroup> => {
   const byKey = new Map<string, Array<Thread>>(known.map(project => [project, []]))
   for (const thread of threads) {
@@ -105,7 +198,7 @@ const projectGroups = (
     .map(([key, items]) => ({
       key,
       label: key === '' ? projectLabel(null) : (labels.get(key) ?? key),
-      threads: orderThreads(items, sort),
+      threads: orderThreads(items, sort, naming),
       collapsed: collapsed.includes(key),
     }))
     .sort((left, right) => (left.key === '' ? 1 : right.key === '' ? -1 : left.key.localeCompare(right.key)))
@@ -122,7 +215,12 @@ const hostOf = (threadId: string): string => {
  * Threads by the machine they live on (Tailscale's Machines, Linear's group by): this machine first, then each paired
  * server by name. Keys carry a `host:` prefix so a folded machine never folds a project of the same name.
  */
-const hostGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<string>, sort: ThreadSort = 'recent'): ReadonlyArray<ThreadProjectGroup> => {
+const hostGroups = (
+  threads: ReadonlyArray<Thread>,
+  collapsed: ReadonlyArray<string>,
+  sort: ThreadSort = 'recent',
+  naming: CreatorNaming = unnamed,
+): ReadonlyArray<ThreadProjectGroup> => {
   const byHost = new Map<string, Array<Thread>>()
   for (const thread of threads) {
     const host = hostOf(thread.id)
@@ -135,8 +233,35 @@ const hostGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<str
     .map(([host, items]) => ({
       key: `host:${host}`,
       label: host === '' ? 'This machine' : host,
-      threads: orderThreads(items, sort),
+      threads: orderThreads(items, sort, naming),
       collapsed: collapsed.includes(`host:${host}`),
+    }))
+}
+
+/**
+ * Threads by who started them (multiplayer M77): Me first, then people by name, then agents and clients. Keys carry a
+ * `by:` prefix so a folded creator never folds a project or a machine of the same name.
+ */
+const creatorGroups = (
+  threads: ReadonlyArray<Thread>,
+  collapsed: ReadonlyArray<string>,
+  sort: ThreadSort,
+  naming: CreatorNaming,
+): ReadonlyArray<ThreadProjectGroup> => {
+  const byCreatorKey = new Map<string, { readonly name: CreatorName; readonly threads: Array<Thread> }>()
+  for (const thread of threads) {
+    const name = naming(thread)
+    const group = byCreatorKey.get(name.key)
+    if (group === undefined) byCreatorKey.set(name.key, { name, threads: [thread] })
+    else group.threads.push(thread)
+  }
+  return [...byCreatorKey.values()]
+    .sort((left, right) => (left.name.rank < right.name.rank ? -1 : left.name.rank > right.name.rank ? 1 : 0))
+    .map(({ name, threads: items }) => ({
+      key: `by:${name.key}`,
+      label: name.label,
+      threads: orderThreads(items, sort, naming),
+      collapsed: collapsed.includes(`by:${name.key}`),
     }))
 }
 
@@ -178,6 +303,11 @@ export class ThreadRow {
   static readonly drawnThreads = drawnThreads
   static readonly projectGroups = projectGroups
   static readonly hostGroups = hostGroups
+  static readonly creatorGroups = creatorGroups
+  static readonly creatorKey = creatorKey
+  static readonly creatorNaming = creatorNaming
+  static readonly mine = mine
+  static readonly startedByKeeps = startedByKeeps
   static readonly hostOf = hostOf
   static readonly projectLabel = projectLabel
   static readonly archiveToast = archiveToast

@@ -1,6 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { ReadError } from './contracts.ts'
+import { ReadError, StartedByInput } from './contracts.ts'
 
 /**
  * What a thread list row says about each thread, read for a whole page at once (DSH's thread list): the threads plugin
@@ -115,6 +115,16 @@ export const ThreadCounts = Schema.Struct({
    * them under Active, where a folded or unloaded parent hid them.
    */
   activeSubagents: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
+  /**
+   * Set when `startedBy` was read: a server from before that field counts every creator's threads and says nothing, so
+   * the one that asked leaves its counts out instead of adding threads nobody asked for.
+   */
+  narrowed: Schema.optionalKey(Schema.Literal(true)),
+})
+export type ThreadCounts = typeof ThreadCounts.Type
+
+const countsLocalOnly = Schema.optionalKey(Schema.Boolean).annotate({
+  description: "Only the threads this server holds: a paired server's and the ones shared from another installation are left out, as in `threads.list`.",
 })
 
 const CountsInput = Schema.Struct({
@@ -122,6 +132,8 @@ const CountsInput = Schema.Struct({
   open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description: 'Threads the caller has open: an empty one is drawn as a row of its section, not as a draft.',
   }),
+  startedBy: Schema.optionalKey(StartedByInput),
+  localOnly: countsLocalOnly,
 })
 
 export const threadsCounts = defineOperation({
@@ -129,7 +141,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. With no `project`, the threads the list adds from paired servers and other installations' shares count too, unless `localOnly`. Read-only.",
   input: CountsInput,
   output: ThreadCounts,
   error: ReadError,
@@ -162,9 +174,10 @@ export const threadsMarkAllRead = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Marks every thread the caller has unread as read, as the thread list's Mark all read does: the caller's own places, another reader's stay. `project` marks that project's threads only. Runs only when the user asked.",
+    "Marks every thread the caller has unread as read, as the thread list's Mark all read does: the caller's own places, another reader's stay. `project` marks that project's threads only; without it the owner's paired servers mark theirs too, unless `localOnly`. Runs only when the user asked.",
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` marks the threads with no project." }),
+    localOnly: Schema.optionalKey(Schema.Boolean).annotate({ description: "Only the threads this server holds, never a paired server's." }),
   }),
   output: Schema.Struct({ marked: Schema.Number }),
   error: ReadError,
@@ -192,8 +205,8 @@ export const threadsPlacementFacts = defineOperation({
   id: 'threads.placementFacts',
   kind: 'query',
   description:
-    "Internal to `threads.counts`: every unarchived thread's placement facts (state, marks, settled, parent, empty, what it waits on the person for), or `project`'s, in one read per plugin. Not exposed. Read-only.",
-  input: Schema.Struct({ project: Schema.optionalKey(Schema.String) }),
+    "Internal to `threads.counts`: every unarchived thread's placement facts (state, marks, settled, parent, empty, what it waits on the person for), or `project`'s and `startedBy`'s, in one read per plugin. Not exposed. Read-only.",
+  input: Schema.Struct({ project: Schema.optionalKey(Schema.String), startedBy: Schema.optionalKey(StartedByInput) }),
   output: Schema.Struct({ facts: Schema.Array(PlacementFacts) }),
   error: ReadError,
 })
@@ -241,8 +254,11 @@ export const threadsMark = defineOperation({
     snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)).annotate({
       description: 'Snooze the thread until this epoch time in ms; `null` wakes it.',
     }),
-    /** `true` moves the caller's place back before the newest message someone else posted (DSH's Mark unread). */
-    unread: Schema.optionalKey(Schema.Literal(true)),
+    /**
+     * `true` moves the caller's place back before the newest message someone else posted (DSH's Mark unread); `false` does
+     * nothing. A Boolean, not `true`-only: a generated command read that as the confirm, so `--yes` marked a thread unread.
+     */
+    unread: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Mark the thread unread for the caller.' }),
   }),
   output: Schema.Struct({ thread: Schema.String, pinned: Schema.Boolean, done: Schema.Boolean, snoozedUntil: Schema.NullOr(Schema.Number) }),
   error: ReadError,

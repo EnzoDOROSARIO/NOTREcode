@@ -956,7 +956,10 @@ const fromParseError = Effect.fn('from parse error')(function* (error: CliError.
   // `--detach` is the root command's one-shot flag: anywhere else it is not a mistyped flag of that command, and the
   // nearest local flag (`notre chat --attach`) does something else entirely.
   if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
-    return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
+    return yield* detachRefusal(
+      `\`${path}\` has no --detach: a turn it starts goes to this home's \`notre serve\` when the owner runs one, and Ctrl-C there leaves it running.`,
+      'unknown_option',
+    )
 
   const formatted = error.errors.map(each =>
     formatter
@@ -1076,12 +1079,22 @@ const cachedGenerated = Effect.gen(function* () {
   }
 }).pipe(Effect.orElseSucceed(() => ({ paths: [], aliases: [], targets: {}, clashes: [], current: false, fromSnapshot: true, manifest: undefined })))
 
-/** What this installation says about one plugin id, read from the files and this build's declarations: no boot. */
-const pluginStateOf = (id: string) =>
+/** What this installation says about one plugin id, and why a built-in is off, read from the files and this build's declarations: no boot. */
+const pluginStatusOf = (id: string) =>
   Effect.gen(function* () {
     const { pluginState } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
     return yield* pluginState(id)
-  }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+  }).pipe(Effect.orElseSucceed(() => ({ state: 'absent' as const })))
+
+/** What this installation says about one plugin id, without the reason. */
+const pluginStateOf = (id: string) => Effect.map(pluginStatusOf(id), status => status.state)
+
+/** Whether a people built-in spells this command line, from the generated placements alone: no config read, no boot. */
+const spellsAPeoplePlugin = (words: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { spellsAPeoplePlugin } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+    return yield* spellsAPeoplePlugin(words)
+  }).pipe(Effect.orElseSucceed(() => false))
 
 /** The plugin this installation has off that declares this command line, from the declarations alone: no boot. */
 const offOwnerOf = (words: ReadonlyArray<string>) =>
@@ -1122,7 +1135,8 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
   words: ReadonlyArray<string>,
 ): Effect.fn.Return<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> {
   const [word = ''] = words
-  const named = yield* pluginStateOf(word)
+  const status = yield* pluginStatusOf(word)
+  const named = status.state
   if (named === 'disabled' || named === 'builtin-off') {
     // A plugin word below which the plugin declares the whole line names that line (`notre codemode run` is codemode's
     // `codemode.run`), unless a hand-written group owns the words: `notre drop list` is the drop group's, and its own
@@ -1135,6 +1149,7 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
       id: word,
       command: `notre ${owner?.plugin === word ? words.join(' ') : word}`,
       state: named,
+      ...(status.reason === undefined ? {} : { reason: status.reason }),
       ...(whenOff === undefined ? {} : { whenOff }),
     }
   }
@@ -1146,9 +1161,43 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
     id: owner.plugin,
     command: `notre ${words.join(' ')}`,
     state: owner.state,
+    ...(owner.reason === undefined ? {} : { reason: owner.reason }),
     declared: true,
     ...(whenOff === undefined ? {} : { whenOff }),
   }
+})
+
+/**
+ * Lines a built-in serves only once its own settings name what they need. The inbox loads the email plugin from
+ * `inbox.email`, so before a relay is saved `notre inbox email …` is in no table and its words fell to `notre inbox`'s
+ * own positional ("Unexpected positional argument"). The person typed the command Settings names: they read what is
+ * missing and where to set it instead (multiplayer M56).
+ */
+const unsetLines = [
+  {
+    path: ['inbox', 'email'],
+    builtin: 'inbox',
+    field: 'email',
+    message: 'email is not set up on this installation, so {command} is not a command yet',
+    hint: 'The owner saves the mail relay under Settings › Notifications › Email, or with notre config set inbox.email \'{"smtp":{"host":"…"},"from":"…","recipients":{"<id>":"…"}}\' (notre config schema inbox.email lists every field). Then notre inbox email test mails you.',
+  },
+] as const
+
+/**
+ * Refuses a line `unsetLines` holds while nothing could have loaded it: neither the installation's command table knows a
+ * verb below it nor any config layer names the setting, so a boot would answer the same dead end in the parser's words.
+ */
+const refuseUnsetLine = Effect.fn('refuse unset line')(function* (
+  words: ReadonlyArray<string>,
+  paths: ReadonlyArray<ReadonlyArray<string>>,
+): Effect.fn.Return<void, CliFailure, FileSystem.FileSystem | Path.Path> {
+  const line = unsetLines.find(each => each.path.every((word, index) => words[index] === word))
+  if (line === undefined) return
+  if (paths.some(path => path.length > line.path.length && line.path.every((word, index) => path[index] === word))) return
+  const { builtinConfigNames } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+  if (yield* builtinConfigNames({ id: line.builtin, field: line.field })) return
+  const command = `notre ${words.slice(0, line.path.length + 1).join(' ')}`
+  return yield* Effect.fail(cliErrors.failure(line.message.replace('{command}', command), line.hint, 'unknown_command'))
 })
 
 /**
@@ -1176,8 +1225,8 @@ const refuseUnservedGroup = Effect.fn('refuse unserved group')(function* (option
   const owner = yield* offOwnerOf([word])
   if (owner === undefined) {
     // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
-    const state = yield* pluginStateOf(word)
-    if (state !== 'disabled' && state !== 'builtin-off')
+    const status = yield* pluginStatusOf(word)
+    if (status.state !== 'disabled' && status.state !== 'builtin-off')
       return yield* Effect.fail(
         cliErrors.failure(
           `notre ${word} is not a command: nothing in this build serves the ${word} group`,
@@ -1186,11 +1235,27 @@ const refuseUnservedGroup = Effect.fn('refuse unserved group')(function* (option
         ),
       )
     const whenOff = yield* whenOffOf(word, words ?? [word])
-    return yield* Effect.fail(offPluginFailure({ id: word, command: `notre ${word}`, state, ...(whenOff === undefined ? {} : { whenOff }) }))
+    return yield* Effect.fail(
+      offPluginFailure({
+        id: word,
+        command: `notre ${word}`,
+        state: status.state,
+        ...(status.reason === undefined ? {} : { reason: status.reason }),
+        ...(whenOff === undefined ? {} : { whenOff }),
+      }),
+    )
   }
   // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
   const whenOff = yield* whenOffOf(owner.plugin, words ?? [word])
-  return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state, ...(whenOff === undefined ? {} : { whenOff }) }))
+  return yield* Effect.fail(
+    offPluginFailure({
+      id: owner.plugin,
+      command: `notre ${word}`,
+      state: owner.state,
+      ...(owner.reason === undefined ? {} : { reason: owner.reason }),
+      ...(whenOff === undefined ? {} : { whenOff }),
+    }),
+  )
 })
 
 /** Whether this installation's config names a plugin of its own, read from the config files: no boot. */
@@ -1234,6 +1299,7 @@ const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Kn
   const asksForHelp = options.args.some(arg => arg === '--help' || arg === '-h')
   const asksForACommand = words.length > 1 || asksForHelp
   const paths = [...handWrittenPaths, ...generated.paths]
+  yield* refuseUnsetLine(words, paths)
   /**
    * A command the whole table knows (`notre hello greet Ada`, a generated command) is not judged at all; the boot's table
    * is what knows it, and it is the one that answers. The commands this build hand-writes for a plugin's operations are
@@ -1246,7 +1312,14 @@ const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Kn
   if (entry?.interactive === true && words.length === 1) return generated
   const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
   const known = isKnownLine(words, paths)
-  if (known && !handWrittenForAPlugin) return generated
+  if (known && !handWrittenForAPlugin) {
+    // Except a people command on a solo home (multiplayer M36): the bundle's snapshot is written for a home that shares, so
+    // it knows `notre invites list` while this home boots without invites, and the boot's missing operation would name
+    // only `notre plugins enable invites`. Refused early in the normal off words, with why and `notre sharing start` beside.
+    const off = (yield* spellsAPeoplePlugin(words)) ? yield* offPluginFor(words) : undefined
+    if (off?.reason !== undefined) return yield* Effect.fail(offPluginFailure(off))
+    return generated
+  }
   const mistyped = mistypedCommand({ words, paths })
   /**
    * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the

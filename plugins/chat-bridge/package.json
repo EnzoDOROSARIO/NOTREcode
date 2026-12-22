@@ -10,12 +10,15 @@
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
     "./ui/thread-card": "./src/ui/thread-card.ts",
-    "./ui/channels": "./src/ui/channels.ts"
+    "./ui/channels": "./src/ui/channels.ts",
+    "./http-mount": "./src/http-mount.ts",
+    "./relay-mount": "./src/relay-mount.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/chat-relay": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -24,7 +27,21 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "chat-bridge",
+    "mounts": [
+      {
+        "prefix": "/chat-bridge/events/",
+        "module": "./http-mount"
+      },
+      {
+        "prefix": "/chat-bridge/relay",
+        "module": "./relay-mount"
+      }
+    ]
   }
 }

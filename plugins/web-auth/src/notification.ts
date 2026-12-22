@@ -1,5 +1,5 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import { type NotificationAction, NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { type NotificationAction, NotificationKinds, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 import { webApproveAccess, webDenyAccess } from './contracts.ts'
 
@@ -10,7 +10,8 @@ const decisions = [
   NotificationKinds.action({
     descriptor: { id: 'approve', label: 'Approve', fields: [], style: 'primary' },
     target: webApproveAccess,
-    fixed: subject => ({ id: subject.id, as: 'owner' as const }),
+    // No `as`: Approve grants exactly what was asked (D91), so a View request never becomes an owner session from here.
+    fixed: subject => ({ id: subject.id }),
     outcome: 'resolve',
   }),
   NotificationKinds.action({
@@ -40,6 +41,11 @@ export const webAccessRequestKind = NotificationKinds.define({
  * whoever clicks: the operation re-checks the caller's exposure and that the request is still pending when it runs.
  */
 export const webAccessActions: ReadonlyArray<NotificationAction> = decisions.map(action => action.descriptor)
+
+/** The kind the center accepts from this producer, declared on the `web-auth` entry. */
+export const webAccessNotificationKinds: ReadonlyArray<ProducedNotificationKind> = [
+  { kind: webAccessRequestKind, owner: { ...webAccessProducer, installation: null } },
+]
 
 /** One request is one notification: approving, denying or expiring it closes the same row. */
 export const webAccessDedupeKey = (accessId: string): string => `web.access-request:${accessId}`

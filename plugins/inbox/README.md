@@ -64,12 +64,13 @@ One row is one ask for one recipient. `kind` (and its `needsYou` flag) says what
 | a run fails                                         | `failed`        | no        | the human behind the caller and the thread's human creator              |
 | a run completes in a thread a human created         | `finished`      | no        | the thread's human creator (external delivery skipped while they watch) |
 | `messages.send` with `@id` or `@name` in the text   | `mentioned`     | no        | the mentioned participant (human or agent), never the author            |
+| a reply in a comment discussion (`comments.add`)    | `replied`       | no        | the people already in the discussion who still read the thread          |
 | `notifications.send`                                | `notification`  | no        | the participant the notification names                                  |
 
-The three tabs split decisions from agent traffic: For you holds mentions and mail addressed to you, Needs action
-holds only rows waiting on your decision (approvals, questions and decide asks), and Agents holds finished and failed
-runs plus agent and system notices. `needsYou` is true only for `needsApproval`, so `inbox.counts.needsYou` equals
-the Needs action count.
+The three tabs split decisions from agent traffic: For you holds mentions, replies in your comment discussions and mail
+addressed to you, Needs action holds only rows waiting on your decision (approvals, questions and decide asks), and
+Agents holds finished and failed runs plus agent and system notices. `needsYou` is true only for `needsApproval`, so
+`inbox.counts.needsYou` equals the Needs action count.
 
 A run keeps one row per recipient: the row follows the run's state (`needsApproval` → `finished`) instead of piling up,
 and leaving those states (cancel, pause, resume, a new start) removes it. Re-observing the same ask does not resurrect a
@@ -78,13 +79,14 @@ read row; a different approval reason does re-open it.
 ### Categories
 
 Categories are data: an ordered list where the first match wins, each naming the channels a matching row reaches
-(`desktop`, `push`, `inApp`) and the OS sound it plays (`null` = silent). The six defaults:
+(`desktop`, `push`, `inApp`) and the OS sound it plays (`null` = silent). The seven defaults:
 
 | Id             | Matches                                             | Channels                   | Sound     |
 | -------------- | --------------------------------------------------- | -------------------------- | --------- |
 | `approval`     | `needsApproval`                                     | `desktop`, `push`, `inApp` | `Glass`   |
 | `failure`      | `failed`                                            | `desktop`, `push`, `inApp` | `Basso`   |
 | `mention`      | `mentioned`                                         | `desktop`, `push`, `inApp` | `Ping`    |
+| `reply`        | `replied`                                           | `desktop`, `push`, `inApp` | `Ping`    |
 | `finished`     | `finished`                                          | `desktop`, `inApp`         | (silent)  |
 | `terminal`     | `notification` from a `process`, `shell` or `agent` | `desktop`, `inApp`         | (silent)  |
 | `notification` | any other `notification`                            | `desktop`, `push`, `inApp` | `default` |
@@ -278,6 +280,8 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
 | -------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `001-inbox-items`          | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor                    |
 | `002-inbox-source`         | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows)             |
+| `007-inbox-anchor`         | `inbox_items.anchor`: where a comment's row opens in its thread (multiplayer M27), as JSON                    |
+| `008-inbox-from`           | `inbox_items.from_participant`: who wrote what a mention or reply is about (multiplayer M37)                  |
 | `007-inbox-tabs-decisions` | Ready notices that declare decision actions become `needsApproval`, and `needs_you` is recomputed from `kind` |
 
 `web-push` (the `web-push` plugin) migrates `push_subscriptions`: one row per endpoint, an index on `participant`, the
@@ -304,7 +308,7 @@ the server.
 9. Desktop (system test): the configured command receives one `-e` program with escaped, single-line text; a routed sound
    becomes one `sound name "Glass"` and a silent category passes none; the plugin is absent from the plan unless enabled.
 10. Categories (`test/categories.test.ts`, pure functions): the default routes (kind, source-specific, catch-all), an entry
-    with a default id replacing it (six categories, override first), a configured narrower entry winning over `terminal`,
+    with a default id replacing it (seven categories, override first), a configured narrower entry winning over `terminal`,
     and nothing matching → `other`.
 11. A configured category with no `inApp` channel still records the row, read and out of the badge, and the delivery tap
     receives the route the category names (so external channels can honor it).
@@ -332,6 +336,10 @@ the server.
     refuses the notification permission whatever it is granted, so the honest state is the blocked line with the switch
     disabled: `plugins/inbox/artifacts/notifications-{desktop,phone}-03-push.png`. The row is 44 px at both widths and the
     section does not overflow at 390 (the switch itself is a 20 px checkbox inside the labelled 44 px row, as designed).
+18. Replies (`test/replies.test.ts`, multiplayer M27): a writer's reply reaches each person already in its discussion as a
+    `replied` row under the `reply` category, carrying its anchor, never its author and never someone `threads.get` now
+    refuses; the bell and the Notifications panel open such a row's thread and reveal the message or tool call it hangs
+    on (a new tab opens the thread alone).
 
 ## Proof
 

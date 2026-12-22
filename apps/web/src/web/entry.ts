@@ -12,6 +12,7 @@ import { islandDevtools } from './effect-ui/island.ts'
 import { KernelClient, kernelClientLayer } from './kernel-client.ts'
 import { artifactBaseOf, connectionOf } from './connection-choice.ts'
 import { registerServiceWorker } from './install.ts'
+import { relayKernel } from './relay-kernel.ts'
 import { servedKernel } from './served-kernel.ts'
 import { pageRoutes } from './page-routes.gen.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
@@ -21,7 +22,7 @@ import { TabMenu } from './shell/tab-menu.ts'
 import { ThemePart } from './shell/theme-part.ts'
 import { PageTheme } from '@notrecode/web-plugin/theme'
 import { loadShellActions } from './views/palette.ts'
-import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
+import { learnInstallation, remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
@@ -53,14 +54,23 @@ const connection = () => connectionOf(declarations())
 // Pictures and videos a thread shows are fetched over HTTP from the server that stores them, never inlined as data.
 viewer.artifactBase = artifactBaseOf(declarations())
 
+/** Through the relay with this browser's device credentials; a refused device reads that its access ended (`relay-kernel.ts`). */
 const relayConnection = async () => {
   const { Pairing } = await import('@notrecode/relay/pairing')
+  const pageThread = new URLSearchParams(globalThis.location.search).get('thread') ?? undefined
   return Option.map(Pairing.transport(), relay =>
-    kernelClientLayer({ url: relay.url, token: relay.token }).pipe(
-      Layer.provide(relay.socket),
-      Layer.provide(BrowserSocket.layerWebSocketConstructor),
-      Layer.orDie,
-    ),
+    relayKernel({
+      kernel: renewToken =>
+        kernelClientLayer({ url: relay.url, token: relay.token, renewToken }).pipe(
+          Layer.provide(relay.socket),
+          Layer.provide(BrowserSocket.layerWebSocketConstructor),
+        ),
+      // A guest phone opens on one of its threads (`?relay=1&thread=<id>`), which picks the guest's wording.
+      refused: reason => Pairing.showRefused({ container, thread: pageThread, reason }),
+      reload: Effect.sync(() => globalThis.location.reload()),
+      // M71: a phone still let in may have lost this thread while it reaches others; that thread's page shows instead.
+      opened: client => Pairing.openedOn({ container, thread: pageThread, client }),
+    }),
   )
 }
 
@@ -156,7 +166,8 @@ const mountShellRoot = (resources: Layer.Layer<KernelClient | PageThemeHost>, co
   })
   // Built once in the page's scope: a layer provided to the mount alone would close the connection once mounted.
   const services = (devtools: Layer.Layer<never>) => Layer.build(Layer.merge(Layer.provideMerge(layoutStoreLayer, resources), devtools))
-  // The page's own identity, from the one connection the shell shares, before the shell draws with it.
+  // The page's own identity, from the one connection the shell shares, before the shell draws with it. Its installation's
+  // did follows beside the shell (one read, no wait to draw): the thread list reads our person on a peer's row by it.
   const adoptViewer = Effect.flatMap(KernelClient, client => Effect.sync(() => void (viewer.participant = Option.some(client.participant.id))))
   // Some children infer their requirements as `any`; the root needs the connection and the layout store, given here.
   const mounted = (context: Context.Context<KernelClient | PageThemeHost | LayoutStore>): Effect.Effect<unknown, never, Scope.Scope> =>
@@ -167,6 +178,7 @@ const mountShellRoot = (resources: Layer.Layer<KernelClient | PageThemeHost>, co
         Effect.flatMap(services),
         Effect.flatMap(context =>
           adoptViewer.pipe(
+            Effect.andThen(Effect.forkScoped(learnInstallation)),
             Effect.andThen(Effect.forkScoped(connected)),
             Effect.provide(context),
             Effect.andThen(mounted(context)),

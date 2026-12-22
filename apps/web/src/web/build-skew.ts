@@ -32,6 +32,12 @@ const listeners = new Set<() => void>()
 let updateReady = false
 /** The server refused one of this page's operation contracts: only a reload brings the matching code, whatever the manifest says. */
 let contractsDrifted = false
+/**
+ * This page asked for the restart (the Update panel's Restart server): the person picked the moment, so the reload the
+ * restarted server needs happens by itself on the reconnect after it (owner 2026-12-18: "Server updated" stayed after a
+ * restart from the UI, which restarts the server but not the page). Only that one reconnect: a later one offers again.
+ */
+let restartAsked = false
 /** The update was found on coming back from a drop, so it may reload a tab in front of the person (`reload-moment.ts`). */
 let foundAfterOutage = false
 
@@ -88,8 +94,22 @@ export const BuildSkew = {
     contractsDrifted = true
     announceUpdate()
   }),
-  /** A new server generation: it may serve a new build, so check before anything fails. */
-  afterReconnect: Effect.asVoid(checked),
+  /** This page calls `serve.restart`: the reconnect after it reloads instead of offering (`ok: false` when the call failed). */
+  restartAsked: (ok: boolean): Effect.Effect<void> =>
+    Effect.sync(() => {
+      restartAsked = ok
+    }),
+  /**
+   * After the connection came back: the server may have restarted on a new build, so check before anything fails. A
+   * restart this page asked for reloads at once when the page cannot run on the server that took over.
+   */
+  afterReconnect: Effect.flatMap(checked, outcome =>
+    Effect.sync(() => {
+      const reload = restartAsked && outcome === 'update'
+      restartAsked = false
+      if (reload) globalThis.location.reload()
+    }),
+  ),
   /**
    * The connection came back from a drop: the server may have restarted on a new build while it was down. Marked before
    * the look announces, so the wait it starts already knows.

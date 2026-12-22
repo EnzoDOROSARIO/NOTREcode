@@ -131,14 +131,36 @@ hosted public plugin directory.
 
 ## Together
 
+Alone, NOTREcode stays solo: a fresh installation loads no members, invitations or comments. The first Share turns
+them on live, and `notre sharing status` says which mode you are in and why. `notre sharing start --team` turns the
+team profile on, and `notre sharing stop` goes back to solo while nothing is shared.
+
 1. **Shared threads.** Several people and agents work in the same thread live, with per-thread permissions for who may
-   read, queue, steer or approve, and presence showing who is watching.
-2. **Invites and join links.** Invite a guest to one thread, or share a join link for a team; the owner approves.
-3. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
+   read, comment, queue, steer or approve. Presence shows who is watching, and one person can lead while the others
+   follow across threads. Two installations can co-edit one shared thread's composer.
+2. **Invites, join links and access requests.** Invite a guest to one thread or share a join link for a team. Someone
+   signed out on a thread link can ask to View, Comment or get Full access. The owner grants what was asked or less, and
+   Share lists who has access, each with Remove. A viewer from outside the team reads that one thread and nothing
+   else, and a phone paired through the relay can be one invitation's guest, invited from Share with a QR code.
+3. **Comments for people, not the agent.** Discuss any message, diff line or tool call, with replies, Resolve,
+   @mentions that reach the inbox, and a commenter role that never feeds the agent.
+4. **Faces and names.** People appear as round faces with their profile picture. Each agent has one identity
+   (`agent:<handle>@<installation>`) and one square face with its glyph, the same in the timeline, thread rows,
+   presence, Share and mentions. You follow or `@mention` the agent itself, not one of its runs.
+5. **Teams.** A signed roster of installations on one repository, with a shared feed, and commits that name the thread
+   they came from. One person can be in several teams and switch between them; "Join with a code" in the palette joins.
+6. **Notifications that reach you.** Per-device push (phones that installed the web app too), quiet hours and rules
+   per device, and an opt-in email channel set up in Settings, with a test send.
+7. **Chat bridges.** A Discord thread can talk to a notrecode thread, its posters admitted as guests when the owner
+   turns it on from the thread or Settings, under their names and pictures, and several servers can share one bot.
+   Slack works the same way.
+8. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
    every call.
 
-Partial: co-editing a shared draft converges in browser tests, but has no real phone keyboard test yet. Not built:
-merging edits made offline.
+Partial: the Discord and Slack bridges are proven against fakes only, and co-editing is proven with an emulated phone
+keyboard. Not built: merging edits made offline, chat platforms beyond Discord and Slack, and asking for access
+through the relay.
+[plans/work/multiplayer-overview.md](plans/work/multiplayer-overview.md) says what is done and what is left.
 
 ## Not built yet
 

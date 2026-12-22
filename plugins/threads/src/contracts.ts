@@ -1,7 +1,7 @@
 import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { type ParticipantKind } from '@notrecode/kernel/invocation'
-import { defineOperation } from '@notrecode/kernel/operation'
-import { Schema } from 'effect'
+import { ConfirmOptIn, defineOperation } from '@notrecode/kernel/operation'
+import { Context, Schema } from 'effect'
 
 import { ModelChange, ModelRef } from './model-changes.ts'
 
@@ -20,6 +20,77 @@ export const ParticipantRef = Schema.Struct({
   installation: Schema.NullOr(Schema.String),
 })
 export type ParticipantRef = typeof ParticipantRef.Type
+
+/**
+ * A thread's creator as `threads.list` narrows by it (multiplayer M77): the participant id and the installation that
+ * participant belongs to, `null` or absent for this one. A person is both: a peer's `alice` is not this installation's.
+ */
+export const StartedByRef = Schema.Struct({
+  id: Schema.String,
+  installation: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+export type StartedByRef = typeof StartedByRef.Type
+
+/**
+ * Where a row's `createdBy` was written: a thread another installation hosts names its creators as its owner sees them,
+ * so `installation: null` there is the owner's person, and this installation's own did is ours.
+ */
+interface StartedByFrame {
+  /** The did of the installation that hosts the row. */
+  readonly owner: string
+  /** This installation's did. */
+  readonly self: string
+}
+
+/** The creator as this installation names it: `null` for one of ours. */
+const localizedInstallation = (createdBy: ParticipantRef, frame: StartedByFrame | undefined): string | null => {
+  if (frame === undefined) return createdBy.installation
+  if (createdBy.installation === null) return frame.owner
+  return createdBy.installation === frame.self ? null : createdBy.installation
+}
+
+/** The caller, in a `startedBy` list: what a person means by "threads I started", on the page and on the command line. */
+const me = '@me'
+
+/** One `startedBy` entry: a creator, or `@me` for the caller, which the threads plugin resolves before anything reads it. */
+export const StartedByCreator = Schema.Union([StartedByRef, Schema.Literal(me)])
+export type StartedByCreator = typeof StartedByCreator.Type
+
+/** The named creators of a `startedBy` list; an `@me` left unresolved (no caller read it) names nobody. */
+const startedByRefs = (startedBy: ReadonlyArray<StartedByCreator>): ReadonlyArray<StartedByRef> => startedBy.flatMap(entry => (entry === me ? [] : [entry]))
+
+/** `startedBy` with `@me` read as the caller: its id and installation, `null` for one of this installation's. */
+const startedByResolved = (
+  startedBy: ReadonlyArray<StartedByCreator>,
+  caller: { readonly id: string; readonly installation?: string | undefined },
+): ReadonlyArray<StartedByRef> => startedBy.map(entry => (entry === me ? { id: caller.id, installation: caller.installation ?? null } : entry))
+
+/**
+ * Whether `threads.list`'s `startedBy` keeps a row that `createdBy` started (multiplayer M77): the same id and the same
+ * installation, an absent one meaning this installation. Undefined keeps every row; `[]` keeps none. The store applies
+ * the same rule in SQL; this one narrows the rows paired servers and shares add to a page.
+ */
+const startedByKeeps = (createdBy: ParticipantRef, startedBy: ReadonlyArray<StartedByCreator> | undefined, frame?: StartedByFrame): boolean => {
+  if (startedBy === undefined) return true
+  const installation = localizedInstallation(createdBy, frame)
+  return startedByRefs(startedBy).some(ref => ref.id === createdBy.id && (ref.installation ?? null) === installation)
+}
+
+export class StartedBy {
+  static readonly me = me
+  static readonly keeps = startedByKeeps
+  static readonly refs = startedByRefs
+  static readonly resolved = startedByResolved
+}
+
+/**
+ * The `startedBy` field `threads.list`, `threads.search` and `threads.counts` share (multiplayer M77): one rule for which
+ * creators a list, its search and its counts read.
+ */
+export const StartedByInput = Schema.Array(StartedByCreator).check(Schema.isMaxLength(100)).annotate({
+  description:
+    'Only the threads one of these participants started (`createdBy`): each an id and its installation, `null` or absent for this one, or `"@me"` for the caller. `[]` keeps none; omit for every creator.',
+})
 
 const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -302,6 +373,7 @@ export const threadsList = defineOperation({
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
     }),
+    startedBy: Schema.optionalKey(StartedByInput),
   }),
   output: Schema.Struct({
     threads: Schema.Array(Thread),
@@ -340,6 +412,7 @@ export const threadsSearch = defineOperation({
     project: Schema.optionalKey(Schema.String),
     includeArchived: Schema.optionalKey(Schema.Boolean),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+    startedBy: Schema.optionalKey(StartedByInput),
   }),
   output: Schema.Struct({ hits: Schema.Array(ThreadSearchHit) }),
   error: ThreadsStorageFailure,
@@ -427,7 +500,7 @@ export const threadsImport = defineOperation({
   exposure: ['admin'],
   description:
     'Import an exported thread as a new thread with new ids, keeping every message, its provenance and the source ids as `importedFrom`. Requires `asNew: true`; runs only when the user asked.',
-  input: Schema.Struct({ document: ThreadExport, asNew: Schema.Literal(true) }),
+  input: Schema.Struct({ document: ThreadExport, asNew: ConfirmOptIn }),
   output: Thread,
   error: ThreadsStorageFailure,
 })
@@ -463,6 +536,28 @@ export const threadsFork = defineOperation({
   output: Thread,
   error: ReadError,
 })
+
+/** The thread a fork copies when this store does not hold it: its row and the messages its reader may read. */
+export interface ForkSourceShape {
+  readonly thread: Thread
+  readonly messages: ReadonlyArray<Message>
+}
+
+/**
+ * The source of a fork of a thread another installation hosts (M74, D175): the plugin that read it from the host, as
+ * the caller and through the caller's share, hands the copy over in process. The fork then lands here as the caller's
+ * own thread with the host's resource id as its lineage. Absent for every local fork; never read from an input, so no
+ * caller can choose what a fork copies.
+ */
+export const ForkSource = Context.Reference<ForkSourceShape | undefined>('notrecode/threads/ForkSource', { defaultValue: () => undefined })
+
+/**
+ * A thread id this store does not hold but the caller may keep their own marks on (M74, D174): a thread another
+ * installation shares with them, vouched for by the plugin that checked the share. A person's pin, done, snooze and
+ * read place are theirs, so they stay on their installation under that id and never travel to the host. Absent, an
+ * id this store does not hold is not found, as before.
+ */
+export const ForeignThread = Context.Reference<string | undefined>('notrecode/threads/ForeignThread', { defaultValue: () => undefined })
 
 /**
  * Why a thread exists relative to another one. `fork` and `import` come from the thread's own `forkedFrom` /

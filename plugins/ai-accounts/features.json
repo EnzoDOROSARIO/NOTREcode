@@ -32,7 +32,7 @@
         {
           "kind": "system",
           "file": "plugins/ai-accounts/test/first-view.system.test.ts",
-          "test": "adopts the login found on this machine from inside the first-run card"
+          "test": "adopts the login found on this machine from inside the first-run card, at ${viewport.width} px"
         },
         {
           "kind": "screenshot",

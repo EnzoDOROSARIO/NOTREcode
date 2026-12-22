@@ -4,7 +4,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl } from '../layout-url.ts'
 import { PageUrl } from '../url-state.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { LayoutDevice } from './layout-device.ts'
+import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { ShellLayout } from './shell-layout.ts'
 
 /** A guest's layout lives in this browser under this prefix, per participant: `@guest` cannot save to the kernel. */
@@ -45,11 +45,14 @@ export const layoutStoreLayer = Layer.effect(
   KernelClient.use(client =>
     Effect.sync(() => {
       const storage = globalThis.localStorage
-      const guest = viewer.guest()
+      // The connection says who it speaks for: a phone paired through the relay as a guest (D122) builds this store
+      // before `entry.ts` adopts its viewer, while the served sign-in sets `viewer` earlier.
+      const participant = Option.orElse(viewer.participant, () => Option.some(client.participant.id))
+      const guest = Option.exists(participant, id => id.startsWith('guest:'))
       const store = Option.match(
-        Option.filter(viewer.participant, () => guest),
+        Option.filter(participant, () => guest),
         {
-          onNone: () => kernelStore({ device: LayoutDevice.idOf(storage), invoke: client.invoke }),
+          onNone: () => kernelStore({ device: BrowserDevice.idOf(storage), invoke: client.invoke }),
           onSome: participant => guestStore(participant, storage),
         },
       )

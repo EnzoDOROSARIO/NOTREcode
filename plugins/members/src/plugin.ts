@@ -1,6 +1,6 @@
 import { notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { membersSettingsSection } from './ui-metadata.ts'
+import { composerAudience, headerAudience, membersSettingsSection, rowAudience } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -43,6 +43,9 @@ import {
   orgsRolesList,
   orgsRolesRemove,
   orgsRolesSet,
+  orgsTeamsForget,
+  threadsManagers,
+  orgsTeamsRecord,
   type Right,
   type Role,
   type ThreadAccess,
@@ -56,6 +59,7 @@ import { audienceLimit, audienceUnsupported, MembershipAudience } from './notifi
 import { defaultOperationRights, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 import { makeShareUntil, ShareUntil } from './share-until.ts'
 import { makeStore } from './store.ts'
+import { accessEntries, projectRulesContributions, teamRights } from './project-rules.ts'
 import { requestsContributions, requestsExposures } from './requests.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -199,20 +203,39 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const isMember = (snapshot: Snapshot, org: string, subject: string) =>
         installationOwners.has(subject) || snapshot.memberships.some(row => row.org === org && row.participant === subject)
 
-      const requireAdmin = (snapshot: Snapshot, org: string, subject: string) =>
-        isAdmin(snapshot, org, subject)
-          ? Effect.void
-          : Effect.fail(
+      /**
+       * A team's organization (M39, D104) follows the team's signed roster: an edit here would be undone by the next roster
+       * read, so it is refused with the team command that changes it.
+       */
+      const requireNotTeam = (snapshot: Snapshot, org: string) =>
+        Policy.teamOrgs(snapshot).has(org)
+          ? Effect.fail(
               failure(
                 'forbidden',
-                `${subject} is not an owner or admin of ${org}`,
-                `Ask an owner of ${org} to run this, or to make you an admin (notre members update ${org} ${subject} --role admin).`,
+                `${org} is a team: its members follow the team's signed roster`,
+                'Change it with `notre team invite|promote|remove|leave <team>`, or in the Team panel; the organization follows.',
               ),
             )
+          : Effect.void
+
+      const requireAdmin = (snapshot: Snapshot, org: string, subject: string) =>
+        Policy.teamOrgs(snapshot).has(org)
+          ? requireNotTeam(snapshot, org)
+          : isAdmin(snapshot, org, subject)
+            ? Effect.void
+            : Effect.fail(
+                failure(
+                  'forbidden',
+                  `${subject} is not an owner or admin of ${org}`,
+                  `Ask an owner of ${org} to run this, or to make you an admin (notre members update ${org} ${subject} --role admin).`,
+                ),
+              )
       const requireOwner = (snapshot: Snapshot, org: string, subject: string) =>
-        isOwner(snapshot, org, subject)
-          ? Effect.void
-          : Effect.fail(failure('forbidden', `only an owner of ${org} may do this; ${subject} is not one`, `Ask an owner of ${org} to run it.`))
+        Policy.teamOrgs(snapshot).has(org)
+          ? requireNotTeam(snapshot, org)
+          : isOwner(snapshot, org, subject)
+            ? Effect.void
+            : Effect.fail(failure('forbidden', `only an owner of ${org} may do this; ${subject} is not one`, `Ask an owner of ${org} to run it.`))
       const requireMember = (snapshot: Snapshot, org: string, subject: string) =>
         isMember(snapshot, org, subject)
           ? Effect.void
@@ -352,6 +375,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
 
           const setting = Policy.settingOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility })
           const decide = { snapshot: options_.snapshot, subject: options_.subject, installationOwners, thread: facts, defaultVisibility }
+          const ownerRights = Policy.threadRights({ ...decide, subject: facts.createdBy })
           return {
             thread: facts.id,
             org: Policy.orgOf(options_.snapshot, facts.project)?.id ?? null,
@@ -360,15 +384,19 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             createdBy: facts.createdBy,
             grants: setting.grants,
             rights: Policy.threadRights(decide),
+            mayShare: Policy.decide({ ...decide, operation: 'threads.share', right: 'manage', project: facts.project }).allowed,
             enforced: Policy.enforced(options_.snapshot),
+            entries: accessEntries({ snapshot: options_.snapshot, facts, grants: setting.grants, visibility: setting.visibility, ownerRights }),
+            ...(setting.rules === 'kept-private' ? { keptPrivate: true } : {}),
           } satisfies ThreadAccess
         })
 
       /**
        * The peer operations one right carries once a thread is shared with a participant of another installation:
        * `read` lists and watches, `queue` and `steer` send (a thread's peer operations ride on `messages.*`), and
-       * `approve` stays a name of its own, so sharing a thread never lets a peer approve its runs. `manage` is decided
-       * here and never travels over the wire.
+       * `approve` stays a name of its own, so sharing a thread never lets a peer approve its runs. `manage` travels as
+       * the host's own managing operation (M74, D175): a share that lets someone rename and archive the thread here lets
+       * them do it from their installation too, and the host's guards still decide on the peer's own grant.
        */
       const peerOperations = {
         read: ['messages.list', 'messages.watch'],
@@ -376,7 +404,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         queue: ['messages.send'],
         steer: ['messages.send'],
         approve: ['peers.thread.approve'],
-        manage: [],
+        manage: ['peers.thread.manage'],
       } satisfies Readonly<Record<Right, ReadonlyArray<string>>>
       const peerOperationsOf = (granted: ReadonlyArray<Right>): ReadonlyArray<string> => [...new Set(granted.flatMap(right => peerOperations[right]))]
 
@@ -558,7 +586,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       return [
         ...access.contributions,
         // Settings › Members: this plugin's own section, gone with the plugin.
-        contributeUi({ plugin: 'members', entries: [membersSettingsSection] }),
+        contributeUi({ plugin: 'members', entries: [membersSettingsSection, composerAudience, headerAudience, rowAudience] }),
 
         contribute(orgsCreate).impl({
           name: 'sqlite',
@@ -569,7 +597,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const who = yield* caller
                 const snapshot = yield* fresh
                 const subject = who.subject.id
-                if (!installationOwners.has(subject) && !snapshot.memberships.some(row => row.participant === subject && row.role === 'owner'))
+                // Owning a team's organization (M39) is the roster's word, not a right to make organizations here.
+                const teams = Policy.teamOrgs(snapshot)
+                if (
+                  !installationOwners.has(subject) &&
+                  !snapshot.memberships.some(row => row.participant === subject && row.role === 'owner' && !teams.has(row.org))
+                )
                   return yield* failure(
                     'forbidden',
                     `${subject} may not create organizations`,
@@ -578,7 +611,13 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 if (snapshot.orgs.some(org => org.id === input.id))
                   return yield* failure('conflict', `organization ${input.id} exists already`, `Pick another id, or see it with notre orgs get ${input.id}.`)
                 const at = yield* now
-                const org: Org = { id: input.id, name: input.name ?? input.id, isDefault: snapshot.orgs.length === 0, createdBy: subject, createdAt: at }
+                const org: Org = {
+                  id: input.id,
+                  name: input.name ?? input.id,
+                  isDefault: !snapshot.orgs.some(known => known.team === undefined),
+                  createdBy: subject,
+                  createdAt: at,
+                }
                 const candidates = yield* knownCandidates
                 yield* store.createOrg(org, {
                   org: org.id,
@@ -596,6 +635,69 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               }),
             ),
         }),
+        contribute(orgsTeamsRecord).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                // No exposure and no peer entry: only a plugin of this kernel (the team plugin) reaches this.
+                const who = yield* caller
+                const at = yield* now
+                const recorded = yield* store.recordTeamOrg({
+                  org: { id: input.org, name: input.name, isDefault: false, createdBy: who.subject.id, createdAt: at, team: input.team },
+                  members: input.members.map((member): Membership => ({
+                    org: input.org,
+                    participant: member.participant,
+                    name: member.name,
+                    source: member.source,
+                    role: member.role,
+                    project: null,
+                    reportsTo: null,
+                    addedBy: who.subject.id,
+                    addedAt: at,
+                  })),
+                })
+
+                // A team keeps the id it was first recorded under (M43): the team plugin shows the one answered here.
+                return recorded === undefined ? { org: input.org, recorded: false } : { org: recorded, recorded: true }
+              }),
+            ),
+        }),
+        contribute(orgsTeamsForget).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const removed = yield* store.forgetTeamOrg(input.org, input.team)
+
+                return { org: removed ?? input.org, removed: removed !== undefined }
+              }),
+            ),
+        }),
+        contribute(threadsManagers).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              // No exposure and no peer entry: only a plugin of this kernel (invites, raising a phone's request) reaches this.
+              const facts = yield* access.factsOf(input.thread)
+              if (facts === undefined)
+                return yield* failure(
+                  'not-found',
+                  `no thread ${input.thread}`,
+                  'List threads with `notre threads list`; the id may belong to another installation.',
+                )
+              const snapshot = yield* access.current
+
+              // Membership off lets everyone manage, so the fail-closed answer is the installation owners, as invites does.
+              const managers = Policy.enforced(snapshot)
+                ? MembershipAudience.managers({ snapshot, installationOwners, defaultVisibility, thread: facts })
+                : [...installationOwners].sort()
+              return { thread: facts.id, managers }
+            }),
+        }),
         contribute(orgsList).impl({
           name: 'sqlite',
           strength: 'default',
@@ -606,7 +708,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
 
               return {
                 enforced: Policy.enforced(snapshot),
-                orgs: snapshot.orgs.filter(org => isMember(snapshot, org.id, who.subject.id)),
+                orgs: snapshot.orgs
+                  .filter(org => isMember(snapshot, org.id, who.subject.id))
+                  .map(org => ({ ...org, members: new Set(snapshot.memberships.filter(row => row.org === org.id).map(row => row.participant)).size })),
               }
             }),
         }),
@@ -640,7 +744,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireOwner(snapshot, org.id, who.subject.id)
                 yield* store.removeOrg(org.id)
 
-                return { org: org.id, removed: true, enforced: snapshot.orgs.length > 1 }
+                return { org: org.id, removed: true, enforced: snapshot.orgs.some(known => known.id !== org.id && known.team === undefined) }
               }),
             ),
         }),
@@ -748,6 +852,21 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     'conflict',
                     `${holders.length} member(s) of ${org.id} hold role ${input.name}`,
                     `Give them another role first (notre members update ${org.id} <participant> --role member).`,
+                  )
+                // An open invitation is a promise of the role: accepted after the role went, it would make a member whose
+                // role no longer exists (M52 review). Naming the invitation tells the admin which one to revoke.
+                const at = yield* now
+                const promised = (yield* store.invitations(org.id)).filter(
+                  invitation => invitation.role === input.name && Policy.openInvitation(invitation, at),
+                )
+                const [first] = promised
+                if (first !== undefined)
+                  return yield* failure(
+                    'conflict',
+                    promised.length === 1
+                      ? `open invitation ${first.id} to ${org.id} grants role ${input.name}`
+                      : `${promised.length} open invitations to ${org.id} grant role ${input.name}, the first ${first.id}`,
+                    `Revoke it first (notre members uninvite ${first.id}), or wait until it expires.`,
                   )
 
                 return { org: org.id, name: input.name, removed: yield* store.removeRole({ org: org.id, name: input.name }) }
@@ -868,6 +987,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const who = yield* caller
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
+                yield* requireNotTeam(snapshot, org.id)
                 if (who.subject.id !== input.participant) {
                   yield* requireHuman({
                     participant: who.participant,
@@ -1074,16 +1194,32 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     `${input.with} is not a participant that can be granted rights on ${facts.id}`,
                     "only an invitation's guest pattern may end in * (`guest:<inviteId>:*`); grant one participant's exact id otherwise",
                   )
-                else
+                else {
+                  // A team (`org:<id>`): one the sharer belongs to, and never more than reading and commenting (D73).
+                  const team = Policy.orgOfGrant(input.with)
+                  if (team !== undefined) {
+                    const snapshot = yield* fresh
+                    yield* orgOf(snapshot, team)
+                    yield* requireMember(snapshot, team, who.subject.id)
+                  }
+                  const asked = input.rights ?? (team === undefined ? ['read', 'queue'] : teamRights)
+                  const capped = team === undefined ? asked : asked.filter(right => teamRights.includes(right))
+                  if (capped.length === 0)
+                    return yield* failure(
+                      'invalid',
+                      `a team gets at most ${teamRights.join(' and ')} on a thread`,
+                      `Share with the team as viewer or commenter: \`notre threads share ${facts.id} --with ${input.with} --rights read,comment\`.`,
+                    )
                   yield* putShare({
                     thread: input.thread,
                     facts,
                     participant: input.with,
-                    granted: input.rights ?? ['read', 'queue'],
+                    granted: capped,
                     until: input.until,
                     by: who.subject.id,
                     at,
                   })
+                }
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
               }),
             ),
@@ -1258,8 +1394,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                       ),
                     )
                     /** The recipients of one resolved audience, refused rather than emptied or truncated. */
-                    const answered = (ids: ReadonlyArray<string>) => {
-                      const recipients = MembershipAudience.recipients({ ids, installation })
+                    const answered = (ids: ReadonlyArray<string>, at: string | null = installation) => {
+                      const recipients = MembershipAudience.recipients({ ids, installation: at })
                       if (recipients.length === 0)
                         return Effect.fail(
                           audienceUnsupported(
@@ -1280,7 +1416,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     }
                     return yield* Match.valueTags(request.audience, {
                       Participant: audience => answered([audience.participant]),
-                      Caller: () => answered([Policy.subjectOf(who.participant).id]),
+                      // The person the call is for, where they are: a plugin's service publishing on behalf of
+                      // someone another installation vouches for (M73) names them there, not a namesake here.
+                      Caller: () => {
+                        const subject = Policy.subjectOf(who.participant)
+                        return answered([subject.id], subject.installation ?? installation)
+                      },
                       Owner: () => answered(MembershipAudience.owners({ snapshot, installationOwners })),
                       Thread: ({ thread: threadId, except }) =>
                         Effect.gen(function* () {
@@ -1341,6 +1482,20 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           }),
         ),
 
+        ...projectRulesContributions({
+          store,
+          access,
+          installationOwners,
+          write,
+          now,
+          fresh,
+          orgOf,
+          requireAdmin,
+          isMember,
+          requireHuman,
+          decidesShares,
+          threadAccess,
+        }),
         whenLoaded(exposures),
         // Asking to join any organization, teams included: its own tables, and one writer shared with every membership change.
         ...(yield* requestsContributions({ sql, store, installationOwners, write, requireHuman })),

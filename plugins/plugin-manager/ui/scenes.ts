@@ -14,6 +14,16 @@ import type { InstallationVersion, MarketEntry, PluginSummary, UpdateStatus } fr
  * Settings › Plugins (`src/ui/manager.ts`): no plugin loaded yet, the first read in flight, a list the page cannot read,
  * and a list across three Settings headings with one plugin off, one failing and one installed, on a desktop and on a
  * phone. A scene answers `plugins.list` and `profiles.list`. The packs panel has no scene yet.
+ *
+ * Share on a solo home (`src/ui/share-entry.ts`, multiplayer M34): pressed open, listing what sharing turns on, on a desktop
+ * and on a phone. A scene answers `sharing.status`.
+ *
+ * Settings › People & sharing › Sharing (`src/ui/sharing-settings.ts`, multiplayer M36): a solo home with Turn on sharing,
+ * on a desktop and on a phone. A scene answers `sharing.status`. M42 adds a team home offering Switch back to solo, and a
+ * shared home listing what keeps it shared with the button disabled, each on a desktop and on a phone.
+ *
+ * Join a team (`src/ui/join-team.ts`, multiplayer M39): the palette's "Join with a code" form on a solo home, before Join,
+ * on a desktop and on a phone. A scene answers `sharing.status`; nothing else is read before Join.
  */
 
 const plugin = (over: Partial<PluginSummary> & Pick<PluginSummary, 'id' | 'name'>): PluginSummary => ({
@@ -158,6 +168,50 @@ const catalog = {
   sources: [],
 }
 
+/** What `sharing.status` answers on a fresh home: solo, and the four people built-ins one press turns on. */
+const solo = {
+  on: false,
+  reason: 'solo',
+  summary: 'Solo: only you use this installation',
+  adds: [
+    { id: 'members', name: 'Members', description: 'Organizations, projects, members, roles and who may open each thread.' },
+    { id: 'invites', name: 'Invites', description: 'Invitations into a thread: a browser link for one person or anyone.' },
+    { id: 'comments', name: 'Comments', description: 'Comment on a thread’s messages for the people sharing it.' },
+    { id: 'drafts', name: 'Drafts', description: 'Shared drafts several people and agents co-edit.' },
+  ],
+  mode: 'solo',
+  profile: null,
+  holds: [],
+}
+
+/** A team home nothing is shared from yet: `sharing.start --team` ran, nobody was invited, so the way back is open. */
+const team = {
+  on: true,
+  reason: 'setting',
+  summary: 'Shared: the team profile is on for this installation',
+  adds: [],
+  mode: 'team',
+  profile: 'team',
+  holds: [],
+}
+
+/** A home that shares with people: what it holds for them is listed, and Switch back to solo waits. */
+const held = {
+  on: true,
+  reason: 'data',
+  detail: 'members_orgs',
+  summary: 'Shared: this installation holds people data (members_orgs)',
+  adds: [],
+  mode: 'shared',
+  profile: null,
+  holds: [
+    { kind: 'data', id: 'members_orgs', label: '1 organization' },
+    { kind: 'data', id: 'invites', label: '3 invitations' },
+    { kind: 'data', id: 'comments', label: '12 comments' },
+    { kind: 'token', id: 'josselin', label: 'josselin signs in with a server token' },
+  ],
+}
+
 const noSteps = { operation: 'onboarding.status', reply: answered({ complete: true, steps: [] }) }
 
 export default defineScenes({
@@ -282,6 +336,76 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'plugins.catalog', reply: answered(catalog) }, noSteps],
+    },
+    {
+      id: 'plugin-manager-share-populated',
+      label: 'Share on a solo home, listing what sharing turns on',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-join-team-populated',
+      label: 'Join a team on a solo home, before Join',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-join-team-phone',
+      label: 'Join a team on a solo home, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-share-phone',
+      label: 'Share on a solo home, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-populated',
+      label: 'Settings › Sharing on a solo home, with Turn on sharing',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-phone',
+      label: 'Settings › Sharing on a solo home, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-team',
+      label: 'Settings › Sharing on a team home, with Switch back to solo',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(team) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-team-phone',
+      label: 'Settings › Sharing on a team home, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(team) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-held',
+      label: 'Settings › Sharing on a home that shares with people: what keeps it shared, and no way back yet',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(held) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-held-phone',
+      label: 'Settings › Sharing on a home that shares with people, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(held) }],
     },
   ],
 })

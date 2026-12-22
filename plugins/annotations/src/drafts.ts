@@ -2,14 +2,16 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Schema, Semaphore, Stream } from 'effect'
 import {
   type Annotation,
   type AnnotationDrafts,
+  type AnnotationListing,
   type AnnotationEvent,
   AnnotationLimit,
   AnnotationNotFound,
   type annotationsAdd,
+  type annotationsDiscuss,
   AnnotationSendFailed,
   type AnnotationStorageFailure,
   AnnotationThreadUnknown,
@@ -67,6 +69,58 @@ const titleFor = (drafts: ReadonlyArray<Annotation>) => {
 /** The caller's drafts of `thread`: drafts are one person's, never shared with another participant of the thread. */
 const ownerOf = (thread: string) => Effect.map(Effect.service(CurrentInvocation), invocation => ({ thread, participant: invocation.participant.id }))
 
+const Access = Schema.Struct({ rights: Schema.Array(Schema.String) })
+
+/** Whether the caller holds `queue` on the thread, so may send its drafts: unknown rights (no members plugin) refuse nothing. */
+const mayQueue = (thread: string) =>
+  Effect.flatMap(Kernel, kernel =>
+    kernel.invokeEncoded('threads.access', { thread }).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Access)),
+      Effect.map(access => access.rights.includes('queue')),
+      Effect.orElseSucceed(() => true),
+    ),
+  )
+
+/** Whether a plugin answering `id` is loaded: an optional plugin is reached by id, never imported. */
+const loaded = (id: string) => Effect.flatMap(Kernel, kernel => Effect.map(kernel.operations, operations => operations.some(operation => operation.id === id)))
+
+/** Where the people's discussions live (multiplayer M7, M13). */
+const commentsAdd = 'comments.add'
+
+/** The quoted words as a Markdown quote, one `> ` per line. */
+const quoted = (text: string) =>
+  text
+    .split('\n')
+    .map(line => `> ${line}`)
+    .join('\n')
+
+/** The `comments.add` input a draft becomes: a line (`path`, `line`) or a message, and the words. */
+type CommentsAddInput = {
+  readonly thread: string
+  readonly text: string
+  readonly path?: string
+  readonly line?: number
+  readonly message?: string
+}
+
+/**
+ * What `comments.add` gets for one draft, or undefined when it has no anchor a discussion can hang on: a line of the
+ * thread's change as the file reads now (`path:line`, the draft's first line, where the Review panel draws it), or the
+ * message its passage was selected in. A removed line (`old`) is in no file any more, and a passage outside a message
+ * has nothing to hang on: both stay drafts.
+ */
+const discussionOf = (thread: string, draft: Annotation): CommentsAddInput | undefined => {
+  if (draft.path !== '') {
+    if (draft.side === 'old') return undefined
+    const lines = draft.endLine > draft.startLine ? `Lines ${String(draft.startLine)}–${String(draft.endLine)}: ` : ''
+    // The anchor quotes the line itself; a range names the lines it covers.
+    const text = draft.comment === '' ? quoted(draft.text) : draft.comment
+    return { thread, path: draft.path, line: draft.startLine, text: `${lines}${text}` }
+  }
+  if (draft.messageId === '') return undefined
+  return { thread, message: draft.messageId, text: draft.comment === '' ? quoted(draft.text) : `${quoted(draft.text)}\n\n${draft.comment}` }
+}
+
 const notFound = (id: string) =>
   new AnnotationNotFound({
     message: `no draft annotation ${id} on this thread`,
@@ -97,7 +151,10 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
   const list = Effect.fn('annotations list')(function* (request: { readonly threadId: string }) {
     const owner = yield* ownerOf(request.threadId)
 
-    return { threadId: owner.thread, annotations: yield* store.list(owner) } satisfies AnnotationDrafts
+    const canSend = yield* mayQueue(request.threadId)
+    const canDiscuss = !canSend && (yield* loaded(commentsAdd))
+
+    return { threadId: owner.thread, annotations: yield* store.list(owner), canSend, canDiscuss } satisfies AnnotationListing
   })
 
   const add = Effect.fn('annotations add')(function* (request: typeof annotationsAdd.input.Type) {
@@ -316,5 +373,45 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     return { threadId: target.id, messageId: message.id }
   })
 
-  return { list, add, update, remove, reveal, send, watch, quotesFor, sent, restore }
+  /**
+   * The drafts as people's discussions (multiplayer M15): each one, in order, is a `comments.add` as the caller, so the
+   * members guard decides it as `comment` and a file line is read with the caller's own rights. Nothing reaches the
+   * thread's messages, which are what the agent reads. A draft that cannot be anchored or posted stays, for the person to
+   * delete or for someone who may send it to the agent. One discuss runs at a time: two presses at once (a double click,
+   * the card and the Files bar in two tabs) would each read the same drafts and post every discussion twice.
+   */
+  const discussing = Semaphore.makeUnsafe(1)
+  const discuss = Effect.fn('annotations discuss')(function* (request: typeof annotationsDiscuss.input.Type) {
+    const owner = yield* ownerOf(request.threadId)
+    const drafts = yield* store.list(owner)
+    if (drafts.length === 0)
+      return yield* new AnnotationNotFound({
+        message: 'no draft annotations on this thread to send',
+        hint: 'Comment on lines in the Files panel or select a passage of the thread first; `notre annotations list <thread>` names the drafts.',
+      })
+    if (!(yield* loaded(commentsAdd)))
+      return yield* new AnnotationSendFailed({
+        message: 'no comments plugin is loaded to hold the discussions',
+        hint: 'Turn on the comments plugin, or ask someone who may send to the agent to send them.',
+      })
+    const kernel = yield* Kernel
+    const posted: Array<string> = []
+    // In the drafts' order, so the discussions read oldest first as they were written.
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+    for (const draft of drafts) {
+      const discussion = discussionOf(owner.thread, draft)
+      if (discussion === undefined) continue
+      const added = yield* kernel.invokeEncoded(commentsAdd, discussion).pipe(
+        Effect.as(true),
+        Effect.catch(error => Effect.as(Effect.logWarning('a draft annotation stayed: its discussion could not be added', error), false)),
+      )
+      if (added) posted.push(draft.id)
+    }
+    yield* store.remove(owner, posted)
+    const left = yield* answer(owner)
+
+    return { ...left, posted: posted.length }
+  }, discussing.withPermit)
+
+  return { list, add, update, remove, reveal, send, discuss, watch, quotesFor, sent, restore }
 }

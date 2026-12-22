@@ -1,6 +1,6 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema, type Layer, type Types } from 'effect'
-import type { BuiltinManifest, BuiltinPlugin, BuiltinProfile, BuiltinServe, RuntimeServices } from './builtins.ts'
+import type { BuiltinManifest, BuiltinPlugin, BuiltinProfile, BuiltinServe, BuiltinWriteProblem, RuntimeServices } from './builtins.ts'
 import { missingPackageOf } from '@notrecode/runtime-contracts/not-installed'
 import type { ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import type { ContributionOffer } from '@notrecode/runtime-contracts/contributions'
@@ -10,6 +10,7 @@ type BuiltinOptions<A> = {
   readonly description: string
   readonly enabledByDefault: boolean
   readonly enabledWhen?: (config: Schema.Json) => boolean
+  readonly people?: true
   readonly config: Schema.Codec<A, unknown>
   readonly manifest?: BuiltinManifest
   readonly threadSettings?: ReadonlyArray<string>
@@ -19,6 +20,7 @@ type BuiltinOptions<A> = {
   readonly serves?: ReadonlyArray<BuiltinServe>
   readonly exposes?: ReadonlyArray<string>
   readonly notificationKinds?: () => Promise<ReadonlyArray<ProducedNotificationKind>>
+  readonly writeProblems?: (config: Schema.Json) => ReadonlyArray<BuiltinWriteProblem>
   readonly offers?: () => Promise<ReadonlyArray<ContributionOffer>>
   /** Root service layer the entry provides (its SQL store/ring), loaded lazily through the entry's own package. */
   readonly provides?: () => Promise<Layer.Layer<never, unknown, never>>
@@ -98,6 +100,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
   }
   if (options.manifest !== undefined) entry.manifest = options.manifest
   if (options.enabledWhen !== undefined) entry.enabledWhen = options.enabledWhen
+  if (options.people === true) entry.people = true
   if (options.threadSettings !== undefined) entry.threadSettings = options.threadSettings
   if (options.threadOnlySettings !== undefined) entry.threadOnlySettings = options.threadOnlySettings
   if (options.machineSettings !== undefined) entry.machineSettings = options.machineSettings
@@ -105,6 +108,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
   if (options.serves !== undefined) entry.serves = options.serves
   if (options.exposes !== undefined) entry.exposes = options.exposes
   if (options.notificationKinds !== undefined) entry.notificationKinds = options.notificationKinds
+  if (options.writeProblems !== undefined) entry.writeProblems = options.writeProblems
   if (options.offers !== undefined) entry.offers = options.offers
   if (options.provides !== undefined) entry.provides = options.provides
 

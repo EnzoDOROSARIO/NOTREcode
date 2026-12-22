@@ -1,4 +1,5 @@
 import { turnRunKind } from '@notrecode/agent-loop/contracts'
+import { type Placement, placement } from '@notrecode/agent-loop/cli/placement'
 import { type ReplCalls, turns } from '@notrecode/agent-loop/cli/turn'
 import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
 import { Caller, type CallerShape, defineCliCommand, failure, Output, projectPath, render } from '@notrecode/cli-plugin'
@@ -30,6 +31,7 @@ interface ChatOptions {
   readonly follow: boolean
   /** `--after`: the cursor the last line this client saw carried; with `--follow`, the resume point. */
   readonly after: number | undefined
+  readonly placement: Placement
 }
 
 /** What `chat` reads of `workspaces.get`/`workspaces.create`, called by id so it runs with the workspace plugin off. */
@@ -121,7 +123,9 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
       'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
       'invalid_value',
     )
-  const threadProject = yield* threadProjectOf(caller, project)
+  // A turn handed to this home's serve is this machine's: its thread records this project, as a turn run here would.
+  const served = placement.servedOf(options.placement, caller.remote)
+  const threadProject = served === undefined ? yield* threadProjectOf(caller, project) : project
   const titled = { title: options.title ?? ThreadTitles.fromMessage(options.message) }
   const created = threadProject === undefined ? titled : { ...titled, project: threadProject }
   const threadId =
@@ -143,6 +147,9 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
     yield* out.status(`workspace ${workspace.path}`)
   }
 
+  const placed = placement.line(options.placement, caller.remote, { thread: threadId })
+  if (placed !== undefined) yield* out.status(placed)
+
   if (options.permissionMode !== undefined)
     // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.
     yield* caller.invokeEncoded('approvals.setMode', { level: 'thread', id: threadId, mode: options.permissionMode })
@@ -151,6 +158,7 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
   const transcript = turns.transcript()
   const phase = yield* turnRender.progress
   let started = false
+  let runId: string | undefined
   // A turn refused before it started (an unknown agent, a model no one serves) leaves no thread this command created
   // for it (QA rerun 2026-12-12 N9): the thread holds only the message just sent, so it goes with the refusal.
   const discardCreated =
@@ -170,13 +178,18 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
         model: options.model,
         decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
         emit: turnRender.textRenderer(transcript.push, phase),
-        onRun: () =>
+        onRun: id =>
           Effect.sync(() => {
             started = true
+            runId = id
           }),
+        onInterrupt: served === undefined ? 'interrupt' : 'detach',
       }),
     )
-    .pipe(Effect.tapError(() => (started ? Effect.void : discardCreated)))
+    .pipe(
+      Effect.tapError(() => (started ? Effect.void : discardCreated)),
+      Effect.onInterrupt(() => (served === undefined ? Effect.void : out.status(placement.detached(served.url, threadId, runId)))),
+    )
   const run = outcome.run
   yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
   // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
@@ -237,11 +250,20 @@ export const chat = defineCliCommand({
     after: Schema.optionalKey(
       Schema.Int.annotate({ description: 'With --follow: the `cursor` of the last line you saw, to resume with no repeated and no lost event.' }),
     ),
+    local: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Run the turn in this process even when this home's `notre serve` runs; it then stops with this command.",
+      }),
+    ),
   }),
-  // `--follow` is a reader: it boots without boot recovery, so watching a turn never takes it over. Every other turn boots
-  // the full profile, so `notre runs approve` resumes it on the same plugin set it pinned.
-  prepare: ({ flags }) => Effect.succeed(flags.follow === true ? { value: undefined, recoverRuns: false as const } : { value: undefined }),
-  run: ({ args, flags }) =>
+  // `--follow` is a reader: it boots without boot recovery, so watching a turn never takes it over. A turn goes to this
+  // home's live `notre serve` when one answers, so it outlives this command; otherwise (or with `--local`) it boots the
+  // full profile here, so `notre runs approve` resumes it on the same plugin set it pinned.
+  prepare: ({ flags }) =>
+    flags.follow === true
+      ? Effect.succeed({ ...placement.placed({ _tag: 'Here', why: 'alone' }), recoverRuns: false as const })
+      : placement.decide({ local: flags.local === true }),
+  run: ({ args, flags, prepared }) =>
     Effect.gen(function* () {
       const follow = flags.follow === true
       const target = resolve(args, follow)
@@ -280,6 +302,7 @@ export const chat = defineCliCommand({
           attach: flags.attach ?? [],
           follow,
           after: flags.after,
+          placement: prepared,
         },
         caller,
       )

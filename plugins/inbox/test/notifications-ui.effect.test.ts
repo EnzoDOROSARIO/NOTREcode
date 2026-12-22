@@ -10,6 +10,7 @@ import { RepeatedRows } from '../src/ui/inbox-rows.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { notificationsPanel } from '../src/ui-metadata.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 const holding = (className: string) => new RegExp(className.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u')
 
@@ -174,6 +175,84 @@ describe('the Notifications panel', () => {
     }),
   )
 
+  it.effect('a reply’s title opens its thread at the discussion here; in a new tab it opens the thread alone', () =>
+    Effect.gen(function* () {
+      const reply: InboxItem = {
+        ...ask,
+        id: 'reply-1',
+        kind: 'replied',
+        title: 'sam replied to your comment',
+        body: 'a lock blocks the loop',
+        notification: null,
+        choices: [],
+        answers: [],
+        anchor: { kind: 'message', id: 'm1' },
+      }
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(Load, InboxMessage.Loaded({ items: [reply] }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      const title = Locator.inside(Locator.attr('data-inbox-item', 'reply-1'), Locator.attr('data-part', 'title'))
+      const pointer = { button: 0, shift: false, ctrl: false, alt: false, meta: false, pointerType: 'mouse' }
+      s.click(title).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }),
+        IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { messageId: 'm1' } }),
+      )
+      s.fire(title, 'click', { ...pointer, meta: true }).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1', newTab: true, background: true } }),
+      )
+    }),
+  )
+
+  // Multiplayer M37: a mention or a reply names who wrote it, so its row leads with that person's picture once read,
+  // and keeps its dot without one; an agent's mention keeps its look.
+  it.effect('a mention or a reply leads with its writer’s picture once read, and its dot without one', () =>
+    Effect.gen(function* () {
+      const { actor: _actor, reason: _reason, ...plain } = ask
+      const row = (id: string, kind: InboxItem['kind'], from: InboxItem['from']): InboxItem => ({
+        ...plain,
+        id,
+        kind,
+        title: `${id} for you`,
+        body: '',
+        notification: null,
+        choices: [],
+        answers: [],
+        ...(from === undefined ? {} : { from }),
+      })
+      const sam = { id: 'sam', kind: 'human' as const, installation: 'did:key:zSam' }
+      const lee = { id: 'lee', kind: 'human' as const, installation: null }
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(
+        Load,
+        InboxMessage.Loaded({
+          items: [
+            row('mention-1', 'mentioned', sam),
+            row('reply-1', 'replied', lee),
+            row('agent-1', 'mentioned', { id: 'claude', kind: 'agent', installation: null }),
+            row('old-1', 'replied', undefined),
+          ],
+        }),
+      )
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      const people = [
+        { id: 'sam', installation: 'did:key:zSam' },
+        { id: 'lee', installation: null },
+      ]
+      const read = ProfilePictures.watch(people, pictures => InboxMessage.Faces({ pictures })).key
+      assert.deepStrictEqual(s.subscriptions, ['notification-inbox:"unread"', read], 'one read for the people the rows name, never an agent')
+      const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-inbox-item', id), locator)
+      s.expect(inRow('mention-1', Locator.attr('data-part', 'photo'))).toBeAbsent()
+      s.expect(inRow('mention-1', Locator.attr('data-part', 'kind'))).toExist()
+
+      s.subscription(read, InboxMessage.Faces({ pictures: { [ProfilePictures.keyOf(sam)]: 'data:image/png;base64,AA==' } }))
+      s.expect(inRow('mention-1', Locator.attr('data-part', 'photo'))).toHaveAttribute('src', 'data:image/png;base64,AA==')
+      s.expect(inRow('mention-1', Locator.attr('data-part', 'unread'))).toExist()
+      s.expect(inRow('reply-1', Locator.attr('data-part', 'photo'))).toBeAbsent()
+      s.expect(inRow('agent-1', Locator.attr('data-part', 'photo'))).toBeAbsent()
+      s.expect(inRow('old-1', Locator.attr('data-part', 'kind'))).toExist()
+    }),
+  )
+
   // Codex-ask12/13: the chips are the answer; Skip ends their row as a ghost button, its consequence in its tooltip,
   // and runs on one press, unconfirmed.
   it.effect('an ask with chips ends their row with a ghost Skip, its consequence in its tooltip, answered on one press', () =>
@@ -259,6 +338,60 @@ describe('the Notifications panel', () => {
       s.resolve(Load, InboxMessage.Loaded({ items: [] }))
       s.expect(Locator.attr('data-inbox-view', 'needs-action')).toHaveAttribute('aria-selected', 'true')
       s.expect(Locator.text('Nothing needs you.')).toExist()
+    }),
+  )
+
+  /** A phone's request another manager answered (M63): closed, rewritten to say who answered, nothing left to decide. */
+  const answeredAsk: InboxItem = {
+    id: 'row-answered',
+    participant: ask.participant,
+    thread: 'thread-1',
+    runId: null,
+    kind: 'needsApproval',
+    needsYou: true,
+    title: 'Cleo asked to view “Docs style” · depend-dash · approved by sam',
+    body: 'Cleo asked from a phone to view “Docs style”, showing depend-dash. sam approved it; the phone reads the thread now.',
+    url: null,
+    source: null,
+    status: 'unread',
+    createdAt: 0,
+    updatedAt: 5,
+    notification: {
+      producer: 'invites',
+      kind: 'invites.join-request',
+      kindVersion: 1,
+      eventId: 'ask-1-answered',
+      severity: 'blocking',
+      subject: { kind: 'invites.join-request', id: 'ask_1', label: 'depend-dash' },
+      actions: [],
+      groupKey: 'invites',
+    },
+    seenAt: null,
+    archivedAt: null,
+    snooze: null,
+    expiresAt: 5,
+    resolvedAt: 5,
+    resolution: 'resolved',
+    threadTitle: 'Docs style',
+  }
+
+  // M68 (D162): the panel says who answered a request, as `notre inbox list --view all` does, for every manager who heard of it.
+  it.effect('Needs action lists the requests someone answered under Answered, each saying who, uncounted and with nothing to press', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      s.click(Locator.attr('data-inbox-view', 'needs-action'))
+      s.expectHas(Load.make({ view: 'needs-action' }))
+      s.resolve(Load, InboxMessage.Loaded({ items: [], answered: [answeredAsk] }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.expect(Locator.text('Nothing needs you.')).toExist()
+      s.expect(Locator.attr('data-inbox-day', 'Answered')).toHaveText('Answered')
+      const row = Locator.attr('data-inbox-item', 'row-answered')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'title'))).toHaveText('Cleo asked to view “Docs style” · depend-dash · approved by sam')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'state'))).toHaveText('Answered')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'unread'))).toHaveAttribute('data-dot', 'read')
+      s.expect(Locator.inside(row, Locator.attr('data-decision'))).toBeAbsent()
+      s.expect(Locator.attr('data-panel-count')).toHaveAttribute('data-panel-count', '0')
     }),
   )
 

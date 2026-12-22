@@ -169,7 +169,7 @@ describe('presence leases', () => {
       const kernel = yield* makeKernelWithBus([makePresencePlugin()])
       const first = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'tab-a', name: 'Alice' }).pipe(withInvocation(alice))
       assert.deepInclude(first, { thread: 't1', watching: 1, joined: true, heartbeatMillis: 10_000, ttlMillis: 30_000 })
-      assert.deepStrictEqual(first.self, { participant: 'alice', session: 'tab-a' })
+      assert.deepStrictEqual(first.self, { participant: 'alice', session: 'tab-a', presenting: false })
       assert.deepInclude(first.watchers[0], {
         participant: 'alice',
         kind: 'human',
@@ -297,6 +297,7 @@ describe('presence leases', () => {
           activity: 'running',
           following: null,
           origin: null,
+          presenting: false,
         },
       ])
       // Owner round 40 council: an agent in presence says what it is doing, so a person sees one waiting on them.
@@ -682,8 +683,13 @@ describe('presence focus: where each watcher is (M1)', () => {
       assert.isTrue((yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(bob))).where, 'sharing is the default')
 
       const hidden = yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(alice))
-      assert.deepStrictEqual(hidden, { where: false })
-      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(alice)), { where: false })
+      assert.deepStrictEqual(hidden, { where: false, agents: 'grouped', status: 'hide-where', showIdle: true })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(alice)), {
+        where: false,
+        agents: 'grouped',
+        status: 'hide-where',
+        showIdle: true,
+      })
       const seen = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(bob))
       assert.deepStrictEqual(
         seen.watchers.filter(watcher => watcher.participant === 'alice').map(watcher => watcher.focus),

@@ -111,6 +111,18 @@ export const TeamView = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   /** The roster's members grouped by person, so one person's two installations read as one line. Absent before roster v2. */
   people: Schema.optionalKey(Schema.Array(TeamPerson)),
+  /**
+   * This installation's did, so a reader tells which roster row is its own on a team it joined (M37: that row's face is a
+   * person of this installation). Absent from a server before M37.
+   */
+  self: Schema.optionalKey(Schema.String),
+  /**
+   * True on the team the caller last picked (M39, D105), so the Team panel and `/team` open on it for that person. Absent
+   * on every other team, and on all of them before the caller picked one.
+   */
+  picked: Schema.optionalKey(Schema.Boolean),
+  /** The organization this team is recorded as (M39, D104), so Settings › Members and `notre orgs` name the same team. */
+  org: Schema.optionalKey(Schema.String),
 })
 export type TeamView = typeof TeamView.Type
 
@@ -223,6 +235,23 @@ export const teamLink = defineOperation({
     'Prints the link that joins a team of this installation: `notre://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret — the team id names the owner’s public key and the url is its federation address — so it is safe to share with the colleagues the team is for. Read-only.',
   input: Schema.Struct({ team }),
   output: TeamLinkView,
+  error: TeamFailure,
+})
+
+/**
+ * Remembers which team a person works in (M39, D105) when this installation is on several: the Team panel and `/team`
+ * open on it. It changes nothing anyone else sees; a team named here must be one this installation created or joined.
+ */
+export const teamPick = defineOperation({
+  id: 'team.pick',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Remembers the team the caller works in, for the Team panel and `/team`: a team id, its name, or its number in `team.list` order (1 is the first). Changes nothing other people see.',
+  input: Schema.Struct({
+    team: Schema.NonEmptyString.annotate({ description: 'A team id, a team name, or its 1-based number in `team.list` order.' }),
+  }),
+  output: Schema.Struct({ team: ResourceId, name: Schema.String }),
   error: TeamFailure,
 })
 
@@ -456,6 +485,11 @@ export const TeamComment = Schema.Struct({
   thread: ResourceId,
   /** The participant id that wrote it, on the installation it came from. */
   author: Schema.String,
+  /**
+   * The installation the author came from, as the reader sees it: `null` for the reader's own, absent on a comment left
+   * before it was recorded (M37). With `author` it names the person whose picture the comment shows, never a guess.
+   */
+  installation: Schema.optionalKey(Schema.NullOr(Schema.String)),
   text: Schema.String,
   at: Schema.Int,
 })
@@ -611,6 +645,7 @@ export const operations = [
   teamJoin,
   teamLink,
   teamList,
+  teamPick,
   teamLeave,
   teamRemove,
   teamPromote,

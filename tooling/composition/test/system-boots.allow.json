@@ -17,6 +17,7 @@
     "apps/web/test/boot-titles.system.test.ts": 1,
     "apps/web/test/budgets.system.test.ts": 3,
     "apps/web/test/build-skew-offers.system.test.ts": 1,
+    "apps/web/test/build-skew-restart.system.test.ts": 1,
     "apps/web/test/build-skew.system.test.ts": 1,
     "apps/web/test/chat-refs.system.test.ts": 1,
     "apps/web/test/chat-typography.system.test.ts": 1,

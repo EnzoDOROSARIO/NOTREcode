@@ -280,15 +280,27 @@ export const InstallationConfigFile = Schema.Struct({
   ...ProjectConfigFile.fields,
   /** The profile this installation uses by default, and per project (absolute path → name). `--profile` wins over both. */
   profile: Schema.optionalKey(
-    Schema.Struct({ default: Schema.optionalKey(ProfileName), projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)) }),
+    Schema.Struct({
+      default: Schema.optionalKey(ProfileName),
+      projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)),
+    }),
   ),
   /** The `notre` CLI: what bare `notre` opens on a terminal, and whether it attaches to the shared server. */
   cli: Schema.optionalKey(CliFileSettings),
-  /** `notre tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it. */
-  tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean) })),
+  /**
+   * `notre tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it.
+   * `statusItems` names the status items offered hidden that the status line draws anyway (`plugin-manager.sharing-mode`).
+   */
+  tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean), statusItems: Schema.optionalKey(Schema.Array(Schema.String)) })),
   /** `notre assist`: `releaseBaseUrl` is where the printed one-liner downloads `notre` and where this command reads SHA256SUMS; `--release-url` wins. */
   assist: Schema.optionalKey(Schema.Struct({ releaseBaseUrl: Schema.optionalKey(Schema.NonEmptyString) })),
   participant: Schema.optionalKey(ConfiguredParticipant),
+  /**
+   * Whether this installation is shared with other people: `true` loads the people built-ins (members, invitations,
+   * comments, shared drafts), `false` keeps it solo. Unset, `sharing.ts` reads it from what the home already holds; the
+   * first Share writes `true`.
+   */
+  sharing: Schema.optionalKey(Schema.Boolean),
   trust: Schema.optionalKey(TrustSettings),
   plugins: Schema.optionalKey(
     Schema.Struct({
@@ -352,7 +364,7 @@ export const InstallationConfigFile = Schema.Struct({
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
 /** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
-const installationOnly = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'trust', 'events', 'storage'] as const
+const installationOnly = ['participant', 'sharing', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'trust', 'events', 'storage'] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -397,6 +409,11 @@ export const NotrecodeConfig = Schema.Struct({
   storage: Schema.optional(StorageSettings),
   /** The user profile laid over the installation; absent when none is selected. */
   profile: Schema.optionalKey(ActiveProfile),
+  /**
+   * Whether the installation shares (`sharing.ts`): the file's `sharing` once merged, the resolved answer once the
+   * runtime booted. Absent: unresolved, and every people built-in keeps its shipped default.
+   */
+  sharing: Schema.optionalKey(Schema.Boolean),
 })
 export type NotrecodeConfig = typeof NotrecodeConfig.Type
 
@@ -535,6 +552,7 @@ export const mergeConfig = (options: {
     secrets: { ...installation.secrets },
     events: installation.events,
     storage: installation.storage,
+    ...(installation.sharing === undefined ? {} : { sharing: installation.sharing }),
   }
 }
 

@@ -47,6 +47,61 @@
           "kind": "screenshot",
           "desktop": "plugins/members/artifacts/served-frames-desktop-members.png",
           "phone": "plugins/members/artifacts/served-frames-phone-members.png"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: lists the projects, adds one and takes one out"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: the roles say whether they are built in and what they may call"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/settings-walk.system.test.ts",
+          "test": "an admin finds the organization, its members, projects, roles and open invitations, and edits them, at 1280 and 390"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/members/artifacts/settings-walk-desktop-01-sections.webp",
+          "phone": "plugins/members/artifacts/settings-walk-phone-03-sections.webp"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: an admin creates a custom role and it joins the table"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: the form says what `orgs.roles.set` would refuse before anything is sent"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: Delete removes a role nobody holds; a held one says who must change first"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: a role an open invitation grants keeps Delete off, and the tip says which invitation to revoke"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: switching organization clears the role form, so a draft is never saved into the other one"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: someone who is not an owner or admin, or a team, gets the table without the editor"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/members/artifacts/settings-walk-desktop-03-role-edited.webp",
+          "phone": "plugins/members/artifacts/settings-walk-phone-05-role-form.webp"
         }
       ]
     },
@@ -158,6 +213,16 @@
         {
           "kind": "cli",
           "recording": "plugins/members/artifacts/members-session.txt"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: open invitations are listed without their codes, and Revoke takes one back"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: a new invitation shows its code once and joins the open list"
         }
       ]
     },
@@ -187,7 +252,7 @@
     {
       "id": "guests",
       "title": "A browser guest reaches one thread only",
-      "summary": "A participant whose id starts with `guest:` is decided before anything else, with or without an organization: it is allowed exactly what its invitation's grant holds on the thread the call names, and a call naming no thread is refused. Unsharing the invitation's pattern ends the guest's open watches at once.",
+      "summary": "A participant whose id starts with `guest:` is decided before anything else, with or without an organization: it is allowed exactly what its invitation's grant holds on the thread the call names, and a call naming no thread is refused. A file (`artifacts.get`) is read only when it belongs to that thread or to none, or a message the guest reads there carries it, so a viewer from outside the team opens no file of the team's (multiplayer D106). Unsharing the invitation's pattern ends the guest's open watches at once.",
       "surfaces": ["server"],
       "operations": [],
       "proof": [
@@ -210,6 +275,31 @@
           "kind": "unit",
           "file": "plugins/members/test/guests.test.ts",
           "test": "unsharing the invitation pattern ends the guest’s open watch streams"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/outside-viewer.test.ts",
+          "test": "reads the one thread she was invited to, and every other read of the team is refused or filtered out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/outside-viewer.test.ts",
+          "test": "a file stored with no thread stays readable by its id, so a card in her thread still draws"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/outside-viewer.test.ts",
+          "test": "opens when a message of her thread carries it, and stays refused when none does"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/outside-viewer.test.ts",
+          "test": "a fork of a team thread shared with her shows the pictures it copied"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/outside-viewer.test.ts",
+          "test": "every short id is refused before the store answers, so no ambiguous answer names the team’s files"
         }
       ]
     },
@@ -255,9 +345,9 @@
     {
       "id": "notification-audiences",
       "title": "Who a notification reaches",
-      "summary": "Membership answers the Owner, Thread, Participant and Caller audiences of notifications.audience (an around on the seam) for the routing and inbox adapters: the installation and organization owners, or the people who may read one thread now, and Deciders: who an approval in one thread asks (its creator, the starter and the shares that may approve; never a viewer or a bystander member). It is in-process only, passes the Team audience on to the team plugin, never guesses an empty audience and refuses a fan-out over 200.",
+      "summary": "Membership answers the Owner, Thread, Participant and Caller audiences of notifications.audience (an around on the seam) for the routing and inbox adapters: the installation and organization owners, or the people who may read one thread now, and Deciders: who an approval in one thread asks (its creator, the starter and the shares that may approve; never a viewer or a bystander member). A comment discussion’s reply or mention reaches only the people who still read its thread. It is in-process only, passes the Team audience on to the team plugin, never guesses an empty audience and refuses a fan-out over 200.",
       "surfaces": ["server", "agent"],
-      "operations": ["notifications.audience"],
+      "operations": ["notifications.audience", "threads.managers"],
       "proof": [
         {
           "kind": "unit",
@@ -288,6 +378,16 @@
           "kind": "unit",
           "file": "plugins/members/test/notification-audience.test.ts",
           "test": "a transport caller cannot enumerate a notification audience, and the refusal names the recovery"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/reply-notifications.test.ts",
+          "test": "reach only the people of the discussion who still read the thread: never a removed member, a guest, or the replier"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/notification-audience.test.ts",
+          "test": "a thread’s managers are its readers who hold `manage`: the creator, an admin, an owner and a `manage` share, never a reader or a guest (M63)"
         }
       ]
     },
@@ -341,6 +441,170 @@
           "kind": "unit",
           "file": "plugins/members/test/spaces.test.ts",
           "test": "(e) a scope that cannot be resolved is refused, and nothing is written"
+        }
+      ]
+    },
+    {
+      "id": "line-comments-by-role",
+      "title": "Line comments by role",
+      "summary": "With members on, drafting, listing, editing and removing line comments (annotations) needs comment, so a viewer is refused; sending them to the agent needs queue, on the thread they move to as well, so a commenter keeps its drafts and never reaches the agent. annotations.list answers canSend (the queue right), so the Annotations card offers Send only to whoever may send, and the annotations operations are in the @guest ceiling so an invited commenter drafts over the guest link. Sending them to people (annotations.discuss, multiplayer M15) needs comment: each draft becomes a discussion as comments.add makes it, and canDiscuss offers it to whoever cannot send.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["annotations.add", "annotations.list", "annotations.remove", "annotations.send", "annotations.discuss"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "owner, member and commenter (an org role or an invitation) draft, list and remove; a viewer is refused each"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "owner, member and a member invitation send drafts to the agent; a commenter and a viewer are refused and keep their drafts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "sending to another thread needs queue there too: the drafts never move to a thread the sender may only read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "the card offers Send to people only to whoever cannot send to the agent; a viewer is refused it"
+        }
+      ]
+    },
+    {
+      "id": "project-rules",
+      "title": "Share new threads with a team, per project",
+      "summary": "An admin or owner of the organization that owns a project sets a rule (orgs.rules.set, confirmed, at most commenter) that shares every new thread of that project with a team. The grant is written once when the thread is created or first attached to the project, only from rules set by then, so nothing is retroactive. threads.keepPrivate removes the rule's grants, makes the thread private and records the choice. threads.access says where each entry comes from (owner, direct grant, invitation, organization default, project rule). The composer, header and row read one text from audienceLabel; Settings › Members lists, adds and removes rules.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["orgs.rules.list", "orgs.rules.set", "orgs.rules.remove", "threads.keepPrivate", "threads.access"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a rule shares a new thread of its project once, at its role, and says where the access comes from"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a rule is never retroactive: a thread created before it keeps its access"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "Keep private removes the rule’s grant, and the choice sticks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a rule never grants more than commenter, and only an admin of the project’s organization sets one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "sharing with a team by hand is capped at commenter and names a team the sharer belongs to"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "removing a rule keeps the grants it already gave, and stops sharing the threads that come after"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a team grant never reaches a guest, even one named like a member of the team"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules-cli.test.ts",
+          "test": "a rule is set after a confirmation that names new threads only, shares a new thread of its project, and Keep private takes it back: one recorded session"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/audience-ui.effect.test.ts",
+          "test": "scene: \"Shared with Backend · Keep private\", and after it \"Private\""
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/audience-ui.effect.test.ts",
+          "test": "scene: Keep private on this page makes the thread’s header read again and drop the rule; Private is the reach chip’s to say"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: lists the rules, adds one for new threads only, and removes one"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/project-rules.system.test.ts",
+          "test": "an admin sets a rule at 1280; a member’s new thread reaches the team, marked on a teammate’s row at 390; Keep private takes it back"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/members/artifacts/project-rules-desktop-02-composer.webp",
+          "phone": "plugins/members/artifacts/project-rules-phone-03-row.webp"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/members/artifacts/project-rules-session.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/members/artifacts/project-rules-session.txt"]
+        }
+      }
+    },
+    {
+      "id": "teams",
+      "title": "Every team this installation is in is an organization",
+      "summary": "Creating, joining or reading a team records it as the organization `team-<id>` with the roster's members (`orgs.teams.record`, internal to the team plugin), so `notre orgs list` and Settings › Members list a team as \"<name> · team\" beside the organizations people made. The team's signed roster stays the authority: such an organization never turns membership on, is never the default, its members change only with `notre team …`, and leaving the team forgets it. An organization people made is never taken over.",
+      "surfaces": ["server"],
+      "operations": ["orgs.teams.record", "orgs.teams.forget"],
+      "vision": ["6.27"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "is listed with its members, and never turns membership on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "a second record replaces its members with the new roster"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "the first organization people make is still the default one, and turns membership on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "its members are changed with the team, never here"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "an organization people made is never taken over or forgotten as a team"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "forgetting a team removes its organization and its members"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: a team reads as a team, its members follow the roster, and an organization can still be made"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/members/artifacts/teams-desktop-01-orgs.png",
+          "phone": "plugins/members/artifacts/teams-phone-01-orgs.png"
         }
       ]
     }

@@ -16,7 +16,7 @@ The chat bridge's Discord side without a Gateway socket ([decision and cost tabl
    `Hello` with the relay token) pushes each event as the alarm queues it; `GET /relay/events` + `POST /relay` is the
    HTTP pull for hosts that cannot hold a socket. Events are acked after the server handled them and replayed otherwise.
 
-The events are the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so `RelayClient.run` (`@notrecode/chat-discord/relay`) feeds
+The events are the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so `RelayClient.run` (`@notrecode/chat-relay/relay`) feeds
 the same handlers the Gateway listener feeds.
 
 ## Layout
@@ -25,15 +25,21 @@ the same handlers the Gateway listener feeds.
 src/worker.ts        Worker entry: /health, /discord/interactions (signature gate), /relay/* (bearer gate) → the object
 src/object.ts        ChatBridgeObject: SQLite places/outbox/interactions, alarm poller, relay socket and HTTP routes
 src/schedule.ts      adaptive cadence, cursor and ordering (pure)
+src/router.ts        re-exports @notrecode/chat-relay/router: several servers on one bot (D117, proposed), shared with the Gateway hub (M60)
 src/interactions.ts  signature + replay window, interaction routing (pure)
 src/discord.ts       history read with rate-limit headers, interaction answers
 alchemy.run.ts       the deploy: Worker, Durable Object namespace, bindings (secrets from the environment)
 wrangler.jsonc       the local workerd config the system test runs (no secrets)
 ```
 
-The relay protocol (`@notrecode/chat-discord/relay-wire`) and the server side that dials the object
-(`@notrecode/chat-discord/relay`) live in chat-discord: the Worker already depends on it, and the server's listener is
-chat-discord's.
+The relay protocol (`@notrecode/chat-relay/relay-wire`) and the server side that dials the object
+(`@notrecode/chat-relay/relay`) live in the `packages/chat-relay` library: the Worker, the Discord listener and the
+Slack listener share them, and none of them reaches into another's plugin.
+
+Without the Worker (M60, D146 proposed): a server with `chat-bridge.transport gateway` and `routing routed` holds the
+bot's Gateway and routes for the others with the same router (`packages/chat-relay/src/routed-hub.ts`, which also routes Slack when the installation bridges both, M70). The others set
+`transport relay`, `routing routed` and `relayUrl http://<that server>/chat-bridge/relay`, with the same
+`secret:CHAT_BRIDGE_RELAY_TOKEN`; they pull over HTTP, since that server serves no relay socket.
 
 ## Deploy (the owner)
 
@@ -121,6 +127,23 @@ server, in either transport, reports `standby` and `notre chat-bridge takeover` 
 it, so a restart replays what was not. A wrong relay token stops the listener with `refused` and the repair in
 `notre chat-bridge status`. A mirror removed while the server runs is still read until the next reconnect or new mirror.
 
+Several servers at once, without the lock (multiplayer M45, D117, proposed): each server sets
+`chat-bridge.routing routed` (and optionally `chat-bridge.routingPriority`, higher first). A routed server names itself
+(`<host>:<home>`) in its Hello and Watch, takes no lock, and gets only its own events: a Discord thread goes to the server
+that mirrors it, a new post in a watched channel to the online server with the highest priority (ties by name; the
+top one anyway when none is online), and the thread opened from that post stays with it. A server that is offline (no
+open socket and no pull in the last minute) keeps its events in its own outbox until it is back, and the chat thread
+shows one line saying a message is waiting, once per outage. `GET /relay/status` lists each routed server with its
+priority, whether it is online and what waits for it. Servers left on `lock` keep the single-listener path above.
+
+Failover (multiplayer M50, D127, proposed; off unless `ROUTED_FAILOVER_MS` is set at deploy time): once a conversation's
+messages have waited that long for its offline server, the object moves it to the online routed server with the highest
+priority that listens in a channel of the same Discord server, hands it the held messages, and posts one line in the
+thread saying it moved. The new server files the Discord thread under its channel there and answers from then on; the
+old one, when it is back, no longer gets it, and its `Welcome` (or its HTTP pull) lists the conversations that moved, so
+it drops those mirrors before it reads any Discord history and stays silent in them. Only servers on M50 or later adopt
+a moved thread or drop one: keep it off while an older one is routed.
+
 Roll back, in this order:
 
 1. Clear the endpoint, so slash commands go back to the Gateway: the `curl -X PATCH` above with
@@ -144,6 +167,9 @@ subrequests per invocation) is a binding to add to `alchemy.run.ts` when needed.
 4. `pnpm exec vitest run plugins/chat-discord/test/relay.test.ts` — the relay listener against an in-memory socket:
    watch list, ack after the handler, answers, touch after a post, re-watch after a new mirror, standby never dials,
    refused token.
+5. `pnpm exec vitest run apps/cli/test/chat-gateway-routed.system.test.ts` — the Gateway hub without the Worker: two
+   `notre serve` processes on 7385 and 7386 against a fake Discord REST and Gateway, routing, the waiting line, the
+   move to the hub and the earlier messages it reads first.
 
 Bundle (wrangler dry run, 2026-12-05): 1,057.66 KiB, 220.22 KiB gzip, against the 3 MB Free limit.
 

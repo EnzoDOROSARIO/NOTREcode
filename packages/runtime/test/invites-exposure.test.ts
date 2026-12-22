@@ -8,7 +8,24 @@ import { expand } from './distributed-operations.ts'
  * the read that starts at `@admin` (executor rule 11); a guest reaches none of them, it is what an invitation created.
  * Editing a list here is a permission change, not a feature.
  */
-const manageFamily = ['invites.create', 'invites.list', 'invites.revoke', 'invites.link', 'invites.reset'] as const
+const manageFamily = [
+  'invites.create',
+  'invites.list',
+  'invites.revoke',
+  // One guest of a link for anyone leaves alone (multiplayer D86): a manage action like revoke.
+  'invites.removeGuest',
+  'invites.link',
+  'invites.reset',
+  // The sharer's side of a guest sign-in (multiplayer D66–D68): list who waits, let in or turn away, show a code.
+  'invites.pending',
+  'invites.approve',
+  'invites.deny',
+  'invites.code',
+  // A named person's phone pairs through the relay from Share (multiplayer D133): the same manage action as a code.
+  'invites.phoneLink',
+  // A thread opened to requests from a relay phone (multiplayer M58, D142): the same manage action as a link.
+  'invites.askLink',
+] as const
 const invitesIn = (operations: ReadonlyArray<string>) => operations.filter(operation => operation.startsWith('invites.'))
 
 describe('invites exposure', () => {

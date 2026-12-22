@@ -17,13 +17,14 @@ const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const Body = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000))
 
 /** What an attention item asks of its recipient. Drives the ordering ("needs you" first) and the icon a UI shows. */
-export const attentionKinds = ['needsApproval', 'failed', 'mentioned', 'finished', 'notification'] as const
+export const attentionKinds = ['needsApproval', 'failed', 'mentioned', 'replied', 'finished', 'notification'] as const
 export const AttentionKind = Schema.Literals(attentionKinds)
 export type AttentionKind = typeof AttentionKind.Type
 
 /**
  * A kind needs the recipient: only an item that waits on their decision (approvals, questions and decide asks, all
- * mapped to `needsApproval`). A failed run is inspected in Agents, a mention read in For you.
+ * mapped to `needsApproval`). A failed run is inspected in Agents, a mention or a reply in a discussion they are in read
+ * in For you.
  */
 const needsYouKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval'])
 export const needsYou = (kind: AttentionKind): boolean => needsYouKinds.has(kind)
@@ -38,20 +39,21 @@ export interface InboxTabRow {
 }
 
 /**
- * The inbox's three tabs (multiplayer M10): For you holds mentions and mail addressed to the human, Needs action holds
- * only what waits on the owner's decision (`needsApproval`), and Agents holds finished and failed runs plus agent and
- * system notices. Every kind sits in exactly one tab, so the three lists cover the inbox and the pill counts every
- * unread row.
+ * The inbox's three tabs (multiplayer M10): For you holds mentions, replies in a discussion the human is in and mail
+ * addressed to them, Needs action holds only what waits on the owner's decision (`needsApproval`), and Agents holds
+ * finished and failed runs plus agent and system notices. Every kind sits in exactly one tab, so the three lists cover
+ * the inbox and the pill counts every unread row.
  */
 export const inInboxTab = (tab: InboxTab, row: InboxTabRow): boolean => {
   const mail = row.kind === 'notification' && row.notification?.kind === mailNoticeKind
+  const addressed = row.kind === 'mentioned' || row.kind === 'replied' || mail
   switch (tab) {
     case 'for-you':
-      return row.kind === 'mentioned' || mail
+      return addressed
     case 'needs-action':
       return row.kind === 'needsApproval'
     case 'agents':
-      return row.kind !== 'needsApproval' && row.kind !== 'mentioned' && !mail
+      return row.kind !== 'needsApproval' && !addressed
   }
 }
 
@@ -99,8 +101,16 @@ export const NotificationRoute = Schema.Struct({
 export type NotificationRoute = typeof NotificationRoute.Type
 
 /**
+ * Where in its thread a row opens (multiplayer M27): the message or the tool call (its call id) a comment's discussion
+ * hangs on, so pressing the row brings it into view. A discussion on a file line has none: its row opens the thread.
+ */
+export const InboxAnchor = Schema.Struct({ kind: Schema.Literals(['message', 'toolCall']), id: Schema.NonEmptyString })
+export type InboxAnchor = typeof InboxAnchor.Type
+
+/**
  * One inbox row for one recipient. The same event can produce one row per participant and thread; a row is deduplicated
- * by recipient + source (`run:<participant>:<runId>`, `mention:<participant>:<messageId>`, `notification:<id>`), so a
+ * by recipient + source (`run:<participant>:<runId>`, `mention:<participant>:<messageId>`, `reply:<participant>:<commentId>`,
+ * `notification:<id>`), so a
  * run that changes state updates its row instead of piling up.
  */
 export const AttentionItem = Schema.Struct({
@@ -125,6 +135,13 @@ export const AttentionItem = Schema.Struct({
   updatedAt: Millis,
   /** The tool a `needsApproval` run waits on (`question`, `fs.write`); absent on every other row. */
   waitingOn: Schema.optionalKey(Schema.String),
+  /** Where in the thread the row opens: a comment's message or tool call; absent on every other row. */
+  anchor: Schema.optionalKey(InboxAnchor),
+  /**
+   * Who wrote what a `mentioned` or `replied` row is about, so the row shows their picture (M37); absent on every other
+   * row and on a row recorded before it was kept.
+   */
+  from: Schema.optionalKey(ParticipantRef),
 })
 export type AttentionItem = typeof AttentionItem.Type
 
@@ -339,7 +356,7 @@ export const inboxList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'The calling participant’s inbox, "needs you" items first (approvals, questions and decide asks) then newest: unread rows by default, or every row with `status: "all"`. `view` picks one list instead: a tab (`for-you`: mentions and mail addressed to you, `needs-action`: approvals, questions and decide asks waiting on your decision, `agents`: finished and failed runs plus agent and system notices), `needs-you`, `unread`, `snoozed` or `archived`. Narrow to one thread with `thread`.',
+    'The calling participant’s inbox, "needs you" items first (approvals, questions and decide asks) then newest: unread rows by default, or every row with `status: "all"`. `view` picks one list instead: a tab (`for-you`: mentions, replies in your discussions and mail addressed to you, `needs-action`: approvals, questions and decide asks waiting on your decision, `agents`: finished and failed runs plus agent and system notices), `needs-you`, `unread`, `snoozed`, `archived`, or `answered` (requests someone already answered, each saying who). Narrow to one thread with `thread`.',
   input: Schema.Struct({ ...filters, limit: Limit, cursor: Schema.optionalKey(Schema.String), group: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({
     items: Schema.Array(InboxItem),
@@ -560,6 +577,18 @@ export const notificationsTerminal = defineOperation({
 })
 
 /**
+ * Which center event a delivered row comes from: the routing question again, plus the subject's label. A channel that
+ * routes per device (web push) asks the router with it, and a channel that shows the event (a phone push) prints the label
+ * a person compares, never the subject id (a request id) nor the body or payload. Absent on rows no event produced.
+ */
+export const DeliveredEvent = Schema.Struct({
+  kind: Schema.String,
+  severity: Schema.Literals(['blocking', 'failed', 'ready', 'info']),
+  subject: Schema.Struct({ kind: Schema.String, id: Schema.String, label: Schema.optionalKey(Schema.String) }),
+})
+export type DeliveredEvent = typeof DeliveredEvent.Type
+
+/**
  * The delivery contribution point: after an item is recorded, the inbox calls this operation so delivery plugins can
  * send it (desktop, web push, mobile). Contribute an `observe` tap on its `Succeeded` event. `notify: false` means the
  * recipient already watches the thread, so external channels stay quiet while the item is still recorded. Internal:
@@ -570,7 +599,7 @@ export const notificationsDeliver = defineOperation({
   kind: 'mutation',
   description:
     'Internal to the inbox plugin: delivers one recorded item to the configured channels. Contribute an observe tap; delivery must be best effort and isolated. Runs only when the user asked.',
-  input: Schema.Struct({ item: AttentionItem, notify: Schema.Boolean, route: NotificationRoute }),
+  input: Schema.Struct({ item: AttentionItem, notify: Schema.Boolean, route: NotificationRoute, event: Schema.optionalKey(DeliveredEvent) }),
   output: AttentionItem,
   error: InboxStorageFailure,
 })

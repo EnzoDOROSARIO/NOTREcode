@@ -19,8 +19,15 @@ import {
   orgsRolesList,
   orgsRolesRemove,
   orgsRolesSet,
+  orgsRulesList,
+  orgsRulesRemove,
+  orgsRulesSet,
+  orgsTeamsForget,
+  orgsTeamsRecord,
   threadsAccess,
   threadsApprovalsSet,
+  threadsKeepPrivate,
+  threadsManagers,
   threadsShare,
   threadsUnshare,
 } from './contracts.ts'
@@ -33,7 +40,7 @@ const access = [
   '{org|missing:nobody else can see it, since there is no organization: `notre orgs create <id>` makes one, then `notre threads share <thread>` shares it with its members}',
   'your rights: {rights|join:, }',
   'agent changes in other people’s turns ask: {approvals}',
-  { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy})'] },
+  { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy}[[, {via|map:project-rule=via project rule}]])'] },
 ]
 const membership = '{participant} is {role} in {org}[[ (project {project})]][[, reports to {reportsTo}]]'
 
@@ -253,5 +260,67 @@ export const exposures = exposeTools({
     { _tag: 'Tool', operation: threadsShare.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
     { _tag: 'Tool', operation: threadsUnshare.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
     { _tag: 'Tool', operation: threadsApprovalsSet.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
+    {
+      _tag: 'Tool',
+      operation: orgsRulesList.id,
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'rules',
+        columns: [
+          { label: 'PROJECT', value: '{project}' },
+          { label: 'SHARED WITH', value: '{org}' },
+          { label: 'AS', value: '{role}' },
+          { label: 'SET', value: '{setBy}, {setAt|time}' },
+        ],
+        empty: 'no project rules: new threads stay private\nnext: notre orgs rules set <org> <project> --role viewer',
+      },
+    },
+    {
+      _tag: 'Tool',
+      // The `confirm` field makes the CLI ask first (`--yes` answers), and the question carries the description: new threads only.
+      operation: orgsRulesSet.id,
+      cli: { positional: ['org', 'project'], capabilities: [] },
+      complete: { org: orgs },
+      render: { _tag: 'Text', lines: ['new threads of {project} are shared with {org} as {role}; existing threads are not touched'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsRulesRemove.id,
+      destructive: true,
+      cli: { positional: ['org', 'project'], capabilities: [] },
+      complete: { org: orgs },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{removed|yes:removed}{removed|no:there was no rule}: new threads of {project} are not shared with {org}',
+          '{removed|yes:threads it already shared keep their grants}',
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: threadsKeepPrivate.id,
+      cli: { positional: ['thread'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{thread} is private; project rules will not share it again', ...access.slice(2)] },
+    },
+    // Plugin seams, never a tool: a person or an agent that could call them would add or drop an organization's
+    // members by hand, past the team's signed roster, or list who manages a thread they may not see (PR #82 review,
+    // must-fix 4: they had no entry at all, so nothing said they stay off every channel).
+    {
+      _tag: 'Internal',
+      operation: orgsTeamsRecord.id,
+      reason: "plugin seam: the team plugin records a team it created, joined or listed as an organization that follows the team's signed roster",
+    },
+    {
+      _tag: 'Internal',
+      operation: orgsTeamsForget.id,
+      reason: 'plugin seam: the team plugin removes the organization of a team this installation left or ended',
+    },
+    {
+      _tag: 'Internal',
+      operation: threadsManagers.id,
+      reason: "plugin seam: the invites plugin raises a phone's request to join a thread to whoever manages it; the list names people the caller may not see",
+    },
   ],
 })

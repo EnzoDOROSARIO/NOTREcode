@@ -9,7 +9,9 @@ import {
   MembersFailure,
   type Org,
   type OrgProject,
+  type ProjectRule,
   Right,
+  RuleRole,
   type ThreadGrant,
   Visibility,
 } from './contracts.ts'
@@ -57,6 +59,27 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
+    // Project rules (D70): one row per project and organization it shares new threads with. `members_thread_rules` records,
+    // per thread, that its project's rules were applied once or that someone kept it private, so neither happens twice.
+    id: '007-members-project-rules',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [
+          sql`CREATE TABLE members_project_rules (org TEXT NOT NULL, project TEXT NOT NULL, role TEXT NOT NULL, set_by TEXT NOT NULL, set_at INTEGER NOT NULL,
+            PRIMARY KEY (org, project)) WITHOUT ROWID`,
+          sql`CREATE TABLE members_thread_rules (thread TEXT PRIMARY KEY, project TEXT NOT NULL, state TEXT NOT NULL, changed_by TEXT NOT NULL, changed_at INTEGER NOT NULL) WITHOUT ROWID`,
+          sql`ALTER TABLE members_grants ADD COLUMN via TEXT`,
+        ],
+        { discard: true },
+      ),
+    ),
+  },
+  {
+    // The team an organization mirrors (M39, D104): `NULL` on every organization people made, so nothing existing changes.
+    id: '008-members-team-m39',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE members_orgs ADD COLUMN team TEXT`.pipe(Effect.asVoid)),
+  },
+  {
     // One row per removal whose browser sign-out has not finished: only a person who was a member gets one, so a retry
     // can finish a failed sign-out while a removal of someone who never belonged signs nobody out.
     id: '007-members-signouts',
@@ -66,7 +89,14 @@ const migrations: ReadonlyArray<Migration> = [
   },
 ]
 
-const OrgRow = Schema.Struct({ id: Schema.String, name: Schema.String, is_default: Schema.Number, created_by: Schema.String, created_at: Schema.Number })
+const OrgRow = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  is_default: Schema.Number,
+  created_by: Schema.String,
+  created_at: Schema.Number,
+  team: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
 const MembershipRow = Schema.Struct({
   org: Schema.String,
   participant: Schema.String,
@@ -101,7 +131,10 @@ const GrantRow = Schema.Struct({
   rights: Schema.fromJsonString(Schema.Array(Right)),
   granted_by: Schema.String,
   at: Schema.Number,
+  via: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
+const RuleRow = Schema.Struct({ org: Schema.String, project: Schema.String, role: RuleRole, set_by: Schema.String, set_at: Schema.Number })
+const ThreadRuleRow = Schema.Struct({ thread: Schema.String, state: Schema.Literals(['applied', 'kept-private']) })
 
 const rowsOf = <S extends Schema.Decoder<unknown>>(schema: S) => Schema.decodeUnknownEffect(Schema.Array(schema))
 
@@ -118,6 +151,7 @@ const toOrg = (row: typeof OrgRow.Type): Org => ({
   isDefault: row.is_default === 1,
   createdBy: row.created_by,
   createdAt: row.created_at,
+  ...(row.team === undefined || row.team === null ? {} : { team: row.team }),
 })
 
 const toMembership = (row: typeof MembershipRow.Type): Membership => ({
@@ -145,7 +179,15 @@ const toInvitation = (row: typeof InvitationRow.Type): Invitation => ({
   revokedAt: row.revoked_at,
 })
 
-const toGrant = (row: typeof GrantRow.Type): ThreadGrant => ({ participant: row.participant, rights: row.rights, grantedBy: row.granted_by, at: row.at })
+const toGrant = (row: typeof GrantRow.Type): ThreadGrant => ({
+  participant: row.participant,
+  rights: row.rights,
+  grantedBy: row.granted_by,
+  at: row.at,
+  ...(row.via === 'project-rule' ? { via: 'project-rule' as const } : {}),
+})
+
+const toRule = (row: typeof RuleRow.Type): ProjectRule => ({ org: row.org, project: row.project, role: row.role, setBy: row.set_by, setAt: row.set_at })
 
 /** Every table a snapshot reads, each as one JSON array, so a single statement reads them all at one point in time. */
 const SnapshotRow = Schema.Struct({
@@ -156,6 +198,8 @@ const SnapshotRow = Schema.Struct({
   threads: Schema.fromJsonString(Schema.Array(ThreadRow)),
   grants: Schema.fromJsonString(Schema.Array(GrantRow)),
   approvals: Schema.fromJsonString(Schema.Array(ApprovalsRow)),
+  rules: Schema.optionalKey(Schema.fromJsonString(Schema.Array(RuleRow))),
+  threadRules: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ThreadRuleRow))),
 })
 
 const emptySnapshot: Snapshot = { orgs: [], memberships: [], roles: [], projects: [], threads: new Map() }
@@ -168,7 +212,11 @@ const toSnapshot = (tables: typeof SnapshotRow.Type): Snapshot => {
   }
   for (const row of tables.approvals) {
     const current = settings.get(row.thread)
-    settings.set(row.thread, { visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], approvals: row.policy })
+    settings.set(row.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], approvals: row.policy })
+  }
+  for (const row of tables.threadRules ?? []) {
+    const current = settings.get(row.thread)
+    settings.set(row.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], rules: row.state })
   }
   return {
     orgs: tables.orgs.map(toOrg),
@@ -176,6 +224,7 @@ const toSnapshot = (tables: typeof SnapshotRow.Type): Snapshot => {
     roles: tables.roles.map((row): CustomRole => ({ org: row.org, name: row.name, operations: row.operations })),
     projects: tables.projects.map((row): OrgProject => ({ org: row.org, project: row.project })),
     threads: settings,
+    rules: (tables.rules ?? []).map(toRule),
   }
 }
 
@@ -205,16 +254,19 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
     if (created.length === 0) return emptySnapshot
     yield* ready
     const rows = yield* sql`SELECT
-          (SELECT json_group_array(json_object('id', id, 'name', name, 'is_default', is_default, 'created_by', created_by, 'created_at', created_at)
+          (SELECT json_group_array(json_object('id', id, 'name', name, 'is_default', is_default, 'created_by', created_by, 'created_at', created_at, 'team', team)
             ORDER BY created_at, id) FROM members_orgs) AS orgs,
           (SELECT json_group_array(json_object('org', org, 'participant', participant, 'project', project, 'name', name, 'source', source, 'role', role,
             'added_by', added_by, 'added_at', added_at, 'reports_to', reports_to) ORDER BY added_at, participant) FROM members_memberships) AS memberships,
           (SELECT json_group_array(json_object('org', org, 'name', name, 'operations', operations) ORDER BY org, name) FROM members_roles) AS roles,
           (SELECT json_group_array(json_object('project', project, 'org', org) ORDER BY project) FROM members_projects) AS projects,
           (SELECT json_group_array(json_object('thread', thread, 'visibility', visibility)) FROM members_threads) AS threads,
-          (SELECT json_group_array(json_object('thread', thread, 'participant', participant, 'rights', rights, 'granted_by', granted_by, 'at', at)
+          (SELECT json_group_array(json_object('thread', thread, 'participant', participant, 'rights', rights, 'granted_by', granted_by, 'at', at, 'via', via)
             ORDER BY at, participant) FROM members_grants) AS grants,
-          (SELECT json_group_array(json_object('thread', thread, 'policy', policy)) FROM members_thread_approvals) AS approvals`.pipe(
+          (SELECT json_group_array(json_object('thread', thread, 'policy', policy)) FROM members_thread_approvals) AS approvals,
+          (SELECT json_group_array(json_object('org', org, 'project', project, 'role', role, 'set_by', set_by, 'set_at', set_at) ORDER BY project, org)
+            FROM members_project_rules) AS rules,
+          (SELECT json_group_array(json_object('thread', thread, 'state', state)) FROM members_thread_rules) AS threadRules`.pipe(
       Effect.flatMap(rowsOf(SnapshotRow)),
     )
 
@@ -253,6 +305,8 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
         Effect.gen(function* () {
           yield* Effect.all(
             [
+              // A rule sharing with this organization, and every rule of its projects, goes with it; grants already made stay.
+              sql`DELETE FROM members_project_rules WHERE org = ${org} OR project IN (SELECT project FROM members_projects WHERE org = ${org})`,
               sql`DELETE FROM members_memberships WHERE org = ${org}`,
               sql`DELETE FROM members_roles WHERE org = ${org}`,
               sql`DELETE FROM members_projects WHERE org = ${org}`,
@@ -263,8 +317,79 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
             { discard: true },
           )
           // The oldest remaining organization becomes the default when the default one went.
-          yield* sql`UPDATE members_orgs SET is_default = 1 WHERE id = (SELECT id FROM members_orgs ORDER BY created_at, id LIMIT 1)
+          // A team's organization is never the default (M39): it never turns membership on.
+          yield* sql`UPDATE members_orgs SET is_default = 1 WHERE id = (SELECT id FROM members_orgs WHERE team IS NULL ORDER BY created_at, id LIMIT 1)
               AND NOT EXISTS (SELECT 1 FROM members_orgs WHERE is_default = 1)`
+        }),
+      ),
+    /**
+     * Records a team as an organization with exactly the members its roster lists (M39, D104), in one transaction, and
+     * answers the id it is recorded under, or `undefined` when it is not. A team already recorded keeps its id (M43): one
+     * recorded before M43 under its bare segment is never renumbered. A new team takes the proposed id unless an
+     * organization people made, or another team, holds it, so a mirror never takes one over.
+     */
+    recordTeamOrg: (options: { readonly org: Org; readonly members: ReadonlyArray<Membership> }) =>
+      run(
+        'record the team as an organization',
+        Effect.gen(function* () {
+          const team = options.org.team ?? ''
+          const own = yield* sql`SELECT id FROM members_orgs WHERE team = ${team} ORDER BY created_at, id LIMIT 1`.pipe(
+            Effect.flatMap(rowsOf(Schema.Struct({ id: Schema.String }))),
+          )
+          const id = own[0]?.id ?? options.org.id
+          if (own[0] === undefined) {
+            const held = yield* sql`SELECT team FROM members_orgs WHERE id = ${id}`.pipe(
+              Effect.flatMap(rowsOf(Schema.Struct({ team: Schema.NullOr(Schema.String) }))),
+            )
+            // A held id is written only for the team that holds it: one team's owner can never rewrite another team's
+            // members, nor an organization people made.
+            if (held[0] !== undefined) return undefined
+            yield* sql`INSERT INTO members_orgs (id, name, is_default, created_by, created_at, team)
+                VALUES (${id}, ${options.org.name}, 0, ${options.org.createdBy}, ${options.org.createdAt}, ${team})`
+          } else yield* sql`UPDATE members_orgs SET name = ${options.org.name} WHERE id = ${id}`
+          yield* sql`DELETE FROM members_memberships WHERE org = ${id}`
+          yield* Effect.forEach(
+            options.members,
+            member =>
+              sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at, reports_to)
+                  VALUES (${id}, ${member.participant}, '', ${member.name}, ${member.source}, ${member.role}, ${member.addedBy}, ${member.addedAt}, NULL)
+                  ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = excluded.name`,
+            { discard: true },
+          )
+
+          return id
+        }),
+      ),
+    /**
+     * Removes a team's organization and its memberships, and answers the id it removed. Naming `team` removes that team's
+     * organization under whichever id it holds (M43), and never the one another team holds; one people made is never
+     * touched.
+     */
+    forgetTeamOrg: (org: string, team?: string) =>
+      run(
+        'forget the team organization',
+        Effect.gen(function* () {
+          const gone = yield* (
+            team === undefined
+              ? sql`DELETE FROM members_orgs WHERE id = ${org} AND team IS NOT NULL RETURNING id`
+              : sql`DELETE FROM members_orgs WHERE team = ${team} RETURNING id`
+          ).pipe(Effect.flatMap(rowsOf(Schema.Struct({ id: Schema.String }))))
+          yield* Effect.forEach(
+            gone,
+            ({ id }) =>
+              Effect.all(
+                [
+                  sql`DELETE FROM members_memberships WHERE org = ${id}`,
+                  sql`DELETE FROM members_project_rules WHERE org = ${id} OR project IN (SELECT project FROM members_projects WHERE org = ${id})`,
+                  sql`DELETE FROM members_projects WHERE org = ${id}`,
+                  sql`DELETE FROM members_roles WHERE org = ${id}`,
+                ],
+                { discard: true },
+              ),
+            { discard: true },
+          )
+
+          return gone[0]?.id
         }),
       ),
     putMembership: (membership: Membership) => runStatement('store the membership', putMembership(membership)),
@@ -397,7 +522,56 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
         'store the grant',
         sql`INSERT INTO members_grants (thread, participant, rights, granted_by, at)
             VALUES (${options.thread}, ${options.grant.participant}, ${encodeRights(options.grant.rights)}, ${options.grant.grantedBy}, ${options.grant.at})
-            ON CONFLICT (thread, participant) DO UPDATE SET rights = excluded.rights, granted_by = excluded.granted_by, at = excluded.at`,
+            ON CONFLICT (thread, participant) DO UPDATE SET rights = excluded.rights, granted_by = excluded.granted_by, at = excluded.at, via = NULL`,
+      ),
+    putRule: (rule: ProjectRule) =>
+      run(
+        'store the project rule',
+        sql`INSERT INTO members_project_rules (org, project, role, set_by, set_at) VALUES (${rule.org}, ${rule.project}, ${rule.role}, ${rule.setBy}, ${rule.setAt})
+            ON CONFLICT (org, project) DO UPDATE SET role = excluded.role, set_by = excluded.set_by, set_at = excluded.set_at`,
+      ),
+    removeRule: (options: { readonly org: string; readonly project: string }) =>
+      run(
+        'remove the project rule',
+        sql`DELETE FROM members_project_rules WHERE org = ${options.org} AND project = ${options.project} RETURNING org`.pipe(
+          Effect.map(rows => rows.length > 0),
+        ),
+      ),
+    /**
+     * Applies a new thread's project rules once (D71): the thread's row is claimed first, so a second call (a retry, another
+     * process) adds nothing; a grant someone already gave the organization is left as it is. True when this call applied them.
+     */
+    applyRules: (options: { readonly thread: string; readonly project: string; readonly grants: ReadonlyArray<ThreadGrant>; readonly at: number }) =>
+      run(
+        'apply the project rules',
+        Effect.gen(function* () {
+          const claimed = yield* sql`INSERT INTO members_thread_rules (thread, project, state, changed_by, changed_at)
+              VALUES (${options.thread}, ${options.project}, 'applied', 'project-rule', ${options.at}) ON CONFLICT (thread) DO NOTHING RETURNING thread`
+          if (claimed.length === 0) return false
+          for (const grant of options.grants)
+            yield* sql`INSERT INTO members_grants (thread, participant, rights, granted_by, at, via)
+                VALUES (${options.thread}, ${grant.participant}, ${encodeRights(grant.rights)}, ${grant.grantedBy}, ${grant.at}, 'project-rule')
+                ON CONFLICT (thread, participant) DO NOTHING`
+
+          return true
+        }),
+      ),
+    /** Keep private (D71): drops the grants project rules added, makes the thread private and remembers the choice. */
+    keepPrivate: (options: { readonly thread: string; readonly project: string; readonly by: string; readonly at: number }) =>
+      run(
+        'keep the thread private',
+        Effect.gen(function* () {
+          const removed = yield* sql<{
+            readonly participant: string
+          }>`DELETE FROM members_grants WHERE thread = ${options.thread} AND via = 'project-rule' RETURNING participant`
+          yield* sql`INSERT INTO members_thread_rules (thread, project, state, changed_by, changed_at)
+              VALUES (${options.thread}, ${options.project}, 'kept-private', ${options.by}, ${options.at})
+              ON CONFLICT (thread) DO UPDATE SET state = excluded.state, changed_by = excluded.changed_by, changed_at = excluded.changed_at`
+          yield* sql`INSERT INTO members_threads (thread, visibility, changed_by, changed_at) VALUES (${options.thread}, 'private', ${options.by}, ${options.at})
+              ON CONFLICT (thread) DO UPDATE SET visibility = excluded.visibility, changed_by = excluded.changed_by, changed_at = excluded.changed_at`
+
+          return removed.map(row => row.participant)
+        }),
       ),
     removeGrant: (options: { readonly thread: string; readonly participant: string }) =>
       run('remove the grant', sql`DELETE FROM members_grants WHERE thread = ${options.thread} AND participant = ${options.participant}`),

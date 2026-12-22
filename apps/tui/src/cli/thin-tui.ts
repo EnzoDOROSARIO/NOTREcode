@@ -9,7 +9,7 @@ import { lazyConnection } from '../lazy-connection.ts'
 import { rawTerminal } from '../raw-terminal.ts'
 import { rememberFrames } from '../remember-frames.ts'
 import { runTui } from '../runtime.ts'
-import { mouseSetting } from '../setting.ts'
+import { tuiFileSection } from '../setting.ts'
 
 /**
  * `notre tui` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", §2.11, chunk D3): connect to the
@@ -101,7 +101,7 @@ const attach = Effect.fn('cli attach')(function* (options: {
   return Option.none<Connection>()
 })
 
-/** The TUI's own argv for these flags, its parse, and the mouse reporting they and `tui.mouse` ask for. */
+/** The TUI's own argv for these flags, its parse, the mouse reporting they and `tui.mouse` ask for, and `tui.statusItems`. */
 const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions) {
   const argv = [
     ...(options.url === undefined ? [] : ['--url', options.url]),
@@ -113,7 +113,13 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
 
   const parsed = parseArguments(argv, settings)
   if (parsed._tag !== 'Run') return Option.none()
-  return Option.some({ options: parsed.options, mouse: mouseEnabled({ flag: parsed.options.mouse, setting: yield* mouseSetting, env: settings }) })
+  const file = yield* tuiFileSection(yield* (yield* Host).env)
+
+  return Option.some({
+    options: parsed.options,
+    mouse: mouseEnabled({ flag: parsed.options.mouse, setting: file.mouse, env: settings }),
+    statusItems: file.statusItems,
+  })
 })
 
 /**
@@ -143,6 +149,7 @@ export const runThinTui = Effect.fn('thin tui run')(function* (
         place: 'remote',
         color: settings.value.options.color,
         mouse: settings.value.mouse,
+        statusItems: settings.value.statusItems,
         input: processInput,
       })
       yield* tui.pipe(Effect.provide(rawTerminal))
@@ -228,6 +235,7 @@ export const runLocalTui = (
         place: 'local',
         color: settings.value.options.color,
         mouse: settings.value.mouse,
+        statusItems: settings.value.statusItems,
         input: processInput,
         onFrame: (frame, model) => Effect.andThen(Deferred.succeed(drew, undefined), remember(frame, model)),
       }).pipe(Effect.provide(rawTerminal))

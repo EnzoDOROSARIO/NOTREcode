@@ -9,6 +9,8 @@
     "@effect/vitest": "catalog:",
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/chat-discord": "workspace:*",
+    "@notrecode/chat-relay": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "effect": "catalog:"
   }
 }

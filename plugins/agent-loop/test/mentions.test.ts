@@ -4,10 +4,12 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { projectsAdd } from '@notrecode/threads/projects'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Effect, FileSystem } from 'effect'
+import { Effect, FileSystem, Schema } from 'effect'
 import { agentContext, agentsList } from '../src/index.ts'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { scratch, session } from './harness.ts'
+
+const ResolvedIdentity = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ agent: Schema.Struct({ identity: Schema.String }) })) })
 
 describe('the `@` mention grammar', () => {
   it('reads the three kinds, the way a composer writes them', () => {
@@ -104,6 +106,42 @@ describe('the agent loop resolves what a composer mentions', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Booting a whole runtime profile takes about two seconds on a loaded machine.
+    20_000,
+  )
+
+  it.live(
+    'resolves an agent mentioned by its identity (D102): this installation’s to its agent and how to reach its live run, another’s named as such',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: 'scripted/default' }, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const agent = (yield* kernel.invoke(agentsList, {}))[0]
+            assert.isDefined(agent)
+            const handle = agent?.id ?? ''
+            // The identity the participants plugin gives this handle (M33): `agent:<handle>@<this installation's did>`.
+            const resolved = yield* kernel.invokeEncoded('participants.resolve', { ids: [`agent:${handle}`] })
+            const answer = yield* Schema.decodeUnknownEffect(ResolvedIdentity)(resolved)
+            const identity = String(answer.profiles[0]?.agent.identity)
+            const did = identity.slice(`agent:${handle}@`.length)
+            assert.match(did, /^did:/u)
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'mentions an agent by identity' })
+            const mine = Mentions.token({ kind: 'agent', target: `${handle}@${did}` })
+            const theirs = Mentions.token({ kind: 'agent', target: `${handle}@did:key:z6Mkpeer` })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `ask ${mine} and ${theirs}` }] })
+            const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
+            const last = context.messages.at(-1)
+            const text = last !== undefined && last.role === 'user' ? last.content : ''
+            assert.include(text, `${mine} "`, 'this installation’s identity resolves to its agent')
+            assert.include(text, `identity agent:${handle}@${did}`)
+            assert.include(text, `agent.delegate with agent: "${handle}"`)
+            assert.notInclude(text, `${mine} — no agent with this id`)
+            assert.include(text, `${theirs} — an agent of another installation`)
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
   )
 

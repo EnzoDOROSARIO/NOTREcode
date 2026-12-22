@@ -265,8 +265,14 @@ const pageSearchSelector = (model: ShellModel): string | undefined => {
 const pairedOnly = (call: ActionCall, message: ShellMessage): ReadonlyArray<ShellMessage> | string =>
   call.model.webmcpRequested ? [message] : 'The tab is not paired for WebMCP: run page.webmcp… after pairing.'
 
-const toThreadView = (call: ActionCall, messages: ReadonlyArray<ThreadViewMessage>): ReadonlyArray<ShellMessage> =>
-  messages.map(message => call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
+/** The thread tab showing `threadId`: the focused one when it does, else the first open one; none when no tab shows it. */
+const panelShowingThread = (model: ShellModel, threadId: string): string | undefined =>
+  model.threads[model.currentPanel]?.threadView.threadId === threadId
+    ? model.currentPanel
+    : Object.keys(model.threads).find(key => model.threads[key]?.threadView.threadId === threadId)
+
+const toThreadView = (call: ActionCall, messages: ReadonlyArray<ThreadViewMessage>, panel = call.model.currentPanel): ReadonlyArray<ShellMessage> =>
+  messages.map(message => call.m.GotThreadsMessage({ key: panel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
 
 /** A scrubber event for the focused thread's open replay, or why there is none. */
 const replayTo = (call: ActionCall, event: typeof ScrubberEvents.Type): ReadonlyArray<ShellMessage> | string => {
@@ -1271,13 +1277,34 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the palette has no text of its own; the message box is where typing happens',
     webmcpLocal: true,
     title: 'Type into the message box',
-    description: "Writes `text` into the focused thread's message box (after what is there with `append: true`), as typing does; nothing is sent.",
-    input: Schema.Struct({ text: Schema.String.check(Schema.isMaxLength(100_000)), append: Schema.optionalKey(Schema.Boolean) }),
+    description:
+      "Writes `text` into the focused thread's message box, or the box of the open tab showing `thread` (after what is there with `append: true`, as its own paragraph with `paragraph: true` too), as typing does; nothing is sent.",
+    input: Schema.Struct({
+      text: Schema.String.check(Schema.isMaxLength(100_000)),
+      append: Schema.optionalKey(Schema.Boolean),
+      paragraph: Schema.optionalKey(Schema.Boolean),
+      thread: Schema.optionalKey(Schema.NonEmptyString),
+    }),
     run: call => {
-      const thread = currentThread(call.model)
+      // A comment's Quote names its own thread: pressed in a tab beside the focused one, the press focuses that tab only
+      // after the click, so the focused box would take another thread's comment.
+      const named = call.input.thread
+      const panel = named === undefined ? call.model.currentPanel : panelShowingThread(call.model, named)
+      const thread =
+        panel === undefined
+          ? `No open tab shows thread ${named ?? ''}: open it with page.thread.open first.`
+          : currentThread({ ...call.model, currentPanel: panel })
       if (typeof thread === 'string') return thread
-      const value = call.input.append === true ? `${thread.threadView.draft}${call.input.text}` : call.input.text
-      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })])
+      const draft = thread.threadView.draft
+      // A paragraph (a comment's Quote) never glues onto the last line: one blank line after what is written, none before nothing.
+      const joined =
+        call.input.paragraph === true && draft.trim() !== ''
+          ? `${draft.trimEnd()}\n\n${call.input.text}`
+          : call.input.paragraph === true
+            ? call.input.text
+            : `${draft}${call.input.text}`
+      const value = call.input.append === true ? joined : call.input.text
+      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })], panel)
     },
   }),
   action({
@@ -2406,15 +2433,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Follow someone',
     description:
-      'The focused thread tab follows where `participant` is (a person, or `run:<id>` for an agent run, read-only): it shows the thread they are on and scrolls to the message they read, as pressing their avatar in the thread header does, and the page wears a frame in their colour with Stop. Only threads you can read; your layout never changes; Escape, Stop or your own key, wheel or press stops it.',
+      'The focused thread tab follows where `participant` is (a person; an agent by its identity `agent:<handle>@<did>`, whichever of its runs is live; or `run:<id>` for one agent run, read-only): it shows the thread they are on and scrolls to the message they read, as pressing their avatar in the thread header does, and the page wears a frame in their colour with Stop. Only threads you can read; your layout never changes; Escape, Stop or your own key, wheel or press stops it.',
     input: Schema.Struct({
       participant: Schema.String.check(Schema.isNonEmpty()),
       name: Schema.optionalKey(Schema.String),
       color: Schema.optionalKey(Schema.String.annotate({ description: 'Their avatar colour (`participants.resolve`), for the frame: cobalt, green or ink.' })),
+      thread: Schema.optionalKey(
+        Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'For an agent identity: follow its runs in this thread, its next one included.' }),
+      ),
     }),
     run: call => {
       const who = { participant: call.input.participant, name: call.input.name ?? call.input.participant }
-      return [call.m.Followed(call.input.color === undefined ? who : { ...who, color: call.input.color })]
+      const placed = call.input.thread === undefined ? who : { ...who, thread: call.input.thread }
+      return [call.m.Followed(call.input.color === undefined ? placed : { ...placed, color: call.input.color })]
     },
   }),
   action({

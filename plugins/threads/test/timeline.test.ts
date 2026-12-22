@@ -93,6 +93,41 @@ describe('timeline', () => {
     assert.deepInclude(drawn[0], { text: 'Fix the banner', pending: true })
   })
 
+  // Multiplayer M54: a message written in a thread another installation hosts comes back under the writer's peer key (a
+  // did), never this page's `me`; the bubble stayed "Sending…" under the sent copy once its turn ran on the host.
+  it('settles a message sent in a thread another installation hosts when its copy comes back under the peer key', () => {
+    const peerKey = { id: 'did:key:z6MkiL5PPcjh6S214Xq7n6aPtuwvT4hFbsvGyEZpkB8rWHyg', kind: 'human', installation: null } as const
+    const host = { id: 'josselin', kind: 'human', installation: null } as const
+    const sending = { after: 1, text: 'Ask the scout', files: [], underPeerKey: true }
+    const pendingOf = (messages: ReadonlyArray<ThreadMessage>) =>
+      rows(input({ messages, sending })).flatMap(item => (item._tag === 'User' ? [`${item.text}:${item.pending === true}`] : []))
+    const before = [message(1, host, [{ _tag: 'Text', text: 'Retries?' }])]
+    assert.deepStrictEqual(pendingOf(before), ['Retries?:false', 'Ask the scout:true'])
+    assert.deepStrictEqual(pendingOf([...before, message(2, peerKey, [{ _tag: 'Text', text: 'Ask the scout' }])]), ['Retries?:false', 'Ask the scout:false'])
+    // A person of the host writing meanwhile is not this page's copy.
+    assert.deepStrictEqual(pendingOf([...before, message(2, host, [{ _tag: 'Text', text: 'Hold on' }])]), [
+      'Retries?:false',
+      'Hold on:false',
+      'Ask the scout:true',
+    ])
+  })
+
+  // Multiplayer M54: with three installations, a person of a third one writes under a did too, and their message could
+  // settle this page's bubble on words it never sent. The send's correlation id (`sending.key`) picks its own copy.
+  it("settles a send in another installation's thread on its own copy only, not on a third installation's did", () => {
+    const bob = { id: 'did:key:z6MkiL5PPcjh6S214Xq7n6aPtuwvT4hFbsvGyEZpkB8rWHyg', kind: 'human', installation: null } as const
+    const carol = { id: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH', kind: 'human', installation: null } as const
+    const host = { id: 'josselin', kind: 'human', installation: null } as const
+    const sending = { after: 1, text: 'Ask the scout', files: [], underPeerKey: true, key: 'send:tab:1' }
+    const pendingOf = (messages: ReadonlyArray<ThreadMessage>) =>
+      rows(input({ messages, sending })).flatMap(item => (item._tag === 'User' ? [`${item.text}:${item.pending === true}`] : []))
+    const before = [message(1, host, [{ _tag: 'Text', text: 'Retries?' }])]
+    const carols = message(2, carol, [{ _tag: 'Text', text: 'Mine first' }])
+    assert.deepStrictEqual(pendingOf([...before, carols]), ['Retries?:false', 'Mine first:false', 'Ask the scout:true'])
+    const bobs = { ...message(3, bob, [{ _tag: 'Text', text: 'Ask the scout' }]), correlationId: 'send:tab:1' }
+    assert.deepStrictEqual(pendingOf([...before, carols, bobs]), ['Retries?:false', 'Mine first:false', 'Ask the scout:false'])
+  })
+
   it('ends each finished agent turn with a footer row, not the one still running', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'One' }]),
@@ -292,6 +327,55 @@ describe('timeline', () => {
     ])
     const [item] = rows(input({ messages: [message(1, auditor, [{ _tag: 'Text', text: 'Checked.' }], [alice])], names }))
     assert.strictEqual(item?._tag === 'Prose' ? item.author : undefined, 'Auditor for Alex')
+  })
+
+  it('names the people a co-typed message records beside its author, "you" for me, and leaves the words alone (M41)', () => {
+    const sam = { id: 'sam', kind: 'human', installation: null } as const
+    const lee: AuthorName = { name: 'Lee', kind: 'human', initials: 'LE', color: 'green' }
+    const names = new Map<string, AuthorName>([
+      ['sam', { name: 'Sam', kind: 'human', initials: 'SA', color: 'ink' }],
+      ['lee', lee],
+    ])
+    const coauthored = (people: ReadonlyArray<{ readonly id: string; readonly kind: string }>): MessagePart => ({
+      _tag: 'Extension',
+      kind: 'drafts.coauthors',
+      data: { people: people.map(person => ({ ...person })) },
+    })
+    const [theirs, mine, alone] = rows(
+      input({
+        messages: [
+          message(1, sam, [
+            { _tag: 'Text', text: 'ship it' },
+            coauthored([
+              { id: 'lee', kind: 'human' },
+              { id: 'web-dev', kind: 'human' },
+              { id: 'sam', kind: 'human' },
+            ]),
+          ]),
+          message(2, me, [{ _tag: 'Text', text: 'and the docs' }, coauthored([{ id: 'lee', kind: 'human' }])]),
+          message(3, sam, [{ _tag: 'Text', text: 'thanks' }]),
+        ],
+        names,
+      }),
+    )
+    assert.deepStrictEqual(
+      theirs?._tag === 'User' ? { author: theirs.author, text: theirs.text, coauthors: theirs.coauthors } : undefined,
+      {
+        author: 'Sam',
+        text: 'ship it',
+        coauthors: [
+          { id: 'lee', name: 'Lee', authorName: lee },
+          { id: 'web-dev', name: 'you' },
+        ],
+      },
+      'Lee and I typed it with Sam; Sam is its author, not a co-author, and the part is no text',
+    )
+    assert.deepStrictEqual(
+      mine?._tag === 'User' ? { author: mine.author, coauthors: mine.coauthors } : undefined,
+      { author: undefined, coauthors: [{ id: 'lee', name: 'Lee', authorName: lee }] },
+      'my own message names no author, only who typed it with me',
+    )
+    assert.isTrue(alone?._tag === 'User' && !('coauthors' in alone), 'a message typed alone carries no co-author')
   })
 
   it('marks the call a run waits on', () => {

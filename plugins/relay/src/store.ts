@@ -94,8 +94,147 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Appended (M48, D122): a device may pair from a named person's invitation and speak for its guest. Nullable columns,
+    // so every existing device and pairing stays an owner-side one exactly as before.
+    id: '007-relay-device-guest-m48',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          'ALTER TABLE relay_devices ADD COLUMN guest TEXT',
+          'ALTER TABLE relay_devices ADD COLUMN invite TEXT',
+          'ALTER TABLE relay_pairings ADD COLUMN guest TEXT',
+          'ALTER TABLE relay_pairings ADD COLUMN invite TEXT',
+          'CREATE INDEX IF NOT EXISTS relay_devices_invite ON relay_devices (invite)',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
+  {
+    // Appended (M48, D122): a guest phone ends no later than the invitation it paired from. The pairing row keeps that
+    // instant until a phone opens the link; null for every other pairing, which keeps its own lifetime as before.
+    id: '008-relay-guest-expiry-m48',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql.unsafe('ALTER TABLE relay_pairings ADD COLUMN device_expires_by INTEGER').pipe(Effect.asVoid),
+    ),
+  },
+  {
+    // Appended (M48, D122): the invitation's label (the invited person's name, else its id), copied when the phone pairs
+    // so every device list can say "guest · <label>" without asking the invitations plugin for each row. Null elsewhere.
+    id: '009-relay-guest-label-m48',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        ['ALTER TABLE relay_pairings ADD COLUMN guest_label TEXT', 'ALTER TABLE relay_devices ADD COLUMN guest_label TEXT'],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
+  {
+    // Appended (M58): a phone with no invitation asks to view or comment on one thread through the relay. A thread takes
+    // such requests only while someone who may manage it opened it to them (`relay_ask_threads`, who and when); each
+    // request lives five minutes in `relay_asks` with the two words both screens show, and an approval names the device
+    // it became. New tables only: nothing an installation already holds changes.
+    id: '010-relay-ask-m58',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          'CREATE TABLE IF NOT EXISTS relay_ask_threads (thread TEXT PRIMARY KEY, opened_by TEXT NOT NULL, opened_at INTEGER NOT NULL)',
+          'CREATE TABLE IF NOT EXISTS relay_asks (id TEXT PRIMARY KEY, thread TEXT NOT NULL, role TEXT NOT NULL, did TEXT NOT NULL, name TEXT NOT NULL, code TEXT NOT NULL, status TEXT NOT NULL, device_id TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)',
+          'CREATE INDEX IF NOT EXISTS relay_asks_thread ON relay_asks (thread, status)',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
+  {
+    // Appended (M71, D168): a phone already let in to one thread may be let in to more, each through its own one-person
+    // invitation, as the same device. `relay_device_threads` keeps the invitations added to a device after the one it was
+    // bound to, so revoking one ends that thread alone; `invite_ended_at` marks a device whose own invitation was revoked
+    // while an added one still holds it. New table and a nullable column: every existing device reads exactly as before.
+    id: '011-phone-threads-m71',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          'CREATE TABLE IF NOT EXISTS relay_device_threads (device_id TEXT NOT NULL, invite TEXT NOT NULL, thread TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ended_at INTEGER, PRIMARY KEY (device_id, invite))',
+          'CREATE INDEX IF NOT EXISTS relay_device_threads_invite ON relay_device_threads (invite)',
+          'ALTER TABLE relay_devices ADD COLUMN invite_ended_at INTEGER',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
 ]
 const maxPairingAttempts = 5
+
+/** Phones one thread holds waiting at once (M58). Beyond it the thread answers busy until someone decides or they leave. */
+const maxAsksPerThread = 3
+
+/** Phones the whole installation holds waiting at once (M58), across every thread opened to requests. */
+const maxAsks = 20
+
+/**
+ * Requests nobody let in that one opening of a thread's link takes (M58, per opening since M68, D163), whether they
+ * wait, hung up, ran out or were turned down. A phone that hangs up frees its waiting slot at once, so without this count
+ * a link held by a stranger could ask and hang up in a loop, and each turn would ring the sharer's bell, push and email
+ * again. It counts per opening, not per window of time: a key is free to mint and time is free to wait out, an opening
+ * only a manager gives. The request past it closes the link until a manager opens it again; phones let in spend none.
+ */
+const maxAsksPerOpening = 10
+
+/** How long a decided or abandoned request is kept for the phone still reading it, before the next request sweeps it. */
+const askKeptMs = 60 * 60 * 1_000
+
+/** A phone's request to view or comment on one thread (M58), and what became of it. */
+export interface AskRow {
+  readonly id: string
+  readonly thread: string
+  readonly role: 'viewer' | 'commenter'
+  readonly did: string
+  /** The name the person typed on the phone. */
+  readonly name: string
+  /** The two words both screens show. */
+  readonly code: string
+  readonly status: 'pending' | 'allowed' | 'refused' | 'expired' | 'gone'
+  readonly deviceId: string | null
+  readonly createdAt: number
+  readonly expiresAt: number
+}
+
+const AskDbRow = Schema.Struct({
+  id: Schema.String,
+  thread: Schema.String,
+  role: Schema.Literals(['viewer', 'commenter']),
+  did: Schema.String,
+  name: Schema.String,
+  code: Schema.String,
+  status: Schema.Literals(['pending', 'allowed', 'refused', 'expired', 'gone']),
+  device_id: Schema.NullOr(Schema.String),
+  created_at: Schema.Number,
+  expires_at: Schema.Number,
+})
+const decodeAsks = Schema.decodeUnknownEffect(Schema.Array(AskDbRow))
+const decodeOpeners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ opened_by: Schema.String })))
+const decodeOpenings = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ opened_by: Schema.String, opened_at: Schema.Number })))
+const decodeAskIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
+
+/** A pending request past its five minutes reads as expired, whether or not a sweep wrote it yet. */
+const askOf = (row: typeof AskDbRow.Type, now: number): AskRow => ({
+  id: row.id,
+  thread: row.thread,
+  role: row.role,
+  did: row.did,
+  name: row.name,
+  code: row.code,
+  status: row.status === 'pending' && row.expires_at <= now ? 'expired' : row.status,
+  deviceId: row.device_id,
+  createdAt: row.created_at,
+  expiresAt: row.expires_at,
+})
 
 /** A door the owner refused this many times is burned: a code that keeps being declined stops being a way in. */
 const maxRefusedRequests = 5
@@ -133,8 +272,26 @@ const DeviceRow = Schema.Struct({
   created_at: Schema.Number,
   last_seen_at: Schema.NullOr(Schema.Number),
   revoked_at: Schema.NullOr(Schema.Number),
+  guest: Schema.NullOr(Schema.String),
+  invite: Schema.NullOr(Schema.String),
+  guest_label: Schema.NullOr(Schema.String),
 })
 const decodeDevices = Schema.decodeUnknownEffect(Schema.Array(DeviceRow))
+/** A device read for its invitations (M71): with when its own invitation ended while an added thread still held it. */
+const decodeInvitedDevices = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ ...DeviceRow.fields, invite_ended_at: Schema.NullOr(Schema.Number) })))
+/** One invitation added to a device (M71): the thread it let the device into, from when, until when, and when it ended. */
+const decodeAddedRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      device_id: Schema.String,
+      invite: Schema.String,
+      thread: Schema.String,
+      created_at: Schema.Number,
+      expires_at: Schema.Number,
+      ended_at: Schema.NullOr(Schema.Number),
+    }),
+  ),
+)
 const PairingRow = Schema.Struct({
   secret: Schema.Uint8Array,
   expose: Schema.fromJsonString(Schema.Array(Schema.String)),
@@ -142,6 +299,10 @@ const PairingRow = Schema.Struct({
   device_ttl_ms: Schema.NullOr(Schema.Number),
   approve: Schema.Number,
   confirm: Schema.Number,
+  guest: Schema.NullOr(Schema.String),
+  invite: Schema.NullOr(Schema.String),
+  device_expires_by: Schema.NullOr(Schema.Number),
+  guest_label: Schema.NullOr(Schema.String),
 })
 const decodePairings = Schema.decodeUnknownEffect(Schema.Array(PairingRow))
 const CountRow = Schema.Array(Schema.Struct({ count: Schema.Number }))
@@ -170,6 +331,7 @@ const RequestRow = Schema.Struct({
 const decodeRequests = Schema.decodeUnknownEffect(Schema.Array(RequestRow))
 const decodeStatusCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ status: Schema.String, count: Schema.Number })))
 const decodeDeviceIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device_id: Schema.String })))
+const decodeAddedInvites = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ invite: Schema.String })))
 const decodePendingApprovals = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
@@ -216,16 +378,62 @@ const deviceOf = (row: typeof DeviceRow.Type): Device => ({
   createdAt: row.created_at,
   lastSeenAt: row.last_seen_at,
   revokedAt: row.revoked_at,
+  guest: row.guest,
+  invite: row.invite,
+  guestLabel: row.guest_label,
 })
+
+/**
+ * The invitation guest a device speaks for (D122), `undefined` for the owner's own devices: the one place a host, a guard
+ * and a list decide which of the two a row is.
+ */
+const deviceGuest = (device: Device): string | undefined => (device.guest === undefined || device.guest === null ? undefined : device.guest)
+
+/**
+ * When a device paired at `now` ends: its lifetime from then, but never past `expiresBy` (a guest phone's invitation,
+ * D122), so the earlier of the two wins; `null` when neither bounds it.
+ */
+const deviceExpiry = (options: { readonly now: number; readonly deviceTtlMs: number | null; readonly expiresBy: number | null }): number | null => {
+  const lifetime = options.deviceTtlMs === null ? null : options.now + options.deviceTtlMs
+  if (options.expiresBy === null) return lifetime
+  return lifetime === null ? options.expiresBy : Math.min(lifetime, options.expiresBy)
+}
 
 /** Why the installation must refuse this device at `now`, in the order the refusal text names: revoked, out of lifetime, unconfirmed. */
 export type DeviceRefusal = 'revoked' | 'expired' | 'unconfirmed'
 
 /** The one place the order of those refusals lives; `undefined` means the device may reach the installation. */
-export const deviceRefusal = (device: Device, now: number): DeviceRefusal | undefined => {
+const deviceRefusal = (device: Device, now: number): DeviceRefusal | undefined => {
   if (device.revokedAt !== null) return 'revoked'
   if (device.expiresAt !== null && device.expiresAt <= now) return 'expired'
   return device.confirmedAt === null ? 'unconfirmed' : undefined
+}
+
+/**
+ * The device that holds an invitation's guest at `now` (D122): bound to it and neither revoked nor expired. A phone still
+ * waiting for its match code holds it too, so the sharer decides that one (Deny frees it) before another phone binds.
+ */
+const holdsInvite = (device: Device, now: number): boolean => {
+  const refusal = deviceRefusal(device, now)
+  return device.invite !== null && device.invite !== undefined && (refusal === undefined || refusal === 'unconfirmed')
+}
+
+/** Why a phone may not bind this invitation: another phone holds its guest already (D122, one holder per guest). */
+const inviteHeld = (options: { readonly invite: string; readonly holder: Device }) =>
+  new RelayFailure({
+    message: `invitation ${options.invite} already has a phone: ${options.holder.name}`,
+    hint:
+      options.holder.confirmedAt === null
+        ? 'One invitation binds one phone. Deny the phone waiting in Share first, then pair again.'
+        : 'One invitation binds one phone. To move the person to another phone, revoke this invitation and invite them again.',
+  })
+
+/** What a device row answers to (D122): whose guest it speaks for, why it is refused, whether it holds its invitation. */
+export class DeviceRules {
+  static readonly guest = deviceGuest
+  static readonly refusal = deviceRefusal
+  static readonly holdsInvite = holdsInvite
+  static readonly inviteHeld = inviteHeld
 }
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -252,7 +460,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.mapError(effect, storageFailure)
 
   /** The device columns every read selects, in one place: each one builds the same `Device`. */
-  const deviceColumns = sql`id, did, name, expose, expires_at, approve, owner, owner_granted_at, owner_granted_by, confirmed_at, sas, created_at, last_seen_at, revoked_at`
+  const deviceColumns = sql`id, did, name, expose, expires_at, approve, owner, owner_granted_at, owner_granted_by, confirmed_at, sas, created_at, last_seen_at, revoked_at, guest, invite, guest_label`
 
   /** A parked request with the door it waits at: its expiry decides whether a pending one still counts as waiting. */
   const requestSelect = sql`SELECT r.id, r.door, r.did, r.name, r.code, r.status, r.device_id, r.created_at, p.expires_at AS door_expires_at FROM relay_requests r JOIN relay_pairings p ON p.id = r.door`
@@ -266,6 +474,11 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     readonly approve: boolean
     /** Whether the owner must confirm the match code both screens show before the device reaches anything. */
     readonly confirm: boolean
+    /**
+     * The invitation guest the device will speak for (D122), the invitation's label device lists show, and the instant it
+     * ends at the latest (its invitation's expiry), whatever its lifetime says; absent for an owner-side pairing.
+     */
+    readonly bind?: { readonly guest: string; readonly invite: string; readonly label: string; readonly expiresBy: number } | undefined
   }) {
     const random = yield* SecureRandom.SecureRandom
     const id = yield* randomId('p_', 12)
@@ -273,16 +486,17 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const now = yield* Clock.currentTimeMillis
     const expiresAt = now + options.ttlMs
     const deviceTtlMs = options.deviceTtlMs ?? null
+    const expiresBy = options.bind?.expiresBy ?? null
     yield* run(sql`DELETE FROM relay_pairings WHERE expires_at < ${now}`)
     yield* run(
-      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm, kind) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, ${options.confirm ? 1 : 0}, 'link')`,
+      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm, kind, guest, invite, device_expires_by, guest_label) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, ${options.confirm ? 1 : 0}, 'link', ${options.bind?.guest ?? null}, ${options.bind?.invite ?? null}, ${expiresBy}, ${options.bind?.label ?? null})`,
     )
 
     return {
       id,
       secret: Base64Url.encode(secret),
       expiresAt,
-      deviceExpiresAt: deviceTtlMs === null ? null : now + deviceTtlMs,
+      deviceExpiresAt: deviceExpiry({ now, deviceTtlMs, expiresBy }),
       approve: options.approve,
       confirm: options.confirm,
     }
@@ -292,7 +506,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const pairingSecret = Effect.fn('relay pairing secret')(function* (id: string) {
     const now = yield* Clock.currentTimeMillis
     const rows = yield* run(
-      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${id} AND kind = 'link' AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
+      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm, guest, invite, device_expires_by, guest_label FROM relay_pairings WHERE id = ${id} AND kind = 'link' AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
         Effect.flatMap(decodePairings),
       ),
     )
@@ -312,12 +526,19 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     readonly sas: string | null
     readonly pairing: string | null
     readonly now: number
+    /** The invitation guest this device speaks for and that invitation's label (D122); absent for an owner-side device. */
+    readonly bind?: { readonly guest: string; readonly invite: string; readonly label: string | null } | null | undefined
+    /** The instant the device ends at the latest, whatever its lifetime says (a guest's invitation expiry, D122). */
+    readonly expiresBy?: number | null | undefined
   }) {
     const { token, hash: tokenHash } = yield* mintToken
     const id = yield* randomId('dev_', 9)
     yield* sql`DELETE FROM relay_devices WHERE did = ${options.did}`
-    const expiresAt = options.grant.deviceTtlMs === null ? null : options.now + options.grant.deviceTtlMs
-    yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, confirmed_at, sas, created_at, pairing) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(options.grant.expose)}, ${expiresAt}, ${options.grant.approve ? 1 : 0}, ${options.confirmedAt}, ${options.sas}, ${options.now}, ${options.pairing})`
+    const expiresAt = deviceExpiry({ now: options.now, deviceTtlMs: options.grant.deviceTtlMs, expiresBy: options.expiresBy ?? null })
+    const guest = options.bind?.guest ?? null
+    const invite = options.bind?.invite ?? null
+    const guestLabel = options.bind?.label ?? null
+    yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, confirmed_at, sas, created_at, pairing, guest, invite, guest_label) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(options.grant.expose)}, ${expiresAt}, ${options.grant.approve ? 1 : 0}, ${options.confirmedAt}, ${options.sas}, ${options.now}, ${options.pairing}, ${guest}, ${invite}, ${guestLabel})`
 
     return {
       device: {
@@ -335,6 +556,9 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         createdAt: options.now,
         lastSeenAt: null,
         revokedAt: null,
+        guest,
+        invite,
+        guestLabel,
       } satisfies Device,
       token,
     }
@@ -352,11 +576,19 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const device = yield* transaction(
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${options.pairing} AND kind = 'link' AND expires_at >= ${now}`.pipe(
+          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm, guest, invite, device_expires_by, guest_label FROM relay_pairings WHERE id = ${options.pairing} AND kind = 'link' AND expires_at >= ${now}`.pipe(
             Effect.flatMap(decodePairings),
           )
         const pairing = rows[0]
         if (pairing === undefined) return undefined
+        // One phone per invitation (D122): two links minted before either was opened bind only the first phone to open one.
+        if (pairing.invite !== null) {
+          const bound = yield* sql`SELECT ${deviceColumns} FROM relay_devices WHERE invite = ${pairing.invite} AND revoked_at IS NULL`.pipe(
+            Effect.flatMap(decodeDevices),
+          )
+          const holder = bound.map(deviceOf).find(device => holdsInvite(device, now))
+          if (holder !== undefined) return { held: inviteHeld({ invite: pairing.invite, holder }) } as const
+        }
         yield* sql`DELETE FROM relay_pairings WHERE id = ${options.pairing}`
         // A pairing that asked for confirmation starts unconfirmed: the owner's code check is what admits the device.
         const confirmedAt = pairing.confirm === 1 ? null : now
@@ -368,9 +600,12 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           sas: confirmedAt === null ? options.sas : null,
           pairing: options.pairing,
           now,
+          bind: pairing.guest === null || pairing.invite === null ? null : { guest: pairing.guest, invite: pairing.invite, label: pairing.guest_label },
+          expiresBy: pairing.device_expires_by,
         })
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+    if (device !== undefined && 'held' in device) return yield* device.held
 
     return device
   })
@@ -545,6 +780,199 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     return handed
   })
 
+  const askColumns = sql`id, thread, role, did, name, code, status, device_id, created_at, expires_at`
+
+  /**
+   * M58: opens one thread to phones asking through the relay, remembering who opened it (they hear of each request), or
+   * closes it again. Closing refuses the next phone at once; a request already waiting stays for its sharer to decide.
+   */
+  const setAskThread = (options: { readonly thread: string; readonly by: string; readonly open: boolean }) =>
+    Effect.flatMap(Clock.currentTimeMillis, now =>
+      run(
+        options.open
+          ? sql`INSERT INTO relay_ask_threads (thread, opened_by, opened_at) VALUES (${options.thread}, ${options.by}, ${now}) ON CONFLICT (thread) DO UPDATE SET opened_by = excluded.opened_by, opened_at = excluded.opened_at`
+          : sql`DELETE FROM relay_ask_threads WHERE thread = ${options.thread}`,
+      ),
+    )
+
+  /** Who opened this thread to requests, or `undefined` while it takes none. */
+  const askOpener = (thread: string) =>
+    run(sql`SELECT opened_by FROM relay_ask_threads WHERE thread = ${thread}`.pipe(Effect.flatMap(decodeOpeners))).pipe(Effect.map(rows => rows[0]?.opened_by))
+
+  /**
+   * Parks one phone's request, or says why not: `closed` when the thread takes no requests (or does not exist: the store
+   * cannot tell, and the phone must not either), `known` when the phone's key is already one of this installation's live
+   * relay devices (M63, D153: the per-phone limit counts devices, which only the installation mints, not keys, which any
+   * page mints; and approving it again would replace that device), `busy` when this phone already waits on it, the thread holds
+   * `maxAsksPerThread` waiting phones, the installation `maxAsks`, or this opening of its link already took
+   * `maxAsksPerOpening` requests nobody let in, which also closes the link (M68, D163). With the request, who opened the thread.
+   * `addTo` is the live guest device the caller found asking for a thread it does not reach yet (M71, D168): that one
+   * device is let through as a request to add the thread, any other live device of the key is still `known`.
+   */
+  const createAsk = Effect.fn('relay ask create')(function* (options: {
+    readonly thread: string
+    readonly role: 'viewer' | 'commenter'
+    readonly did: string
+    readonly name: string
+    readonly code: string
+    readonly ttlMs: number
+    readonly addTo?: string | undefined
+  }) {
+    const now = yield* Clock.currentTimeMillis
+    return yield* transaction(
+      Effect.gen(function* () {
+        yield* sql`UPDATE relay_asks SET status = 'expired' WHERE status = 'pending' AND expires_at <= ${now}`
+        // A request nobody let in stays while the opening it came in on lasts: it is what that opening spent (M68), and
+        // sweeping it after the hour would hand a stranger a new budget for the price of waiting. One from an earlier
+        // opening no longer counts, so it goes after its hour, or a link kept open would keep every opening's rows.
+        yield* sql`DELETE FROM relay_asks WHERE status != 'pending' AND created_at < ${now - askKeptMs} AND (status = 'allowed'
+          OR NOT EXISTS (SELECT 1 FROM relay_ask_threads opened WHERE opened.thread = relay_asks.thread AND opened.opened_at <= relay_asks.created_at))`
+        const opener = (yield* sql`SELECT opened_by, opened_at FROM relay_ask_threads WHERE thread = ${options.thread}`.pipe(Effect.flatMap(decodeOpenings)))[0]
+        if (opener === undefined) return { _tag: 'Closed' } as const
+        const known =
+          yield* sql`SELECT id FROM relay_devices WHERE did = ${options.did} AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})`.pipe(
+            Effect.flatMap(decodeAskIds),
+          )
+        if (known.some(row => row.id !== options.addTo)) return { _tag: 'Known' } as const
+        const pending = yield* sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending'`.pipe(Effect.flatMap(decodeAsks))
+        const onThread = pending.filter(row => row.thread === options.thread)
+        if (onThread.some(row => row.did === options.did) || onThread.length >= maxAsksPerThread || pending.length >= maxAsks) return { _tag: 'Busy' } as const
+        const spent = yield* sql`SELECT id FROM relay_asks WHERE thread = ${options.thread} AND status != 'allowed' AND created_at >= ${opener.opened_at}`
+        if (spent.length >= maxAsksPerOpening) {
+          // Closed, so Share reads it closed and the manager's next Open gives the link a new budget.
+          yield* sql`DELETE FROM relay_ask_threads WHERE thread = ${options.thread}`
+          return { _tag: 'Busy' } as const
+        }
+        const id = yield* randomId('ask_', 9)
+        const expiresAt = now + options.ttlMs
+        yield* sql`INSERT INTO relay_asks (id, thread, role, did, name, code, status, created_at, expires_at) VALUES (${id}, ${options.thread}, ${options.role}, ${options.did}, ${options.name}, ${options.code}, 'pending', ${now}, ${expiresAt})`
+        const ask: AskRow = {
+          id,
+          thread: options.thread,
+          role: options.role,
+          did: options.did,
+          name: options.name,
+          code: options.code,
+          status: 'pending',
+          deviceId: null,
+          createdAt: now,
+          expiresAt,
+        }
+
+        return { _tag: 'Parked', ask, opener: opener.opened_by } as const
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+  })
+
+  /** One request as it stands now. */
+  const ask = (id: string) =>
+    Effect.flatMap(Clock.currentTimeMillis, now =>
+      run(sql`SELECT ${askColumns} FROM relay_asks WHERE id = ${id}`.pipe(Effect.flatMap(decodeAsks))).pipe(
+        Effect.map(rows => (rows[0] === undefined ? undefined : askOf(rows[0], now))),
+      ),
+    )
+
+  /** The requests still waiting, oldest first: on these threads, or everywhere. */
+  const pendingAsks = (threads?: ReadonlyArray<string>) =>
+    Effect.flatMap(Clock.currentTimeMillis, now =>
+      run(
+        (threads === undefined
+          ? sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending' AND expires_at > ${now} ORDER BY created_at`
+          : threads.length === 0
+            ? sql`SELECT ${askColumns} FROM relay_asks WHERE 0`
+            : sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending' AND expires_at > ${now} AND ${sql.in('thread', threads)} ORDER BY created_at`
+        ).pipe(Effect.flatMap(decodeAsks)),
+      ).pipe(Effect.map(rows => rows.map(row => askOf(row, now)))),
+    )
+
+  /**
+   * M63 (D153): the requests still marked waiting when a serve starts. No phone can be behind them (its channel ended
+   * with the process that held it), so they end as expired; the ids come back so their inbox rows close too.
+   */
+  const expireWaitingAsks = run(sql`UPDATE relay_asks SET status = 'expired' WHERE status = 'pending' RETURNING id`.pipe(Effect.flatMap(decodeAskIds))).pipe(
+    Effect.map(rows => rows.map(row => row.id)),
+  )
+
+  /** Ends a request that is still waiting: turned down, out of time, or its phone hung up. The row it ends as, if any. */
+  const endAsk = (id: string, status: 'refused' | 'expired' | 'gone') =>
+    Effect.andThen(run(sql`UPDATE relay_asks SET status = ${status} WHERE id = ${id} AND status = 'pending'`), ask(id))
+
+  /**
+   * The sharer's approval: the waiting request becomes a confirmed device bound to the invitation guest it was admitted
+   * as (D122), under the guest ceiling, ending at `expiresBy` at the latest. Like a `code` door's approval, no token is
+   * kept: the channel that still holds the phone's handshake mints the one it hands over (`handOverAskToken`).
+   * `undefined` when the request no longer waits (decided twice, expired, or the phone left).
+   *
+   * M71 (D168): with `addTo`, the phone is already that live device speaking for `guest`, and the approval adds the
+   * invitation's thread to it instead (`relay_device_threads`), its other threads left as they were; the device keeps its
+   * lifetime (D169). `undefined` too when the device is no longer that live guest, or when a phone asked as new turns out
+   * to be a live device by now: an approval never replaces a device, which would end the threads it reached.
+   */
+  const allowAsk = Effect.fn('relay ask allow')(function* (options: {
+    readonly id: string
+    readonly guest: string
+    readonly invite: string
+    readonly label: string
+    readonly deviceTtlMs: number
+    readonly expiresBy: number
+    readonly addTo?: string | undefined
+  }) {
+    const now = yield* Clock.currentTimeMillis
+    return yield* transaction(
+      Effect.gen(function* () {
+        const rows = yield* sql`SELECT ${askColumns} FROM relay_asks WHERE id = ${options.id} AND status = 'pending' AND expires_at > ${now}`.pipe(
+          Effect.flatMap(decodeAsks),
+        )
+        const row = rows[0]
+        if (row === undefined) return undefined
+        const holder = (yield* sql`SELECT ${deviceColumns} FROM relay_devices WHERE did = ${row.did}`.pipe(Effect.flatMap(decodeDevices))).map(deviceOf)[0]
+        // Standing as `createAsk` counts a known key: neither revoked nor expired, confirmed or not.
+        const standing = holder !== undefined && holder.revokedAt === null && (holder.expiresAt === null || holder.expiresAt > now) ? holder : undefined
+        if (options.addTo !== undefined) {
+          const live = standing !== undefined && deviceRefusal(standing, now) === undefined ? standing : undefined
+          if (live === undefined || live.id !== options.addTo || live.guest !== options.guest) return undefined
+          const expiresAt = live.expiresAt === null ? options.expiresBy : Math.min(live.expiresAt, options.expiresBy)
+          yield* sql`INSERT INTO relay_device_threads (device_id, invite, thread, created_at, expires_at, ended_at) VALUES (${live.id}, ${options.invite}, ${row.thread}, ${now}, ${expiresAt}, NULL)
+            ON CONFLICT (device_id, invite) DO UPDATE SET thread = excluded.thread, created_at = excluded.created_at, expires_at = excluded.expires_at, ended_at = NULL`
+          yield* sql`UPDATE relay_asks SET status = 'allowed', device_id = ${live.id} WHERE id = ${options.id}`
+          return live
+        }
+        if (standing !== undefined) return undefined
+        const device = yield* insertDevice({
+          did: row.did,
+          name: row.name,
+          grant: { expose: ['@guest'], deviceTtlMs: options.deviceTtlMs, approve: false },
+          confirmedAt: now,
+          sas: null,
+          pairing: null,
+          now,
+          bind: { guest: options.guest, invite: options.invite, label: options.label },
+          expiresBy: options.expiresBy,
+        })
+        yield* sql`UPDATE relay_asks SET status = 'allowed', device_id = ${device.device.id} WHERE id = ${options.id}`
+
+        return device.device
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+  })
+
+  /** The token for the device an approved request became, minted for the channel holding that phone; see `handOverToken`. */
+  const handOverAskToken = Effect.fn('relay ask token')(function* (id: string) {
+    const minted = yield* mintToken
+    return yield* transaction(
+      Effect.gen(function* () {
+        const rows = yield* sql`SELECT device_id FROM relay_asks WHERE id = ${id} AND status = 'allowed' AND device_id IS NOT NULL`.pipe(
+          Effect.flatMap(decodeDeviceIds),
+        )
+        const deviceId = rows[0]?.device_id
+        if (deviceId === undefined) return undefined
+        const updated = yield* sql`UPDATE relay_devices SET token_hash = ${minted.hash} WHERE id = ${deviceId} AND revoked_at IS NULL RETURNING id`
+
+        return updated.length === 0 ? undefined : { deviceId, token: minted.token }
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+  })
+
   /** The device one pairing link produced, for a client that follows an offer to its device. */
   const deviceByPairing = (pairing: string) =>
     run(sql`SELECT ${deviceColumns} FROM relay_devices WHERE pairing = ${pairing}`.pipe(Effect.flatMap(decodeDevices))).pipe(
@@ -578,7 +1006,112 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
       Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))),
     )
 
+  /**
+   * The devices these invitations let in (D122), revoked ones included, newest first, each as that invitation sees it:
+   * a device bound to one of them, revoked from the moment its own invitation ended while an added thread kept it
+   * (M71); and a device one of them was added to (M71, D168), under that invitation, joined when it was added, revoked
+   * when that invitation ended, and expiring with the earlier of the two.
+   */
+  const byInvites = (invites: ReadonlyArray<string>) =>
+    invites.length === 0
+      ? Effect.succeed<ReadonlyArray<Device>>([])
+      : run(
+          Effect.gen(function* () {
+            const own = yield* sql`SELECT ${deviceColumns}, invite_ended_at FROM relay_devices WHERE ${sql.in('invite', invites)}`.pipe(
+              Effect.flatMap(decodeInvitedDevices),
+            )
+            const added =
+              yield* sql`SELECT device_id, invite, thread, created_at, expires_at, ended_at FROM relay_device_threads WHERE ${sql.in('invite', invites)}`.pipe(
+                Effect.flatMap(decodeAddedRows),
+              )
+            const ids = [...new Set(added.map(row => row.device_id))]
+            const holders =
+              ids.length === 0
+                ? []
+                : (yield* sql`SELECT ${deviceColumns} FROM relay_devices WHERE ${sql.in('id', ids)}`.pipe(Effect.flatMap(decodeDevices))).map(deviceOf)
+            const ownViews = own.map(row => {
+              const device = deviceOf(row)
+              return { ...device, revokedAt: device.revokedAt ?? row.invite_ended_at }
+            })
+            const addedViews = added.flatMap(row => {
+              const device = holders.find(each => each.id === row.device_id)
+              if (device === undefined) return []
+              return [
+                {
+                  ...device,
+                  invite: row.invite,
+                  createdAt: row.created_at,
+                  confirmedAt: row.created_at,
+                  expiresAt: device.expiresAt === null ? row.expires_at : Math.min(device.expiresAt, row.expires_at),
+                  revokedAt: device.revokedAt ?? row.ended_at,
+                } satisfies Device,
+              ]
+            })
+
+            return [...ownViews, ...addedViews].sort((left, right) => right.createdAt - left.createdAt)
+          }),
+        )
+
+  /**
+   * Ends what one invitation (or one of its guests) let in through the relay (D122, M71): its threads are its own, so a
+   * device it was added to loses that invitation alone, and a device bound to it that another invitation still holds
+   * (an added thread live and in time) is marked so rather than revoked. A device left reaching nothing through any live
+   * invitation is revoked. Answers the devices it revoked and those it only took this invitation from.
+   */
+  const endInvite = Effect.fn('relay invite end')(function* (options: { readonly invite: string; readonly guest?: string | undefined }) {
+    const now = yield* Clock.currentTimeMillis
+    return yield* transaction(
+      Effect.gen(function* () {
+        const holdsAnother = (device: string, except: string) =>
+          sql`SELECT invite FROM relay_device_threads WHERE device_id = ${device} AND invite != ${except} AND ended_at IS NULL AND expires_at > ${now}`.pipe(
+            Effect.map(rows => rows.length > 0),
+          )
+        const own = (yield* sql`SELECT ${deviceColumns}, invite_ended_at FROM relay_devices WHERE invite = ${options.invite} AND revoked_at IS NULL`.pipe(
+          Effect.flatMap(decodeInvitedDevices),
+        )).filter(row => options.guest === undefined || row.guest === options.guest)
+        const ownEnded = yield* Effect.forEach(own, row =>
+          Effect.gen(function* () {
+            const holds = yield* holdsAnother(row.id, options.invite)
+            if (holds) yield* sql`UPDATE relay_devices SET invite_ended_at = COALESCE(invite_ended_at, ${now}) WHERE id = ${row.id}`
+            else yield* sql`UPDATE relay_devices SET revoked_at = COALESCE(revoked_at, ${now}) WHERE id = ${row.id}`
+
+            return { id: row.id, holds }
+          }),
+        )
+        const revoked = ownEnded.filter(each => !each.holds).map(each => each.id)
+        const kept = ownEnded.filter(each => each.holds).map(each => each.id)
+        const added =
+          yield* sql`SELECT device_id, invite, thread, created_at, expires_at, ended_at FROM relay_device_threads WHERE invite = ${options.invite} AND ended_at IS NULL`.pipe(
+            Effect.flatMap(decodeAddedRows),
+          )
+        for (const row of added) {
+          const holder = (yield* sql`SELECT ${deviceColumns}, invite_ended_at FROM relay_devices WHERE id = ${row.device_id}`.pipe(
+            Effect.flatMap(decodeInvitedDevices),
+          ))[0]
+          if (holder === undefined || (options.guest !== undefined && holder.guest !== options.guest)) continue
+          yield* sql`UPDATE relay_device_threads SET ended_at = ${now} WHERE device_id = ${row.device_id} AND invite = ${row.invite}`
+          // The device's own invitation ended earlier and this was the last one holding it: nothing is left to reach.
+          if (holder.revoked_at === null && holder.invite_ended_at !== null && !(yield* holdsAnother(holder.id, options.invite))) {
+            yield* sql`UPDATE relay_devices SET revoked_at = COALESCE(revoked_at, ${now}) WHERE id = ${holder.id}`
+            revoked.push(holder.id)
+          } else kept.push(holder.id)
+        }
+
+        return { revoked, kept }
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+  })
+
   return {
+    setAskThread,
+    askOpener,
+    expireWaitingAsks,
+    createAsk,
+    ask,
+    pendingAsks,
+    endAsk,
+    allowAsk,
+    handOverAskToken,
     createPairing,
     createDoor,
     door,
@@ -595,6 +1128,29 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     completePairing,
     byDid: (did: string) => select('did', did),
     byId: (id: string) => select('id', id),
+    byInvites,
+    endInvite,
+    /**
+     * The invitations added to this device that have not ended (M71, D168): the threads it reaches beside its own
+     * invitation's, which its Revoke must end too.
+     */
+    addedInvites: (device: string) =>
+      run(
+        sql`SELECT invite FROM relay_device_threads WHERE device_id = ${device} AND ended_at IS NULL ORDER BY created_at`.pipe(
+          Effect.flatMap(decodeAddedInvites),
+        ),
+      ).pipe(Effect.map(rows => rows.map(row => row.invite))),
+    /**
+     * Drops the pairing links minted for this invitation (or for one of its guests) that no phone opened yet (D122): a
+     * revoked invitation or a removed guest must not be paired again from a link handed out earlier. How many it dropped.
+     */
+    dropInvitePairings: (options: { readonly invite: string; readonly guest?: string | undefined }) =>
+      run(
+        (options.guest === undefined
+          ? sql`DELETE FROM relay_pairings WHERE invite = ${options.invite} RETURNING id`
+          : sql`DELETE FROM relay_pairings WHERE invite = ${options.invite} AND guest = ${options.guest} RETURNING id`
+        ).pipe(Effect.map(rows => rows.length)),
+      ),
     /** The device a token belongs to, when it is still active. */
     byToken: (token: string) => Effect.flatMap(hashToken(token), hash => select('token_hash', hash)),
     touch: (id: string) => Effect.flatMap(Clock.currentTimeMillis, now => run(sql`UPDATE relay_devices SET last_seen_at = ${now} WHERE id = ${id}`)),

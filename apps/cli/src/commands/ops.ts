@@ -104,18 +104,22 @@ const offOwnerOf = (id: string) =>
     return yield* exposedManifest.offOwnerOf(id.split('.').map(kebab))
   }).pipe(Effect.orElseSucceed(() => undefined))
 
+/**
+ * The hint for an operation whose plugin is off: its own switch turns it on, and a people built-in a solo home leaves out
+ * (multiplayer M34) also names why and `notre sharing start` beside it (PR #82 review 2, point 1).
+ */
+const offHint = (off: { readonly plugin: string; readonly reason?: { readonly why: string; readonly command: string } }, id: string) =>
+  off.reason === undefined
+    ? `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`
+    : `The ${off.plugin} plugin serves ${id} and is disabled while ${off.reason.why}: turn it on alone with \`notre plugins enable ${off.plugin}\`, or share this installation, which turns it on with the other people plugins: \`${off.reason.command}\`. \`notre ops list\` shows every operation this installation provides.`
+
 const findOperation = Effect.fn('operation find')(function* (id: string) {
   const operations = yield* registry
   const found = operations.find(operation => operation.id === id)
   if (found !== undefined) return found
   // A near-miss id cannot name a plugin that is off: its operations are not in this registry at all (`codemode.run`).
   const off = yield* offOwnerOf(id)
-  if (off !== undefined)
-    return yield* cliErrors.failure(
-      `no operation named ${id}`,
-      `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`,
-      'not_found',
-    )
+  if (off !== undefined) return yield* cliErrors.failure(`no operation named ${id}`, offHint(off, id), 'not_found')
   const close = closestIds(
     id,
     operations.map(operation => operation.id),
@@ -253,6 +257,24 @@ const suggestOperation = Effect.fn('suggest operation')(function* (wanted: strin
 })
 
 /**
+ * An operation this home leaves out because only one person uses it (members, invitations, comments) is no typo: the
+ * kernel's UnknownOperation hint names only `notre plugins enable <plugin>`, while the plugin is off because the home is
+ * solo, so the answer says so and names `notre sharing start` beside the switch (M36, PR #82 review 2, point 1, as the
+ * command guard and `ops describe` answer). Asked only of a call without an
+ * explicit target: a server, or a solo client reaching one with `--server`, answers for its own plugins. A daemon this
+ * home routes a query to is this home, so its answer is judged here too.
+ */
+const soloOffOperation = Effect.fn('solo off operation')(function* (options: {
+  readonly target: RemoteTarget
+  readonly wanted: string
+  readonly error: CliFailure
+}) {
+  const off = options.target._tag === 'Local' ? yield* offOwnerOf(options.wanted) : undefined
+  if (off?.reason === undefined) return yield* Effect.fail(options.error)
+  return yield* Effect.fail(cliErrors.failure(options.error.message, offHint(off, options.wanted), options.error.code))
+})
+
+/**
  * The kernel refuses a streaming operation on `invokeEncoded` with `UnknownOperation` (`<id> is a subscription; use
  * streamEncoded`), but a typo is not what happened: the id exists and answers many elements. `run` takes one value, so the
  * recovery path is `watch`, which takes the same arguments, and nothing switches over on its own — a stream never ends
@@ -365,6 +387,7 @@ const run = (options: OpsCallOptions & { readonly target: RemoteTarget; readonly
       Effect.gen(function* () {
         const out = yield* Output
         const output = yield* invokeOn(caller, options.operation, input).pipe(
+          Effect.catchIf(unknownOperation, error => soloOffOperation({ target: options.target, wanted: options.operation, error })),
           Effect.catchIf(unknownOperation, error => suggestStreaming(options.operation, error)),
         )
         yield* out.line(yield* formats.prettyJson(output))
@@ -378,9 +401,10 @@ const watch = (options: OpsCallOptions & { readonly target: RemoteTarget; readon
     routed({ ...options, input }, caller =>
       Effect.gen(function* () {
         const out = yield* Output
-        yield* caller
-          .streamEncoded(options.operation, input)
-          .pipe(Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))))
+        yield* caller.streamEncoded(options.operation, input).pipe(
+          Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))),
+          Effect.catchIf(unknownOperation, error => soloOffOperation({ target: options.target, wanted: options.operation, error })),
+        )
       }),
     ),
   )

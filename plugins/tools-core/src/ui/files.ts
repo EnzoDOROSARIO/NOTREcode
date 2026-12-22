@@ -17,7 +17,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Match as EffectMatch, Option, Schema, Stream } from 'effect'
 import { AnyEntry, FsEntry, fsBrowseRoots, fsList, fsMentions, fsOpen, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
 import { FileIcons } from './file-icons.ts'
 import { FilesPackage } from './files-package.ts'
@@ -118,6 +118,20 @@ const CodeDraft = Schema.Struct({
 type CodeDraft = typeof CodeDraft.Type
 
 const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(CodeDraft) })
+
+/** `annotations.list`'s answer: whether a caller who may not send to the agent sends its comments to people (M15). */
+const ListingAnswer = Schema.Struct({ ...DraftsAnswer.fields, canDiscuss: Schema.optionalKey(Schema.Boolean) })
+
+/** `annotations.discuss`'s answer: the drafts that could not become discussions, and how many did. */
+const DiscussedAnswer = Schema.Struct({ ...DraftsAnswer.fields, posted: Schema.Int })
+
+/**
+ * The caller's rights on the panel's thread (`threads.access`, multiplayer M14): who comments and who sends comments to
+ * the agent. Read by operation id as plain words, so the panel does not depend on the threads plugin; a server without
+ * access control answers nothing here, and unknown rights refuse nothing.
+ */
+const AccessAnswer = Schema.Struct({ rights: Schema.Array(Schema.String) })
+const may = (rights: ReadonlyArray<string> | null, right: 'comment' | 'queue') => rights === null || rights.includes(right)
 
 /** A thread Send can go to (`threads.list`): its name, its id kept for the call. */
 const ThreadChoice = Schema.Struct({ id: Schema.String, title: Schema.String })
@@ -269,8 +283,16 @@ export const FilesMessage = UiSchema.TaggedEnum({
   PressedCommentKey: { key: CommentKey },
   ClickedAddComment: {},
   ClickedCancelComment: {},
-  /** The panel thread's comments on files (`annotations.list`), or the annotations plugin is not there. */
-  LoadedDrafts: { drafts: Schema.Array(CodeDraft) },
+  /**
+   * The panel thread's comments on files (`annotations.list`), or the annotations plugin is not there. `rights` are the
+   * caller's on the thread when read (`threads.access`); null while unknown, absent when a write answers the drafts.
+   */
+  LoadedDrafts: {
+    drafts: Schema.Array(CodeDraft),
+    rights: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+    /** Whether a caller without `queue` sends its comments to people (`annotations.list`'s `canDiscuss`, M15). */
+    canDiscuss: Schema.optionalKey(Schema.Boolean),
+  },
   DraftsUnavailable: {},
   ClickedRemoveDraft: { id: Schema.String },
   /** Every comment waiting to be sent dropped at once (GitHub's Discard review). */
@@ -278,7 +300,11 @@ export const FilesMessage = UiSchema.TaggedEnum({
   /** Where Send goes: `''` this thread, `new` a new thread, else a thread id. */
   PickedSendTo: { value: Schema.String },
   ClickedSendComments: {},
+  /** Send the comments to people (M15): each becomes a discussion on its line, none reaches the agent. */
+  ClickedDiscussComments: {},
   SentComments: { threadId: Schema.String },
+  /** The comments went to people as discussions (M15): `drafts` are the ones that could not. */
+  DiscussedComments: { drafts: Schema.Array(CodeDraft), posted: Schema.Int },
   CommentFailed: { message: Schema.String },
   LoadedThreads: { threads: Schema.Array(ThreadChoice) },
   ClickedTree: {},
@@ -399,6 +425,10 @@ const FilesModel = Schema.Struct({
   comment: Schema.String,
   /** The comments on files waiting to be sent; null while unknown or without the annotations plugin: no Comment then. */
   drafts: Schema.NullOr(Schema.Array(CodeDraft)),
+  /** The caller's rights on the thread (multiplayer M14): without `comment` no Comment, without `queue` no Send. Null: unknown. */
+  rights: Schema.NullOr(Schema.Array(Schema.String)),
+  /** A commenter's comments go to people in Send's place (multiplayer M15): the comments plugin holds them. */
+  canDiscuss: Schema.Boolean,
   sendTo: Schema.String,
   threads: Schema.Array(ThreadChoice),
   sendingComments: Schema.Boolean,
@@ -671,7 +701,11 @@ export class LoadChanges extends Command.Service<LoadChanges>()('files-island/Lo
   )
 }
 
-/** The panel thread's comments on files: the annotation drafts that name a file. */
+/**
+ * The panel thread's comments on files: the annotation drafts that name a file, and the caller's rights on the thread
+ * (multiplayer M14). A person who may not comment (a viewer) lists none: the panel offers no Comment, as without the
+ * annotations plugin.
+ */
 export class LoadDrafts extends Command.Service<LoadDrafts>()('files-island/LoadDrafts', {
   args: { thread: Schema.String },
   success: FilesMessage,
@@ -682,12 +716,26 @@ export class LoadDrafts extends Command.Service<LoadDrafts>()('files-island/Load
       const client = yield* KernelClient
 
       return ({ thread }) =>
-        client.invokeById('annotations.list', { threadId: thread }).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
-          Effect.match({
-            onSuccess: answer => FilesMessage.LoadedDrafts({ drafts: answer.annotations.filter(draft => draft.path !== '') }),
-            onFailure: () => FilesMessage.DraftsUnavailable(),
-          }),
+        client.invokeById('threads.access', { thread }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(AccessAnswer)),
+          Effect.map((access): ReadonlyArray<string> | null => access.rights),
+          Effect.orElseSucceed(() => null),
+          Effect.flatMap(rights =>
+            may(rights, 'comment')
+              ? client.invokeById('annotations.list', { threadId: thread }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(ListingAnswer)),
+                  Effect.match({
+                    onSuccess: answer =>
+                      FilesMessage.LoadedDrafts({
+                        drafts: answer.annotations.filter(draft => draft.path !== ''),
+                        rights,
+                        canDiscuss: answer.canDiscuss ?? false,
+                      }),
+                    onFailure: () => FilesMessage.DraftsUnavailable(),
+                  }),
+                )
+              : Effect.succeed(FilesMessage.DraftsUnavailable()),
+          ),
         )
     }),
   )
@@ -698,11 +746,12 @@ const CommentWrite = Schema.Union([
   Schema.TaggedStruct('Remove', { id: Schema.String }),
   Schema.TaggedStruct('RemoveAll', {}),
   Schema.TaggedStruct('Send', { to: Schema.String }),
+  Schema.TaggedStruct('Discuss', {}),
 ])
 
 /**
- * One comment write through the annotations (`annotations.add`, `.remove`, `.send`), by operation id: an add or a
- * removal answers the drafts left, a send the thread the message went to.
+ * One comment write through the annotations (`annotations.add`, `.remove`, `.send`, `.discuss`), by operation id: an add
+ * or a removal answers the drafts left, a send the thread the message went to, a discuss the drafts that stayed.
  */
 export class WriteComments extends Command.Service<WriteComments>()('files-island/WriteComments', {
   args: { thread: Schema.String, write: CommentWrite },
@@ -716,30 +765,37 @@ export class WriteComments extends Command.Service<WriteComments>()('files-islan
         Effect.map(Schema.decodeUnknownEffect(DraftsAnswer)(answer), decoded =>
           FilesMessage.LoadedDrafts({ drafts: decoded.annotations.filter(draft => draft.path !== '') }),
         )
+      /** One draft (`id`) or every one of them: removing asks `confirm`, and answers the drafts left. */
+      const remove = (input: { readonly threadId: string; readonly id?: string }) =>
+        client.invokeById('annotations.remove', { ...input, confirm: true }).pipe(Effect.flatMap(drafts))
+      const written = (thread: string, write: typeof CommentWrite.Type): Effect.Effect<FilesMessage, unknown> =>
+        EffectMatch.valueTags(write, {
+          Add: add =>
+            client
+              .invokeById('annotations.add', {
+                threadId: thread,
+                text: add.text,
+                comment: add.comment,
+                path: add.path,
+                startLine: add.startLine,
+                endLine: add.endLine,
+              })
+              .pipe(Effect.flatMap(drafts)),
+          Remove: one => remove({ threadId: thread, id: one.id }),
+          RemoveAll: () => remove({ threadId: thread }),
+          Discuss: () =>
+            client.invokeById('annotations.discuss', { threadId: thread }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(DiscussedAnswer)),
+              Effect.map(answer => FilesMessage.DiscussedComments({ drafts: answer.annotations.filter(draft => draft.path !== ''), posted: answer.posted })),
+            ),
+          Send: send =>
+            client.invokeById('annotations.send', send.to === '' ? { threadId: thread } : { threadId: thread, to: send.to }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(SentAnswer)),
+              Effect.map(sent => FilesMessage.SentComments({ threadId: sent.threadId })),
+            ),
+        })
       return ({ thread, write }) => {
-        const call: Effect.Effect<FilesMessage, unknown> =
-          write._tag === 'Add'
-            ? client
-                .invokeById('annotations.add', {
-                  threadId: thread,
-                  text: write.text,
-                  comment: write.comment,
-                  path: write.path,
-                  startLine: write.startLine,
-                  endLine: write.endLine,
-                })
-                .pipe(Effect.flatMap(drafts))
-            : write._tag === 'Remove' || write._tag === 'RemoveAll'
-              ? client
-                  .invokeById(
-                    'annotations.remove',
-                    write._tag === 'Remove' ? { threadId: thread, id: write.id, confirm: true } : { threadId: thread, confirm: true },
-                  )
-                  .pipe(Effect.flatMap(drafts))
-              : client.invokeById('annotations.send', write.to === '' ? { threadId: thread } : { threadId: thread, to: write.to }).pipe(
-                  Effect.flatMap(Schema.decodeUnknownEffect(SentAnswer)),
-                  Effect.map(sent => FilesMessage.SentComments({ threadId: sent.threadId })),
-                )
+        const call = written(thread, write)
         return call.pipe(Effect.catch(error => Effect.succeed(FilesMessage.CommentFailed({ message: `${describeError(error)}. Try again.` }))))
       }
     }),
@@ -1374,6 +1430,7 @@ const styles = {
     fontSize: 'sm',
   }),
   commentsCount: css.class({ fontWeight: 'medium', marginInlineEnd: 'auto' }),
+  commentsHeld: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   // The picker reads as a destination beside the count; a phone keeps the row to one line instead.
   sendToLabel: css.class({ color: 'fg-muted', marginInlineEnd: '-4px', phone: { display: 'none' }, paneCompact: { display: 'none' } }),
   sendTo: css.class({ display: 'inline-flex', minWidth: 0, maxWidth: '220px' }),
@@ -2083,6 +2140,8 @@ const commentsBar = (h: H, model: FilesModel) => {
           .class(styles.commentsBar)
           .children(h.span.attr('aria-hidden', 'true').class(iconMasks.check), `Comments sent to ${model.sentTo}`)
   const files = new Set((model.drafts ?? []).map(draft => draft.path)).size
+  const sends = may(model.rights, 'queue')
+  const discusses = !sends && model.canDiscuss
   return h.div
     .attr('data-files-comments', String(count))
     .attr('role', 'region')
@@ -2090,26 +2149,30 @@ const commentsBar = (h: H, model: FilesModel) => {
     .class(styles.commentsBar)
     .children(
       h.span.class(styles.commentsCount).children(`${String(count)} ${count === 1 ? 'comment' : 'comments'}${files > 1 ? ` · ${String(files)} files` : ''}`),
-      h.span.attr('aria-hidden', 'true').class(styles.sendToLabel).children('to'),
-      h.span
-        .attr('data-files-send-to', model.sendTo)
-        .class(styles.sendTo)
-        .children(
-          SelectField(h, {
-            key: 'send-to',
-            props: {
-              id: `files-send-to-${model.thread}`,
-              label: 'Send the comments to',
-              value: model.sendTo,
-              options: [
-                { value: '', label: 'This thread' },
-                { value: 'new', label: 'New thread' },
-                ...model.threads.map(choice => ({ value: choice.id, label: choice.title === '' ? 'Untitled thread' : choice.title })),
-              ],
-            },
-            onEmit: ({ value }) => FilesMessage.PickedSendTo({ value }),
-          }),
-        ),
+      // A commenter comments but does not queue (multiplayer M14): its comments wait here, with no Send to the agent; with
+      // the comments plugin they go to people instead (M15), as discussions on their lines.
+      !sends && !discusses && h.span.attr('data-files-comments-held', '').class(styles.commentsHeld).children('Your role cannot send to the agent'),
+      sends && h.span.attr('aria-hidden', 'true').class(styles.sendToLabel).children('to'),
+      sends &&
+        h.span
+          .attr('data-files-send-to', model.sendTo)
+          .class(styles.sendTo)
+          .children(
+            SelectField(h, {
+              key: 'send-to',
+              props: {
+                id: `files-send-to-${model.thread}`,
+                label: 'Send the comments to',
+                value: model.sendTo,
+                options: [
+                  { value: '', label: 'This thread' },
+                  { value: 'new', label: 'New thread' },
+                  ...model.threads.map(choice => ({ value: choice.id, label: choice.title === '' ? 'Untitled thread' : choice.title })),
+                ],
+              },
+              onEmit: ({ value }) => FilesMessage.PickedSendTo({ value }),
+            }),
+          ),
       h.button
         .attr('type', 'button')
         .attr('data-files-action', 'comments-discard')
@@ -2117,14 +2180,24 @@ const commentsBar = (h: H, model: FilesModel) => {
         .disabled(model.sendingComments)
         .on('click', FilesMessage.ClickedDiscardComments())
         .children('Discard'),
-      h.button
-        .attr('type', 'button')
-        .attr('data-files-action', 'comments-send')
-        .attr('aria-label', `Send ${String(count)} ${count === 1 ? 'comment' : 'comments'}`)
-        .class(classes(buttonClasses.primarySm, phoneTargets))
-        .disabled(model.sendingComments)
-        .on('click', FilesMessage.ClickedSendComments())
-        .children(model.sendingComments ? 'Sending…' : `Send ${String(count)}`),
+      sends &&
+        h.button
+          .attr('type', 'button')
+          .attr('data-files-action', 'comments-send')
+          .attr('aria-label', `Send ${String(count)} ${count === 1 ? 'comment' : 'comments'}`)
+          .class(classes(buttonClasses.primarySm, phoneTargets))
+          .disabled(model.sendingComments)
+          .on('click', FilesMessage.ClickedSendComments())
+          .children(model.sendingComments ? 'Sending…' : `Send ${String(count)}`),
+      discusses &&
+        h.button
+          .attr('type', 'button')
+          .attr('data-files-action', 'comments-discuss')
+          .attr('aria-label', `Send ${String(count)} ${count === 1 ? 'comment' : 'comments'} to the people on this thread`)
+          .class(classes(buttonClasses.primarySm, phoneTargets))
+          .disabled(model.sendingComments)
+          .on('click', FilesMessage.ClickedDiscussComments())
+          .children(model.sendingComments ? 'Sending…' : 'Send to people'),
       model.commentError !== '' && !model.commenting && h.p.attr('role', 'alert').class(styles.commentError).children(model.commentError),
     )
 }
@@ -3123,6 +3196,8 @@ export const FilesNoDeps = FilesDef.make({
       commenting: false,
       comment: '',
       drafts: null,
+      rights: null,
+      canDiscuss: false,
       sendTo: '',
       threads: [],
       sendingComments: false,
@@ -3330,23 +3405,41 @@ export const FilesNoDeps = FilesDef.make({
     PressedCommentKey: ($, { key }) => (key === 'cancel' ? $.evolve({ commenting: false, comment: '', commentError: '' }) : addComment($)),
     ClickedAddComment: $ => addComment($),
     ClickedCancelComment: $ => $.evolve({ commenting: false, comment: '', commentError: '' }),
-    LoadedDrafts: ($, { drafts }) => {
+    LoadedDrafts: ($, { drafts, rights: read, canDiscuss }) => {
+      // A write answers the drafts without the rights: the ones read with the list still hold.
+      const rights = read === undefined ? $.model.rights : read === null ? null : [...read]
+      if (!may(rights, 'comment')) return $.evolve({ drafts: null, rights, commenting: false })
       const added = $.model.commenting && $.model.drafts !== null && drafts.length > $.model.drafts.length
-      const stored = $.evolve({ drafts: [...drafts], commentError: '' })
+      const stored = $.evolve({ drafts: [...drafts], rights, canDiscuss: canDiscuss ?? $.model.canDiscuss, commentError: '' })
       // The box's comment is in the list now: the box closes and the selection clears.
       const loaded = added ? stored.evolve({ commenting: false, comment: '', rangeEnd: 0, sentTo: '' }) : stored
-      return drafts.length > 0 && $.model.threads.length === 0 ? loaded.run(LoadThreads.make()) : loaded
+      // The picker's threads are only for Send: a person who may not queue never needs them.
+      return drafts.length > 0 && $.model.threads.length === 0 && may(rights, 'queue') ? loaded.run(LoadThreads.make()) : loaded
     },
     DraftsUnavailable: $ => $.evolve({ drafts: null }),
     ClickedRemoveDraft: ($, { id }) => $.run(WriteComments.make({ thread: $.model.thread, write: { _tag: 'Remove', id } })),
     ClickedDiscardComments: $ => $.run(WriteComments.make({ thread: $.model.thread, write: { _tag: 'RemoveAll' } })),
     PickedSendTo: ($, { value }) => $.evolve({ sendTo: value }),
     ClickedSendComments: $ =>
-      $.model.sendingComments || ($.model.drafts?.length ?? 0) === 0
+      $.model.sendingComments || ($.model.drafts?.length ?? 0) === 0 || !may($.model.rights, 'queue')
         ? $
         : $.evolve({ sendingComments: true, commentError: '' }).run(
             WriteComments.make({ thread: $.model.thread, write: { _tag: 'Send', to: $.model.sendTo } }),
           ),
+    ClickedDiscussComments: $ =>
+      $.model.sendingComments || ($.model.drafts?.length ?? 0) === 0 || !$.model.canDiscuss
+        ? $
+        : $.evolve({ sendingComments: true, commentError: '' }).run(WriteComments.make({ thread: $.model.thread, write: { _tag: 'Discuss' } })),
+    DiscussedComments: ($, { drafts, posted }) => {
+      const sent = $.evolve({ drafts: [...drafts], sendingComments: false, sentTo: posted > 0 ? 'people' : '' })
+      if (drafts.length === 0) return sent
+      return sent.evolve({
+        commentError:
+          drafts.length === 1
+            ? '1 comment could not go to people: its line cannot be quoted. Discard it, or ask someone who sends to the agent.'
+            : `${String(drafts.length)} comments could not go to people: their lines cannot be quoted. Discard them, or ask someone who sends to the agent.`,
+      })
+    },
     SentComments: ($, { threadId }) => {
       const title = $.model.threads.find(choice => choice.id === threadId)?.title
       const where = threadId === $.model.thread ? 'this thread' : (title ?? 'a new thread')

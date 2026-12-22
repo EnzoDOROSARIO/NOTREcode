@@ -1,0 +1,39 @@
+$ notre ... (one session on a fresh home: solo; a people command is off like any built-in, with the reason and notre sharing start beside its own switch; status says solo)
+
+$ notre invites list t1
+error: the invites plugin is built in and disabled while only you use this installation, so notre invites list t1 is not a command
+hint: Enable it: notre plugins enable invites. Or share this installation, which turns it on with the other people plugins: notre sharing start. See what it does: notre plugins info invites.
+(exit 2)
+
+$ notre comments list t1
+error: the comments plugin is built in and disabled while only you use this installation, so notre comments list t1 is not a command
+hint: Enable it: notre plugins enable comments. Or share this installation, which turns it on with the other people plugins: notre sharing start. See what it does: notre plugins info comments.
+(exit 2)
+
+$ notre orgs list
+error: the members plugin is built in and disabled while only you use this installation, so notre orgs list is not a command
+hint: Enable it: notre plugins enable members. Or share this installation, which turns it on with the other people plugins: notre sharing start. See what it does: notre plugins info members.
+(exit 2)
+
+$ notre status
+! needs an account — nothing answers yet: run notre accounts adopt, or notre setup to add one
+
+Installation
+  mode      local
+  home      <home>
+  project   <home>
+  who       local (human)
+  plugins   off: no plugin files load
+  builtins  67 (--verbose lists them)
+  trust     trusted
+  sharing   Solo: only you use this installation
+
+Model & approvals
+  model none — nothing answers yet
+  approvals ask: a change waits for you
+
+· nothing runs here
+
+Elsewhere
+  not checked (notre servers list, notre harness peers)
+(exit 0)

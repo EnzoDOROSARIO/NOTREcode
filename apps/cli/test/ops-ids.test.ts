@@ -65,6 +65,7 @@ agents.save
 agents.templates
 agents.threads
 annotations.add
+annotations.discuss
 annotations.list
 annotations.remove
 annotations.reveal
@@ -101,6 +102,7 @@ code.rename
 code.renamePreview
 code.symbols
 comments.add
+comments.edit
 comments.list
 comments.resolve
 comments.watch
@@ -132,6 +134,7 @@ delegation.activity
 delegation.callSubagents
 delegation.childCounts
 delegation.fill
+delegation.lineage
 delegation.pageTurnChildren
 delegation.report
 delegation.resolve
@@ -142,10 +145,15 @@ delegation.threadBackgroundJobs
 delegation.threadSubagents
 delegation.turnChildren
 delegation.unresolved
+devices.askDecide
+devices.askThread
+devices.asks
 devices.confirm
+devices.invited
 devices.list
 devices.pair
 devices.revoke
+devices.revokeInvited
 devices.self
 devices.trust
 drafts.append
@@ -447,6 +455,9 @@ sessions.settings.apply
 sessions.settings.preview
 sessions.show
 sessions.sources
+sharing.start
+sharing.status
+sharing.stop
 shell.environment
 shell.guard
 shell.kill

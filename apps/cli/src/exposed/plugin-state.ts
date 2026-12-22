@@ -35,8 +35,37 @@ export const locate = Effect.gen(function* () {
   }
 })
 
-/** What this installation says about one plugin id: installed and off, installed and on, a built-in of this build that is off, or nothing. */
+/**
+ * What this installation says about one plugin id: installed and off, installed and on, a built-in of this build that is
+ * off, or nothing. A people built-in a solo home leaves out is a built-in that is off like any other (PR #82 review 2,
+ * point 1): its own switch turns it on alone, and `PluginStatus.reason` says why it is off and how sharing turns it on.
+ */
 export type PluginState = 'absent' | 'enabled' | 'disabled' | 'builtin-off'
+
+/** The states a refusal names: the plugin is off, and the hint says how to bring it back. */
+export type OffState = 'disabled' | 'builtin-off'
+
+/**
+ * Why a built-in is off beyond its own switch, and the command that changes that: a people built-in waits for sharing on
+ * a solo home (multiplayer M34), which `notre sharing start` turns on for every people built-in at once.
+ */
+export interface OffReason {
+  /** The words a refusal says after "off while" (`only you use this installation`). */
+  readonly why: string
+  readonly command: string
+}
+
+/** A people built-in a solo home leaves out. */
+const soloReason: OffReason = { why: 'only you use this installation', command: 'notre sharing start' }
+
+/** A plugin's state, with the reason a built-in is off when it is more than its switch. */
+export interface PluginStatus {
+  readonly state: PluginState
+  readonly reason?: OffReason
+}
+
+/** Whether a state is one the guard refuses a command for. */
+const isOffState = (state: PluginState): state is OffState => state === 'disabled' || state === 'builtin-off'
 
 /** One plugin's config entry: its switch, and, for a built-in, the config its `enabledWhen` reads. */
 const PluginEntry = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) })
@@ -47,6 +76,8 @@ const PluginEntry = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean),
  * selects.
  */
 const InstalledConfig = Schema.Struct({
+  /** The installation's sharing setting (multiplayer M34), which Share writes: `true` loads the people built-ins. */
+  sharing: Schema.optionalKey(Schema.Boolean),
   plugins: Schema.optionalKey(
     Schema.Struct({
       installed: Schema.optionalKey(Schema.Record(Schema.String, PluginEntry)),
@@ -88,7 +119,7 @@ const installedConfigs = Effect.fn('installed configs')(function* (where: { read
 
 /**
  * One built-in entry of this build as the pre-boot guard reads it, written by `node --run regen` beside the exposed
- * snapshot (`builtinPlacements` in `./builtin-operations.gen.ts`): the runtime's catalogue is about a hundred chunks of
+ * snapshot (`builtinPlacements` in `./builtin-placements.gen.ts`): the runtime's catalogue is about a hundred chunks of
  * contracts and settings, and a guard that only asks "is this word a plugin that is off?" must not load them.
  */
 export interface BuiltinPlacement {
@@ -97,14 +128,38 @@ export interface BuiltinPlacement {
   readonly enabled: boolean
   /** It declares an `enabledWhen`: a recorded config can switch it on, which only the catalogue can decide. */
   readonly conditional: boolean
+  /**
+   * A people built-in (`BuiltinPlugin.people`): on by default, yet a solo home leaves it out (multiplayer M34), which only
+   * the home's sharing decides (`./builtin-condition.ts`); its own switch still turns it on alone.
+   */
+  readonly people: boolean
   /** Its manifest's `capabilities.operations` prefixes (`traces.*`, `hooks.*`). */
   readonly operations: ReadonlyArray<string>
 }
 
-const builtinPlacements = Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(
-  Effect.map(module => module.builtinPlacements),
-  Effect.orElseSucceed((): ReadonlyArray<BuiltinPlacement> => []),
+/** One command group a built-in's exposed operations fill (`accounts` for `ai-accounts`), as `builtinGroups` lists it. */
+export interface BuiltinGroup {
+  readonly plugin: string
+  /** The first segment of the operation ids, as the operations spell it (`accounts`, `chatBridge`). */
+  readonly group: string
+}
+
+/** What `./builtin-placements.gen.ts` exports; empty when a build ships without it. */
+interface GeneratedPlacements {
+  readonly builtinPlacements: ReadonlyArray<BuiltinPlacement>
+  readonly builtinGroups: ReadonlyArray<BuiltinGroup>
+}
+
+/**
+ * The guard's generated slice (PR #82 review, should-fix 4): a few KiB, where the operations table beside it is 1.2 MB of
+ * schemas. Every typed command that names a known line asks the guard, so only `notre ops` and the help that lists
+ * every operation load the whole table.
+ */
+const generatedPlacements = Effect.promise(() => import('./builtin-placements.gen.ts')).pipe(
+  Effect.orElseSucceed((): GeneratedPlacements => ({ builtinPlacements: [], builtinGroups: [] })),
 )
+
+const builtinPlacements = Effect.map(generatedPlacements, module => module.builtinPlacements)
 
 /** The switches this installation records for one built-in, both config layers and the profile's, project last. */
 const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof InstalledConfig.Type>>): typeof PluginEntry.Type => {
@@ -127,14 +182,17 @@ const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof 
 const builtinPluginState = Effect.fn('builtin plugin state')(function* (options: {
   readonly id: string
   readonly settings: typeof PluginEntry.Type
-}): Effect.fn.Return<'absent' | 'enabled' | 'builtin-off', never, FileSystem.FileSystem | Path.Path> {
+  /** The config layers, read for the sharing setting a people built-in answers to without the runtime. */
+  readonly layers: ReadonlyArray<Option.Option<typeof InstalledConfig.Type>>
+  readonly project: string
+}): Effect.fn.Return<PluginStatus, never, FileSystem.FileSystem | Path.Path> {
   // A recorded switch is the whole answer: on means a missing command is a load failure, off is this build's entry
   // turned off, which no reinstall fixes.
-  if (options.settings.enabled !== undefined) return options.settings.enabled ? ('enabled' as const) : ('builtin-off' as const)
+  if (options.settings.enabled !== undefined) return { state: options.settings.enabled ? 'enabled' : 'builtin-off' }
   // A command switches this entry on for itself and nothing is recorded: the boot decides, not this table.
-  if (commandEntryIds.has(options.id)) return 'absent' as const
+  if (commandEntryIds.has(options.id)) return { state: 'absent' }
   const placement = (yield* builtinPlacements).find(each => each.id === options.id)
-  if (placement === undefined) return 'absent' as const
+  if (placement === undefined) return { state: 'absent' }
   const config = options.settings.config
   const enabled =
     placement.conditional && config !== undefined
@@ -143,17 +201,27 @@ const builtinPluginState = Effect.fn('builtin plugin state')(function* (options:
           module => module.enabledUnderConfig({ id: options.id, config }),
         )
       : placement.enabled
+  if (enabled === false) return { state: 'builtin-off' }
+  if (!placement.people) return { state: 'absent' }
+  // A people built-in on by default still waits for sharing (M34). The setting answers the common shared home without the
+  // runtime; another people built-in switched on is no sign (PR #82 review 2, point 1). Anything else (tokens, the answer
+  // the first boot kept, a requirement of another entry) is the boot's own decision, asked of the runtime.
+  if (options.layers.some(layer => Option.isSome(layer) && layer.value.sharing === true)) return { state: 'absent' }
+  const loads = yield* Effect.flatMap(
+    Effect.promise(() => import('./builtin-condition.ts')),
+    module => module.loadsOnThisHome({ id: options.id, project: options.project }),
+  )
 
-  return enabled === false ? ('builtin-off' as const) : ('absent' as const)
+  return loads ? { state: 'absent' } : { state: 'builtin-off', reason: soloReason }
 })
 
 /**
  * What this installation says about one plugin id, as the files and this build's declarations say it: `disabled`
  * (installed and switched off), `enabled` (installed and on, so a missing command is a load failure), `builtin-off` (a
- * built-in of this build, off) or `absent`. Read, never booted: a command a turned-off plugin used to add is refused
- * before any runtime exists.
+ * built-in of this build, off, with the reason when its switch is not the whole story) or `absent`. Read, never booted:
+ * a command a turned-off plugin used to add is refused before any runtime exists.
  */
-export const pluginState = (id: string): Effect.Effect<PluginState, never, FileSystem.FileSystem | Path.Path> =>
+export const pluginState = (id: string): Effect.Effect<PluginStatus, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const where = yield* locate
     const path = yield* Path.Path
@@ -171,9 +239,9 @@ export const pluginState = (id: string): Effect.Effect<PluginState, never, FileS
       const entry = layer.value.plugins?.installed?.[id]
       if (entry !== undefined) state = entry.enabled === false ? 'disabled' : 'enabled'
     }
-    if (state !== 'absent') return state
-    return yield* builtinPluginState({ id, settings: builtinSettings(id, layers) })
-  }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+    if (state !== 'absent') return { state }
+    return yield* builtinPluginState({ id, settings: builtinSettings(id, layers), layers, project: where.project })
+  }).pipe(Effect.orElseSucceed((): PluginStatus => ({ state: 'absent' })))
 
 /** One built-in's command placement, as data a refusal reads: the plugin and the command words it would serve. */
 interface Placement {
@@ -203,17 +271,15 @@ const spells = (placement: ReadonlyArray<string>, words: ReadonlyArray<string>):
  * plugin's manifest or exposure spells it.
  */
 const placements = Effect.gen(function* () {
-  const exposed = yield* Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(Effect.orElseSucceed(() => undefined))
+  const generated = yield* generatedPlacements
 
-  const declared = (exposed?.builtinPlacements ?? []).flatMap(entry =>
+  const declared = generated.builtinPlacements.flatMap(entry =>
     entry.operations.map(prefix => ({ plugin: entry.id, words: wordsOfPrefix(prefix) })),
   ) satisfies ReadonlyArray<Placement>
   // One placement per group an exposed operation names (`accounts.list` → the `accounts` group of `ai-accounts`): the word a
   // person types when the plugin is off is the group, and the operation ids of a default installation are the declaration
-  // that says whose group it is.
-  const exposedBy = (exposed?.builtinOperations ?? []).flatMap(operation =>
-    operation.origin?.kind === 'builtin' ? [{ plugin: operation.origin.plugin, words: operation.operation.split('.').slice(0, 1).map(kebab) }] : [],
-  )
+  // that says whose group it is. The generator lists each pair once, so the operations table itself stays unloaded.
+  const exposedBy = generated.builtinGroups.map(each => ({ plugin: each.plugin, words: [kebab(each.group)] }))
   return [...declared, ...exposedBy] satisfies ReadonlyArray<Placement>
 })
 
@@ -224,7 +290,7 @@ const placements = Effect.gen(function* () {
  */
 export const offOwnerOf = (
   words: ReadonlyArray<string>,
-): Effect.Effect<{ readonly plugin: string; readonly state: 'disabled' | 'builtin-off' } | undefined, never, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<{ readonly plugin: string; readonly state: OffState; readonly reason?: OffReason } | undefined, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const spelled = (yield* placements).filter(placement => spells(placement.words, words))
     // The most specific placement owns the line (`runs inspect` is tracing's, not the `runs` group's), and two plugins that
@@ -233,18 +299,34 @@ export const offOwnerOf = (
     const matched = spelled.filter(placement => placement.words.length === longest)
     const states = yield* Effect.forEach(
       [...new Set(matched.map(placement => placement.plugin))],
-      plugin => Effect.map(pluginState(plugin), state => ({ plugin, state })),
+      plugin => Effect.map(pluginState(plugin), status => ({ plugin, ...status })),
       { concurrency: 4 },
     )
 
-    const off: ReadonlyArray<{ readonly plugin: string; readonly state: 'disabled' | 'builtin-off' }> = states.flatMap(owner =>
-      owner.state === 'disabled' || owner.state === 'builtin-off' ? [{ plugin: owner.plugin, state: owner.state }] : [],
+    const off: ReadonlyArray<{ readonly plugin: string; readonly state: OffState; readonly reason?: OffReason }> = states.flatMap(owner =>
+      isOffState(owner.state) ? [{ plugin: owner.plugin, state: owner.state, ...(owner.reason === undefined ? {} : { reason: owner.reason }) }] : [],
     )
     // No placement, a plugin it names is on, or more than one is off: nothing proves who owns the word, so the caller
     // keeps the answer it already had rather than guessing one.
     if (off.length !== 1 || off.length !== states.length) return undefined
     return off[0]
   }).pipe(Effect.orElseSucceed(() => undefined))
+
+/**
+ * Whether a typed line belongs to a people built-in alone (`notre invites list`, `notre orgs list`): every most specific
+ * placement that spells it is a people plugin's. Read from the generated placements, so a line another plugin also spells
+ * (`notre threads list`: threads' group, where members exposes `threads.share`) reads no config and asks nothing of the
+ * home's sharing. Only these lines pay for the solo check a known command otherwise skips (multiplayer M36).
+ */
+export const spellsAPeoplePlugin = Effect.fn('spells a people plugin')(function* (words: ReadonlyArray<string>): Effect.fn.Return<boolean> {
+  const people = new Set((yield* builtinPlacements).filter(each => each.people).map(each => each.id))
+  if (people.size === 0) return false
+  const spelled = (yield* placements).filter(placement => spells(placement.words, words))
+  const longest = Math.max(0, ...spelled.map(placement => placement.words.length))
+  const matched = spelled.filter(placement => placement.words.length === longest)
+
+  return matched.length > 0 && matched.every(placement => people.has(placement.plugin))
+})
 
 /**
  * Whether this installation's config names a plugin of its own: any `plugins.builtin.<id>` or `plugins.installed.<id>`
@@ -277,3 +359,86 @@ export const configNamesPlugins = Effect.gen(function* () {
     })
   )
 }).pipe(Effect.orElseSucceed(() => false))
+
+const isObject = (value: Schema.Json | undefined): value is Schema.JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The `config.<field>` a built-in's entry holds in one document: its own `plugins.builtin`, or an embedded snapshot's. */
+const namesField = (document: Schema.Json | undefined, id: string, field: string): boolean => {
+  if (!isObject(document)) return false
+  const settings = (config: Schema.Json | undefined) => {
+    if (!isObject(config) || !isObject(config['plugins']) || !isObject(config['plugins']['builtin'])) return false
+    const entry = config['plugins']['builtin'][id]
+    return isObject(entry) && isObject(entry['config']) && entry['config'][field] !== undefined && entry['config'][field] !== null
+  }
+  // A config file holds `plugins` at its root, a profile under `config`, and a profile's imports under each snapshot's.
+  return (
+    settings(document) ||
+    settings(document['config']) ||
+    (isObject(document['imports']) && Object.values(document['imports']).some(snapshot => isObject(snapshot) && settings(snapshot['config'])))
+  )
+}
+
+/** The profile names a document picks: a config file's `profile.default` and `profile.projects`. */
+const picksOf = (document: Schema.Json | undefined): ReadonlyArray<Schema.Json | undefined> =>
+  isObject(document) && isObject(document['profile'])
+    ? [document['profile']['default'], ...(isObject(document['profile']['projects']) ? Object.values(document['profile']['projects']) : [])]
+    : []
+
+/**
+ * The profiles a profile document composes: its `extends`, and its `use` entries without a `[part]` suffix. A
+ * `<origin>/<name>` entry names one of its own embedded snapshots, which `namesField` already reads.
+ */
+const composedOf = (document: Schema.Json | undefined): ReadonlyArray<Schema.Json | undefined> =>
+  isObject(document)
+    ? [
+        document['extends'],
+        ...(Array.isArray(document['use']) ? document['use'].map(entry => (typeof entry === 'string' ? entry.replace(/\[.*\]$/u, '') : entry)) : []),
+      ]
+    : []
+
+/** A name a profile file may carry (`ProfileName`): anything else is never a file this read opens. */
+const profileName = (name: unknown): name is string => typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/u.test(name)
+
+/**
+ * Whether any config layer this installation could boot with names `plugins.builtin.<id>.config.<field>`: the home and
+ * project files, the profile `NOTRECODE_PROFILE` asks for, the ones `profile.default` / `profile.projects` pick, and
+ * every profile those compose (`extends`, `use`), each as raw JSON so a value the boot would refuse still counts. Asked
+ * for a line a built-in serves only once its settings name it (`notre inbox email …`, M56): a `true` lets the boot
+ * answer, so the refusal is only ever for an installation where nothing could have loaded it. A relay kept in a profile
+ * the chosen one only extends loads at boot as well, so the walk follows the composition rather than refuse it. Read,
+ * never booted.
+ */
+export const builtinConfigNames = Effect.fn('builtin config names')(
+  function* (options: { readonly id: string; readonly field: string }) {
+    const where = yield* locate
+    const path = yield* Path.Path
+    const parse = (file: string) =>
+      Effect.map(readJson(file), text =>
+        Option.isNone(text) ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text.value)),
+      )
+    const installation = yield* parse(path.join(where.home, 'config.json'))
+    const project = yield* parse(path.join(where.project, '.notrecode', 'config.json'))
+    const documents: Array<Schema.Json | undefined> = [installation, project]
+    const seen = new Set<string>()
+    let next = [
+      ...(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none<string>()))).pipe(Option.toArray),
+      ...picksOf(installation),
+      ...picksOf(project),
+    ].filter(profileName)
+    // Bounded: a composition is a few names deep, and a cycle or a long chain stops here and lets the boot answer.
+    while (next.length > 0 && seen.size < 32) {
+      const names = next.filter(name => !seen.has(name))
+      names.forEach(name => seen.add(name))
+      const read = yield* Effect.forEach(names, name =>
+        Effect.all([parse(path.join(where.home, 'profiles', `${name}.json`)), parse(path.join(where.project, '.notrecode', 'profiles', `${name}.json`))]),
+      )
+      const profiles = read.flat()
+      documents.push(...profiles)
+      next = profiles.flatMap(composedOf).filter(profileName)
+    }
+    if (next.some(name => !seen.has(name))) return true
+
+    return documents.some(document => namesField(document, options.id, options.field))
+  },
+  Effect.orElseSucceed(() => true),
+)

@@ -47,7 +47,15 @@ describe('the composer chip', () => {
     assert.strictEqual(selectionLayer.slot, 'thread.body')
     assert.deepStrictEqual(
       pageCommands.map(command => command.id),
-      ['page.annotations.add', 'page.annotations.edit', 'page.annotations.remove', 'page.annotations.list', 'page.annotations.reveal', 'page.annotations.send'],
+      [
+        'page.annotations.add',
+        'page.annotations.edit',
+        'page.annotations.remove',
+        'page.annotations.list',
+        'page.annotations.reveal',
+        'page.annotations.send',
+        'page.annotations.discuss',
+      ],
     )
   })
 
@@ -237,6 +245,21 @@ describe('the timeline layer', () => {
       s.click(Locator.attr('data-annotations', 'save'))
       s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
       s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
+    }),
+  )
+
+  // Multiplayer M14: a viewer's or a guest's drafts watch is refused; an Annotate there would only be refused in turn.
+  it.effect('offers no Annotate once the drafts watch is refused', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
+      s.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      s.subscription('drafts', LayerMessage.Bound({ threadId: 't1' }))
+      s.mounted(Surface, { _tag: 'Selected', passage })
+      s.expect(Locator.attr('data-annotations', 'annotate')).toExist()
+      s.subscription('drafts', LayerMessage.WatchFailed())
+      s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
+      s.mounted(Surface, { _tag: 'Selected', passage: { ...passage, text: 'another passage' } })
+      s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
     }),
   )
 

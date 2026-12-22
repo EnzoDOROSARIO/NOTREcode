@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/share": "./src/ui/share.ts"
   },
@@ -19,6 +20,7 @@
     "@notrecode/members": "workspace:*",
     "@notrecode/participants": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/share-links": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/tunnel": "workspace:*",
     "@notrecode/web-auth": "workspace:*",

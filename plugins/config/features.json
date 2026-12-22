@@ -4,10 +4,10 @@
     {
       "id": "settings-shell",
       "title": "Settings as a tab, its sections drawn by their plugins",
-      "summary": "Settings opens as a tab (web.settingsOpensIn: overlay keeps the dialog). Its list column has All / notrecode / Plugins with counts and sections under headings with an icon each; a plugin adds a section with a SettingsSection contribution, listed only while the plugin is on, and a plugin with settings and no section gets its settings form as one. The search reads section words and every setting's label, key and description; Modified lists what differs from the defaults, with Reset.",
-      "tags": ["shell"],
+      "summary": "Settings opens as a tab (web.settingsOpensIn: overlay keeps the dialog). Its list column has All / notrecode / Plugins with counts and sections under headings with an icon each, everything about people and sharing (You, Members, Multiplayer, Presence, Signed-in browsers, Devices, Sign-out timer) under one People & sharing heading right after General; a plugin adds a section with a SettingsSection contribution, listed only while the plugin is on, and a plugin with settings and no section gets its settings form as one. The search reads section words and every setting's label, key and description; Modified lists what differs from the defaults, with Reset.",
       "surfaces": ["web"],
       "operations": [],
+      "tags": ["shell"],
       "proof": [
         {
           "kind": "system",
@@ -18,6 +18,11 @@
           "kind": "unit",
           "file": "apps/web/test/settings-groups.test.ts",
           "test": "the search finds a section by its words or by a setting’s label, key or description"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/settings-nav-order.test.ts",
+          "test": "puts people and sharing under one heading right after General, You first and the sign-out timer last"
         },
         {
           "kind": "unit",
@@ -153,7 +158,7 @@
     {
       "id": "live-writes",
       "title": "A write applies to the running server, or says it needs a restart",
-      "summary": "config.set, config.unset and config.write validate against the Schema and apply the change to the running generation without a restart: built-ins rebuild and setups see the new config. A setting that can only apply at boot says so and waits for the restart, and a rejected configuration keeps the previous generation serving.",
+      "summary": "config.set, config.unset and config.write validate against the Schema and apply the change to the running generation without a restart: built-ins rebuild and setups see the new config. A setting that can only apply at boot says so and waits for the restart, and a rejected configuration keeps the previous generation serving. A caller who is not the owner reads a per-person setting (`inbox.email`) back from every write, undo, revert, import, export, share string and raw scope document with only their own row.",
       "surfaces": ["cli", "agent"],
       "operations": ["config.set", "config.unset", "config.write", "config.resolve"],
       "proof": [
@@ -171,6 +176,11 @@
           "kind": "system",
           "file": "packages/runtime/test/live-config.test.ts",
           "test": "config.resolve: a thread value overrides the project and installation for that thread only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/personal-fields.test.ts",
+          "test": "every config and profile write or export answers a member with their own address only (PR #82 review 2, point 4)"
         },
         {
           "kind": "cli",
@@ -203,6 +213,11 @@
           "kind": "unit",
           "file": "plugins/config/test/profiles.test.ts",
           "test": "full leaves out the plugins that act on remote services on their own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/personal-fields.test.ts",
+          "test": "profiles.update answers a member with their own address only, as profiles.get and profiles.diff do (PR #82 review 2, point 4)"
         },
         {
           "kind": "cli",

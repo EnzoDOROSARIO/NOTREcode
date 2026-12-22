@@ -1,5 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
-import type { Watcher, WatchAnswer } from '../src/contracts.ts'
+import type { Watcher, WatchAnswer } from '../src/contracts/heartbeat.ts'
 
 /**
  * The watching chip in the thread header (`plugins/presence/src/ui/watching.ts`): the viewer alone, the first heartbeat
@@ -25,6 +25,7 @@ const watcher = (over: Partial<Watcher> & Pick<Watcher, 'participant'>): Watcher
   activity: null,
   following: null,
   origin: null,
+  presenting: false,
   ...over,
 })
 
@@ -36,7 +37,7 @@ const answer = (watchers: ReadonlyArray<Watcher>): WatchAnswer => ({
   heartbeatMillis: 15_000,
   ttlMillis: 45_000,
   joined: false,
-  self: { participant: 'ada', session: 'web-ada' },
+  self: { participant: 'ada', session: 'web-ada', presenting: false },
 })
 
 const ada = watcher({ participant: 'ada', name: 'Ada Lovelace' })

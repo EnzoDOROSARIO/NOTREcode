@@ -21,8 +21,11 @@ const PresenceAnswer = Schema.Struct({
       kind: Schema.String,
       name: Schema.NullOr(Schema.String),
       stale: Schema.Boolean,
+      invisible: Schema.optionalKey(Schema.Boolean),
     }),
   ),
+  /** This page's person as `watchers` names them: on a thread another installation hosts, that installation's key for them. */
+  you: Schema.optionalKey(Schema.String),
 })
 
 /** Retry interval when following presence fails (a dropped connection, a server restart, a lost grant). */
@@ -41,6 +44,18 @@ const presenceChanged = encodedOperation('presence.changed', 'subscription')
 const followPresence = (client: SharedComposerClient, thread: string): Stream.Stream<SharedPresence, unknown> =>
   client.stream(presenceChanged, { thread }).pipe(Stream.mapEffect(answer => Schema.decodeUnknownEffect(PresenceAnswer)(answer)))
 
+/**
+ * How long before presence is worth following again: a lost read after the retry interval; a generation without presence
+ * at the next one. The first element is the generation that just answered, the next the first that may register presence.
+ */
+const untilWorthFollowing = Effect.fn('presence worth following')(function* (options: {
+  readonly missing: boolean
+  readonly generations: Stream.Stream<unknown>
+}) {
+  if (options.missing) yield* options.generations.pipe(Stream.drop(1), Stream.runHead)
+  else yield* Effect.sleep(retryMillis)
+})
+
 /** Follows presence until two people watch the thread, then answers the view that bound it (its names label carets). */
 const waitForCompany = Effect.fn('for company wait')(function* (options: {
   readonly presenceOf: (thread: string) => Stream.Stream<SharedPresence, unknown>
@@ -50,19 +65,37 @@ const waitForCompany = Effect.fn('for company wait')(function* (options: {
 }) {
   while (true) {
     const outcome = yield* options.presenceOf(options.threadId).pipe(
-      Stream.filter(answer => shouldShare(answer.watchers, options.self)),
+      Stream.filter(answer => shouldShare(answer.watchers, answer.you ?? options.self)),
       Stream.runHead,
       Effect.map(company => ({ company, missing: false })),
       // Presence is a hint: any failure leaves the field local and follows again later.
       Effect.catch(error => Effect.succeed({ company: Option.none<SharedPresence>(), missing: presenceMissing(error) })),
     )
     if (Option.isSome(outcome.company)) return outcome.company.value
-    if (!outcome.missing) {
-      yield* Effect.sleep(retryMillis)
-      continue
-    }
-    // The first element is the generation that just answered; the next one is the first that may register presence.
-    yield* options.generations.pipe(Stream.drop(1), Stream.runHead)
+    yield* untilWorthFollowing({ missing: outcome.missing, generations: options.generations })
+  }
+})
+
+/**
+ * Follows presence until the person turns Invisible (M75): a shared field would still show them to the others, through
+ * their caret and every keystroke, so the field goes back to being the page's own.
+ */
+const waitForInvisible = Effect.fn('for invisible wait')(function* (options: {
+  readonly presenceOf: (thread: string) => Stream.Stream<SharedPresence, unknown>
+  readonly generations: Stream.Stream<unknown>
+  readonly threadId: string
+  readonly self: string
+}) {
+  while (true) {
+    const outcome = yield* options.presenceOf(options.threadId).pipe(
+      Stream.filter(answer => answer.watchers.some(watcher => watcher.participant === (answer.you ?? options.self) && watcher.invisible === true)),
+      Stream.runHead,
+      Effect.map(hidden => ({ hidden, missing: false })),
+      // A lost read proves nothing either way: the field stays shared and presence is followed again later.
+      Effect.catch(error => Effect.succeed({ hidden: Option.none<SharedPresence>(), missing: presenceMissing(error) })),
+    )
+    if (Option.isSome(outcome.hidden)) return
+    yield* untilWorthFollowing({ missing: outcome.missing, generations: options.generations })
   }
 })
 
@@ -76,28 +109,36 @@ export interface BindWhenSharedOptions {
   /** Test seam; defaults to `presence.changed` on the client. */
   readonly presenceOf?: (thread: string) => Stream.Stream<SharedPresence, unknown>
   readonly session?: string
+  /** Test seam: where the shown states are kept, the browser's storage by default. */
+  readonly storage?: Storage
 }
 
 /**
- * Waits for a second person in the thread, then hands the field to the binder for as long as it is mounted. Never
- * succeeds: the composer is the page's for the thread's lifetime.
+ * Waits for a second person in the thread, then hands the field to the binder for as long as it is mounted and the
+ * person stays visible: going Invisible unbinds it and waits for company again. Never succeeds: the composer is the
+ * page's for the thread's lifetime.
  */
 export const bindWhenShared = Effect.fn('bind when shared')(function* (options: BindWhenSharedOptions) {
   const presenceOf = options.presenceOf ?? ((thread: string) => followPresence(options.client, thread))
-  const company = yield* waitForCompany({
-    presenceOf,
-    generations: options.client.generations,
-    threadId: options.threadId,
-    self: options.client.participant.id,
-  })
-  const { bindSharedComposer } = yield* Effect.promise(() => import('./shared-composer.ts'))
-  return yield* bindSharedComposer({
-    client: options.client,
-    threadId: options.threadId,
-    field: options.field,
-    container: options.container,
-    report: options.report,
-    session: options.session,
-    company,
-  })
+  const self = options.client.participant.id
+  while (true) {
+    const company = yield* waitForCompany({ presenceOf, generations: options.client.generations, threadId: options.threadId, self })
+    const { bindSharedComposer } = yield* Effect.promise(() => import('./shared-composer.ts'))
+    yield* Effect.raceFirst(
+      // Its own scope: the binder's release (overlay, listeners, the caret it showed) runs when Invisible wins the race.
+      Effect.scoped(
+        bindSharedComposer({
+          client: options.client,
+          threadId: options.threadId,
+          field: options.field,
+          container: options.container,
+          report: options.report,
+          session: options.session,
+          storage: options.storage,
+          company,
+        }),
+      ),
+      waitForInvisible({ presenceOf, generations: options.client.generations, threadId: options.threadId, self }),
+    )
+  }
 })

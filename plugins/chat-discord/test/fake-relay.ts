@@ -1,6 +1,6 @@
 import { Effect, Option, Queue } from 'effect'
 import { Socket } from 'effect/socket'
-import { decodeRelayRequest, type RelayEvent, type RelayRequest } from '../src/relay-wire.ts'
+import { decodeRelayRequest, type RelayEvent, type RelayRequest } from '@notrecode/chat-relay/relay-wire'
 
 type ObjectFrame = { readonly _tag: 'Frame'; readonly json: string } | { readonly _tag: 'Close'; readonly code: number }
 
@@ -38,6 +38,8 @@ export const fakeRelay = Effect.gen(function* () {
     socket,
     dials,
     welcome: Queue.offer(toServer, { _tag: 'Frame', json: JSON.stringify({ _tag: 'Welcome', pending: 0 }) }),
+    /** The welcome a routed server reads after failover moved some of its conversations while it was away (M50). */
+    welcomeMoved: (moved: ReadonlyArray<string>) => Queue.offer(toServer, { _tag: 'Frame', json: JSON.stringify({ _tag: 'Welcome', pending: 0, moved }) }),
     event: (event: RelayEvent) => Queue.offer(toServer, { _tag: 'Frame', json: JSON.stringify(event) }),
     close: (code: number) => Queue.offer(toServer, { _tag: 'Close', code }),
     /** The next request the server sent, bounded so one that never comes fails the test instead of hanging it. */

@@ -36,6 +36,16 @@
           "test": "draws the roster and the feed of a team created on a real repository, and opens a feed row"
         },
         {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "scene: a member shows their profile picture over the initial once it is read, and keeps the initial without one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "maps a member to a person only when that is unambiguous: its own row on a team this installation created, else its installation"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/team/artifacts/team-02-panel-desktop.png",
           "phone": "plugins/team/artifacts/team-02-panel-phone.png"
@@ -173,6 +183,26 @@
           "test": "scene: a comment is typed and left with team.comment, then read back from team.comments"
         },
         {
+          "kind": "unit",
+          "file": "plugins/team/test/feed.test.ts",
+          "test": "a comment names the installation its author came from, as each reader sees it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "scene: a comment shows its author’s picture once read, and an author the answer does not place shows the name alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/roster.test.ts",
+          "test": "team.list names the installation it answers from, so a joined team tells which roster row is its own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/scenes.test.ts",
+          "test": "members and note authors wear their pictures, each read as the panel reads it: its own person, or a peer by installation"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/team/artifacts/team-04-comments-desktop.png",
           "phone": "plugins/team/artifacts/team-04-comments-phone.png"
@@ -253,6 +283,92 @@
           "kind": "unit",
           "file": "plugins/team/test/notification-audience.test.ts",
           "test": "a roster that does not verify reaches nobody: an unsigned list of people is not a team"
+        }
+      ]
+    },
+    {
+      "id": "several-teams",
+      "title": "Several teams on one installation, one shown at a time",
+      "summary": "An installation in more than one team shows one of them at a time: the Team panel puts a switcher over the roster, feed and comments, and the TUI `/team` lists the teams by number, so `/team 2` or `/team beta` shows that one. The choice is remembered per person with `team.pick` (`notre team pick <number|name>`), so a reload, another device or the TUI opens on the team last picked; a link's `?team=` still wins. With one team there is no switcher. Every team is also an organization (`team-<id>`) (members' `teams` feature), so Settings › Members lists it beside the organizations people made.",
+      "surfaces": ["web", "tui", "cli", "agent"],
+      "operations": ["team.pick", "team.list"],
+      "vision": ["6.27"],
+      "evidence": {
+        "web": {
+          "scenes": ["team-several", "team-several-phone"],
+          "screenshots": [
+            "plugins/team/artifacts/team-07-several-desktop.png",
+            "plugins/team/artifacts/team-07-several-phone.png",
+            "plugins/team/artifacts/team-08-picked-desktop.png",
+            "plugins/team/artifacts/team-08-picked-phone.png"
+          ],
+          "recordings": []
+        },
+        "tui": {
+          "scenes": ["team-several"],
+          "screenshots": ["plugins/team/test/__screens__/team-several-80x24.txt", "plugins/team/test/__screens__/team-several-120x40.txt"],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/team/artifacts/team-pick-cli.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/several-teams.test.ts",
+          "test": "team.pick remembers the team per person, by id, name or number, and team.list marks it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/several-teams.test.ts",
+          "test": "every team is an organization too: listed in orgs.list, never turning membership on, and gone when left"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/several-teams.test.ts",
+          "test": "a team's own invite code still joins it, and records the organization the same way"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "scene: picking the other team shows only its roster and its own rows"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "scene: a pick is remembered for this person with team.pick, and the panel opens on it next time"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "scene: a link naming a team wins over the remembered pick"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "story: a pick that could not be remembered says why, and the panel stays on the picked team"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/tui-sections.test.ts",
+          "test": "/team in several teams lists them by number, and shows one team: the picked one, else the first (M39, D105)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/screen-team-several.test.ts",
+          "test": "/team 2 shows the second team at 80x24"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/team/artifacts/team-pick-cli.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/team/artifacts/team-07-several-desktop.png",
+          "phone": "plugins/team/artifacts/team-07-several-phone.png"
         }
       ]
     }

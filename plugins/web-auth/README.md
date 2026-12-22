@@ -58,9 +58,16 @@ timer and Signed-in browsers, Pair a phone and Access requests.
   browser a session on its next poll, acting as the approving owner; denial and expiry say so and the page falls back to
   a login link. The browser's request id is stored only as a hash and never appears in a list, a notification or a span;
   pending requests are capped at 5 per address and 20 per installation (HTTP 429), and nothing is granted without the
-  owner's explicit action. A viewer role needs a read-only exposure group this installation does not have yet, so v1
-  signs the owner in only and `web.approveAccess { as: "viewer" }` refuses with that reason.
-- `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` are the `invites` plugin's plumbing, Internal (no group, no
+  owner's explicit action.
+- **Ask for one thread** (multiplayer D91–D92): the sign-in page on a thread's own address (`/?thread=<id>`) asks to
+  join that thread and offers View (picked), Comment and Full access; a request naming a thread but no role is View. The
+  owner's notification, `notre web requests` and the Access requests panel say what was asked ("asks to view
+  “Review”"); Approve grants exactly that, and the owner may grant less (`as: "viewer"`, the panel's View only) but
+  never more. A View or Comment approval admits the browser through the `invites` plugin (`invites.admit`) as a
+  one-use invitation's numbered guest (`guest:<inviteId>:1`, the `@guest` ceiling, that thread's read or read+comment
+  grant), listed in the thread's Share, so Remove there ends the live view. A View or Comment request with no thread is
+  refused before it waits; a request with no thread is the installation sign-in it always was.
+- `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` / `web.guestRemove` are the `invites` plugin's plumbing, Internal (no group, no
   tool): an invitation's link signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
   ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family.
 - `web.participantRevoke` is the `members` plugin's plumbing, Internal: once `members.remove` leaves a person in no
@@ -149,12 +156,27 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 | `web.requestAccess`                                                                            | mutation | none (Internal) | A browser asks the owner to sign it in; the `/web/request` route calls it.          |
 | `web.requestStatus`                                                                            | query    | none (Internal) | The browser's poll for one request; approved answers its one session token.         |
 | `web.accessRequests`                                                                           | query    | `@admin`        | Pending requests with their match codes; never the browser's request id.            |
-| `web.approveAccess`                                                                            | mutation | `@admin`        | Approve one pending request; the browser signs in as the approving owner.           |
+| `web.approveAccess`                                                                            | mutation | `@admin`        | Approve one pending request as asked or less: the owner, or a guest of its thread.  |
 | `web.denyAccess`                                                                               | mutation | `@admin`        | Refuse one pending request, finally.                                                |
 | `web.guestLogin`                                                                               | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
-| `web.guestSessions`                                                                            | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
+| `web.guestSessions`                                                                            | query    | none (Internal) | Who signed in through one invitation, or a page of them; never a token or address.  |
 | `web.guestRevoke`                                                                              | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
+| `web.guestRemove`                                                                              | mutation | none (Internal) | End one guest of an invitation; its browser cannot sign in with that link again.    |
+| `web.guestRequests`                                                                            | query    | none (Internal) | Browsers waiting on named links, by guest prefix: two words, browser, expiry (D66). |
+| `web.guestDecide`                                                                              | mutation | none (Internal) | Approve or deny one waiting browser by its two words; the invites plugin calls it.  |
+| `web.guestCode`                                                                                | mutation | none (Internal) | A six-character, 15-minute, single-use code for one link, stored hashed (D68).      |
 | `web.participantRevoke`                                                                        | mutation | none (Internal) | Sign one person out of every browser and revoke their passkeys.                     |
+
+## A guest's first browser and the in-person code
+
+A login row made for one named person (`approval`) binds to the first browser that redeems it: `/web/login` answers
+HTTP 202 with `GuestWaiting` (a request id the browser keeps, two words, the sharer's name, the thread) and parks the
+browser in `web_guest_joins`, storing only the SHA-256 of the request id. The page polls `/web/request/status` until the
+sharer approves (a `@guest` session on that thread, minted at the poll), denies, or ten minutes pass; a second browser on
+the link gets `This link was already used — ask <sharer> for a new one`. `<origin>/join` takes a six-character code
+(`web.guestCode`, stored as a hash next to the link, 15 minutes, one use) and signs in at once; five wrong codes from one
+address, or a burst from everywhere, answer 429. The sharer's rows read the browser only as `Safari on iPhone` (`src/device.ts`);
+the raw user agent and the address stay in the store, as an access request's do. Nothing runs while nobody waits: no timer, expiry is read at the next poll.
 
 ## Where it plugs in
 

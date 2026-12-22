@@ -19,9 +19,10 @@ import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 /**
  * The page's one registry of panel kinds and slot items: the shell's own kinds and what plugins contribute once
  * connected. The entry mounts the root on it; the shell actions and the WebMCP glue read the kinds it holds when they
- * list them.
+ * list them. A slot item stands aside while the page serves the control it stands in for (`SlotItem.unlessServed`: the
+ * solo Share on a home that shares).
  */
-export const pageRegistry: ShellRegistry = createRegistry()
+export const pageRegistry: ShellRegistry = createRegistry({ servesAny: pageOperations.servesAny })
 ShellLayout.registerKinds(pageRegistry)
 
 // What a plugin's view may offer to open (the new tab's launcher, from the same offers the rail `+` lists), after the

@@ -1,3 +1,13 @@
-export { presenceChanged, presenceLeave, presenceList, presenceSetVisibility, presenceVisibility, presenceWatch, presenceWhereabouts } from './contracts.ts'
+export { presenceIdOf, presenceLeave, presenceList, presenceWatch } from './contracts/heartbeat.ts'
+export {
+  presenceChanged,
+  presenceHere,
+  presenceOverview,
+  presenceSetStatus,
+  presenceSetVisibility,
+  presenceTyping,
+  presenceVisibility,
+  presenceWhereabouts,
+} from './contracts/views.ts'
 
 export { makePresencePlugin, presencePlugin } from './plugin.ts'
