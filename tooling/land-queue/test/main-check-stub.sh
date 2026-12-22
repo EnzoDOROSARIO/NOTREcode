@@ -219,6 +219,19 @@ check "main-check in its unit run on the tip: base-status writes the record befo
 : >"$T/hold.release"; wait "$units"
 check "the held unit run then ends on its own" 'grep -q "main-check ${NEW:0:12}: 0 red" "$T/out-units"'
 
+# Main moves while attempt 1 runs (owner, 2026-12-22: 210baf0a stayed the last full unit result for three hours): the
+# retry checks the new tip, not the sha main has left.
+cat >"$L/bin/pnpm" <<EOF
+#!/usr/bin/env bash
+[ -e "$T/moved" ] && exit 0
+: >"$T/moved"; git -C "$T/src" commit -q --allow-empty -m "moved during attempt 1" && git -C "$T/src" push -q "$T/origin.git" main
+exit 1
+EOF
+chmod +x "$L/bin/pnpm"
+advance retry; run3 landq3.conf; MOVED=$(git -C "$T/src" rev-parse HEAD)
+check "a retry after main moved checks the new tip, not the old sha" 'grep -q "main-check ${NEW} (attempt 1)" "$T/out3" && grep -q "main moved on to ${MOVED:0:12}" "$T/out3" && grep -q "main-check ${MOVED} (attempt 2)" "$T/out3" && grep -q "^main $MOVED " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MOVED" ]'
+printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
+
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

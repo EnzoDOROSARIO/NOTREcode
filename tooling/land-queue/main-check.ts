@@ -464,7 +464,7 @@ const program = Effect.gen(function* () {
 
     while (yield* fs.exists(pending)) {
       yield* fs.remove(pending, { force: true })
-      const sha = yield* mainTip
+      let sha = yield* mainTip
       if (sha === '') {
         yield* Console.log(`main-check: ls-remote origin main failed in ${repo}; test map NOT refreshed, the next push retries`)
         return yield* new RunFailed({ message: 'ls-remote origin main failed' })
@@ -489,6 +489,11 @@ const program = Effect.gen(function* () {
           yield* Console.log(
             `WARNING main-check ${sha.slice(0, 12)}: INCOMPLETE (${rc ?? 'rc=?'} ${why}${note === '' ? '' : `; ${note}`}); retrying once on ${lander}`,
           )
+          const tip = yield* mainTip
+          if (tip !== '' && tip !== sha) {
+            yield* Console.log(`main-check ${sha.slice(0, 12)}: main moved on to ${tip.slice(0, 12)}; the retry checks the tip`)
+            sha = tip
+          }
           attempt = 2
           continue
         }
