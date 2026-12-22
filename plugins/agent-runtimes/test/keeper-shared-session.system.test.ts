@@ -6,8 +6,9 @@ import { ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol } from '../src/index.ts'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
+import { decodeKeeperEnd } from '../src/keeper/wire.ts'
 import { runExternalProcess } from '../src/process.ts'
-import { scratch, spawns, type Scratch } from './harness.ts'
+import { keeperOf, scratch, spawns, type Scratch } from './harness.ts'
 
 /**
  * A warm session's keeper outlives its turns, so two turns of one session share it (a live turn and a wake turn). A
@@ -170,5 +171,69 @@ describe('a keeper shared by two turns of one session', () => {
       assert.strictEqual(result.exitCode, 0, result.signal ?? '')
       assert.lengthOf(yield* linesOf(files.spawns), 1, 'the next drive read the same session CLI, not a second claude')
     }),
+  )
+})
+
+describe('a keeper with no hand-over', () => {
+  live('stops its CLI when the only turn leaves it, and logs the kill and its caller', () =>
+    Effect.gen(function* () {
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const runId = 'keeper-end-kill'
+      const attached = yield* Deferred.make<number>()
+      const drive = yield* Effect.forkChild(
+        runExternalProcess(spawner, {
+          binary: process.execPath,
+          extraArgs: [dirs.fakeCli, '--fake-hang'],
+          cwd: dirs.workspace,
+          environment: {},
+          protocol: claudeCodeProtocol,
+          prompt: 'work',
+          sessionId: null,
+          model: null,
+          exportDir: null,
+          fullAccess: false,
+          register: started => void Deferred.doneUnsafe(attached, Effect.succeed(started.pid ?? 0)),
+          unregister: () => undefined,
+          onEvents: () => Effect.void,
+          keeper: { home: dirs.workspace, runId, account: null, cleanup: [], attachTimeoutMs: 10_000, authorize: Effect.void },
+        }),
+      )
+      const record = yield* keeperOf(dirs.workspace, runId)
+      yield* Effect.addFinalizer(() =>
+        Effect.all([
+          host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore),
+          host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
+        ]),
+      )
+      yield* Deferred.await(attached)
+      // No hand-over: the only turn of this keeper leaves, so its CLI must be stopped (no leaked CLI).
+      yield* Fiber.interrupt(drive)
+      const died = yield* host
+        .isAlive(record.childPid ?? 0)
+        .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: alive => alive }), Effect.timeoutOption('8 seconds'))
+      assert.isTrue(Option.isSome(died), 'a keeper CLI outlived the only turn that held it with no hand-over')
+      const logFile = KeeperClient.endLogOf({ path, home: dirs.workspace, runId })
+      const lines = yield* Effect.repeat(
+        Effect.gen(function* () {
+          const text = yield* fs.readFileString(logFile).pipe(Effect.orElseSucceed(() => ''))
+
+          return text.split('\n').filter(line => line !== '')
+        }),
+        { schedule: Schedule.spaced('100 millis'), until: found => found.length > 0 },
+      ).pipe(Effect.timeout('5 seconds'))
+      const end = decodeKeeperEnd(lines[lines.length - 1] ?? '')
+      assert.isTrue(Option.isSome(end), 'the keeper wrote no end line')
+      if (Option.isSome(end)) {
+        assert.strictEqual(end.value.cause, 'kill')
+        assert.strictEqual(end.value.by, process.pid, 'the end line names the server pid that sent the Kill')
+        assert.strictEqual(end.value.keeper, record.pid)
+        assert.strictEqual(end.value.runId, runId)
+      }
+    },),
+    spawns(2),
   )
 })
