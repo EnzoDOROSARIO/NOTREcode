@@ -9,12 +9,14 @@ import {
   type CachedRun,
   CoordinatorMessage,
   negotiateFleetWireVersion,
+  type ProcessCallOp,
   type WorkerCapabilities,
   WorkerMessage,
   workerDrainedCloseCode,
   noCommonWireVersionPrefix,
 } from './protocol.ts'
 import type { HostReading } from './host-reading.ts'
+import { type CreditGate, makeCreditGate, makeCreditReturn } from './credit.ts'
 import { makeFrameDecoder, makeFrameEncoder } from './wire.ts'
 import { HostRoster } from './host-roster.ts'
 import { claimPort, type PortClaimAnswer } from './port-claim.ts'
@@ -162,6 +164,16 @@ interface StreamEntry {
   held: number
 }
 
+/**
+ * One open port tunnel: the bytes the worker's end sent that the host has not read (at most the window), how many of
+ * them are not taken yet, and the credit the host has left to send its own.
+ */
+interface TunnelEntry {
+  readonly queue: Queue.Queue<Uint8Array, WorkerUnavailable | Cause.Done>
+  held: number
+  readonly gate: CreditGate
+}
+
 interface WorkerSession {
   readonly id: string
   readonly capabilities: WorkerCapabilities
@@ -171,10 +183,12 @@ interface WorkerSession {
   /** In-flight `RunStream` requests, by request id: their frame queues until the program exits or the stream is cancelled. */
   readonly streams: Map<string, StreamEntry>
   /**
-   * Stream frames received from this worker that their consumer has not taken yet, over every stream of the session,
-   * ended ones included: a stream's frames are still held after its terminal frame removed it from `streams`.
+   * Stream and tunnel frames received from this worker that their reader has not taken yet, over every stream and tunnel
+   * of the session, ended ones included: a stream's frames are still held after its terminal frame removed it from `streams`.
    */
   buffered: number
+  /** Open port tunnels, by tunnel id: the bytes the worker's end of each connection sent, until either side closes it. */
+  readonly tunnels: Map<string, TunnelEntry>
   /**
    * Admission tickets this session holds for work that is still preparing. A ticket counts as one slot, and the frames
    * the work sends while it holds the ticket are counted by it: `covered` names those request ids, so a sync's own
@@ -295,7 +309,15 @@ export interface CoordinatorOptions {
    * consumer takes them. Default `defaultStreamWindow`.
    */
   readonly streamWindow?: number | undefined
+  /**
+   * `TunnelData` frames one tunnel may hold unread in each direction: the credit a `TunnelOpen` carries, returned in
+   * `Credit` frames as each side's reader takes them. Default `defaultTunnelWindow`.
+   */
+  readonly tunnelWindow?: number | undefined
 }
+
+/** The default `tunnelWindow`: at most 64 socket reads (~4 MiB) per tunnel and direction, the stream window's size. */
+const defaultTunnelWindow = 64
 
 /** The default `streamWindow`: the window `packages/transport` grants a stream, at most 64 pipe reads (~4 MiB) per stream. */
 const defaultStreamWindow = 64
@@ -639,6 +661,11 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       for (const stream of session.streams.values())
         Queue.failCauseUnsafe(stream.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.streams.clear()
+      for (const tunnel of session.tunnels.values()) {
+        Queue.failCauseUnsafe(tunnel.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
+        tunnel.gate.release()
+      }
+      session.tunnels.clear()
       session.covered.clear()
       for (const ticket of session.tickets.keys()) admissions.delete(ticket)
       session.tickets.clear()
@@ -685,6 +712,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         pending: new Map(),
         streams: new Map(),
         buffered: 0,
+        tunnels: new Map(),
         tickets: new Map(),
         covered: new Set(),
         epoch: ++sessionEpoch,
@@ -775,6 +803,35 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         publish({ _tag: 'CacheReported', workerId: session.id, removedBlobs: message.removedBlobs.length, runs: message.runs.length })
         return Effect.succeed(session)
       }
+      if (message._tag === 'Credit') {
+        // The worker wrote more of a tunnel's bytes to its port; one for a tunnel already closed finds nothing.
+        session.tunnels.get(message.requestId)?.gate.grant(message.n)
+        return Effect.succeed(session)
+      }
+      if (message._tag === 'TunnelData' || message._tag === 'TunnelClose') {
+        // A tunnel the host already closed may still receive the bytes in flight: nothing reads them, so they are dropped.
+        const tunnel = session.tunnels.get(message.tunnelId)
+        if (tunnel === undefined) return Effect.succeed(session)
+        if (message._tag === 'TunnelData') {
+          if (Queue.offerUnsafe(tunnel.queue, message.data)) {
+            tunnel.held += 1
+            session.buffered += 1
+            return Effect.succeed(session)
+          }
+          // The queue holds the window this side granted: a full one means the worker sent bytes it was given no credit
+          // for. Holding them would make the host's memory the worker's to grow, so the tunnel closes, as a stream fails.
+          const reason = `worker ${session.id} sent tunnel bytes past the credit its tunnel was granted; upgrade it (notre upgrade) and rejoin`
+          Queue.failCauseUnsafe(tunnel.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
+          tunnel.gate.release()
+          session.tunnels.delete(message.tunnelId)
+          return Effect.as(session.connection.send({ _tag: 'TunnelClose', tunnelId: message.tunnelId, reason }), session)
+        }
+        session.tunnels.delete(message.tunnelId)
+        tunnel.gate.release()
+        if (message.reason === undefined) Queue.endUnsafe(tunnel.queue)
+        else Queue.failCauseUnsafe(tunnel.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: message.reason })))
+        return Effect.succeed(session)
+      }
       const stream = session.streams.get(message.requestId)
       if (
         stream !== undefined &&
@@ -845,6 +902,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     ).pipe(Effect.ignore)
 
   const streamWindow = Math.max(1, options.streamWindow ?? defaultStreamWindow)
+  const tunnelWindow = Math.max(1, options.tunnelWindow ?? defaultTunnelWindow)
 
   const listen = options.listen ?? nodeListen
   const listenInput = {
@@ -1135,21 +1193,15 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const finished = yield* Ref.make(false)
         const watcher = yield* Effect.forkDetach(watchLease(session).pipe(Effect.catch(error => Queue.failCause(queue, Cause.fail(error)))))
 
-        /** `Output` frames the consumer took since the last `Credit`: returned in batches, as `packages/transport` does. */
-        let consumed = 0
-        const grantEvery = Math.max(1, Math.floor(streamWindow / 2))
+        /** `Output` frames the consumer took, returned in `Credit` batches. */
+        const returned = makeCreditReturn(streamWindow, n => session.connection.send({ _tag: 'Credit', requestId, n }))
 
         return Stream.fromQueue(queue).pipe(
           Stream.tap(frame => {
             entry.held -= 1
             session.buffered -= 1
             if (frame._tag === 'StreamDone' || frame._tag === 'Failed') return Ref.set(finished, true)
-            if (frame._tag !== 'Output') return Effect.void
-            consumed += 1
-            if (consumed < grantEvery) return Effect.void
-            const grant = session.connection.send({ _tag: 'Credit', requestId, n: consumed })
-            consumed = 0
-            return grant
+            return frame._tag === 'Output' ? returned.consumed : Effect.void
           }),
           Stream.ensuring(
             Effect.gen(function* () {
@@ -1342,6 +1394,79 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     if (reply._tag === 'HostRead' && reply.answer._tag === input.ask._tag) return reply.answer
     if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
     return yield* unexpectedReply(session, reply)
+  })
+
+  /**
+   * One `processes` call on a worker's own supervisor (`processes.start { placement }` and what follows it). Takes no
+   * slot: a dev server is not a job, and a worker full of shards still answers for the processes it runs.
+   */
+  const processCall = Effect.fn('worker process-call')(function* (input: { readonly workerId: string; readonly op: ProcessCallOp; readonly input: unknown }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, op: input.op })
+    const session = yield* liveSession(input.workerId)
+    if (session.capabilities.processes !== true)
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `worker ${input.workerId} runs a notrecode without placed processes`,
+        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+      })
+    const reply = yield* request(session, requestId => ({ _tag: 'ProcessCall', requestId, op: input.op, input: input.input }))
+    if (reply._tag === 'ProcessAnswer') return { _tag: 'Output' as const, output: reply.output }
+    if (reply._tag === 'ProcessFailed') return { _tag: 'Failed' as const, error: reply.error }
+    if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
+    return yield* unexpectedReply(session, reply)
+  })
+
+  /**
+   * A connection to `127.0.0.1:<port>` on a worker, carried over the session the worker opened: the host reaches a worker
+   * port without the worker listening on anything public. Closing the scope closes the worker's end too.
+   */
+  const openTunnel = Effect.fn('worker open-tunnel')(function* (input: { readonly workerId: string; readonly port: number }) {
+    const session = yield* liveSession(input.workerId)
+    if (session.capabilities.tunnels !== true)
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `worker ${input.workerId} runs a notrecode without port tunnels`,
+        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+      })
+    const tunnelId = yield* random.uuidV4()
+    // Never full while the worker keeps to the window; a worker that overruns it has its tunnel closed (`receive`).
+    const queue = yield* Queue.bounded<Uint8Array, WorkerUnavailable | Cause.Done>(tunnelWindow)
+    const entry: TunnelEntry = { queue, held: 0, gate: makeCreditGate(tunnelWindow) }
+    session.tunnels.set(tunnelId, entry)
+    yield* Effect.addFinalizer(() =>
+      Effect.suspend(() => {
+        // Bytes the host end never read are dropped with the tunnel, and a write paused on credit finds it closed.
+        session.buffered -= entry.held
+        entry.held = 0
+        entry.gate.release()
+        return session.tunnels.delete(tunnelId) && session.status === 'live' ? session.connection.send({ _tag: 'TunnelClose', tunnelId }) : Effect.void
+      }),
+    )
+    yield* session.connection.send({ _tag: 'TunnelOpen', tunnelId, port: input.port, credit: tunnelWindow })
+    const returned = makeCreditReturn(tunnelWindow, n =>
+      session.status === 'live' && session.tunnels.has(tunnelId) ? session.connection.send({ _tag: 'Credit', requestId: tunnelId, n }) : Effect.void,
+    )
+    const closed = () => !(session.status === 'live' && session.tunnels.has(tunnelId))
+
+    return {
+      incoming: Stream.fromQueue(queue).pipe(
+        Stream.tap(() => {
+          entry.held -= 1
+          session.buffered -= 1
+          return returned.consumed
+        }),
+      ),
+      /** Sends one chunk, waiting while the worker's end holds a full window it has not written to its port. */
+      write: (data: Uint8Array) =>
+        Effect.andThen(
+          Effect.suspend(() => (closed() ? Effect.void : entry.gate.take)),
+          Effect.suspend(() =>
+            closed()
+              ? Effect.fail(new WorkerUnavailable({ workerId: input.workerId, message: 'the tunnel is closed' }))
+              : session.connection.send({ _tag: 'TunnelData', tunnelId, data }),
+          ),
+        ),
+    }
   })
 
   /** Drops a workspace's staged and active roots on a worker; fire-and-forget, because a lost worker holds nothing. */
@@ -1647,6 +1772,16 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     runWorkspaceOperation,
     releaseWorkspace,
     readHost,
+    processCall,
+    openTunnel,
+    /** Live workers that run placed processes and carry every label in `labels`, in id order. */
+    processWorkers: (labels: ReadonlyArray<string> = []): Effect.Effect<ReadonlyArray<string>> =>
+      Effect.sync(() =>
+        liveSessions()
+          .filter(session => session.capabilities.processes === true && hasLabels(session.capabilities.labels, labels))
+          .map(session => session.id)
+          .sort(),
+      ),
   }
 })
 

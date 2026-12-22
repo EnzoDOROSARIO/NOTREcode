@@ -86,6 +86,9 @@ const adapters = [
   // Node script that keeps per-host sha files; `fs` and `path` are the child's imports, not this file's.
   "plugins/integration-queue/test/fleet-launcher.test.ts: from 'node:fs",
   "plugins/integration-queue/test/fleet-launcher.test.ts: from 'node:path",
+  // The worker portal's dev server is a plain Node program the worker's supervisor runs, with no Effect runtime in its
+  // process: `require('node:http')` is the child's import, not this file's.
+  "plugins/portals/test/worker-portal.system.test.ts: require('node:http",
   // The watch test's waiter children exit when a flag file appears, with no Effect runtime in their process:
   // `existsSync` is the child's import, not this file's.
   "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
