@@ -73,7 +73,13 @@ const evidenceScene = {
   viewport: 'phone' as const,
   fixtures: [
     { operation: 'inbox.list', reply: { ok: true as const, output: { items: longRecord() } } },
-    { operation: 'inbox.counts', reply: { ok: true as const, output: { unread: 2, needsYou: 1, forYou: 1, needsAction: 1, agents: 0, byKind: [] } } },
+    {
+      operation: 'inbox.counts',
+      reply: {
+        ok: true as const,
+        output: { unread: 2, needsYou: 1, forYou: 1, needsAction: 1, agents: 0, badge: 2, badgeTabs: ['for-you', 'needs-action'], byKind: [] },
+      },
+    },
   ],
 }
 

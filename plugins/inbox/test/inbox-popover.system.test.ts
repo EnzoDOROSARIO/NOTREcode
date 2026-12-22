@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSession, platform, press, pressKey, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { click, fill, openSession, platform, press, pressKey, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The notification center (owner round 11; Linear's and Notion's inbox popovers): the rail foot's bell opens the inbox in
  * place, in three tabs (multiplayer M10: For you, Needs action, Agents), grouped by day, with Mark all read and "Open in
- * a tab" for the full panel; Escape and an outside press close it. A finished turn waits in Agents and still counts on
- * the pill, which wears every unread notice as the Notifications view badges it. The phone's menu row opens the same
- * inbox as a bottom sheet.
+ * a tab" for the full panel; Escape and an outside press close it. A finished turn waits in Agents and counts in its tab
+ * alone: the pill draws what waits on the person (`inbox.badge`, owner 2026-12-22), never the agents' runs. The phone's
+ * menu row opens the same inbox as a bottom sheet.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
@@ -15,7 +15,7 @@ const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: '
 describe('web: the notification center', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents and count on the pill, Open in a tab opens the panel; a phone gets a sheet',
+      'the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents and stay off the pill, Open in a tab opens the panel; a phone gets a sheet',
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]), {
@@ -32,10 +32,10 @@ describe('web: the notification center', () => {
             yield* seeText(page, '#messages', answer)
           }
           yield* Effect.promise(() => page.locator('[data-rail-foot] #open-notifications').click())
-          // Two finished turns: nothing sits in For you, both wait unread in Agents, and the pill says so.
+          // Two finished turns: nothing sits in For you, both wait unread in Agents, and the pill stays off.
           yield* seeText(page, '[data-inbox-popover]', 'You’re all caught up.')
           yield* seeText(page, '[data-inbox-popover] [data-inbox-filter="agents"]', 'Agents2')
-          yield* seeText(page, '[data-rail-foot] [data-badge="open-notifications"]', '2')
+          yield* seeGone(page, '[data-rail-foot] [data-badge="open-notifications"]')
           yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-filter="agents"]').click())
           yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-row]').first().waitFor({ state: 'visible', timeout: 15_000 }))
           yield* seeVisible(page, '[data-inbox-popover] [data-inbox-day="Today"]')

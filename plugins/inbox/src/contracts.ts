@@ -10,7 +10,7 @@ import {
   notifyResolve,
 } from '@notrecode/runtime-contracts/notifications'
 import { ActionNotAllowed, NotificationActionFailed, NotificationClosed } from './center/actions-contracts.ts'
-import { CenterFields, InboxSnooze, type InboxTab, InboxView } from './center/storage-contract.ts'
+import { CenterFields, InboxSnooze, InboxTab, InboxView } from './center/storage-contract.ts'
 
 const Millis = Schema.Int
 const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
@@ -54,6 +54,32 @@ export const inInboxTab = (tab: InboxTab, row: InboxTabRow): boolean => {
       return row.kind === 'needsApproval'
     case 'agents':
       return row.kind !== 'needsApproval' && !addressed
+  }
+}
+
+/**
+ * `inbox.badge`: what the notification badges count. `for-you` is what waits on the person, so only the unread For you
+ * and Needs action rows, never the agents' runs; `everything` is every unread row.
+ */
+export const InboxBadge = Schema.Literals(['for-you', 'everything'])
+export type InboxBadge = typeof InboxBadge.Type
+
+/**
+ * The badges' rules, decided here once: `inbox.counts` answers `badge` and `badgeTabs` from them, and every surface draws
+ * that number, so no view adds two tab counts of its own.
+ */
+export class InboxBadges {
+  /** The tabs a badge counts: the ones that ask the person something, or all three. */
+  static readonly tabs = (badge: InboxBadge): ReadonlyArray<InboxTab> =>
+    badge === 'everything' ? ['for-you', 'needs-action', 'agents'] : ['for-you', 'needs-action']
+
+  /**
+   * The number of unread rows those tabs hold. A kind sits in exactly one tab (`inInboxTab`), so a row one tab claims is
+   * never counted twice, whatever the badge counts.
+   */
+  static readonly of = (badge: InboxBadge, unread: ReadonlyArray<InboxTabRow>): number => {
+    const tabs = InboxBadges.tabs(badge)
+    return unread.filter(row => tabs.some(tab => inInboxTab(tab, row))).length
   }
 }
 
@@ -279,6 +305,14 @@ const InboxCounts = Schema.Struct({
   forYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsAction: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   agents: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /**
+   * The one number every surface draws for the person's inbox: the unread rows of `badgeTabs`, which `inbox.badge` names
+   * (`for-you` by default: For you plus Needs action, never the agents' runs). The server decides it; no view adds two
+   * numbers of its own.
+   */
+  badge: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** The tabs `badge` counts: what a surface drops when it reads rows before this answer comes again. */
+  badgeTabs: Schema.Array(InboxTab),
   /** One entry per kind, in `attentionKinds` order, counting unread rows only. */
   byKind: Schema.Array(Schema.Struct({ kind: AttentionKind, unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) })),
 })

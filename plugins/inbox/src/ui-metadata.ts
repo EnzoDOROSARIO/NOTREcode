@@ -57,7 +57,8 @@ export const emailSettingsSection = {
 /**
  * The Notifications panel (`./ui/notifications.ts`): every notice and question that waits for a person, with its
  * actions. The bell's "open as a tab" opens it; one per installation, so opening it again focuses the open one. Its
- * pill counts the unread For you and Needs action rows as the bell does, read again on each `inbox.changes` signal.
+ * pill draws `inbox.counts`' `badge` as the bell's does (the unread For you and Needs action rows by default), read again
+ * on each `inbox.changes` signal.
  */
 export const notificationsPanel = {
   _tag: 'PanelKind',
@@ -68,8 +69,9 @@ export const notificationsPanel = {
   description: 'Notices and questions that wait for you.',
   icon: 'bell',
   multiple: false,
-  // Danger while an ask waits on the person, as the bell's pill is (`bell.ts`): the phone's bar shows this one.
-  badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.changes', dangerField: 'needsAction' },
+  // Danger while an ask waits on the person, as the bell's pill is (`bell.ts`): the phone's bar shows this one, and it
+  // draws the same number (`badge`: `inbox.badge` says what it counts, never a view's own sum).
+  badge: { operation: 'inbox.counts', field: 'badge', watch: 'inbox.changes', dangerField: 'needsAction' },
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' },
 } satisfies UiContribution
 
@@ -105,8 +107,9 @@ export const rowBadge = {
 } satisfies UiContribution
 
 /**
- * The inbox's two counts as status items (`inbox.counts`): what is unread for the person (For you and Needs action,
- * never the agents' runs), and what waits on a person (warning tone).
+ * The inbox's two counts as status items (`inbox.counts`): what is unread for the person (`badge`: For you and Needs
+ * action by default, never the agents' runs unless `inbox.badge` is `everything`), and what waits on a person (warning
+ * tone).
  * `notre status` prints them under Activity; a bar (the web's, the TUI's line) offers them hidden, beside the thread
  * list's unread count and the rail's bell, which count the same rows.
  */
@@ -115,7 +118,7 @@ export const unreadStatus = {
   plugin: 'inbox',
   id: 'unread',
   title: 'Unread for you',
-  query: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.changes' },
+  query: { operation: 'inbox.counts', field: 'badge', watch: 'inbox.changes' },
   label: ['inbox {count} unread · notre inbox'],
   rank: 100,
   hiddenByDefault: true,

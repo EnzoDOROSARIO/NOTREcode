@@ -1,7 +1,7 @@
 import { participantKinds } from '@notrecode/kernel/vocabulary'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Schema } from 'effect'
-import { NotificationCategory } from './contracts.ts'
+import { InboxBadge, NotificationCategory } from './contracts.ts'
 
 /** `plugins.builtin.inbox.config.webPush`: present, the `web-push` plugin loads beside the inbox. */
 const WebPushConfig = Schema.Struct({
@@ -64,6 +64,11 @@ export const InboxConfig = Schema.Struct({
   terminalNotifications: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way.',
     default: true,
+  }),
+  badge: Schema.optionalKey(InboxBadge).annotate({
+    description:
+      'What the notification badges count (the bell, its Notifications panel, the phone’s menu row and the status line). `for-you` (default): only what waits on you, an unread For you or Needs action row; the agents’ finished and failed runs keep their own count inside the Agents tab. `everything`: every unread row, agents’ runs included.',
+    default: 'for-you',
   }),
   categories: Schema.optionalKey(Schema.Array(NotificationCategory)).annotate({
     description:

@@ -1,5 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
-import { type InboxItem, inInboxTab } from '../src/contracts.ts'
+import { InboxBadges, type InboxItem, inInboxTab } from '../src/contracts.ts'
 
 /**
  * The Inbox island's scenes (`plugins/inbox/src/ui/notifications.ts`, plans/sandbox.md chunk A): no unread
@@ -140,6 +140,8 @@ const list = (items: ReadonlyArray<InboxItem>) => ({ ok: true as const, output: 
 /** The tab counts the panel reads beside its rows, as the kernel counts the rows a scene lists (every one unread). */
 const counts = (items: ReadonlyArray<InboxItem>) => {
   const tab = (view: 'for-you' | 'needs-action' | 'agents') => items.filter(each => inInboxTab(view, each)).length
+  // A scene is one person's inbox with every row unread, and the badge is the plugin's own number (its default).
+  const badge = 'for-you' as const
   return {
     operation: 'inbox.counts',
     reply: {
@@ -150,6 +152,8 @@ const counts = (items: ReadonlyArray<InboxItem>) => {
         forYou: tab('for-you'),
         needsAction: tab('needs-action'),
         agents: tab('agents'),
+        badge: InboxBadges.of(badge, items),
+        badgeTabs: InboxBadges.tabs(badge),
         byKind: [],
       },
     },

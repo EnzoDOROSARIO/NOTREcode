@@ -24,12 +24,13 @@ const empty = Locator.attr('id', 'inbox-empty')
 const retry = Locator.attr('data-part', 'retry')
 
 describe('the Notifications panel', () => {
-  it('is the inbox plugin’s panel kind, drawn by its own island, counting its unread rows', () => {
+  it('is the inbox plugin’s panel kind, drawn by its own island, drawing what waits on the person', () => {
     assert.deepInclude(notificationsPanel, { plugin: 'inbox', id: 'notification-inbox', multiple: false })
     assert.deepStrictEqual(notificationsPanel.source, { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' })
+    // The pill draws the number the server counts (`inbox.badge`), never every unread row: the agents' runs keep their tab.
     assert.deepStrictEqual(notificationsPanel.badge, {
       operation: 'inbox.counts',
-      field: 'unread',
+      field: 'badge',
       watch: 'inbox.changes',
       dangerField: 'needsAction',
     })
@@ -328,7 +329,13 @@ describe('the Notifications panel', () => {
   it.effect('reads the bell’s three tabs with their counts, and a tab press reads that tab', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [ask], counts: { unread: 6, forYou: 2, needsAction: 4, agents: 0 } }))
+      s.resolve(
+        Load,
+        InboxMessage.Loaded({
+          items: [ask],
+          counts: { unread: 6, forYou: 2, needsAction: 4, agents: 0, badge: 6, badgeTabs: ['for-you', 'needs-action'] },
+        }),
+      )
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.expect(Locator.attr('data-inbox-view', 'for-you')).toHaveText('For you2')
       s.expect(Locator.attr('data-inbox-view', 'needs-action')).toHaveText('Needs action4')
@@ -459,7 +466,10 @@ describe('the Notifications panel', () => {
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.click(Locator.attr('data-inbox-view', 'agents'))
       s.expectHas(Load.make({ view: 'agents' }))
-      s.resolve(Load, InboxMessage.Loaded({ items, counts: { unread: 2, forYou: 0, needsAction: 0, agents: 2 } }))
+      s.resolve(
+        Load,
+        InboxMessage.Loaded({ items, counts: { unread: 2, forYou: 0, needsAction: 0, agents: 2, badge: 0, badgeTabs: ['for-you', 'needs-action'] } }),
+      )
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.expect(Locator.attr('data-inbox-day', 'Today')).toExist()
       s.expect(Locator.attr('data-inbox-read-day')).toHaveCount(2)

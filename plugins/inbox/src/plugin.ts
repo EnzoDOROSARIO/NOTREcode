@@ -71,8 +71,10 @@ import {
   InboxEvent,
   inboxWatch,
   InboxStorageFailure,
+  type InboxBadge,
   needsYou,
   inInboxTab,
+  InboxBadges,
   notificationsCategories,
   notificationsDeliver,
   notificationsRoute,
@@ -137,6 +139,11 @@ export interface InboxOptions {
    * displayed output.
    */
   readonly terminalNotifications?: boolean | undefined
+  /**
+   * What `inbox.counts` names as the person's number, the one every badge draws: `for-you` (default) counts the unread
+   * For you and Needs action rows, never the agents' runs; `everything` counts every unread row.
+   */
+  readonly badge?: InboxBadge | undefined
   /**
    * Notification categories, in match order: which rows go to the desktop, to web push and to the in-app badge, and
    * which OS sound plays (`null` = silent). An entry whose id matches a default replaces it; the remaining defaults
@@ -1645,6 +1652,9 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               const unread = RepeatedAsks.fold(active.filter(item => item.status === 'unread')).map(row => row.item)
               const forYou = unread.filter(item => inInboxTab('for-you', item)).length
               const needsAction = unread.filter(item => inInboxTab('needs-action', item)).length
+              // The number every surface draws (`inbox.badge`): the server decides it here, once, and no view adds two
+              // tab counts of its own (owner 2026-12-22: the agents' runs must not reach the bell's pill).
+              const badge = options.badge ?? 'for-you'
               return {
                 unread: unread.length,
                 unseen: active.filter(item => item.seenAt === null).length,
@@ -1652,6 +1662,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 forYou,
                 needsAction,
                 agents: unread.filter(item => inInboxTab('agents', item)).length,
+                badge: InboxBadges.of(badge, unread),
+                badgeTabs: InboxBadges.tabs(badge),
                 byKind: attentionKinds.map(kind => ({ kind, unread: unread.filter(item => item.kind === kind).length })),
               }
             }),

@@ -22,7 +22,8 @@ export const CenterFields = {
 
 /** The bell's tabs, classified by `inInboxTab`, active rows only. */
 const inboxTabIds = ['for-you', 'needs-action', 'agents'] as const
-export type InboxTab = (typeof inboxTabIds)[number]
+export const InboxTab = Schema.Literals(inboxTabIds)
+export type InboxTab = typeof InboxTab.Type
 
 /**
  * `answered` (M68, D162): the Needs action rows a producer closed after rewriting them into their outcome, with nothing

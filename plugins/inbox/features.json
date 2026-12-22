@@ -462,7 +462,7 @@
         {
           "kind": "unit",
           "file": "plugins/inbox/test/bell.effect.test.ts",
-          "test": "wears the unread rows, in danger while something needs the person"
+          "test": "wears what waits on the person, in danger while something needs the person"
         },
         {
           "kind": "unit",
@@ -507,7 +507,7 @@
         {
           "kind": "system",
           "file": "plugins/inbox/test/inbox-popover.system.test.ts",
-          "test": "the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents and count on the pill, Open in a tab opens the panel; a phone gets a sheet"
+          "test": "the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents and stay off the pill, Open in a tab opens the panel; a phone gets a sheet"
         },
         {
           "kind": "screenshot",

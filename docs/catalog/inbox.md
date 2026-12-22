@@ -15,3 +15,4 @@ One attention inbox per person: approvals waiting on you, failed and finished ru
 ## Key settings
 
 1. `inbox.terminalNotifications`: record the notifications programs send through terminal escapes; on by default.
+2. `inbox.badge`: what the notification badges count — `for-you` (the default: only what waits on you) or `everything` (every unread row, the agents' finished and failed runs included).

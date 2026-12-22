@@ -22,7 +22,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { countOf, emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
-const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
+const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0, badge: 0, badgeTabs: [] }
 
 /** The answered requests Needs action lists under its open rows: the newest, enough to see who answered today's. */
 const answeredShown = 20
@@ -105,7 +105,16 @@ export class Load extends Command.Service<Load>()('notification-inbox/Load', { a
                     titles: Object.fromEntries(titles.flat()),
                     ...Option.match(counts, {
                       onNone: () => ({}),
-                      onSome: found => ({ counts: { unread: found.unread, forYou: found.forYou, needsAction: found.needsAction, agents: found.agents } }),
+                      onSome: found => ({
+                        counts: {
+                          unread: found.unread,
+                          forYou: found.forYou,
+                          needsAction: found.needsAction,
+                          agents: found.agents,
+                          badge: found.badge,
+                          badgeTabs: found.badgeTabs,
+                        },
+                      }),
                     }),
                   }),
                 ),

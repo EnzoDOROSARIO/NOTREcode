@@ -20,9 +20,10 @@ import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
  * Linear's and Notion's inbox popovers do, instead of a whole panel. Three tabs (multiplayer M10, Linear's For you beside
  * its agents): For you (mentions, replies in your discussions and mail to you), Needs action (only decisions waiting on you) and Agents (finished and
- * failed runs plus agent notices); the pill counts the unread For you and Needs action rows, never the agents' runs, which keep their tab count. Rows
- * grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its
- * hover actions mark it read or archive it. "Mark all read" heads the list, a day's "Mark read" heads its unread rows
+ * failed runs plus agent notices); the pill draws the number `inbox.counts` names, the unread For you and Needs action
+ * rows by default (`inbox.badge`: `for-you`, never the agents' runs, which keep their tab count; `everything` counts them
+ * too). Rows are grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and
+ * reads it, and its hover actions mark it read or archive it. "Mark all read" heads the list, a day's "Mark read" heads its unread rows
  * (owner 2026-12-17), and "Open in a tab" opens the full
  * Notifications panel. A mention or a reply leads with its writer's picture once read (multiplayer M41, the panel's
  * M37 rows), read only while the list is open.
@@ -37,7 +38,15 @@ type Row = typeof Row.Type
 export const BellMessage = UiSchema.TaggedEnum({
   Configured: { compact: Schema.Boolean },
   Changed: {},
-  Counted: { unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number },
+  Counted: {
+    unread: Schema.Number,
+    forYou: Schema.Number,
+    needsAction: Schema.Number,
+    agents: Schema.Number,
+    /** `inbox.counts`' number for every badge, and the tabs it counts. */
+    badge: Schema.Number,
+    badgeTabs: Schema.Array(InboxFilter),
+  },
   Toggled: { open: Schema.Boolean },
   Filtered: { filter: InboxFilter },
   /** `now` is when the list was read: the day headings count from it, so a redraw never moves a row to another day. */
@@ -55,7 +64,8 @@ export const BellMessage = UiSchema.TaggedEnum({
 type BellMessage = typeof BellMessage.Type
 
 const countsKey = 'notrecode.inbox.bell-counts'
-const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
+/** Nothing yet, or a value the older shape stored before `inbox.badge` existed: the pill waits for `inbox.counts`. */
+const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0, badge: 0, badgeTabs: [] }
 const decodeCounts = Schema.decodeUnknownOption(Schema.fromJsonString(TabCounts))
 
 /**
@@ -102,6 +112,9 @@ export class Count extends Command.Service<Count>()('inbox-bell/Count', { args: 
             forYou: counts.forYou,
             needsAction: counts.needsAction,
             agents: counts.agents,
+            // The number the pill draws, and the tabs it counts: the server decides both (`inbox.counts`).
+            badge: counts.badge,
+            badgeTabs: counts.badgeTabs,
           })),
           Effect.tap(rememberCounts),
           Effect.map(counts => BellMessage.Counted(counts)),
@@ -300,6 +313,10 @@ const Model = Schema.Struct({
   forYou: Schema.Number,
   needsAction: Schema.Number,
   agents: Schema.Number,
+  /** The pill's number, `inbox.counts`' `badge`: what waits on the person, never a sum this view makes. */
+  badge: Schema.Number,
+  /** The tabs that number counts (`inbox.counts`' `badgeTabs`): a read drops exactly them. */
+  badgeTabs: Schema.Array(InboxFilter),
   open: Schema.Boolean,
   filter: InboxFilter,
   rows: Schema.NullOr(Schema.Array(Row)),
@@ -401,7 +418,7 @@ export const InboxBellNoDeps = Def.make({
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
     Changed: $ => ($.model.open ? $.run(Count.make()).run(List.make({ filter: $.model.filter })) : $.run(Count.make())),
-    Counted: ($, { unread, forYou, needsAction, agents }) => $.evolve({ unread, forYou, needsAction, agents }),
+    Counted: ($, { unread, forYou, needsAction, agents, badge, badgeTabs }) => $.evolve({ unread, forYou, needsAction, agents, badge, badgeTabs }),
     // Opening reads the list again: a notice may have landed since the last look.
     Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(List.make({ filter: $.model.filter })) : $.evolve({ open })),
     Filtered: ($, { filter }) => ($.model.filter === filter ? $ : $.evolve({ filter, rows: null, error: '' }).run(List.make({ filter }))),
@@ -430,8 +447,9 @@ export const InboxBellNoDeps = Def.make({
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
-    // Only rows the owner's rule admits (2026-12-19) enter the inbox, so every unread row counts, as the panel badges it.
-    const count = model.unread
+    // The pill draws `inbox.counts`' number (owner 2026-12-22: the agents' runs must not reach it): `inbox.badge` says
+    // what it counts, and the phone's menu row and the panel's badge draw the same one.
+    const count = model.badge
     const label = count === 0 ? 'Notifications' : `Notifications, ${count} waiting`
     const pill = (placement: string) =>
       count === 0

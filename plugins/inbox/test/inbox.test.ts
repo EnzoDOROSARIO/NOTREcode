@@ -1,4 +1,5 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -12,8 +13,10 @@ import { Deferred, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
   type AttentionItem,
-  type InboxEvent,
   inboxArchive,
+  InboxBadges,
+  type InboxEvent,
+  inInboxTab,
   inboxList,
   inboxMarkAllRead,
   inboxMarkRead,
@@ -73,6 +76,14 @@ const deliveryCapture = Effect.gen(function* () {
 })
 
 const plugins = () => [threadsPlugin, runsPlugin(), inboxPlugin, fixtureKinds()]
+
+/** 123 rows an agent's CLI produced for `alice`: they wait in Agents, and nothing else waits on her. */
+const agentNotices = (kernel: KernelShape, count: number) =>
+  Effect.forEach(
+    Array.from({ length: count }, (_, index) => index),
+    index => notify(kernel, { participant: aliceRef, title: `Run ${String(index)} finished`, body: 'done', source: { kind: 'agent', id: 'claude' } }),
+    { concurrency: 1, discard: true },
+  )
 
 const goalKind = NotificationKinds.define({
   id: 'goals.stopped',
@@ -422,14 +433,71 @@ describe('attention inbox', () => {
       assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'])
       assert.deepStrictEqual(yield* kindsIn('agents'), ['failed', 'finished', 'notification'])
       const counts = yield* countsInbox(kernel)
-      assert.deepInclude(counts, { unread: 5, needsYou: 1, forYou: 1, needsAction: 1, agents: 3 })
-      assert.strictEqual(PanelBadges.countOf(counts, notificationsPanel.badge.field), 5, 'the panel badge counts every tab, as the bell does')
-      assert.strictEqual(PanelBadges.countOf(counts, unreadStatus.query.field), 5, 'the status line’s ✉ counts what the bell counts')
+      assert.deepInclude(counts, { unread: 5, needsYou: 1, forYou: 1, needsAction: 1, agents: 3, badge: 2 })
+      assert.deepStrictEqual(counts.badgeTabs, ['for-you', 'needs-action'], 'the default badge counts what waits on the person')
+      // The panel badge and the status line draw the server's number, never a sum of their own: the failed, finished and
+      // plain-notice rows wait in Agents and stay off both.
+      assert.strictEqual(PanelBadges.countOf(counts, notificationsPanel.badge.field), 2, 'the panel badge draws what waits on the person')
+      assert.strictEqual(PanelBadges.countOf(counts, unreadStatus.query.field), 2, 'the status line’s count is the same number')
       yield* kernel.invoke(inboxMarkAllRead, {}).pipe(withInvocation(alice))
       assert.deepInclude(yield* countsInbox(kernel), { forYou: 0, needsAction: 0, agents: 0 })
       assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'], 'a tab lists read rows too, as long as they are active')
     }).pipe(Effect.provide(database)),
   )
+
+  // Owner 2026-12-22: "i still see the badge counts being affected by agents notifs (idc) (tho we can make it
+  // configurable but for me personally i dont want this to count)". The number every surface draws is the server's, and
+  // `inbox.badge` says what it counts.
+  it.live(
+    'the badge counts what waits on the person: 123 agent notices and nothing for them draw 0',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus(plugins())
+        yield* agentNotices(kernel, 123)
+
+        const counts = yield* countsInbox(kernel)
+        assert.deepInclude(counts, { unread: 123, forYou: 0, needsAction: 0, agents: 123, badge: 0, needsYou: 0 })
+        assert.strictEqual(PanelBadges.countOf(counts, notificationsPanel.badge.field), 0, 'the panel badge draws nothing: its tab keeps the 123')
+        assert.strictEqual(PanelBadges.countOf(counts, unreadStatus.query.field), 0, 'so does the status line')
+      }).pipe(Effect.provide(database)),
+    // 123 notices through the kernel: one write, its change and its delivery each.
+    30_000,
+  )
+
+  it.live(
+    'with inbox.badge everything, the same 123 agent notices draw 123',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ badge: 'everything' }), fixtureKinds()])
+        yield* agentNotices(kernel, 123)
+
+        const counts = yield* countsInbox(kernel)
+        assert.deepInclude(counts, { unread: 123, agents: 123, badge: 123 })
+        assert.deepStrictEqual(counts.badgeTabs, ['for-you', 'needs-action', 'agents'])
+        assert.strictEqual(PanelBadges.countOf(counts, notificationsPanel.badge.field), 123)
+      }).pipe(Effect.provide(database)),
+    30_000,
+  )
+
+  it('a row sits in exactly one tab, so the badge counts it once whatever it counts', () => {
+    const rows = [
+      { kind: 'mentioned' as const },
+      { kind: 'replied' as const },
+      { kind: 'needsApproval' as const },
+      { kind: 'notification' as const, notification: { kind: 'mail.received' } },
+      { kind: 'notification' as const },
+      { kind: 'finished' as const },
+      { kind: 'failed' as const },
+    ]
+    for (const row of rows) {
+      const claimed = InboxBadges.tabs('everything').filter(tab => inInboxTab(tab, row))
+      assert.strictEqual(claimed.length, 1, `${row.kind} sits in one tab, never two: ${claimed.join(', ')}`)
+    }
+    // Four rows wait on the person (a mention, a reply, a mail notice, an approval); the three agents' rows do not.
+    assert.strictEqual(InboxBadges.of('for-you', rows), 4)
+    assert.strictEqual(InboxBadges.of('everything', rows), 7)
+    assert.deepStrictEqual(InboxBadges.tabs('for-you'), ['for-you', 'needs-action'])
+  })
 
   it.live('markRead and markAllRead move rows to read; marking another participant’s row fails typed', () =>
     Effect.gen(function* () {

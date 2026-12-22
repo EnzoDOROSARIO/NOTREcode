@@ -16,7 +16,16 @@ import { type AttentionKind, inboxArchive, type InboxItem, inInboxTab, type Inbo
 export const InboxFilter = Schema.Literals(['for-you', 'needs-action', 'agents'])
 export type InboxFilter = typeof InboxFilter.Type
 
-export const TabCounts = Schema.Struct({ unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number })
+export const TabCounts = Schema.Struct({
+  unread: Schema.Number,
+  forYou: Schema.Number,
+  needsAction: Schema.Number,
+  agents: Schema.Number,
+  /** The number every badge draws (`inbox.counts`' `badge`): the server's, never two tab counts added here. */
+  badge: Schema.Number,
+  /** The tabs that number counts (`inbox.counts`' `badgeTabs`), so a read drops exactly what the badge counted. */
+  badgeTabs: Schema.Array(InboxFilter),
+})
 export type TabCounts = typeof TabCounts.Type
 
 const filterTabs = [
@@ -128,11 +137,16 @@ export class InboxRows {
   /** The counts once these rows are read, before the server answers (owner 2026-12-19): a refusal counts again. */
   static readonly countsAfterReading = (input: { readonly counts: TabCounts; readonly read: ReadonlyArray<InboxTabRow> }): TabCounts => {
     const less = (count: number, tab: InboxFilter) => Math.max(0, count - input.read.filter(row => inInboxTab(tab, row)).length)
+    // The badge drops by the rows of the tabs `inbox.counts` named, so a tab it does not count (the agents' runs under
+    // `for-you`) leaves the pill alone: the rule is the server's, this only follows the tab it wrote down.
+    const counted = input.read.filter(row => input.counts.badgeTabs.some(tab => inInboxTab(tab, row))).length
     return {
       unread: Math.max(0, input.counts.unread - input.read.length),
       forYou: less(input.counts.forYou, 'for-you'),
       needsAction: less(input.counts.needsAction, 'needs-action'),
       agents: less(input.counts.agents, 'agents'),
+      badge: Math.max(0, input.counts.badge - counted),
+      badgeTabs: input.counts.badgeTabs,
     }
   }
 

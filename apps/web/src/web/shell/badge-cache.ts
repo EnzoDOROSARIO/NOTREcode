@@ -12,7 +12,12 @@ import { deviceStore } from '@notrecode/web-plugin/device-store'
 
 export const BadgeCounts = Schema.Record(Schema.String, Schema.Struct({ count: Schema.Int, tone: PanelBadgeTone }))
 
-const store = deviceStore('notrecode.panel-badges', BadgeCounts, {})
+/**
+ * `.v2`: the Notifications pill now counts what waits on the person (`inbox.badge`), not every unread row, so a count
+ * stored before that change would flash its old 99+ for the first frame. Another key starts empty; the live answer
+ * replaces it as before.
+ */
+const store = deviceStore('notrecode.panel-badges.v2', BadgeCounts, {})
 
 /** The stored counts by kind id: none when nothing is stored, the storage is unreadable or holds another shape. */
 export const readBadges = (): Readonly<Record<string, BadgeCount>> => store.read()

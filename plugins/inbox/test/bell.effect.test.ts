@@ -54,7 +54,9 @@ const mounted = (compact: boolean) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(InboxBellNoDeps, {})
 
-    return s.resolve(Configure, BellMessage.Configured({ compact })).resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2 }))
+    return s
+      .resolve(Configure, BellMessage.Configured({ compact }))
+      .resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2, badge: 3, badgeTabs: ['for-you', 'needs-action'] }))
   })
 
 describe('the inbox bell', () => {
@@ -63,28 +65,40 @@ describe('the inbox bell', () => {
     assert.strictEqual(notificationsLauncher.slot, 'shell.rail-foot')
   })
 
-  it.effect('wears the unread rows, in danger while something needs the person', () =>
+  it.effect('wears what waits on the person, in danger while something needs the person', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)
-      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('5')
+      // The server's number (`badge`: For you 2 + Needs action 1), not the 5 unread rows: the two finished turns wait in
+      // Agents and keep their own count there.
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('3')
       s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveAttribute('data-tone', 'danger')
-      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 5 waiting')
+      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 3 waiting')
       const quiet = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0 }))
+        .resolve(Count, BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0, badge: 0, badgeTabs: ['for-you', 'needs-action'] }))
       quiet.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
       quiet.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications')
     }),
   )
 
-  it.effect('badges the finished turns the Agents tab holds: only threads the person wrote in reach it (owner 2026-12-19)', () =>
+  // Owner 2026-12-22: "i still see the badge counts being affected by agents notifs (idc) (tho we can make it
+  // configurable but for me personally i dont want this to count)". The Agents tab keeps its own count; the pill does not.
+  it.effect('draws no pill for unread agents’ runs, which keep their tab count, and counts them again when the server says everything', () =>
     Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(InboxBellNoDeps, {}))
+      const agentsOnly = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 4, forYou: 0, needsAction: 0, agents: 4 }))
-      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('4')
-      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveAttribute('data-tone', 'accent')
-      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 4 waiting')
+        .resolve(Count, BellMessage.Counted({ unread: 4, forYou: 0, needsAction: 0, agents: 4, badge: 0, badgeTabs: ['for-you', 'needs-action'] }))
+      agentsOnly.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
+      agentsOnly.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications')
+      agentsOnly.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'agents', rows, now }))
+      agentsOnly.expect(Locator.attr('data-inbox-filter', 'agents')).toHaveText('Agents4')
+
+      const everything = (yield* HtmlScene.make(InboxBellNoDeps, {}))
+        .resolve(Configure, BellMessage.Configured({ compact: true }))
+        .resolve(Count, BellMessage.Counted({ unread: 4, forYou: 0, needsAction: 0, agents: 4, badge: 4, badgeTabs: ['for-you', 'needs-action', 'agents'] }))
+      everything.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('4')
+      everything.expect(Locator.attr('data-badge', 'open-notifications')).toHaveAttribute('data-tone', 'accent')
+      everything.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 4 waiting')
     }),
   )
 
@@ -120,13 +134,14 @@ describe('the inbox bell', () => {
         s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
         s.click(Locator.attr('data-inbox-read', 'n1'))
         s.expect(Locator.attr('aria-label', 'Unread')).toHaveCount(0)
-        s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('4')
+        // The approval waited in Needs action, one of the tabs the badge counts: 3 waiting drops to 2.
+        s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('2')
         s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveText('Needs action')
         s.resolve(Write, BellMessage.Unwritten({ message: 'The inbox is locked. Try again, or open the Notifications panel.' })).resolve(
           Count,
-          BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2 }),
+          BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2, badge: 3, badgeTabs: ['for-you', 'needs-action'] }),
         )
-        s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('5')
+        s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('3')
         s.expect(Locator.attr('role', 'alert')).toHaveText(/The inbox is locked\./u)
         s.click(Locator.attr('data-inbox-filter', 'needs-action')).resolve(List, BellMessage.Listed({ filter: 'needs-action', rows: rows.slice(0, 1), now }))
         s.expect(Locator.attr('aria-label', 'Unread')).toHaveCount(1)

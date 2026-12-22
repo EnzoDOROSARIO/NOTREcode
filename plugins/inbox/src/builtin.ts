@@ -37,6 +37,7 @@ export const inboxBuiltin = {
       // One resolver serves the center and the router: membership decides most audiences, the team roster the rest.
       resolveAudience: NotificationRoutes.resolveAudience,
       terminalNotifications: config.terminalNotifications,
+      badge: config.badge,
       categories: config.categories,
       autoArchive: config.autoArchive,
       deliveryPolicy: routedDeliveryPolicy,
