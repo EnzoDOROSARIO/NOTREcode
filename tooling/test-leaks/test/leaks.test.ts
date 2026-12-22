@@ -240,6 +240,27 @@ describe('test-leak scan', () => {
     )
   })
 
+  it('needs the harness prefixes only when a process names a home under a temporary root', () => {
+    assert.isTrue(TestLeaks.namesTemporaryHome({ output: '601 node daemon.ts --home /tmp/anything/home', roots }))
+    assert.isTrue(TestLeaks.namesTemporaryHome({ output: '602 node daemon.ts --home="/var/folders/x/T/a b/home"', roots }))
+    assert.isFalse(TestLeaks.namesTemporaryHome({ output: '603 node daemon.ts --home /Users/someone/.notrecode', roots }))
+    assert.isFalse(TestLeaks.namesTemporaryHome({ output: '604 node daemon.ts --home /tmp-old/x/home', roots }))
+    assert.isFalse(TestLeaks.namesTemporaryHome({ output: '605 node vitest.mjs run /tmp/x', roots }))
+  })
+
+  it.effect('lists a directory under the temporary root once, also when that root is its own real path', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const made = yield* fs.makeTempDirectoryScoped({ prefix: 'listed-once-' })
+      const { entries } = yield* TestLeaks.entries
+      const listed = entries.filter(entry => entry.name === path.basename(made)).map(entry => entry.root)
+
+      assert.isAbove(listed.length, 0)
+      assert.strictEqual(new Set(listed).size, listed.length)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it('names every leftover directory, why it matters and a recovery that removes exactly those paths', () => {
     const report = TestLeaks.homeReport([{ path: '/tmp/notrecode-cli-a' }, { path: '/tmp/notrecode-cli-b' }])
     assert.include(report, '/tmp/notrecode-cli-a')

@@ -7,7 +7,7 @@ of leak is named instead of accumulating.
 
 ## What it does
 
-1. `setup` snapshots the live pids and the harness-prefixed directories under the temporary roots before the first test
+1. `setup` snapshots the live pids and every name under the temporary roots before the first test
    runs (`global.ts`).
 2. `teardown` reads `ps -A -ww -o pid= -o command=` and keeps the processes whose `--home` names a temporary home this
    repo's test harnesses made. A process that appeared during the run and names one is a leak whether that home was
@@ -22,8 +22,11 @@ of leak is named instead of accumulating.
    `kill <pid>` for the pids you started, and `rm -rf <path>` for each named directory. It never signals or deletes
    anything itself (executor rule 10), and it fails closed when `ps`, a temp root or a harness source cannot be read.
 
-The prefixes come from the harness sources at teardown time (`prefix: '…-'` in `*/test/**/*.ts` and
-`verification/src/**/*.ts`), so a new test harness is covered without maintaining a list. Only a prefix ending with `-`
+The prefixes come from the harness sources (`prefix: '…-'` in `*/test/**/*.ts` and `verification/src/**/*.ts`), read once at
+teardown and only when a path outlived the run or a process names a temporary home: reading them takes 0.3 s on an idle
+machine and 1 to 3 s on a busy one, and a run that left nothing does not need them. The first listing reads no source and
+finishes before the first test: when it waited for them in the background, a home leaked in a run's first moments counted as
+older than the run, and passed. A new test harness is covered without maintaining a list. Only a prefix ending with `-`
 counts: `mkdtemp` appends its six random characters with no separator, so a prefix without that boundary would claim
 unrelated directories (`prefix: 'm'` on a palette scope made every `/tmp/m…` directory this run's leftover), and the
 other `prefix:` keys in a test are other settings. A pid present before the run

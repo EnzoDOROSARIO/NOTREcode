@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { testOwnerVariable } from '@notrecode/host'
 import { Effect, FileSystem, Option } from 'effect'
-import { TestLeaks, TestLeakScanFailed } from './leaks.ts'
+import { TestLeaks, TestLeakScanFailed, type TemporaryEntry } from './leaks.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -87,60 +87,66 @@ const releaseRunRoot = () =>
     }).pipe(Effect.ignore, Effect.provide(NodeServices.layer)),
   )
 
-/** The pids and the harness-prefixed directories that exist right now, or a failure naming what could not be read. */
+const pathOf = (entry: TemporaryEntry) => `${entry.root}/${entry.name}`
+
+/** The pids and every name under the temporary roots right now, or a failure naming what could not be read. */
 const snapshot = () =>
   Effect.runPromise(
-    Effect.all([TestLeaks.pids, TestLeaks.homesUnder(repoRoot)], { concurrency: 'unbounded' }).pipe(
-      Effect.map(([pids, homes]) => ({ pids, homes: new Set(homes.map(home => home.path)) })),
+    Effect.all([TestLeaks.pids, TestLeaks.entries], { concurrency: 'unbounded' }).pipe(
+      Effect.map(([pids, listed]) => ({ pids, paths: new Set(listed.entries.map(pathOf)) })),
       Effect.mapError(runFailure('the test-leak check cannot read what the run started with')),
       Effect.provide(NodeServices.layer),
     ),
   )
 
-/** The directories that outlived the run, out of the ones that appeared during it. */
-const leftoverHomes = (fresh: ReadonlyArray<string>, namedByLiveProcess: ReadonlySet<string>, runRoot: string) =>
+/** The paths that outlived the run: everything new in its own root, and elsewhere only what is past the grace period. */
+const outlived = Effect.fn('test-leaks outlived')(function* (fresh: ReadonlyArray<string>, runRoot: string) {
+  const fs = yield* FileSystem.FileSystem
+  const now = WallClock.currentTimeMillis()
+
+  return yield* Effect.filter(
+    fresh,
+    path =>
+      // A home in this run's own root is this run's, however young: only one outside it gets the grace period.
+      path.startsWith(`${runRoot}/`)
+        ? fs.exists(path).pipe(Effect.orElseSucceed(() => false))
+        : fs.stat(path).pipe(
+            // An unknown age is not proof of an old home: only a proven one is blamed (a parallel run's home is young).
+            Effect.map(info => Option.match(info.mtime, { onNone: () => false, onSome: date => now - date.getTime() >= graceMs })),
+            // A path that vanished (another run removed it between the two listings) was never a leftover of this one.
+            Effect.orElseSucceed(() => false),
+          ),
+    { concurrency: 8 },
+  )
+})
+
+/**
+ * What the run left, read from two listings. Which of it is a test home takes reading every harness source for its
+ * prefix (~4,000 files, 0.3 s on an idle machine and 2 s on a busy one, and it was read three times a run), so the
+ * sources are read once, and only when some path outlived the run or some process names a temporary home. With neither,
+ * no prefix could change the answer: nothing leaked.
+ */
+const found = (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const now = WallClock.currentTimeMillis()
-      const judged = yield* Effect.forEach(
-        fresh,
-        path =>
-          // A home in this run's own root is this run's, however young: only one outside it gets the grace period.
-          path.startsWith(`${runRoot}/`)
-            ? fs.exists(path).pipe(
-                Effect.map(old => ({ path, old })),
-                Effect.orElseSucceed(() => ({ path, old: false })),
-              )
-            : fs.stat(path).pipe(
-                Effect.map(info => ({
-                  path,
-                  // An unknown age is not proof of an old home: only a proven one is blamed (a parallel run's home is young).
-                  old: Option.match(info.mtime, { onNone: () => false, onSome: date => now - date.getTime() >= graceMs }),
-                })),
-                // A path that vanished (another run removed it between the two listings) was never a leftover of this one.
-                Effect.orElseSucceed(() => ({ path, old: false })),
-              ),
-        { concurrency: 8 },
-      )
+      const { roots, entries } = yield* TestLeaks.entries
+      const output = yield* TestLeaks.processes
+      const fresh = entries.filter(entry => !known.paths.has(pathOf(entry)))
+      const old = yield* outlived(fresh.map(pathOf), runRoot)
+      if (old.length === 0 && !TestLeaks.namesTemporaryHome({ output, roots })) return { leaked: [], foreign: [], leftovers: [] }
+      const prefixes = yield* TestLeaks.prefixes(repoRoot)
+      const homes = TestLeaks.temporaryHomes({ entries: fresh, prefixes })
+      const attributed = yield* TestLeaks.scan({ repoRoot, output, roots, prefixes, createdByRun: new Set(homes.map(home => home.path)) })
+      const namedByLive = new Set([...attributed.leaked, ...attributed.foreign].map(entry => entry.home))
 
-      return judged.filter(home => home.old && !namedByLiveProcess.has(home.path)).map(home => ({ path: home.path }))
-    }).pipe(Effect.provide(NodeServices.layer)),
+      return { ...attributed, leftovers: homes.filter(home => old.includes(home.path) && !namedByLive.has(home.path)) }
+    }).pipe(Effect.mapError(runFailure('the test-leak check could not finish')), Effect.provide(NodeServices.layer)),
   )
 
 const judge = async (known: Awaited<ReturnType<typeof snapshot>>, runRoot: string) => {
-  const now = await snapshot()
-  const fresh = [...now.homes].filter(home => !known.homes.has(home))
-  const found = await Effect.runPromise(
-    TestLeaks.scan({ repoRoot, createdByRun: new Set(fresh) }).pipe(
-      Effect.mapError(runFailure('the test-leak check could not finish')),
-      Effect.provide(NodeServices.layer),
-    ),
-  )
-  const leaked = found.leaked.filter(entry => !known.pids.has(entry.pid))
-  const stale = found.leaked.filter(entry => known.pids.has(entry.pid))
-  const namedByLive = new Set([...found.leaked, ...found.foreign].map(entry => entry.home))
-  const leftovers = await leftoverHomes(fresh, namedByLive, runRoot)
+  const { leaked: named, foreign, leftovers } = await found(known, runRoot)
+  const leaked = named.filter(entry => !known.pids.has(entry.pid))
+  const stale = named.filter(entry => known.pids.has(entry.pid))
   const reports = [...(leftovers.length > 0 ? [TestLeaks.homeReport(leftovers)] : []), ...(leaked.length > 0 ? [TestLeaks.leakReport(leaked)] : [])]
   if (reports.length > 0) throw new Error(reports.join('\n\n'))
   // Old leaks are named so they stay visible, but they are not this run's failure: no test run can clean a process that
@@ -154,22 +160,23 @@ const judge = async (known: Awaited<ReturnType<typeof snapshot>>, runRoot: strin
     )
   // A parallel agent's run in another worktree names temp homes of the same shape, and this machine runs several at
   // once: those pids are that run's to stop, so they are named here and never fail this one.
-  if (found.foreign.length > 0)
+  if (foreign.length > 0)
     console.warn(
-      `[test-leaks] ${found.foreign.length} process(es) from another checkout name a test temporary home this run saw appear (pids: ${found.foreign
+      `[test-leaks] ${foreign.length} process(es) from another checkout name a test temporary home this run saw appear (pids: ${foreign
         .slice(0, 5)
         .map(entry => entry.pid)
-        .join(', ')}${found.foreign.length > 5 ? ', …' : ''}); that run leaked them, not this one.`,
+        .join(', ')}${foreign.length > 5 ? ', …' : ''}); that run leaked them, not this one.`,
     )
 }
 
 export const setup = async () => {
   const runRoot = await claimRunRoot()
-  // Taken before the first test runs: another run's leftover is not this run's leak, and its pid must not be blamed.
-  const before = snapshot()
+  // Finished before the first test runs: another run's leftover is not this run's leak, and what a quick test leaves must
+  // not pass for older than the run because the listing was still going (one `ps`, 20 to 40 ms).
+  const before = await snapshot()
   return async () => {
     try {
-      await judge(await before, runRoot)
+      await judge(before, runRoot)
     } finally {
       await releaseRunRoot()
     }

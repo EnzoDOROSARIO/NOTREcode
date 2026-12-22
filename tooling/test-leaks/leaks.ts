@@ -187,7 +187,8 @@ const temporaryRoots = Effect.gen(function* () {
   const real = yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => root))
   yield* fs.remove(probe, { recursive: true, force: true }).pipe(Effect.ignore)
 
-  return [root, real, '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp']
+  // Each once: the root is often its own real path, and a directory listed twice is reported twice.
+  return [...new Set([root, real, '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp'])]
 })
 
 /** The test temporary-home prefixes: every `prefix: '…-'` of a test, a test harness, or the verification checks. */
@@ -327,47 +328,51 @@ export class TestLeaks {
     ].join('\n')
 
   /** Every live pid: a pid present before the run is another run's leftover, not this run's leak. */
-  static readonly pids = Effect.gen(function* () {
-    const output = yield* listProcesses
+  static readonly pids = Effect.map(listProcesses, output => new Set(TestLeaks.namedProcesses(output).map(named => named.pid)))
 
-    return new Set(TestLeaks.namedProcesses(output).map(named => named.pid))
-  })
+  /** The process list as `ps` prints it. */
+  static readonly processes = listProcesses
 
   /** The prefixes the harnesses use for test temporary homes, read from their sources. */
   static readonly prefixes = prefixesOf
 
   /**
-   * Every directory under the temporary roots that carries one of the harness prefixes: the homes a run creates, whether
-   * the run removed them or not. An unreadable root fails the scan instead of hiding what it holds.
+   * Every name directly under a temporary root, whoever made it: listing is cheap, while telling a test home apart reads
+   * every harness source. An unreadable root fails the scan instead of hiding what it holds.
    */
-  static readonly homesUnder = (repoRoot: string) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const [prefixes, roots] = yield* Effect.all([prefixesOf(repoRoot), temporaryRoots], { concurrency: 'unbounded' })
-      const existing = yield* Effect.filter(roots, root => fs.exists(root).pipe(Effect.orElseSucceed(() => false)), { concurrency: 4 })
-      if (existing.length === 0)
-        return yield* new TestLeakScanFailed({
-          message: `none of the temporary roots exists (${roots.join(', ')})`,
-          hint: 'Without a temporary root the leak check has nothing to scan, so it must not pass: check TMPDIR on this machine.',
-        })
-      const listed = yield* Effect.forEach(
-        existing,
-        root =>
-          fs.readDirectory(root).pipe(
-            Effect.mapError(
-              error =>
-                new TestLeakScanFailed({
-                  message: `could not list the temporary root ${root}: ${error.message}`,
-                  hint: 'A run whose leftover directories the check cannot see is not a pass: fix that directory permission and re-run.',
-                }),
-            ),
-            Effect.map(names => names.map(name => ({ root, name }))),
+  static readonly entries = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const roots = yield* temporaryRoots
+    const existing = yield* Effect.filter(roots, root => fs.exists(root).pipe(Effect.orElseSucceed(() => false)), { concurrency: 4 })
+    if (existing.length === 0)
+      return yield* new TestLeakScanFailed({
+        message: `none of the temporary roots exists (${roots.join(', ')})`,
+        hint: 'Without a temporary root the leak check has nothing to scan, so it must not pass: check TMPDIR on this machine.',
+      })
+    const listed = yield* Effect.forEach(
+      existing,
+      root =>
+        fs.readDirectory(root).pipe(
+          Effect.mapError(
+            error =>
+              new TestLeakScanFailed({
+                message: `could not list the temporary root ${root}: ${error.message}`,
+                hint: 'A run whose leftover directories the check cannot see is not a pass: fix that directory permission and re-run.',
+              }),
           ),
-        { concurrency: 4 },
-      )
+          Effect.map(names => names.map((name): TemporaryEntry => ({ root, name }))),
+        ),
+      { concurrency: 4 },
+    )
 
-      return TestLeaks.temporaryHomes({ entries: listed.flat(), prefixes })
-    })
+    return { roots, entries: listed.flat() }
+  })
+
+  /** Whether any process names a `--home` below a temporary root: without one, no process can be a leak of any run. */
+  static readonly namesTemporaryHome = (options: { readonly output: string; readonly roots: ReadonlyArray<string> }): boolean =>
+    TestLeaks.namedProcesses(options.output).some(named =>
+      TestLeaks.homesNamed(named.command).some(home => options.roots.some(root => firstSegment(home, root) !== undefined)),
+    )
 
   /**
    * The checkout each command runs, read from the files it names: the nearest ancestor of one of its absolute paths that
@@ -416,10 +421,17 @@ export class TestLeaks {
    * The processes a snapshot names, split by the checkout they run: a pid in `known` predates the run, and a home that
    * still exists belongs to a live test unless this run created it (`createdByRun`).
    */
-  static readonly scan = (options: { readonly repoRoot: string; readonly known?: ReadonlySet<number>; readonly createdByRun?: ReadonlySet<string> }) =>
+  static readonly scan = (options: {
+    readonly repoRoot: string
+    readonly output: string
+    readonly roots: ReadonlyArray<string>
+    readonly prefixes: ReadonlyArray<string>
+    readonly known?: ReadonlySet<number>
+    readonly createdByRun?: ReadonlySet<string>
+  }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const [prefixes, roots, output] = yield* Effect.all([prefixesOf(options.repoRoot), temporaryRoots, listProcesses], { concurrency: 'unbounded' })
+      const { output, roots, prefixes } = options
       const processes = TestLeaks.namedProcesses(output)
       const named = [
         ...new Set(processes.flatMap(entry => TestLeaks.homesNamed(entry.command)).filter(home => TestLeaks.isTestTemporaryHome({ home, roots, prefixes }))),
