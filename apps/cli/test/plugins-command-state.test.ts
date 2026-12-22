@@ -411,4 +411,27 @@ describe('a people command on a solo home (M36)', () => {
       }),
     120_000,
   )
+
+  live(
+    'notre join with the relay off names both plugins it needs, pairing before relay, and following that lets it join',
+    () =>
+      Effect.gen(function* () {
+        // 2026-12-22: the hint named only `notre plugins enable relay`, which refuses with "relay needs pairing".
+        const dirs = yield* scratch
+        const refused = yield* notre(dirs, ['join', 'notre-door-1:x'])
+        assert.isFalse(refused.success, refused.output)
+        assert.include(refused.failure?.message ?? '', 'the relay is not enabled in this installation')
+        const hint = refused.failure?.hint ?? ''
+        const pairing = hint.indexOf('notre plugins enable pairing')
+        assert.isAtLeast(pairing, 0, hint)
+        assert.isAbove(hint.indexOf('notre plugins enable relay'), pairing, hint)
+        for (const plugin of ['pairing', 'relay']) {
+          const enabled = yield* notre(dirs, ['plugins', 'enable', plugin])
+          assert.isTrue(enabled.success, enabled.output)
+        }
+        const joining = yield* notre(dirs, ['join', 'notre-door-1:x'])
+        assert.notInclude(joining.failure?.message ?? '', 'the relay is not enabled', joining.output)
+      }),
+    60_000,
+  )
 })

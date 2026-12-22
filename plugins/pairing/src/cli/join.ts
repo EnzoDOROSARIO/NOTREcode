@@ -71,7 +71,7 @@ const join = Effect.fn('pairing join')(function* (options: { readonly value: str
       () =>
         failure(
           'the relay is not enabled in this installation',
-          'Joining runs the pairing methods the relay plugin contributes, so enable it first: `notre plugins enable relay`. It needs no relay.url of its own.',
+          'Joining runs the pairing methods the relay plugin contributes, and the relay needs pairing: run `notre plugins enable pairing`, then `notre plugins enable relay`. It needs no relay.url of its own.',
         ),
     ),
   )
