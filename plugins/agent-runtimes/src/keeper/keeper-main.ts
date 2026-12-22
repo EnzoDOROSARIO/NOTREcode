@@ -219,10 +219,22 @@ const program = Effect.gen(function* () {
   let doneBy: number | undefined
   /** The timer that closed a warm session's stdin when its idle reap fired, for the end log. */
   let idleCause: 'idle' | 'background-pin' | undefined
+  const senderOf = (cause: KeeperEnd['cause']) => {
+    switch (cause) {
+      case 'kill':
+        return killBy
+      case 'end-input':
+        return endInputBy
+      case 'done':
+        return doneBy
+      default:
+        return undefined
+    }
+  }
   const logEnd = (end: { readonly cause: KeeperEnd['cause'] }) =>
     Effect.gen(function* () {
       const at = yield* Clock.currentTimeMillis
-      const by = end.cause === 'kill' ? killBy : end.cause === 'end-input' ? endInputBy : end.cause === 'done' ? doneBy : undefined
+      const by = senderOf(end.cause)
       yield* fs.writeFileString(
         spec.record.replace(/\.json$/u, '.end.jsonl'),
         `${encodeKeeperEnd({ runId: spec.runId, keeper: process.pid, cause: end.cause, ...(by === undefined ? {} : { by }), at })}\n`,
@@ -251,7 +263,9 @@ const program = Effect.gen(function* () {
         )
         const hello = decodeClientFrame(yield* Queue.take(frames).pipe(Effect.timeout('5 seconds')))
         if (Option.isNone(hello) || hello.value._tag !== 'Hello' || hello.value.token !== token) return
-        const controls = hello.value.control !== false
+        const helloFrame = hello.value
+        const caller = helloFrame.pid
+        const controls = helloFrame.control !== false
         const me = controls ? yield* SubscriptionRef.updateAndGet(current, at => at + 1) : -1
         yield* Ref.update(attached, count => count + 1)
         yield* Effect.addFinalizer(() =>
@@ -285,11 +299,11 @@ const program = Effect.gen(function* () {
             }
             if (frame._tag === 'Write' && newest) yield* toCli(frame.text)
             if (frame._tag === 'EndInput' && newest) {
-              if (endInputBy === undefined) endInputBy = hello.value.pid
+              if (endInputBy === undefined) endInputBy = caller
               yield* Queue.end(input)
             }
             if (frame._tag === 'Kill') {
-              if (killBy === undefined) killBy = hello.value.pid
+              if (killBy === undefined) killBy = caller
               yield* Deferred.succeed(killed, undefined)
               const child = yield* Deferred.poll(spawned)
               if (Option.isSome(child)) {
@@ -299,13 +313,13 @@ const program = Effect.gen(function* () {
               }
             }
             if (frame._tag === 'Done') {
-              if (doneBy === undefined) doneBy = hello.value.pid
+              if (doneBy === undefined) doneBy = caller
               yield* Deferred.succeed(finished, undefined)
             }
           }
           // The server closed the connection: the session ends, so the keeper counts it gone.
         }).pipe(Effect.catchCause(() => Effect.void))
-        let sent = hello.value.after ?? lines.length
+        let sent = helloFrame.after ?? lines.length
         const sendUpTo = (count: number) =>
           Effect.gen(function* () {
             while (sent < count) {

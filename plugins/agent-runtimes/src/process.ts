@@ -851,7 +851,7 @@ export const runExternalProcess = <E>(
           }
           // Held before the keeper starts: a hand-over marked while it starts must reach this turn, or leaving it stops the
           // CLI the next server re-attaches to (#58).
-          KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
+          KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined, live: wake === undefined })
           yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release({ keeperId, runId: keeper.runId })))
           const record =
             keeper.existing ??

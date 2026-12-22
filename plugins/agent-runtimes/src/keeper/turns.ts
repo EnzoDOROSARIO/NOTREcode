@@ -15,6 +15,8 @@ import { processState } from '@notrecode/kernel/process-state'
 interface HeldTurn {
   readonly runId: string
   readonly session: boolean
+  /** A controlling turn (not a wake reader): it writes the session's stdin. */
+  readonly live: boolean
 }
 
 interface KeeperHolds {
@@ -30,9 +32,9 @@ const held = processState({
 })
 
 export const KeeperTurns = {
-  hold: (turn: { readonly keeperId: string; readonly runId: string; readonly session?: boolean }) => {
+  hold: (turn: { readonly keeperId: string; readonly runId: string; readonly session?: boolean; readonly live?: boolean }) => {
     const keeper = held.get(turn.keeperId) ?? { byRun: new Map<string, HeldTurn>(), handedOver: false }
-    keeper.byRun.set(turn.runId, { runId: turn.runId, session: turn.session === true })
+    keeper.byRun.set(turn.runId, { runId: turn.runId, session: turn.session === true, live: turn.live !== false })
     held.set(turn.keeperId, keeper)
   },
   /** This turn left its keeper: only its own hold goes; a hand-over mark stays until the process exits. */
@@ -43,15 +45,18 @@ export const KeeperTurns = {
     if (keeper.byRun.size === 0 && !keeper.handedOver) held.delete(turn.keeperId)
   },
   /**
-   * Whether a turn leaving its keeper must leave the CLI running: this keeper was handed over, or another turn of
-   * this process still follows it (a session keeper shared by a live turn and a wake turn). Without either, the
-   * leaving turn stops its own CLI, so none leaks.
+   * Whether a turn leaving its keeper must leave the CLI running: this keeper was handed over, or another LIVE turn of
+   * this process still drives it. A wake reader (`live: false`) never writes the session's stdin, so it neither keeps a
+   * live turn's CLI alive when that turn leaves nor is it stopped by the leaving live turn's keeper: a live turn leaving
+   * beside a wake reader still stops its CLI (Stop, or a cancelled drive), and a wake reader leaving beside a live turn
+   * stays quiet. After a hand-over the keeper's mark keeps either alive. Without any of those, the leaving turn stops
+   * its own CLI, so none leaks.
    */
   keepAlive: (keeperId: string, runId: string) => {
     const keeper = held.get(keeperId)
     if (keeper === undefined) return false
     if (keeper.handedOver) return true
-    for (const id of keeper.byRun.keys()) if (id !== runId) return true
+    for (const turn of keeper.byRun.values()) if (turn.runId !== runId && turn.live) return true
     return false
   },
   /** Whether a hand-over marked this keeper. */

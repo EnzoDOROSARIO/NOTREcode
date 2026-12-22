@@ -8,7 +8,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { decodeKeeperEnd } from '../src/keeper/wire.ts'
 import { runExternalProcess } from '../src/process.ts'
-import { keeperOf, scratch, spawns, type Scratch } from './harness.ts'
+import { keeperOf, scratch, type Scratch } from './harness.ts'
 
 /**
  * A warm session's keeper outlives its turns, so two turns of one session share it (a live turn and a wake turn). A
@@ -49,6 +49,10 @@ const filesOf = (dirs: Scratch) =>
     return { spawns: beside('spawns.log'), gate: beside('gate'), inputs: beside('inputs.log') }
   })
 
+/** A deterministic, unique thread id per test process: no wall clock in a test. */
+let nextThread = 0
+const threadIdOf = (prefix: string) => `${prefix}-${String((nextThread += 1))}`
+
 const linesOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -62,8 +66,7 @@ const sessionKeeper = (home: string, threadId: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = path.dirname(KeeperClient.recordOf({ path, home, runId: 'any' }))
-
-    return yield* Effect.repeat(
+    const found = yield* Effect.repeat(
       Effect.gen(function* () {
         const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
         const records = yield* Effect.forEach(
@@ -72,10 +75,14 @@ const sessionKeeper = (home: string, threadId: string) =>
           { concurrency: 'unbounded' },
         )
 
-        return records.flatMap(record => (Option.isSome(record) && record.value.threadId === threadId && record.value.childPid !== null ? [record.value] : []))[0]
+        return records.find(record => Option.isSome(record) && record.value.threadId === threadId && record.value.childPid !== null)
       }),
       { schedule: Schedule.spaced('50 millis'), until: found => found !== undefined },
     ).pipe(Effect.timeout('20 seconds'))
+    if (found === undefined) return yield* Effect.die(`no warm session keeper record appeared for ${threadId}`)
+    if (Option.isNone(found)) return yield* Effect.die(`no warm session keeper record appeared for ${threadId}`)
+
+    return found.value
   })
 
 describe('a keeper shared by two turns of one session', () => {
@@ -87,7 +94,7 @@ describe('a keeper shared by two turns of one session', () => {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const files = yield* filesOf(dirs)
       const claude = yield* shim(dirs, { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
-      const threadId = `shared-keeper-${String(Date.now())}`
+      const threadId = threadIdOf('shared-keeper')
       const driveOf = (runId: string, uuid: string, text: string) =>
         Effect.forkChild(
           runExternalProcess(spawner, {
@@ -162,7 +169,13 @@ describe('a keeper shared by two turns of one session', () => {
             cleanup: [],
             attachTimeoutMs: 10_000,
             authorize: Effect.void,
-            session: { threadId, messages: [{ uuid: 'uuid-c', text: 'third message', images: [] }], idleMs: 600_000, backgroundPinMs: 1_800_000, maxWarmIdle: 8 },
+            session: {
+              threadId,
+              messages: [{ uuid: 'uuid-c', text: 'third message', images: [] }],
+              idleMs: 600_000,
+              backgroundPinMs: 1_800_000,
+              maxWarmIdle: 8,
+            },
           },
         }),
       )
@@ -233,12 +246,9 @@ describe('a keeper with no hand-over', () => {
         assert.strictEqual(end.value.keeper, record.pid)
         assert.strictEqual(end.value.runId, runId)
       }
-    },),
-    spawns(2),
+    }),
   )
 })
-
-
 
 describe('a wake reader sharing a session keeper', () => {
   // A wake reader (control: false) never writes the session's stdin; in one process the session's live turn folds a
@@ -247,11 +257,10 @@ describe('a wake reader sharing a session keeper', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const host = yield* Host
-      const fs = yield* FileSystem.FileSystem
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const files = yield* filesOf(dirs)
       const claude = yield* shim(dirs, { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
-      const threadId = `live-beside-wake-${String(Date.now())}`
+      const threadId = threadIdOf('live-beside-wake')
       const live = yield* Effect.forkChild(
         runExternalProcess(spawner, {
           binary: claude,

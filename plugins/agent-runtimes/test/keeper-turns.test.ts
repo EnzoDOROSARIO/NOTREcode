@@ -49,10 +49,7 @@ describe('KeeperTurns', () => {
       const keeperId = 'session-handover-sticky-test'
       KeeperTurns.hold({ keeperId, runId: 'run-one', session: true })
       KeeperTurns.hold({ keeperId, runId: 'run-two', session: true })
-      assert.deepStrictEqual(
-        [...KeeperTurns.handOver()].filter(runId => runId === 'run-one' || runId === 'run-two').sort(),
-        ['run-one', 'run-two'],
-      )
+      assert.deepStrictEqual([...KeeperTurns.handOver()].filter(runId => runId === 'run-one' || runId === 'run-two').sort(), ['run-one', 'run-two'])
       KeeperTurns.release({ keeperId, runId: 'run-two' })
       assert.isTrue(KeeperTurns.keepAlive(keeperId, 'run-one'), 'the hand-over mark lives past another turn ending')
       KeeperTurns.release({ keeperId, runId: 'run-one' })
@@ -102,14 +99,15 @@ describe('the keeper wire across versions', () => {
     Effect.sync(() => {
       const oldHello = JSON.stringify({ _tag: 'Hello', token: 't', after: null })
       const newHello = JSON.stringify({ _tag: 'Hello', token: 't', after: 3, control: false, pid: 4242 })
-      const parsedOldHello = decodeClientFrame(oldHello)
-      assert.isTrue(Option.isSome(parsedOldHello))
-      const oldFrame = Option.getOrUndefined(parsedOldHello)
-      assert.strictEqual(oldFrame?._tag, 'Hello')
-      assert.strictEqual(oldFrame?._tag === 'Hello' ? oldFrame.pid : 'missing', undefined)
+      const oldFrame = Option.getOrThrow(decodeClientFrame(oldHello))
+      assert.strictEqual(oldFrame._tag, 'Hello')
+      if (oldFrame._tag !== 'Hello') return
+      assert.isUndefined(oldFrame.pid)
       assert.isTrue(Option.isSome(decodeOld(newHello)), 'an old keeper must still read a new Hello carrying a pid')
-      const parsedNew = decodeClientFrame(newHello)
-      assert.strictEqual(Option.getOrUndefined(parsedNew)?._tag === 'Hello' ? Option.getOrUndefined(parsedNew)?.pid : undefined, 4242)
+      const newFrame = Option.getOrThrow(decodeClientFrame(newHello))
+      assert.strictEqual(newFrame._tag, 'Hello')
+      if (newFrame._tag !== 'Hello') return
+      assert.strictEqual(newFrame.pid, 4242)
     }),
   )
 
