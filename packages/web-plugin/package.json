@@ -17,6 +17,8 @@
     "./runtime-info": "./src/runtime-info.ts",
     "./design": "./src/design.ts",
     "./identity": "./src/identity.ts",
+    "./id-picker-component": "./src/id-picker-component.ts",
+    "./id-picker-control": "./src/id-picker-control.ts",
     "./agent-tile": "./src/agent-tile.ts",
     "./reference-chip": "./src/reference-chip.ts",
     "./anchored-panel": "./src/anchored-panel.ts",

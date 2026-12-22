@@ -30,7 +30,7 @@ export const registerSettingPickers = (registry: ShellRegistry): (() => void) =>
       title: kind,
       requires: [operation],
       fallback,
-      body: () => import('../views/id-picker-control.ts').then(module => module.idPickerControl),
+      body: () => import('@notrecode/web-plugin/id-picker-control').then(module => module.idPickerControl),
     }),
   )
   return () => {
