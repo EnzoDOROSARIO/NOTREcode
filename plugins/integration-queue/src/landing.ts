@@ -152,7 +152,7 @@ const missing = (want: string) =>
   new LandingNotFound({
     bookmark: want,
     message: `${want} is not in the fleet landing queue`,
-    hint: 'Run `notre landing queue` to see the lines it holds; enqueue a thread with `notre landing enqueue <thread>`, or a revision with `notre landing enqueue --source revision --id <id12> --bookmark <bookmark>`.',
+    hint: 'Run `notre landing queue` to see the lines it holds; enqueue a thread with `notre landing enqueue --thread <thread>`, or a revision with `notre landing enqueue <id12> <bookmark>`.',
   })
 
 const requireBookmark =

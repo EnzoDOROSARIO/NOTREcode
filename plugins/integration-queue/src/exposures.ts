@@ -49,7 +49,7 @@ export const exposures = exposeTools({
       operation: integrationsList.id,
       render: {
         _tag: 'Text',
-        lines: [{ each: '', lines: [integrationEntryLine], empty: 'queue empty; notre landing enqueue <thread>' }],
+        lines: [{ each: '', lines: [integrationEntryLine], empty: 'queue empty; notre landing enqueue --thread <thread>' }],
       },
     },
     {
