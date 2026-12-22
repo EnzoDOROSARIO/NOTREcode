@@ -293,10 +293,10 @@ cycles; create/use/diff/remove (an agent refused a profile carrying an approval 
 project import with accounts refused); a `local` boot switching built-ins and skipping an id it does not ship; a safe boot
 ignoring the profile and the project document; `config.resolve` naming `profile` as the source; a profile file edited on
 disk applying through the watcher. Breaking the suggested-approvals rule or the unknown-id tolerance fails the matching
-test. `apps/cli/test/profiles.test.ts` records
+test. `plugins/config/test/profiles.test.ts` records
 the CLI session and validates a committed profile against the CLI's built-in Schemas.
 
-Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `apps/cli/test/config-live.system.test.ts` (a real `notre serve` applies `notre config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
+Also: `plugins/config/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `plugins/config/test/config-live.system.test.ts` (a real `notre serve` applies `notre config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
 
 ## Open
 
