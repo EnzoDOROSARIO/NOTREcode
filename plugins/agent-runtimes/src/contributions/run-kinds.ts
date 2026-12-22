@@ -28,6 +28,9 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
     startOperation: sources.agentRunId,
     // The CLI runs on the owner's subscription login: only a caller rooted at the owner starts it, never a grant.
     ownerOnly: true,
+    // Its CLI outlives the server under its keeper: failing the run over a plugin gone at the restart would leave that CLI
+    // running with nobody to answer it, so the next server re-attaches on its own plugins (run 12a11f76, 33 min).
+    repinOnDrift: true,
     run: sources.body,
   }),
   ...sources.runKind({

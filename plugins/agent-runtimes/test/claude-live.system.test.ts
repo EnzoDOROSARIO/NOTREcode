@@ -9,6 +9,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsStart } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { KeeperClient } from '../src/keeper/client.ts'
@@ -1012,6 +1013,42 @@ describe('a warm Claude Code turn across a server crash', () => {
       )
       assert.isTrue(Option.isSome(resumed.run), `the request was never answered; the thread reads ${resumed.text}`)
       assert.include(resumed.text, 'permission: ')
+    }),
+  )
+
+  // Incident 2026-12-22 19:28 (run 12a11f76): the turn had called into a plugin the next server did not load. Recovery failed
+  // the run without driving it, and its CLI ran on for 33 minutes with nobody to answer it.
+  live('a server without a plugin the turn called into continues the turn on the same CLI, and answers what it asks', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_START_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const goneAtRestart = definePlugin({
+        id: 'gone-at-restart',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(workspaceRoot).around({ name: 'passes-through', wrap: next => input => next(input) })]),
+      })
+      const crashed = yield* session({ ...options, plugins: [goneAtRestart] }, serverDiesMidTurn('plugin gone', 'ASKS after the plugin is gone'))
+      const cli = yield* sessionKeeper(dirs.home)
+      // The CLI asks while no server listens.
+      yield* fs.writeFileString(files.gate, '')
+      const recovered = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsRecover, {}).pipe(Effect.timeoutOption('15 seconds'))
+
+          return { run: yield* kernel.invoke(runsGet, { runId: crashed.runId }), text: textOf(yield* messagesOf(crashed.threadId)) }
+        }),
+      )
+      assert.strictEqual(recovered.run.state, 'completed', recovered.run.reason ?? '')
+      assert.include(recovered.text, 'permission: ')
+      assert.strictEqual((yield* sessionKeeper(dirs.home)).childPid, cli.childPid, 'the turn went on with the CLI the first server started')
+      assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'no second claude was started')
+      assert.lengthOf(yield* spawnsOf(files.inputs), 1, 'the message reached the CLI once')
     }),
   )
 
