@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { serveRelay } from '@notrecode/relay/node'
 import { type CliStream, runCliIn, startCli } from '@notrecode/cli-plugin/testing'
 import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
-import { Duration, Effect, FileSystem, Layer, Path, Schedule, Schema, type Scope } from 'effect'
+import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 
 /**
  * Two real `notre serve` processes on one machine, each its own installation home, each with the opt-in LAN carrier on:
@@ -26,7 +26,7 @@ const settle = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: 
 const configOf = Schema.Record(Schema.String, Schema.Unknown)
 
 /**
- * Points one scratch installation at the loopback relay and turns the LAN carrier on, then writes the server token
+ * Points one scratch installation at the loopback relay and turns pairing, the relay and the LAN carrier on, then writes the server token
  * `notre serve` needs so a command can reach that process (`--remote-url`).
  */
 const configure = (dirs: Scratch, relay: { readonly wsUrl: string }, port: number) =>
@@ -44,8 +44,11 @@ const configure = (dirs: Scratch, relay: { readonly wsUrl: string }, port: numbe
       const result = yield* settle(dirs, ['config', 'set', key, value])
       if (!result.success) throw new Error(`notre config set ${key} failed: ${result.output}`)
     }
-    const enabled = yield* settle(dirs, ['plugins', 'enable', 'carrier-lan'])
-    if (!enabled.success) throw new Error(`notre plugins enable carrier-lan failed: ${enabled.output}`)
+    // `relay.enabled` configures the relay; the pairing methods `notre join` runs come from the plugins themselves.
+    for (const plugin of ['pairing', 'relay', 'carrier-lan']) {
+      const enabled = yield* settle(dirs, ['plugins', 'enable', plugin])
+      if (!enabled.success) throw new Error(`notre plugins enable ${plugin} failed: ${enabled.output}`)
+    }
     const file = path.join(dirs.home, 'config.json')
     const existing = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => '{}'))
     const config = Schema.decodeUnknownSync(Schema.fromJsonString(configOf))(existing)
@@ -76,9 +79,34 @@ const StatusShape = Schema.Struct({ direct: Schema.Array(Schema.Struct({ kind: S
 const OfferShape = Schema.Struct({ id: Schema.String, present: Schema.Array(Schema.Struct({ kind: Schema.String, value: Schema.String })) })
 const RequestsShape = Schema.Array(Schema.Struct({ id: Schema.String }))
 
+/**
+ * One running command as a failure message reads it: whether it already returned (a failed `runCli` prints nothing, so
+ * a command that ended silently failed), what it wrote on stderr, and the stdout lines nobody read yet.
+ */
+const stateOf = (name: string, cli: CliStream) =>
+  Effect.gen(function* () {
+    const returned = Option.isSome(yield* Effect.timeoutOption(cli.done, Duration.millis(10)))
+    const unread = Effect.timeoutOption(cli.nextLine, Duration.millis(10))
+    const stdout: Array<string> = []
+    for (let line = yield* unread; Option.isSome(line); line = yield* unread) stdout.push(line.value)
+    const stderr = yield* cli.stderr
+
+    return `${name} (${returned ? 'returned' : 'still running'}):\n  stderr: ${stderr}\n  stdout: ${stdout.join('\n')}`
+  })
+
 /** Waits until the running command's status output contains `needle`; a line it never prints fails instead of hanging. */
-const awaitStatus = (cli: CliStream, needle: string) =>
-  cli.stderr.pipe(Effect.repeat({ until: text => text.includes(needle), schedule: Schedule.spaced('20 millis') }), Effect.timeout(Duration.seconds(30)))
+const awaitStatus = (cli: CliStream, needle: string, others: ReadonlyArray<readonly [string, CliStream]> = []) =>
+  cli.stderr.pipe(
+    Effect.repeat({ until: text => text.includes(needle), schedule: Schedule.spaced('20 millis') }),
+    Effect.timeoutOrElse({
+      duration: Duration.seconds(30),
+      orElse: () =>
+        Effect.flatMap(
+          Effect.forEach([['this command', cli] as const, ...others], ([name, each]) => stateOf(name, each)),
+          states => Effect.die(new Error(`no "${needle}" within 30 s;\n${states.join('\n')}`)),
+        ),
+    }),
+  )
 
 describe('two notre serve processes on one LAN', () => {
   live(
@@ -125,7 +153,10 @@ describe('two notre serve processes on one LAN', () => {
         assert.match(code, /^notre-door-1:/u, 'the serving process minted a door code')
 
         const joining = yield* startCli({ home: viewer.home, project: viewer.project, args: ['join', code, '--name', 'viewer'], env })
-        yield* awaitStatus(joining, 'match code')
+        yield* awaitStatus(joining, 'match code', [
+          ['owner serve', ownerServe],
+          ['viewer serve', viewerServe],
+        ])
         // The owner still decides: the joiner waits at its door until this call admits it.
         const request = yield* Effect.repeat(
           Effect.map(remote(owner, ownerPort, ['ops', 'run', 'pairing.requests', JSON.stringify({ method: 'code', offer: offer.id })]), decoded =>

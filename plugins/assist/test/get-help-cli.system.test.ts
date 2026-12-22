@@ -20,7 +20,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, TestService
 
 const settle = (home: string, project: string, args: ReadonlyArray<string>) => runCliIn({ home, project, args })
 
-/** Points a scratch installation at a loopback relay, the way `notre config set` does for a real one. */
+/** Points a scratch installation at a loopback relay and turns on the plugins that pair through it, as a person would. */
 const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
   Effect.gen(function* () {
     const settings = [
@@ -32,14 +32,44 @@ const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
       const result = yield* settle(dirs.home, dirs.project, ['config', 'set', key, value])
       if (!result.success) throw new Error(`notre config set ${key} failed: ${result.output}`)
     }
+    // `relay.enabled` configures the relay; the pairing methods `notre join` runs come from the plugins themselves.
+    for (const plugin of ['pairing', 'relay']) {
+      const enabled = yield* settle(dirs.home, dirs.project, ['plugins', 'enable', plugin])
+      if (!enabled.success) throw new Error(`notre plugins enable ${plugin} failed: ${enabled.output}`)
+    }
+  })
+
+/**
+ * One running command as a failure message reads it: whether it already returned (a failed `runCli` prints nothing, so
+ * a command that ended silently failed), what it wrote on stderr, and the stdout lines nobody read yet.
+ */
+const stateOf = (name: string, cli: CliStream) =>
+  Effect.gen(function* () {
+    const returned = Option.isSome(yield* Effect.timeoutOption(cli.done, Duration.millis(10)))
+    const unread = Effect.timeoutOption(cli.nextLine, Duration.millis(10))
+    const stdout: Array<string> = []
+    for (let line = yield* unread; Option.isSome(line); line = yield* unread) stdout.push(line.value)
+    const stderr = yield* cli.stderr
+
+    return `${name} (${returned ? 'returned' : 'still running'}):\n  stderr: ${stderr}\n  stdout: ${stdout.join('\n')}`
   })
 
 /**
  * Waits until the running command's status output contains `needle`. `startCli` exposes the status text as a snapshot,
  * so this waits on a signal the command writes (bounded: a line it never prints fails the test instead of hanging it).
  */
-const awaitStatus = (help: CliStream, needle: string) =>
-  help.stderr.pipe(Effect.repeat({ until: text => text.includes(needle), schedule: Schedule.spaced('20 millis') }), Effect.timeout(Duration.seconds(20)))
+const awaitStatus = (help: CliStream, needle: string, others: ReadonlyArray<readonly [string, CliStream]> = []) =>
+  help.stderr.pipe(
+    Effect.repeat({ until: text => text.includes(needle), schedule: Schedule.spaced('20 millis') }),
+    Effect.timeoutOrElse({
+      duration: Duration.seconds(20),
+      orElse: () =>
+        Effect.flatMap(
+          Effect.forEach([['this command', help] as const, ...others], ([name, each]) => stateOf(name, each)),
+          states => Effect.die(new Error(`no "${needle}" within 20 s;\n${states.join('\n')}`)),
+        ),
+    }),
+  )
 
 /** The link the host printed, and the device that paired with it (the helper's side of the session). */
 const join = (linkLine: string, name: string) =>
@@ -125,10 +155,10 @@ describe('notre get-help: the host side of a help session', () => {
         assert.include(before.output, 'no paired device on this installation')
 
         const joining = yield* startCli({ home: helper.home, project: helper.project, args: ['join', code, '--name', 'laptop'] })
-        yield* awaitStatus(help, 'helper laptop is joining')
+        yield* awaitStatus(help, 'helper laptop is joining', [['notre join', joining]])
         // Read BEFORE the owner answers: the joiner must show the code its own handshake fixed while the owner is still
         // deciding, otherwise comparing the two screens protects nothing (the core of a stranger's one-liner).
-        yield* awaitStatus(joining, 'match code')
+        yield* awaitStatus(joining, 'match code', [['notre get-help', help]])
         const helperCode = /match code ([0-9A-Z]{4}-[0-9A-Z]{4})/u.exec(yield* joining.stderr)?.[1] ?? ''
         assert.match(helperCode, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u, 'the joiner printed its match code before the owner answered')
         // The owner has a code to compare but has not compared it: still no device to reach anything.
