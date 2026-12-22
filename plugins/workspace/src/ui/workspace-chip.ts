@@ -9,7 +9,6 @@ import { classes, idText } from '@notrecode/web-plugin/design'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Effect, Schema, Stream } from 'effect'
 import { workspacesStatus } from '../contracts.ts'
-import { queueOff } from '../landing-model.ts'
 
 /**
  * A thread's Land, drawn by one component (owner rounds 38 and 44): the header's "↑ 2 to land", only while there are
@@ -204,16 +203,14 @@ const behavior = {
       const where = $.model.where
       if (where === null || where.ahead === 0) return $.evolve({})
       // The page asks and runs it (`IslandEvents.RunAsked`): this control may be unmounted by the answer — the ⋯ menu
-      // that holds it on a phone closes as the question opens — and its words are what the page shows afterwards.
+      // that holds it on a phone closes as the question opens — so the page owns the run and says what came of it.
       return $.emit(
         IslandEvents.RunAsked({
           title: `Land ${plural(where.ahead)} into ${where.base}?`,
           body: landBody(where),
-          confirmLabel: 'Land',
+          confirm: 'Land',
           operation: 'landing.enqueue',
           input: { source: 'thread', thread: $.model.thread },
-          said: 'Queued',
-          refused: queueOff,
         }),
       )
     },

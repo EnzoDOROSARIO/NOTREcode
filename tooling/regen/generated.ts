@@ -1,7 +1,7 @@
 import { registryInputs } from '../gate-cache/inputs.ts'
 import { aliasLevelsFile } from './alias-levels.ts'
 import { researchIndexFile } from './research-index.ts'
-import { kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
+import { askedOperationsFile, kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
 import { contractLoadersFile } from '../plugin-contracts/generate.ts'
@@ -79,7 +79,7 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'plugin-islands',
-    paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile],
+    paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile, askedOperationsFile],
     // The distribution decides which plugin packages the tables hold, so a build that ships a different set reruns this.
     inputs: ['plugins/*/package.json', 'packages/*/package.json', 'packages/runtime/distribution.json', 'packages/runtime/profiles/*.json'],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],

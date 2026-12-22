@@ -2,7 +2,6 @@ import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
 import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
-import type { IslandEvents } from '@notrecode/web-plugin'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
@@ -39,31 +38,54 @@ import { QuickAction } from './quick-actions.ts'
 /**
  * The question an island asked the page to ask, and the operation to run on yes (`IslandEvents.RunAsked`): the page
  * owns the dialog and the run, so a control that unmounts as its question opens — a chip inside a ⋯ menu — still lands
- * what it asked. `said` is what the page shows once the operation answered, `refused` when this installation does not
- * serve it.
+ * what it asked. The name is the operation's id: the page runs it only if a plugin declared it for a question
+ * (`asked-operations.gen.ts`), and says so when none did.
  */
 export const RunAsked = Schema.Struct({
+  /** The page's own number for the question: an answer names it, so a second ask never settles the first's. */
+  id: Schema.Int,
   title: Schema.String,
   body: Schema.NullOr(Schema.String),
-  confirmLabel: Schema.String,
-  danger: Schema.Boolean,
+  confirm: Schema.String,
   operation: Schema.String,
   input: Schema.Record(Schema.String, Schema.Json),
-  said: Schema.String,
-  refused: Schema.String,
 })
 export type RunAsked = typeof RunAsked.Type
 
-/** An island's ask (`IslandEvents.RunAsked`) as the page keeps it: what the event leaves out is its silence. */
-export const askedOf = (asked: Extract<IslandEvents, { readonly _tag: 'RunAsked' }>): RunAsked => ({
+/**
+ * The action the page's toast offers (`ToastAction` in `@notrecode/web-plugin/toast`): a label, and the page command
+ * pressing it runs. The page learns nothing about the plugin that raised the toast, and the action works with that
+ * plugin's view gone.
+ */
+export const ToastAction = Schema.Struct({
+  label: Schema.String,
+  command: Schema.String,
+  input: Schema.Record(Schema.String, Schema.Json),
+})
+export type ToastAction = typeof ToastAction.Type
+
+/**
+ * The ask an island emits, as it arrives (`IslandEvents.RunAsked`): the fields it leaves out are its silence, and the
+ * number the page gives it is not in it.
+ */
+export const RunAskedEvent = Schema.Struct({
+  _tag: Schema.Literal('RunAsked'),
+  title: Schema.String,
+  body: Schema.optionalKey(Schema.String),
+  confirm: Schema.String,
+  operation: Schema.String,
+  input: Schema.Record(Schema.String, Schema.Json),
+})
+export type RunAskedEvent = typeof RunAskedEvent.Type
+
+/** An island's ask as the page keeps it, under the number it gave it: what the event left out is filled in. */
+export const askedOf = (asked: RunAskedEvent, id: number): RunAsked => ({
+  id,
   title: asked.title,
   body: asked.body ?? null,
-  confirmLabel: asked.confirmLabel,
-  danger: asked.danger ?? false,
+  confirm: asked.confirm,
   operation: asked.operation,
   input: asked.input,
-  said: asked.said,
-  refused: asked.refused,
 })
 
 /** The first-run card's state the shell gates on: open while it holds the starter tasks back, and once dismissed. */
@@ -135,6 +157,15 @@ export const ShellModel = Schema.Struct({
    * `last`: the side it was the last view of, which folded away with it; `null` while that side keeps a view.
    */
   railUndo: Schema.NullOr(Schema.Struct({ panel: Schema.String, title: Schema.String, last: Schema.NullOr(Schema.Literals(['left', 'right'])) })),
+  /**
+   * The page's one toast (`toasts.show`), drawn by the shell so a plugin's notice is visible wherever the page is: what
+   * happened, the action it declared (`null`: Dismiss alone), and `held` while the pointer or the focus rests on it.
+   */
+  toast: Schema.NullOr(Schema.Struct({ id: Schema.Int, message: Schema.String, action: Schema.NullOr(ToastAction), held: Schema.Boolean })),
+  /** The next toast's number: an older timer never takes a newer toast away. */
+  toastSeq: Schema.Int,
+  /** The page's number for the question an island asked: each answer names the one it settles. */
+  askSeq: Schema.Int,
   /**
    * Who the focused thread panel follows (M2, owner round 40), with the colour of their avatar the frame wears (`null`
    * until a profile names one). Any own input ends it. Transient: never in the URL.
@@ -309,15 +340,28 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** The host took the answer, or said why not (the dialog closed meanwhile). */
   DialogAnswered: { error: Schema.String },
   /**
-   * The question an island asked (`IslandEvents.RunAsked`) is settled: `message` is what the page shows, or `null` when
-   * the person cancelled or nothing ran.
+   * The person answered a question an island asked (`RunAsked`): `asked` carries the question itself, since a second ask
+   * may have replaced it while this one waited, and `confirmed` runs what it named.
    */
-  AskedAnswered: { message: Schema.NullOr(Schema.String) },
+  AnsweredAsk: { asked: RunAsked, confirmed: Schema.Boolean },
+  /** The page could not ask (another question was open): `message` says why, and the question is dropped. */
+  AskRefused: { message: Schema.String },
+  /** A toast was raised (`toasts.show`): the page's one, drawn by the shell. */
+  Toasted: { message: Schema.String, action: Schema.NullOr(ToastAction) },
+  /** A toast's time ran out: `id` names the toast the timer was started for. */
+  ToastExpired: { id: Schema.Int },
+  DismissedToast: {},
+  /** The pointer or the focus rests on the page's toast: it stays until they leave (WCAG 2.2.1, timing adjustable). */
+  HeldToast: {},
+  /** They left: the toast gets its whole time again. */
+  ReleasedToast: {},
+  /** The toast's own action pressed (or Ctrl/Cmd+Z): the page runs the command it declared. */
+  RanToastAction: {},
   /**
    * A host drew an island that asked the page to ask (`IslandEvents.RunAsked`, handed over by `slot-items.ts`): the
    * question is the page's now, whoever drew the control.
    */
-  AskedFromIsland: { asked: RunAsked },
+  AskedFromIsland: { asked: RunAskedEvent },
   ReceivedStatus: { status: Schema.String },
   ReceivedNextAttempt: { next: Schema.NullOr(Schema.Struct({ attempt: Schema.Number, at: Schema.Number })) },
   ConnectionTicked: { now: Schema.Number },

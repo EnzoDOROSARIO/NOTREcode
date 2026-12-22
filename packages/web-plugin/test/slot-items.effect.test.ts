@@ -67,11 +67,9 @@ const askingBody: IslandModule = {
           IslandEvents.RunAsked({
             title: 'Land 2 revisions into main?',
             body: 'Queues it for main: rebased, checked, then landed.',
-            confirmLabel: 'Land',
+            confirm: 'Land',
             operation: 'landing.enqueue',
             input: { source: 'thread', thread: 't1' },
-            said: 'Queued',
-            refused: 'The landing queue is off.',
           }),
         ),
     },

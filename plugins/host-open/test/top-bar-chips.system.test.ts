@@ -434,6 +434,16 @@ describe("web: DSH's top bar chips", () => {
               yield* seeAttached(page, '[data-tab-menu-chips] [data-land="2"]')
               for (const chip of yield* menuChips(page)) assert.isAtLeast(chip.height, 44, `${chip.selector} is a 44 px target in the menu`)
               yield* paths.shoot(page, 'phone-01-chips.png')
+              // A chip in the menu works as it does in the bar: the diff stat opens the Review panel. Read before Land,
+              // because a host whose landing queue runs lands this scratch thread within the test, and a landed thread
+              // has no change set left to review (the bar keeps no Land: it would find the thread already queued).
+              yield* Effect.promise(() => page.locator('[data-tab-menu-chips] #diff-stat').click())
+              yield* seeText(page, '[data-review-panel]', 'notes.md')
+              // A phone shows one panel at a time, and the review took the thread's place: the list's row brings it back,
+              // as it opened it at the top of this case.
+              yield* openThread(page, viewport, thread)
+              yield* Effect.promise(() => page.locator(`[data-thread-panel="${thread}"] [aria-label="Thread actions"]`).click())
+              yield* seeAttached(page, '[data-tab-menu-chips] [data-land="2"]')
               // A chip in the ⋯ does what it does in the bar: the page asks its question and runs the enqueue, so the
               // answer outlives the menu that closes under it (r6 round 4: the chip asked there and the menu unmounted
               // it, leaving the question unanswerable). Cancel first: it queues nothing at all.
@@ -451,16 +461,34 @@ describe("web: DSH's top bar chips", () => {
               yield* Effect.promise(() => page.locator('[data-tab-menu-chips] [data-land="2"]').click())
               yield* seeText(page, '#page-dialog', 'Queues it for main: rebased, checked, then landed.')
               yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
-              // The queue holds it once, which is what the press asked for. The page's toast (the result's home
-              // elsewhere) has no host on a phone showing a thread: its drawer is closed, so nothing draws it.
-              const queued = yield* entries(page, thread).pipe(Effect.retry({ schedule: Schedule.spaced('100 millis'), times: 40 }))
-              assert.lengthOf(queued, 1, 'the ⋯ Land queued the thread once')
+              // The person reads the answer at once: the page's one toast is the shell's now, so a phone with its drawer
+              // closed draws it (`shell-toast.ts`), in the work area's last row. Read before the queue is, because a toast
+              // keeps its five seconds and a read of the queue can take longer than that.
+              yield* seeText(page, '#toast', 'Queued')
+              // Resting on it holds it (WCAG 2.2.1), so the boxes below are read from the same toast, not a later one.
+              yield* Effect.promise(() => page.locator('#toast').hover())
+              const listed = yield* entries(page, thread).pipe(Effect.retry({ schedule: Schedule.spaced('100 millis'), times: 40 }))
+              assert.lengthOf(listed, 1, 'the ⋯ Land queued the thread once')
+              const said = yield* Effect.promise(() => page.locator('#toast').boundingBox())
+              if (said === null) return assert.fail('the toast is drawn')
+              // Above the bottom bar, past the composer card: it covers neither the words being typed nor the send button.
+              const composerBox = yield* Effect.promise(() => page.locator('[data-part="composer-card"]').first().boundingBox())
+              const bar = yield* Effect.promise(() => page.locator('#phone-nav').boundingBox())
+              const send = yield* Effect.promise(() => page.locator('#send').boundingBox())
+              if (composerBox === null || bar === null || send === null) return assert.fail('the composer, the toast and the bar are drawn')
+              assert.isAtLeast(said.y, composerBox.y + composerBox.height - 1, 'the toast starts where the composer card ends')
+              assert.isAtMost(said.y + said.height, bar.y + 1, 'the toast ends above the bottom bar')
+              assert.isAtMost(send.y + send.height, said.y, 'the toast covers no send button')
+              assert.isAtLeast(said.x, 0)
+              assert.isAtMost(said.x + said.width, viewport.width, 'the toast stays inside the 390 px line')
+              for (const control of ['#toast-dismiss', '#toast-undo'])
+                if ((yield* Effect.promise(() => page.locator(control).count())) > 0) {
+                  const box = yield* Effect.promise(() => page.locator(control).boundingBox())
+                  assert.isAtLeast(box?.height ?? 0, 44, `${control} is a 44 px target on the phone`)
+                  assert.isAtLeast(box?.width ?? 0, 44, `${control} is a 44 px target on the phone`)
+                }
               yield* paths.shoot(page, 'phone-03-land-queued.png')
-              // A chip in the menu works as it does in the bar: the diff stat opens the Review panel.
-              yield* Effect.promise(() => actions.click())
-              yield* seeAttached(page, '[data-tab-menu-chips] #diff-stat')
-              yield* Effect.promise(() => page.locator('[data-tab-menu-chips] #diff-stat').click())
-              yield* seeText(page, '[data-review-panel]', 'notes.md')
+              yield* Effect.promise(() => page.mouse.move(0, 400))
             }
             yield* Effect.promise(() => page.close())
           }

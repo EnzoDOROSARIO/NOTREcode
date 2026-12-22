@@ -53,7 +53,7 @@ describe('isConflicted', () => {
 })
 
 describe('the generated list', () => {
-  it('owns the lockfile, SDK registry, alias levels, plugin island, command surface, exposed snapshot and TUI screen tables, reference pages, marketplace data and the research index', () => {
+  it('owns the lockfile, SDK registry, alias levels, plugin island, asked operations, command surface, exposed snapshot and TUI screen tables, reference pages, marketplace data and the research index', () => {
     assert.deepStrictEqual([...generatedPaths].sort(), [
       '.circleci/github-actions-ci.yml',
       'apps/cli/src/command-aliases.gen.ts',
@@ -67,6 +67,7 @@ describe('the generated list', () => {
       'apps/cli/src/exposed/builtin-placements.gen.ts',
       'apps/cli/src/replaces.gen.ts',
       'apps/tui/src/app/screens.gen.ts',
+      'apps/web/src/web/asked-operations.gen.ts',
       'apps/web/src/web/page-routes.gen.ts',
       'apps/web/src/web/plugin-islands.gen.ts',
       'apps/web/src/web/theme-decorations.gen.ts',

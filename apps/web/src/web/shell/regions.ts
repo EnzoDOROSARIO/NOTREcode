@@ -136,6 +136,10 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.notices, 'core:rail-undo', 300),
   // Follow mode's bar (M2): its own seat, so a hidden rail view's Undo and a follow never cover each other's slot.
   coreItem(ShellRegions.notices, 'core:follow', 400),
+  // The page's one toast: the last row of the work area, above a phone's bottom bar, and the window's corner on a desktop
+  // (`shell-toast.ts`). A phone's row is where the composer card ends, so it covers neither the send button nor the words
+  // being typed; a desktop's is fixed, so its region draws it wherever the page is (r6 round 5).
+  coreItem(ShellRegions.phoneNav, 'core:toast', 50),
   coreItem(ShellRegions.emptyMain, 'core:new-thread', 100),
   // The left rail's foot, one item per control. The plugins' launchers take the ranks between: the backlog's Board 100,
   // the inbox's Notifications 300, WebMCP's Pair 400 (each plugin's `ui-metadata.ts`).

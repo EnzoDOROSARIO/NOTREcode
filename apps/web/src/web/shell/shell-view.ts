@@ -44,6 +44,7 @@ import { ShellRead } from './shell-read.ts'
 import { PhoneNav } from './phone-nav.ts'
 import { quickActionItems } from './quick-actions.ts'
 import type { ShellActions } from './shell-update.ts'
+import { toastView } from './shell-toast.ts'
 import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
@@ -117,6 +118,9 @@ const styles = {
     '& > [data-ui-region="shell.phone-lead"] > [data-ui-item] > *': { flex: '0 0 auto' },
     // The connection card floats in the corner: it keeps its own width, and the work area keeps its place.
     '& > [data-ui-region] > [data-ui-item] > #connection-notice': { flex: 'none', width: 'auto' },
+    // The page's toast is fixed to the window's corner on a desktop and sits in the work area's flow on a phone: either
+    // way it keeps its own height, never the rest of the page.
+    '& > [data-ui-region] > [data-ui-item] > #toast': { flex: 'none' },
   }),
 }
 
@@ -961,6 +965,10 @@ export const makeShellView = (options: ShellViewOptions) => {
             input: {},
             key: 'phone-nav',
             core: {
+              // The page's one toast, in the work area's last row: a phone reads it just over its bottom bar, where the
+              // composer card ended, so it covers neither the send button nor the words being typed; a desktop draws it
+              // fixed in the window's corner (`shell-toast.ts`).
+              'core:toast': () => toastView(h, model),
               // Zen mode is one panel and its own way out: the bar steps aside with the rest of the chrome.
               'core:phone-nav': () =>
                 model.panels.phone && model.panels.zen === null

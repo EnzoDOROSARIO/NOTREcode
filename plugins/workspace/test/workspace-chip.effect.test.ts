@@ -4,7 +4,6 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
-import { queueOff } from '../src/landing-model.ts'
 import { Load, Message, TurnLandNoDeps, WorkspaceChipNoDeps } from '../src/ui/workspace-chip.ts'
 
 /**
@@ -43,17 +42,15 @@ const loaded = (over: Parameters<typeof where>[0] = {}) => Message.Loaded({ thre
 const land = Locator.attr('data-land', '2')
 
 /**
- * What a Land press hands the page: the question a person reads, the one operation it runs on yes, and the words the
- * page shows afterwards — `Queued` for an answer, the queue-off sentence for the one refusal this page can name.
+ * What a Land press hands the page: the question a person reads, and the one operation it runs on yes — the page owns
+ * the run and says what came of it (`askedOperations` in the shell's update).
  */
 const landAsk = IslandEvents.RunAsked({
   title: 'Land 2 revisions into main?',
   body: "feat: the app is ready\nfix: the flaky test\n\nFrom this thread's own workspace (jj). Queues it for main: rebased, checked, then landed.",
-  confirmLabel: 'Land',
+  confirm: 'Land',
   operation: 'landing.enqueue',
   input: { source: 'thread', thread: 't1' },
-  said: 'Queued',
-  refused: queueOff,
 })
 
 describe('the header Land', () => {
@@ -78,15 +75,18 @@ describe('the header Land', () => {
     }),
   )
 
-  it.effect('names the queue-off sentence as the one refusal a person can fix, so the page can say it', () =>
+  // The chip says nothing about the answer: the page ran the operation, so the page says what came of it, and the one
+  // sentence a refusal gets is the page's too (`askedOperations` in the shell's update).
+  it.effect('hands the page the operation itself and no words about the answer', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspaceChipNoDeps, {})
       s.resolve(Load, loaded())
       // SAFETY: `landAsk` is the event the chip's Land emitted, `RunAsked` with its thread's input.
       const asked = landAsk as Extract<IslandEvents, { readonly _tag: 'RunAsked' }>
-      assert.strictEqual(asked.refused, 'The landing queue is off. Turn on integration-queue in Settings to land.')
-      assert.strictEqual(asked.said, 'Queued')
+      assert.strictEqual(asked.operation, 'landing.enqueue')
       assert.deepStrictEqual(asked.input, { source: 'thread', thread: 't1' })
+      assert.notInclude(Object.keys(asked), 'refused')
+      assert.notInclude(Object.keys(asked), 'said')
     }),
   )
 

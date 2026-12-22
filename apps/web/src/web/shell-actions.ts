@@ -2959,6 +2959,33 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Rename', title: call.input.title.trim() } })],
   }),
   action({
+    name: 'thread.unarchive',
+    affects: ['items.threads'],
+    // A person's, like archiving itself, which is no page tool either: the archive notice's Undo and a row's Restore run
+    // it, and neither is a name an agent may reach.
+    paletteless: 'it comes from a toast: the archive notice’s Undo names the thread it restores',
+    title: 'Restore an archived thread',
+    description:
+      "Restores an archived thread (`threads.unarchive`), as the archive notice's Undo does and as a row's Restore does; every list and tab showing it follows. Run only when the user asked.",
+    input: Schema.Struct({ threadId: ThreadId }),
+    run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Unarchive' } })],
+  }),
+  action({
+    name: 'thread.viewundo',
+    affects: ['page'],
+    // A person's alone: the removed view's Undo is the only control that raises it, and it undoes what a person did.
+    paletteless: 'it comes from a toast: the removed saved view reads its own row menu again',
+    title: 'Put a removed saved view back',
+    description:
+      "Puts a saved view the thread list removed back where it was, as the removed view's Undo does: `view` is the view as it was saved and `index` the place it held, both as the notice names them. The page tells its own list (`notre:threads.viewundo`), nothing reaches the server. Run only when the user asked.",
+    input: Schema.Struct({ view: Schema.Json, index: Schema.Number }),
+    run: call => [
+      call.m.PaletteRan({
+        action: { _tag: 'PageEvent', event: 'notre:threads.viewundo', input: { view: call.input.view, index: call.input.index } },
+      }),
+    ],
+  }),
+  action({
     name: 'panel.rename',
     // The person's name for a kind (`web.panelNames`): the rail and the tabs draw it.
     affects: [WebPaths.tabs, 'kernel'],

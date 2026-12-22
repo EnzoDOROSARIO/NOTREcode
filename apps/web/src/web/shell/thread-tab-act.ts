@@ -8,5 +8,7 @@ export const ThreadAct = Schema.Union([
   Schema.TaggedStruct('Rename', { title: Schema.String }),
   Schema.TaggedStruct('Mark', { mark: ThreadMark }),
   Schema.TaggedStruct('Copy', { what: Schema.Literals(['id', 'link']) }),
+  /** The page's toast Undo for an archived thread (`page.thread.unarchive`): `threads.unarchive` restores it. */
+  Schema.TaggedStruct('Unarchive', {}),
 ])
 export type ThreadAct = typeof ThreadAct.Type

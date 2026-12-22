@@ -73,20 +73,19 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   NewThreadRouteForgotten: {},
   /**
-   * Asks a person a question in the page's own dialog, then runs an operation with `input` when they confirm — for a
-   * control that does not outlive its question (a chip inside a ⋯ menu unmounts as the menu closes, which would take the
-   * wait for the answer with it). The page says `said` once the operation answered, and `refused` when this installation
-   * does not serve it at all (the one refusal a person can fix in Settings); any other refusal keeps its own reason.
+   * Asks a person a question in the page's own dialog, then runs the one operation named here with `input` when they
+   * confirm — for a control that does not outlive its question (a chip inside a ⋯ menu unmounts as the menu closes, which
+   * would take the wait for the answer with it). The name is an operation's id, and the page runs only what a plugin
+   * declared for a question (`asked-operations.gen.ts`, from each plugin's `./asked-operations` module): an event naming
+   * anything else runs nothing and says so, so no island makes the page run an operation with the page's own rights. The
+   * declaring plugin also says what the answer was, so the page repeats no word of it.
    */
   RunAsked: {
     title: Schema.String,
     body: Schema.optionalKey(Schema.String),
-    confirmLabel: Schema.String,
-    danger: Schema.optionalKey(Schema.Boolean),
-    operation: Schema.NonEmptyString,
+    confirm: Schema.String,
+    operation: Schema.String,
     input: Schema.Record(Schema.String, Schema.Json),
-    said: Schema.String,
-    refused: Schema.String,
   },
   /**
    * What the page should look like: a theme and a layout preset (`null`: no ask). `owner` names who asks (a profile):

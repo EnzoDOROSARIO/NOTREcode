@@ -1,5 +1,5 @@
 import { threadsMark } from '@notrecode/threads/facts'
-import { threadsRename } from '@notrecode/threads/contracts'
+import { threadsRename, threadsUnarchive } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { threadPinMarks } from '@notrecode/web-plugin/shell-channel'
@@ -75,5 +75,11 @@ export const runThreadAct = (options: {
         Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
       ),
     Copy: act => copied({ client: options.client, threadId: options.threadId, what: act.what }),
+    // The page's toast Undo after an archive: the thread comes back through `threads.watch`.
+    Unarchive: () =>
+      options.client.invoke(threadsUnarchive, { thread: options.threadId }).pipe(
+        Effect.asVoid,
+        Effect.catch(error => told(`Could not restore the thread: ${describeError(error)}. Try Restore from its row.`)),
+      ),
   })
 }

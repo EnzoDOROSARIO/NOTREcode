@@ -4,10 +4,12 @@ import { Effect } from 'effect'
 import { openSession, openThreads, platform, seeAttached, seeText, type Viewport, openRowMenu } from '@notrecode/web-testing'
 
 /**
- * A toast never sits over a control, and leaves no box behind when there is none. Fixed to the window's corner, the
- * archive toast covered the sidebar footer, where a plugin keeps its status items, and the thread list's own padding
- * left it half over the sidebar's edge on a phone (workbench.system.test.ts could not click `[data-scratchpad-status]`).
- * The plugins are the guide's scratchpad example: apps/web has no code for them.
+ * The page's one toast (`#toast`, `shell-toast.ts`) never sits over a control, and leaves no box behind when there is
+ * none. The shell draws it now, so a notice is read wherever the page is — the drawer's list included — and its two
+ * placements keep clear of the footer: the window's bottom corner above the status bar on a desktop, the work area's last
+ * row above the bottom bar on a phone (its clearance from the composer card and the send button is proved where the
+ * composer is drawn, `plugins/host-open/test/top-bar-chips.system.test.ts`). The plugins are the guide's scratchpad
+ * example: apps/web has no code for them.
  */
 const turns = [{ text: ['First answer.'] }]
 
@@ -49,7 +51,7 @@ const archive = (page: Page) =>
     yield* seeAttached(page, '#toast-undo')
   })
 
-describe('the archive toast keeps clear of the sidebar footer', () => {
+describe('the page’s toast keeps clear of the controls', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'sits inside the list, over no control, and leaves nothing behind once dismissed',
@@ -70,12 +72,10 @@ describe('the archive toast keeps clear of the sidebar footer', () => {
             yield* Effect.promise(() => page.locator('#threads [data-thread]').first().waitFor({ timeout: 0 }))
 
             // Nothing archived: no toast in the DOM, so no invisible box takes the list's bottom corner.
-
-            // Nothing archived: no toast in the DOM, so no invisible box takes the list's bottom corner.
             yield* Effect.promise(() => expect(page.locator('#toast')).toHaveCount(0))
 
-            // A wide page's footer holds its status item at the list's last pixel, the toast's corner once there is one; a
-            // phone keeps its status items on the More sheet, so its toast clears the bottom bar instead.
+            // A wide page's footer holds its status item at the list's last pixel; a phone keeps its status items on the
+            // More sheet, so its toast clears the bottom bar instead.
             const phone = viewport.width < 768
             if (!phone) yield* seeAttached(page, statusItem)
             yield* archive(page)
@@ -90,6 +90,10 @@ describe('the archive toast keeps clear of the sidebar footer', () => {
             assert.ok(toast.x + toast.width <= viewport.width, `the toast ends at ${toast.x + toast.width}, inside ${viewport.width}px`)
             assert.ok(toast.y >= 0, 'the toast starts inside the viewport')
             assert.ok(toast.y + toast.height <= viewport.height, `the toast ends at ${toast.y + toast.height}, inside ${viewport.height}px`)
+            if (phone) {
+              // The bar's own buttons answer a press while the toast shows: it sits in the row above them, covering none.
+              assert.strictEqual(toast.y + toast.height <= footer.y, true, 'the toast ends above the bottom bar')
+            }
 
             // The footer's control answers a click while the toast shows, and the toast's own Undo too.
             if (!phone) {

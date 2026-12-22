@@ -607,6 +607,7 @@
     "integrations.move",
     "integrations.retry",
     "invites.audit",
+    "landing.enqueue",
     "leftovers.list",
     "leftovers.remove",
     "mcp.servers.add",

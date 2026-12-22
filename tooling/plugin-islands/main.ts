@@ -3,11 +3,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { readDistribution } from '../composition/distribution.ts'
 import {
+  askedOperationsFile,
   kitSourcesFile,
   lentMembersFile,
   pageRoutesFile,
   pluginIslandsFile,
   pluginWebApiFile,
+  renderAskedOperations,
   renderKitSources,
   renderLentMembers,
   renderPageRoutes,
@@ -34,6 +36,7 @@ const program = Effect.gen(function* () {
     [path.join(root, pluginIslandsFile), yield* renderPluginIslands(options)],
     [path.join(root, themeDecorationsFile), yield* renderThemeDecorations(options)],
     [path.join(root, kitSourcesFile), yield* renderKitSources(options)],
+    [path.join(root, askedOperationsFile), yield* renderAskedOperations(options)],
     [path.join(root, pluginWebApiFile), renderPluginWebApi()],
     [path.join(root, lentMembersFile), renderLentMembers()],
     [path.join(root, pageRoutesFile), yield* renderPageRoutes(options)],

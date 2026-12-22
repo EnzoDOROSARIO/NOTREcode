@@ -42,11 +42,9 @@ describe('web: the header Land queues through landing.enqueue', () => {
         IslandEvents.RunAsked({
           title: 'Land 2 revisions into main?',
           body: "feat: the app is ready\nfix: the flaky test\n\nFrom this thread's own workspace (jj). Queues it for main: rebased, checked, then landed.",
-          confirmLabel: 'Land',
+          confirm: 'Land',
           operation: 'landing.enqueue',
           input: { source: 'thread', thread: 't1' },
-          said: 'Queued',
-          refused: 'The landing queue is off. Turn on integration-queue in Settings to land.',
         }),
       )
       // The chip keeps its Land: it neither moves nor reports, since the page owns both.

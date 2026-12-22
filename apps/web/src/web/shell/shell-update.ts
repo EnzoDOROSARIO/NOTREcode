@@ -6,6 +6,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { describeError } from '../errors.ts'
+import { isNotExposed } from '@notrecode/web-plugin/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
@@ -48,7 +49,10 @@ import { SaveQuickActions } from './quick-actions-store.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage, SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
-import { askedOf, ShellMessage, type ShellModel } from './shell-model.ts'
+import { askedOf, RunAsked, RunAskedEvent, ShellMessage, type ShellModel } from './shell-model.ts'
+import { type AskedOperation, type AskedOperations, askedOperationOf } from '@notrecode/web-plugin/asked-operations'
+import { askedOperationModules } from '../asked-operations.gen.ts'
+import { ShellToast } from './shell-toast.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -125,6 +129,56 @@ class RunHint extends Command.Service<RunHint>()('RunHint', {
   )
 }
 
+/**
+ * What a question may run (`IslandEvents.RunAsked.operation`): the operations the plugins declared for one
+ * (`./asked-operations` exports, `asked-operations.gen.ts`), loaded once, when the first question is answered — never with
+ * the page. The page names no plugin and holds no operation of one, and a name no module declares runs nothing.
+ */
+let askedModuleLoad: Promise<ReadonlyArray<AskedOperations>> | undefined
+
+const askedDeclarations = () =>
+  (askedModuleLoad ??= Promise.all(Object.values(askedOperationModules).map(load => load())).then(modules =>
+    modules.map(module => module.askedOperations),
+  )).catch(() => {
+    // A chunk that failed to load is asked for again by the next question.
+    askedModuleLoad = undefined
+
+    return []
+  })
+
+/**
+ * The operation a question named, run once the person confirmed it: the page holds the run, not the control that asked
+ * and not the subscription that asked it, so a second question arriving meanwhile reports itself and lets this one finish.
+ * The words are the declaring plugin's (`said` once it answered, `refused` for the one refusal a person fixes in
+ * Settings); every other reason says itself. A name no plugin declared runs nothing, and says that instead.
+ */
+class RunAnsweredAsk extends Command.Service<RunAnsweredAsk>()('RunAnsweredAsk', {
+  args: { asked: RunAsked },
+  success: Component.Noop,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ asked }) =>
+        Effect.promise(askedDeclarations).pipe(
+          Effect.flatMap(modules => {
+            const target: AskedOperation | undefined = askedOperationOf(modules, asked.operation)
+            // No plugin declared it: nothing is invoked with the page's own rights, and the page says so.
+            if (target === undefined) return Effect.sync(() => toasts.show({ message: 'Nothing ran: no plugin declares that operation.' }))
+            return target.run(client, asked.input).pipe(
+              Effect.match({
+                onSuccess: () => toasts.show({ message: target.said }),
+                onFailure: error => toasts.show({ message: isNotExposed(error) ? target.refused : describeError(error) }),
+              }),
+            )
+          }),
+          Effect.as(Component.noop),
+        )
+    }),
+  )
+}
+
 export const shellCommands = Layer.mergeAll(
   ThreadPanelPart.layer,
   ThemePart.layer,
@@ -135,6 +189,7 @@ export const shellCommands = Layer.mergeAll(
   RetryConnection.layer,
   ReadInstallationRoute.layer,
   RunHint.layer,
+  RunAnsweredAsk.layer,
 )
 
 type ShellServices = Layer.Success<typeof shellCommands>
@@ -814,12 +869,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
 
   /**
    * The question an island asked the page to ask (`IslandEvents.RunAsked`), from a body the layout drew or from one a
-   * host handed over (`slot-items.ts`, which only acts on the events it knows): the page takes it, and a question makes
-   * way for itself as a command does — Settings and the composer popover close, and so does the ⋯ menu that held the
-   * control. The `ask-run` subscription asks it and runs what it names, so the answer outlives the control.
+   * host handed over (`slot-items.ts`, which only acts on the events it knows): the page takes it under the next number,
+   * and a question makes way for itself as a command does — Settings and the composer popover close, and so does the ⋯
+   * menu that held the control. The `ask-run` subscription asks it; the run it names is a command (`RunAnsweredAsk`), so
+   * a second ask arriving meanwhile reports itself without interrupting what the first was answered with.
    */
-  const askedRun = (model: ShellModel, asked: NonNullable<ShellModel['asked']>): ShellStep => {
-    const askedModel = { ...model, settings: { ...model.settings, isOpen: false }, composerPopover: '', asked }
+  const askedRun = (model: ShellModel, asked: RunAskedEvent): ShellStep => {
+    const id = model.askSeq + 1
+    const askedModel = { ...model, settings: { ...model.settings, isOpen: false }, composerPopover: '', asked: askedOf(asked, id), askSeq: id }
     const open = TabMenu.openFor(model.panels.menu)
     return open === undefined ? step(askedModel) : update(askedModel, ShellMessage.ClosedTabMenu({ panel: open }))
   }
@@ -843,7 +900,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           { id: pageCommandId(asked.command), input: asked.input },
         ),
       ),
-      Match.tag('RunAsked', (asked): ShellStep => askedRun(model, askedOf(asked))),
+      Match.tag('RunAsked', (asked): ShellStep => askedRun(model, asked)),
       Match.tag('LookAsked', (asked): ShellStep => step({ ...model, look: { owner: asked.owner, theme: asked.theme, layout: asked.layout } })),
       // The first-run card's island reports what the starter tasks wait for and whether the person dismissed it.
       Match.tag('FirstRunChanged', (asked): ShellStep =>
@@ -1209,9 +1266,29 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // The page's own answer to a question an island asked (`IslandEvents.RunAsked`): nothing was run on Cancel, so
       // nothing is said; a run says what it did, in the words the plugin that asked gave (`said`, or `refused` when this
       // installation does not serve the operation at all).
-      AskedAnswered: (message): ShellStep => {
-        if (message.message !== null) toasts.show({ message: message.message })
+      // The question is settled: the run it named starts here, as a command of its own, so it finishes whatever is asked
+      // next (`AskedFromIsland`) and says what it did in the plugin's words.
+      AnsweredAsk: (message): ShellStep => {
+        const settled = model.asked !== null && model.asked.id === message.asked.id ? { ...model, asked: null } : model
+        return message.confirmed ? step(settled, [RunAnsweredAsk.make({ asked: message.asked })]) : step(settled)
+      },
+      // Another question was open (the dialog host keeps one): the page says so instead of asking twice.
+      AskRefused: (message): ShellStep => {
+        if (message.message !== '') toasts.show({ message: message.message })
         return step({ ...model, asked: null })
+      },
+      Toasted: (message): ShellStep => step({ ...model, ...ShellToast.start(model, message) }),
+      // Only the toast the timer was started for: a newer toast keeps its whole time.
+      ToastExpired: (message): ShellStep =>
+        step(model.toast !== null && model.toast.id === message.id && !model.toast.held ? { ...model, toast: null } : model),
+      DismissedToast: (): ShellStep => step({ ...model, toast: null }),
+      HeldToast: (): ShellStep => step(model.toast === null || model.toast.held ? model : { ...model, toast: { ...model.toast, held: true } }),
+      // Its own time again: the `toast-timer` subscription starts over when `held` changes.
+      ReleasedToast: (): ShellStep => step(model.toast === null || !model.toast.held ? model : { ...model, toast: { ...model.toast, held: false } }),
+      // The action the toast declared, run as a palette row runs it: the page learns nothing about the plugin that raised it.
+      RanToastAction: (): ShellStep => {
+        const action = model.toast?.action ?? null
+        return action === null ? step(model) : runCommand({ ...model, toast: null }, { id: pageCommandId(action.command), input: action.input })
       },
       // An island a host drew could not ask for itself (the turn's own Land, in the timeline): the page asks it here.
       AskedFromIsland: (message): ShellStep => askedRun(model, message.asked),
@@ -1608,6 +1685,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       hot: null,
       railUndo: null,
       asked: null,
+      askSeq: 0,
+      toast: null,
+      toastSeq: 0,
       follow: null,
       webmcpRequested: false,
       webmcpAuto: 'unchecked',

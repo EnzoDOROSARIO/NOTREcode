@@ -46,7 +46,9 @@ const regions = {
   'shell.rail-project-apps': [],
   // The bubblify plugin's chip (VP11) is the phone lead's only item; the shell has none of its own there.
   'shell.phone-lead': [],
-  'shell.phone-nav': ['core:phone-nav'],
+  // The page's one toast sits in the bar's row, above the bar itself: a phone reads a notice over a page whose drawer is
+  // closed, and a desktop draws it in the window's corner (`shell-toast.ts`).
+  'shell.phone-nav': ['core:toast', 'core:phone-nav'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],
   'shell.overlays': [
@@ -66,6 +68,8 @@ const names = Object.keys(regions)
 
 /** The rail foot's core items leave ranks free for the plugins' launchers between them (Board 100, Notifications 300, Pair 400). */
 const railFootRanks = [200, 500, 600, 700]
+/** The bottom bar's own ranks: the toast is its first row and the bar itself the second (`coreRegionItems`). */
+const phoneNavRanks = [50, 100]
 
 /** Every region the page names: the shell's, then the thread tab's own (the panel's three, `thread-regions.ts`). */
 const pageNames = [...names, ...Object.values(ThreadRegions)]
@@ -569,7 +573,11 @@ describe('the shell’s region items as data', () => {
     // The rank is the order the shell drew them in: lowest first, one core item per step, or the gaps a region leaves.
     const expected = [
       ...Object.entries(regions).flatMap(([slot, ids]) =>
-        ids.map((id, index) => ({ slot, id, rank: slot === ShellRegions.railFoot ? railFootRanks[index] : 100 * (index + 1) })),
+        ids.map((id, index) => ({
+          slot,
+          id,
+          rank: slot === ShellRegions.railFoot ? railFootRanks[index] : slot === ShellRegions.phoneNav ? phoneNavRanks[index] : 100 * (index + 1),
+        })),
       ),
       // The status bar's items are of its own slot, not of a `shell.*` region: the bar's hot item ends them, so nothing
       // sits to its right and a state that grows or shrinks moves nothing.

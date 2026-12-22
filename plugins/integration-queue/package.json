@@ -13,6 +13,7 @@
     "./landing-store-wire": "./src/landing-store-wire.ts",
     "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./asked-operations": "./src/asked-operations.ts",
     "./ui/queue": "./src/ui/queue.ts",
     "./tui/queue": "./src/tui/queue.ts",
     "./ui/landing": "./src/ui/landing.ts",

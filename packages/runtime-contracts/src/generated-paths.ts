@@ -13,7 +13,8 @@ export const themeDecorationsFile = 'apps/web/src/web/theme-decorations.gen.ts'
 export const kitSourcesFile = 'plugins/ui-kit/src/kit-sources.gen.ts'
 export const pageRoutesFile = 'apps/web/src/web/page-routes.gen.ts'
 export const webClientsFile = 'apps/web/src/web/web-clients.gen.ts'
-const pluginIslandFiles = [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile, webClientsFile] as const
+export const askedOperationsFile = 'apps/web/src/web/asked-operations.gen.ts'
+const pluginIslandFiles = [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile, webClientsFile, askedOperationsFile] as const
 export const surfaceFiles = [
   'apps/cli/src/contributed.gen.ts',
   'apps/cli/src/contributed-syntax.gen.ts',
