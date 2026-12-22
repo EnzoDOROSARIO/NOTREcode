@@ -54,6 +54,9 @@
   },
   "notrecode": {
     "id": "ai-accounts",
+    "extends": [
+      "./maintained-models"
+    ],
     "cli": [
       {
         "path": [
