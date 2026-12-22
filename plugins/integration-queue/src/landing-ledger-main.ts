@@ -191,10 +191,12 @@ const enqueueBranches = Effect.fnUntraced(function* (input: {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  // Every branch before the first ledger write: a refused line must not hold a place in the queue, nor leave half a batch in it.
+  if (Option.isSome(input.config.queue))
+    for (const branch of input.branches) yield* stampIntake({ fs, path, spawner, repo: input.config.repo, queue: input.config.queue.value, branch })
   for (const branch of input.branches) {
     const result = yield* input.ledger.enqueue(branch, input.by)
     yield* Console.log(result._tag === 'Queued' ? `QUEUED ${String(result.seq)} ${branch}` : `QUEUED ${String(result.seq)} ${branch} (already ${result.state})`)
-    if (Option.isSome(input.config.queue)) yield* stampIntake({ fs, path, spawner, repo: input.config.repo, queue: input.config.queue.value, branch })
     yield* stampWork({ config: input.config, branch, by: input.by }).pipe(
       Effect.catch(error => Console.log(`landq: ${branch} queued without its work stamp: ${error.message}`)),
     )

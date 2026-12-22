@@ -27,6 +27,8 @@
         "tooling/composition/test/boot-set-probe.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
+        // The enqueue runs it on a host by path (`LANDQ_PREFLIGHT_COMMAND`).
+        "tooling/preflight/line.ts",
         // `node --run burst:plan|precheck|tally` is the burst kit's one command: the skill and the workflow template run it by path.
         "tooling/burst/main.ts",
         // `node tooling/codemods/web-testing-imports.ts [--write]` moved the web test harness's imports onto its package once;

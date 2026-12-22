@@ -24,6 +24,7 @@
     "lint:cycles": "node tooling/workspace-cycles/main.ts",
     "lint:unused": "node tooling/knip/main.ts",
     "preflight": "node tooling/preflight/main.ts",
+    "preflight:quick": "node tooling/preflight/quick.ts",
     "fmt": "oxfmt packages plugins apps verification poc tooling plans deploy README.md AGENTS.md --config .oxfmtrc.json",
     "fmt:check": "oxfmt --check packages plugins apps verification poc tooling plans deploy README.md AGENTS.md --config .oxfmtrc.json",
     "test": "node tooling/test-select/main.ts --run --budget 120",
