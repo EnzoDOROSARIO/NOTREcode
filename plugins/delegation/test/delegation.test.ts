@@ -29,7 +29,7 @@ import { threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Clock, ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
+import { ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { subagentsCard } from '../src/ui-metadata.ts'
 import {
@@ -1805,14 +1805,7 @@ describe('a child nobody waits on', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const asked = yield* Ref.make<ReadonlyArray<string>>([])
-        const sweeps = yield* Queue.unbounded<number>()
         const stalledMillis = 600
-        const recording = Tracer.make({
-          span: options => {
-            if (options.name === 'delegation stalled sweep') Queue.offerUnsafe(sweeps, Number(options.startTime / 1_000_000n))
-            return new Tracer.NativeSpan(options)
-          },
-        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -1836,11 +1829,13 @@ describe('a child nobody waits on', () => {
               .pipe(Effect.provideService(CurrentInvocation, coordinator))
             assert.lengthOf(yield* kernel.invoke(runsList, { threadId: runless.children[0]?.threadId ?? '' }), 0, 'the runtime started no run')
 
-            // Two sweeps that start past the bound: the first may already run when it is crossed, the second sees every child idle.
-            const bound = (yield* Clock.currentTimeMillis) + stalledMillis
-            yield* Stream.fromQueue(sweeps).pipe(
-              Stream.filter(startedAt => startedAt > bound),
-              Stream.take(2),
+            // The notice is the signal: the sweep that reports a runless child posts it on the parent's thread, and a sweep
+            // only reports once it is past the bound. Waiting for two sweep *starts* read the messages while the second
+            // sweep was still delivering, which is how a green run went red on a loaded machine (main's check of e11fc310).
+            yield* kernel.stream(messagesWatch, { thread: runlessParent.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => textOf(message).includes('### review — never started (no run in')),
+              Stream.take(1),
               Stream.runDrain,
               Effect.timeout('10 seconds'),
             )
@@ -1856,7 +1851,7 @@ describe('a child nobody waits on', () => {
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [backgroundFixture, claudeRuntime(asked)],
           { stalledMinutes: stalledMillis / 60_000 },
-        ).pipe(Effect.provideService(Tracer.Tracer, recording))
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in).
     20_000,
