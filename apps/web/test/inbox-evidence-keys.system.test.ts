@@ -288,7 +288,8 @@ describe('the Notifications evidence well', () => {
 
           // The tab order: the long row itself (a thread-less row holds the focus for the arrow keys), its Mark read and
           // Archive, its well — the browser gives a scroll region a stop only while it overflows — its Show less, then its
-          // two decisions, and the short row's evidence is skipped: the next stop is the short row's thread link.
+          // two decisions, and the short row's evidence is skipped. The list has one roving stop (`ListKeys`), held by the row
+          // the focus was in, so the short row's title is an arrow key away and Tab goes on to its Mark read.
           const reached = yield* stops(page, '[data-inbox-item="inbox-web-access"]', 7)
           assert.deepStrictEqual(reached, [
             'inbox-web-access:li',
@@ -298,8 +299,11 @@ describe('the Notifications evidence well', () => {
             'inbox-web-access:expand',
             'inbox-web-access:approve',
             'inbox-web-access:deny',
-            'inbox-mention:title',
+            'inbox-mention:read',
           ])
+          yield* Effect.promise(() => page.locator('[data-inbox-item="inbox-web-access"]').focus())
+          yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
+          assert.strictEqual(yield* Effect.promise(() => page.evaluate(activeStop)), 'inbox-mention:title', 'an arrow key reaches the short row’s title')
 
           // The stop it lands on is named after the row: what a screen reader says when the tab order arrives here.
           const spoken = yield* Effect.promise(() => page.locator('[data-inbox-item="inbox-web-access"] [data-part="evidence"]').ariaSnapshot())
