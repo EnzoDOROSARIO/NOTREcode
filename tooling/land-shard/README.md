@@ -58,6 +58,9 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    each host's speed so the next plan keeps one unit. Each shard also runs with `NOTRECODE_TRACE_READS=1` (off with
    `SHARD_TRACE=0`), and the per-file read traces it ships back are merged into `reads.json`, the trace
    [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
+   A split whose host share, from the recorded durations at that host's workers and speed, overruns `SHARD_TIMEOUT` is
+   not started (rc 69; main-check leaves the sha for its next tick), and a share that timed out (rc 124) is retried only
+   on a host that completed its own, never again on itself.
 
 Measured on 2026-12-07 (the lander m1-perso M1 Pro, emi-fixe Ryzen 7 3800X under WSL, cachyos Ryzen 5 2600). These rows
 are the static split; the numbers of the queue are in [verification/bench/unit-speed](../../verification/bench/unit-speed/README.md):

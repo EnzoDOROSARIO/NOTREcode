@@ -243,6 +243,9 @@ const program = Effect.gen(function* () {
         `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record >"$O.out" 2>&1`,
         `urc=$?`,
         `echo rc=$urc >"$O/remote.rc"`,
+        `case $urc in`,
+        `  69) echo "reason=$(cat "$O/shards.note")" >>"$O/remote.rc" ;;`,
+        `esac`,
       ].join('\n')
 
     const runUnit = (sha: string) =>
@@ -485,6 +488,12 @@ const program = Effect.gen(function* () {
         const rc = rcMatch?.[0]
         const why = whyRaw === '' ? 'the run left no reason of its own' : whyRaw
         const note = trimTrailingNewlines(yield* readText(path.join(outDir, 'shards.note')))
+        if (rc === 'rc=69') {
+          yield* Console.log(
+            `WARNING main-check ${sha.slice(0, 12)}: NOT STARTED (${why}); the plan cannot finish inside the shard timeout on the hosts that answered, so the sha stays unchecked and the next tick tries again`,
+          )
+          break
+        }
         if (attempt < 2) {
           yield* Console.log(
             `WARNING main-check ${sha.slice(0, 12)}: INCOMPLETE (${rc ?? 'rc=?'} ${why}${note === '' ? '' : `; ${note}`}); retrying once on ${lander}`,

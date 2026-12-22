@@ -12,6 +12,7 @@ import { mergeRecordCaches } from './shard-record.ts'
  *   tests.log      every shard's output, one `=== shard <host>` header each
  *   shards.note    one line: per host, workers, files, chunks, install and run seconds, the end times and their spread
  *   rc             0 green, 1 a test failed (every chunk complete), 75 a chunk never completed (host failure)
+ *                  69 (--record) not started: a host's share at its workers and speed overruns SHARD_TIMEOUT
  *
  * One shared work queue: the plan packs files longest first into chunks; a host claims its share of the next round
  * under one `mkdir` lock, runs every claimed chunk in one Vitest invocation, measures what it actually did and claims
@@ -700,6 +701,14 @@ const program = Effect.gen(function* () {
 
       return yield* new ToolExit({ code: 75 })
     }
+    const overrun = ShardPlan.unfit({ plan: planned.value, timeoutSeconds })
+    if (overrun.length > 0) {
+      const shares = overrun.map(host => `${host.name} ${String(workers[host.name] ?? 0)}w ~${secs(host.seconds)}`).join(', ')
+      yield* writeText(path.join(out, 'shards.note'), `not started: ${shares} over SHARD_TIMEOUT ${secs(timeoutSeconds)};${skipNote}\n`)
+      yield* writeText(path.join(out, 'rc'), '69\n')
+
+      return yield* new ToolExit({ code: 69 })
+    }
     for (const host of planned.value.hosts) {
       yield* writeText(path.join(queue, `record-${host.name}.files`), `${host.files.join('\n')}\n`)
     }
@@ -740,25 +749,23 @@ const program = Effect.gen(function* () {
         finals.push(log)
         continue
       }
-      let alt = ''
+      const complete: Array<string> = []
       for (const other of running) {
-        if (other === h) continue
-        if (
-          ShardPlan.complete({
-            log: yield* readText(path.join(out, `${other}.log`)),
-            expected: counts[other] ?? 0,
-          })
-        ) {
-          alt = other
-          break
-        }
+        if (other !== h && ShardPlan.complete({ log: yield* readText(path.join(out, `${other}.log`)), expected: counts[other] ?? 0 })) complete.push(other)
       }
-      if (alt === '') alt = h
+      const firstRc = (yield* readText(`${log}.rc`)).trim()
+      const retry = ShardPlan.retryHost({ host: h, firstRc, complete })
+      if (Option.isNone(retry)) {
+        note += ` NO RETRY ${h} (first rc ${firstRc}: the same list on the same host only times out again);`
+        finals.push(log)
+        continue
+      }
+      const alt = retry.value
       yield* fs.rename(log, `${log}.first`).pipe(Effect.ignore)
       yield* runStatic(alt, path.join(queue, `record-${h}.files`), path.join(out, `${h}-retry.log`), workers[alt] ?? 0)
       const retrySecs = (yield* readText(path.join(out, `${h}-retry.log.secs`))).trim().split(/\s+/u)
       const retryRun = Number(retrySecs[1] ?? '0') || 0
-      note += ` RETRY ${h} on ${alt} (first rc ${(yield* readText(`${log}.rc`)).trim()}); ${secs(retryRun)};`
+      note += ` RETRY ${h} on ${alt} (first rc ${firstRc}); ${secs(retryRun)};`
       finals.push(path.join(out, `${h}-retry.log`))
     }
     let tests = ''
