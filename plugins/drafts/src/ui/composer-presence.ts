@@ -1,4 +1,4 @@
-import { encodedOperation } from '@notrecode/transport/client'
+import { encodedOperation, type TransportClient } from '@notrecode/transport/client'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { shouldShare, type SharedPresence } from './composer-cursors.ts'
 import type { ComposerReports, SharedComposerClient } from './shared-composer.ts'
@@ -25,8 +25,16 @@ const PresenceAnswer = Schema.Struct({
   ),
 })
 
-/** Retry interval when presence itself fails (a server without the plugin, a lost grant): still worth checking again. */
+/** Retry interval when following presence fails (a dropped connection, a server restart, a lost grant). */
 const retryMillis = 5_000
+
+/** The server has no `presence.changed` in this generation: its plugin is off, and only a new generation can add it. */
+const presenceMissing = Schema.is(
+  Schema.Union([Schema.Struct({ kind: Schema.Literal('UnknownOperation') }), Schema.Struct({ _tag: Schema.Literal('UnknownOperation') })]),
+)
+
+/** The page's client as the gate uses it: presence follows, and the kernel generations that may register presence. */
+export type PresenceGateClient = SharedComposerClient & Pick<TransportClient, 'generations'>
 
 const presenceChanged = encodedOperation('presence.changed', 'subscription')
 
@@ -36,23 +44,30 @@ const followPresence = (client: SharedComposerClient, thread: string): Stream.St
 /** Follows presence until two people watch the thread, then answers the view that bound it (its names label carets). */
 const waitForCompany = Effect.fn('for company wait')(function* (options: {
   readonly presenceOf: (thread: string) => Stream.Stream<SharedPresence, unknown>
+  readonly generations: Stream.Stream<unknown>
   readonly threadId: string
   readonly self: string
 }) {
   while (true) {
-    const company = yield* options.presenceOf(options.threadId).pipe(
+    const outcome = yield* options.presenceOf(options.threadId).pipe(
       Stream.filter(answer => shouldShare(answer.watchers, options.self)),
       Stream.runHead,
-      // Presence is a hint: any failure (absent plugin, lost read) leaves the field local and follows again later.
-      Effect.catch(() => Effect.succeed(Option.none<SharedPresence>())),
+      Effect.map(company => ({ company, missing: false })),
+      // Presence is a hint: any failure leaves the field local and follows again later.
+      Effect.catch(error => Effect.succeed({ company: Option.none<SharedPresence>(), missing: presenceMissing(error) })),
     )
-    if (Option.isSome(company)) return company.value
-    yield* Effect.sleep(retryMillis)
+    if (Option.isSome(outcome.company)) return outcome.company.value
+    if (!outcome.missing) {
+      yield* Effect.sleep(retryMillis)
+      continue
+    }
+    // The first element is the generation that just answered; the next one is the first that may register presence.
+    yield* options.generations.pipe(Stream.drop(1), Stream.runHead)
   }
 })
 
 export interface BindWhenSharedOptions {
-  readonly client: SharedComposerClient
+  readonly client: PresenceGateClient
   readonly threadId: string
   readonly field: DraftField
   /** The caret container; the binder finds it next to the field when omitted. */
@@ -69,7 +84,12 @@ export interface BindWhenSharedOptions {
  */
 export const bindWhenShared = Effect.fn('bind when shared')(function* (options: BindWhenSharedOptions) {
   const presenceOf = options.presenceOf ?? ((thread: string) => followPresence(options.client, thread))
-  const company = yield* waitForCompany({ presenceOf, threadId: options.threadId, self: options.client.participant.id })
+  const company = yield* waitForCompany({
+    presenceOf,
+    generations: options.client.generations,
+    threadId: options.threadId,
+    self: options.client.participant.id,
+  })
   const { bindSharedComposer } = yield* Effect.promise(() => import('./shared-composer.ts'))
   return yield* bindSharedComposer({
     client: options.client,
