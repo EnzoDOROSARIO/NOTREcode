@@ -739,6 +739,8 @@ const columnBase = {
 
 /** The folder chip's seat once folded into ⋯: laid out at the card's start, unseen, the picker's anchor. */
 const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden' } as const
+/** The context gauge's seat once folded into ⋯: at the card's end, unseen, the context sheet's anchor. */
+const foldedEndSeat = { display: 'block', position: 'absolute', right: 0, bottom: 0 } as const
 
 const styles = {
   // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
@@ -1167,6 +1169,8 @@ const styles = {
     alignItems: 'center',
     gap: 0.5,
     minWidth: 0,
+    containerType: 'inline-size',
+    phoneLayout: { gap: 0.25 },
     paddingTop: 0.5,
     paddingBottom: 1,
     paddingInline: 1,
@@ -1294,7 +1298,9 @@ const styles = {
     // A phone keeps it whole: shrunk, it slid under the end group and the ⓘ covered the +. The model chip gives way instead.
     // It still gives way, but only down to what it draws: the model chip keeps a readable name beside it (a 390 px row is
     // 356 px wide, and the seat needs 88 of them).
-    phoneLayout: { flexShrink: 1, overflowX: 'auto' },
+    phoneLayout: { flexShrink: 0, overflowX: 'visible' },
+    // A narrow composer folds the auto-retry tick into ⋯, where its toggle stays one entry.
+    paneCompact: { '& [data-ui-item="core:quota"]': foldedSeat },
   }),
   // A pane narrower than a phone (a sidebar, a stacked half) keeps one row: the folder chip folds into ⋯ and the model
   // chip draws its short name (`paneTight`), so Send stays in the card.
@@ -1311,11 +1317,17 @@ const styles = {
     // The gaps fold a step tighter there so the running-tool chip fits beside them.
     phone: { gap: 0.25, minHeight: '44px' },
     paneTight: { gap: 0.5 },
+    // A narrow composer folds the context gauge into ⋯, which opens its sheet from the row's end. Only the button
+    // hides, so the sheet its hidden anchor opens stays visible.
+    paneCompact: {
+      '& [data-ui-item="core:context"]': foldedEndSeat,
+      '& [data-ui-item="core:context"] [data-context-meter]': { visibility: 'hidden' },
+    },
   }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
   // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
-  folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, phoneLayout: foldedSeat }),
+  folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, paneCompact: foldedSeat, phoneLayout: foldedSeat }),
   // The new-thread page's seat is the start bar under the card, beside In the folder and This machine: that row wraps
   // instead of folding it, so the chip is always in sight (owner, 2026-12-16: the folded ⋯ entry was the worse way to a
   // folder, and a new thread's ⋯ with nothing else in it is not drawn).
