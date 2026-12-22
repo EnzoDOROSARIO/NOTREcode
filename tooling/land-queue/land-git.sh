@@ -217,6 +217,38 @@ cached() { # cached <task>: the signed cache first; a checkout whose cache has n
 # folder, never in it (`gates` empties $G). Anything the planner cannot read answers a full gate.
 REGATE_CLI=plugins/integration-queue/src/landing-regate-main.ts
 REGATE_DIR=${LAND_REGATE_DIR:-${LANDER_GATES%/}-regate}
+# The lint scope follows the line and main, never the run (2026-12-22: 2907 on main 6ff06c9d linted its changed files on
+# cachyos and all 7833 files on m1, where main's own cast refused it). A regate, or a planner that failed or timed out,
+# used to fall back to the whole lint; now a regate takes only the planner's lint scope, and a failed planner lints the
+# changed code files with every whole-tree step. Only a toolchain root (or the oxlint config) lints everything, whichever
+# way the plan was made. LINT_SCOPE says which scope ran and why, for the gate note.
+GATE_ALL_LINT_STEPS=oxlint,cycles,unused,boundaries,toolchain-pin,plans,commands
+GATE_WHOLE_LINT='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version|tsconfig\.json|tsconfig\.base\.json|\.oxlintrc\.json|tooling/antislop/.*)$'
+plan_gate_steps() { # → GATE_STEPS GATE_LINT_STEPS GATE_LINT_SCOPED GATE_SYSTEM_ALWAYS GATE_STEPS_NOTE LINT_SCOPE; $G/oxlint.files
+  GATE_STEPS="typecheck lint fmt regen map features"; GATE_LINT_STEPS=""; GATE_LINT_SCOPED=0; GATE_SYSTEM_ALWAYS=1; GATE_STEPS_NOTE=""
+  [ "${LAND_STEP_SELECT:-1}" = 1 ] || { LINT_SCOPE="whole tree (LAND_STEP_SELECT=0)"; return 0; }
+  git diff --name-only --no-renames "$BASE" HEAD >"$G/changed.files" \
+    && git diff --name-only --no-renames --diff-filter=D "$BASE" HEAD >"$G/deleted.files" \
+    || { LINT_SCOPE="whole tree (no diff against the base)"; return 0; }
+  [ -f tooling/land-queue/gate-steps-main.ts ] || { LINT_SCOPE="whole tree (no planner on this tree)"; return 0; }
+  local why="planner ok"
+  if ! timeout 60 node tooling/land-queue/gate-steps-main.ts --changed "$G/changed.files" --deleted "$G/deleted.files" \
+    --oxlint-files "$G/oxlint.files" >"$G/steps.sh" 2>"$G/steps.err"; then why="planner failed: $(tail -1 "$G/steps.err" | cut -c1-80)"
+  fi
+  if [ "$why" = "planner ok" ] && [ "${REGATE_MODE:-full}" = full ]; then
+    . "$G/steps.sh"
+  elif [ "$why" = "planner ok" ]; then
+    eval "$(grep '^GATE_LINT_' "$G/steps.sh")"; why="regate, planner ok"
+  elif grep -qE "$GATE_WHOLE_LINT" "$G/changed.files"; then
+    LINT_SCOPE="whole tree (toolchain change; $why)"; return 0
+  else
+    grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$' "$G/changed.files" | grep -vxF -f "$G/deleted.files" >"$G/oxlint.files"
+    # lint-all reads an empty --oxlint-files as the whole tree: no changed code file means no oxlint at all.
+    GATE_LINT_STEPS=$GATE_ALL_LINT_STEPS; [ -s "$G/oxlint.files" ] || GATE_LINT_STEPS=${GATE_ALL_LINT_STEPS#oxlint,}
+    GATE_LINT_SCOPED=1
+  fi
+  if [ "$GATE_LINT_SCOPED" = 1 ]; then LINT_SCOPE="$(grep -c . "$G/oxlint.files") changed file(s) ($why)"; else LINT_SCOPE="whole tree ($why)"; fi
+}
 regate_on() { [ "${LAND_REGATE:-0}" = 1 ] && [ -f "$W/$REGATE_CLI" ]; }
 regate() { local c=$1; shift; node "$W/$REGATE_CLI" "$c" --dir "$REGATE_DIR" "$@"; }
 regate_runs() { [ "${REGATE_MODE:-full}" = full ] && return 0; case " $REGATE_RUN " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -963,16 +995,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # Step selection (owner, 2026-12-17: "skip a check the change cannot affect, not only tests"): a static step no changed
   # path reaches is skipped, a lint that runs runs only the lint-all steps its paths reach (oxlint on the changed files),
   # and the system step drops the CLI bundle smoke when nothing bundled changed (tooling/land-queue/gate-steps.ts). A
-  # regate, LAND_STEP_SELECT=0 or a planner that cannot answer runs every step; main's CI runs all of them after the push.
-  GATE_STEPS="typecheck lint fmt regen map features"; GATE_LINT_STEPS=""; GATE_LINT_SCOPED=0; GATE_SYSTEM_ALWAYS=1; GATE_STEPS_NOTE=""
-  if [ "${LAND_STEP_SELECT:-1}" = 1 ] && [ "$REGATE_MODE" = full ] && [ -f tooling/land-queue/gate-steps-main.ts ] \
-    && git diff --name-only --no-renames "$BASE" HEAD >"$G/changed.files" \
-    && git diff --name-only --no-renames --diff-filter=D "$BASE" HEAD >"$G/deleted.files" \
-    && timeout 60 node tooling/land-queue/gate-steps-main.ts --changed "$G/changed.files" --deleted "$G/deleted.files" \
-      --oxlint-files "$G/oxlint.files" >"$G/steps.sh" 2>"$G/steps.err"; then
-    . "$G/steps.sh"
-  fi
-  STEPSNOTE=${GATE_STEPS_NOTE:+; steps: $GATE_STEPS_NOTE}
+  # regate keeps every step but takes the planner's lint scope, LAND_STEP_SELECT=0 runs every step whole, and a planner
+  # that cannot answer runs every step with the lint on the changed files (plan_gate_steps); main's CI runs all after the push.
+  plan_gate_steps
+  STEPSNOTE="${GATE_STEPS_NOTE:+; steps: $GATE_STEPS_NOTE}; lint scope: $LINT_SCOPE"
   step_on() { case " $GATE_STEPS " in *" $1 "*) return 0 ;; esac; return 1; }
   step_skip() { echo "steps: skipped (${GATE_STEPS_NOTE:-no path it reads changed})" >"$G/$1.log"; echo 0 >"$G/$1.rc"; echo 0 >"$G/$1.secs"; }
   scoped_lint() { node tooling/lint-all/main.ts --steps "$GATE_LINT_STEPS" --oxlint-files "$G/oxlint.files"; }
@@ -1105,7 +1131,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='steps.tsv select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt tests.host shards.out'
+GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt tests.host shards.out'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
