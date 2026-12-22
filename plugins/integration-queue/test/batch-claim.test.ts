@@ -109,4 +109,29 @@ describe('integration queue claim batches', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     20_000,
   )
+
+  it.effect(
+    'releases only the claims nothing renews: an orphaned target frees up, a target still running keeps its batch',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-claims-stale-' })
+        const filename = path.join(directory, 'integrations.db')
+        yield* withConnection(filename, store =>
+          Effect.gen(function* () {
+            yield* store.insert(entry('e-orphan', 'project#orphan', 100))
+            yield* store.insert(entry('e-live', 'project#live', 110))
+            yield* store.claimBatch('project#orphan', 1, 1_000)
+            yield* store.claimBatch('project#live', 1, 1_000)
+            // The orphan's landing settled, so nothing renews its claim; the live target still runs the entry it claimed.
+            yield* settleLanded(store, 'e-orphan', 1_100)
+            yield* store.releaseStale()
+            assert.isUndefined(yield* store.claimOf('project#orphan'), 'a claim nothing renews is released at boot')
+            assert.strictEqual((yield* store.claimOf('project#live'))?.target, 'project#live', 'a claim a running entry holds stays')
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
 })

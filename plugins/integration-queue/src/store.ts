@@ -514,11 +514,25 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  /** Also frees claims nothing renews (a target whose entries all settled), before its entries are reconciled. */
+  /**
+   * Also frees claims nothing renews (a target whose entries all settled), before its entries are reconciled. The read
+   * comes first, so the usual boot (nothing orphaned) runs no write: a one-shot `notre` command boots every built-in
+   * behind a `notre serve` that may hold SQLite's write lock, and a write there stalls the whole command
+   * (`apps/cli/test/boot-behind-writer.test.ts`). A claim whose target keeps a `running` entry is never released here.
+   */
   const releaseStale = () =>
-    sql`DELETE FROM integration_batches WHERE NOT EXISTS (
+    sql<{ readonly target: string }>`SELECT target FROM integration_batches WHERE NOT EXISTS (
       SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running' AND ${localOnly}
-    )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+    )`.pipe(
+      Effect.flatMap(orphans =>
+        orphans.length === 0
+          ? Effect.void
+          : sql`DELETE FROM integration_batches WHERE NOT EXISTS (
+              SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running' AND ${localOnly}
+            )`.pipe(Effect.asVoid),
+      ),
+      Effect.mapError(storageFailure),
+    )
 
   /**
    * Records that a person asked for this entry to be cancelled, before the cancel does anything else: a landing whose
