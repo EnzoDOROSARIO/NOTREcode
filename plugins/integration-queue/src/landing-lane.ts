@@ -3,7 +3,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { HookRules } from './landing-detach.ts'
 import type { makeLandingLedger } from './landing-ledger.ts'
 import type { makeLandingPush } from './landing-push.ts'
-import type { makeLandingVerdicts } from './landing-verdicts.ts'
+import { type makeLandingVerdicts, VerdictRules } from './landing-verdicts.ts'
 import { WorkStamp } from './work-stamp.ts'
 
 /**
@@ -350,7 +350,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         yield* remove(verifyFails)
         if (Option.isSome(input.deleteLanded) && (yield* fs.exists(input.deleteLanded.value.script).pipe(Effect.orElseSucceed(() => false)))) {
           const hook = input.deleteLanded.value
-          const branches = lines.map(line => line.branch)
+          // Only what the push carried: a peer the stack dropped is requeued and still needs its branch.
+          const branches = lines.filter(line => VerdictRules.of(verified.output, line.branch).kind === 'PUSHED').map(line => line.branch)
           const code = yield* shell(LaneGate.deleteLandedArgv({ script: hook.script, repo: hook.repo, log: hook.log, jjRepo: hook.jjRepo, branches }))
           if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
         }

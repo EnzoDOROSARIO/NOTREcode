@@ -63,6 +63,11 @@ const fixture = Effect.gen(function* () {
       '  half) echo "BATCH_FAILED gate=tests {}"; echo "LANDED $LANDQ_TOKEN ffffffffffffffffffffffffffffffffffffffff"; echo "VERDICT agent-imp-$1 READY (git batch of 1) ffff gate 1m"',
       '    git checkout -qB _lander main && date +%s%N >"f-$2" && git add -A && git commit -qm "$2" && sha=$(git rev-parse HEAD)',
       '    echo "LANDED $LANDQ_TOKEN $sha"; echo "VERDICT agent-imp-$2 READY (git batch of 1) $sha gate 1m" ;;',
+      '  peer) git checkout -qB _lander main && date +%s%N >"f-$1" && git add -A && git commit -qm "$1" && sha=$(git rev-parse HEAD)',
+      '    for b in "${@:2}"; do echo "VERDICT agent-imp-$b PEER_CONFLICT f.txt (with $1)"; done',
+      '    echo "LANDED $LANDQ_TOKEN $sha"; echo \'GATE_RECORD {"v":1,"verdict":"READY"}\'; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m" ;;',
+      '  pair) git checkout -qB _lander main && for b in "$@"; do date +%s%N >"f-$b" && git add -A && git commit -qm "$b" && sha=$(git rev-parse HEAD)',
+      '    echo "LANDED $LANDQ_TOKEN $sha"; echo "VERDICT agent-imp-$b READY (git batch of $#) $sha gate 1m"; done ;;',
       '  refused) echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$1 NOT_PUSHED agent-imp-$1 gate=tests first=reds" ;;',
       '  bisect-slow) echo "BATCH_FAILED gate=tests {}"; sleep 2',
       '    for b in "$@"; do echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$b NOT_PUSHED agent-imp-$b gate=tests first=reds"; sleep 2; done ;;',
@@ -223,6 +228,35 @@ describe('fleet lane', () => {
       }),
     ),
   )
+
+  for (const batch of [
+    { name: 'one of two lines left out by a peer conflict', scenario: 'peer', branches: ['l-a', 'l-b'], kept: ['l-b'] },
+    { name: 'every line but one left out by a peer conflict', scenario: 'peer', branches: ['l-a', 'l-b', 'l-c'], kept: ['l-b', 'l-c'] },
+    { name: 'no conflict', scenario: 'pair', branches: ['l-a', 'l-b'], kept: [] },
+  ])
+    it.live(`a pushed batch deletes only the branches its push carried: ${batch.name}`, () =>
+      live(
+        Effect.gen(function* () {
+          const { fs, path, root, git, origin, lander, lane, scenario, events } = yield* fixture
+          for (const branch of batch.branches) yield* git(lander, ['push', '-q', 'origin', `main:refs/heads/${branch}`])
+          yield* scenario(batch.scenario)
+          const script = new URL('../../../tooling/land-queue/delete-landed.ts', import.meta.url).pathname
+          const log = path.join(root, 'delete-landed.log')
+          yield* (yield* lane({}, Option.some({ script, repo: lander, log, jjRepo: '' }))).land(
+            'selected',
+            batch.branches.map((branch, index) => ({ seq: 9 + index, branch })),
+          )
+
+          for (const [index, branch] of batch.branches.entries())
+            assert.match(
+              (yield* events(9 + index)).at(-1) ?? '',
+              batch.kept.includes(branch) ? /^queued requeued after a conflict with its batch peer/u : /^pushed /u,
+            )
+          const heads = yield* git(origin, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
+          assert.deepStrictEqual(heads.split('\n').toSorted(), [...batch.kept, 'main'], yield* fs.readFileString(log))
+        }),
+      ),
+    )
 
   it.live('a lander that answers nothing is a host failure: probe forgotten, host down, batch requeued', () =>
     live(
