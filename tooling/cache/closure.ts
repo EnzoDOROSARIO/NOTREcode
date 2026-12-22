@@ -12,6 +12,19 @@ import { digest, type Tree } from './inputs.ts'
  * its pass without an import edge.
  */
 
+const knownFolders = new WeakMap<Tree, ReadonlySet<string>>()
+
+/** Every folder with a tracked file under it, the root included: a probe of one of them answers "present". */
+const foldersOf = (tree: Tree) => {
+  const known = knownFolders.get(tree)
+  if (known !== undefined) return known
+  const folders = new Set<string>(['.'])
+  for (const file of tree.keys())
+    for (let at = file.lastIndexOf('/'); at > 0 && !folders.has(file.slice(0, at)); at = file.lastIndexOf('/', at - 1)) folders.add(file.slice(0, at))
+  knownFolders.set(tree, folders)
+  return folders
+}
+
 /** The ids of one test file's closure: `<path> <mode> <blob>` for every file, plus a listing or a probe answer per path. */
 export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   readonly file: string
@@ -28,7 +41,9 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   const parts = [...paths].sort().map(path => `${path} ${input.tree.get(path) ?? 'missing'}`)
   for (const folder of [...new Set(input.trace?.listed ?? [])].sort()) parts.push(`listed ${folder} ${yield* input.listing(folder)}`)
 
-  for (const path of [...new Set(input.trace?.probed ?? [])].sort()) parts.push(`probe ${path} ${input.tree.has(path) ? 'present' : 'absent'}`)
+  const folders = foldersOf(input.tree)
+  for (const path of [...new Set(input.trace?.probed ?? [])].sort())
+    parts.push(`probe ${path} ${input.tree.has(path) || folders.has(path) ? 'present' : 'absent'}`)
   return parts
 })
 
@@ -41,7 +56,8 @@ export const listingOf = (tree: Tree) => {
   return (folder: string): Effect.Effect<string> => {
     const known = seen.get(folder)
     if (known !== undefined) return known
-    const prefix = `${folder}/`
+    // The trace names the checkout root `.`, and every tracked path is under it.
+    const prefix = folder === '.' ? '' : `${folder}/`
     const names = [...tree.keys()].filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length))
     // Provided here so a listing is a plain `Effect<string>`: every caller already runs inside its own layers.
     const value = digest([`listing ${folder}`, ...names.sort()]).pipe(Effect.provide(Digest.layerWebCrypto))

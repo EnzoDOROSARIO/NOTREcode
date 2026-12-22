@@ -77,17 +77,21 @@ const repository = Effect.gen(function* () {
 }).pipe(Effect.provide(layer))
 
 /** The key `runVitest` would look up for one recorded unit test file. */
-const testKey = (root: string, file: string, project = 'project') =>
+const testKey = (root: string, file: string, more: { readonly listed?: ReadonlyArray<string>; readonly probed?: ReadonlyArray<string> } = {}) =>
   Effect.gen(function* () {
     const tree = yield* readTree(root)
     const record = yield* recordOf(root)
-    const traces = yield* traceOf(root)
+    const trace = Option.getOrUndefined(yield* traceOf(root))?.get(file)
     const key = yield* closureKeyOf({
       file,
       tree,
       modules: Option.getOrUndefined(record)?.files.get(file),
-      trace: Option.getOrUndefined(traces)?.get(file),
-      project,
+      trace: {
+        read: trace?.read ?? [],
+        listed: [...(trace?.listed ?? []), ...(more.listed ?? [])],
+        probed: [...(trace?.probed ?? []), ...(more.probed ?? [])],
+      },
+      project: 'project',
       listing: listingOf(tree),
     })
 
@@ -137,6 +141,23 @@ describe('per-file test keys', () => {
           yield* repo.remove('data/missing.txt')
           yield* repo.write('test/a.test.ts', "import { a } from '../packages/a/src/a.ts'\nexport const d = a\n")
           assert.notStrictEqual(yield* testKey(repo.root, 'test/a.test.ts'), base, 'the file itself moves the key')
+        }),
+      ).pipe(Effect.provide(layer)),
+    60_000,
+  )
+
+  it.effect(
+    'move when a file appears anywhere under a listed checkout root, or when a probed folder appears',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* repository
+          const file = 'test/a.test.ts'
+          const root = yield* testKey(repo.root, file, { listed: ['.'] })
+          const probe = yield* testKey(repo.root, file, { probed: ['extra'] })
+          yield* repo.write('extra/new.ts', 'export const added = 1\n')
+          assert.notStrictEqual(yield* testKey(repo.root, file, { listed: ['.'] }), root, 'the trace names the checkout root `.`')
+          assert.notStrictEqual(yield* testKey(repo.root, file, { probed: ['extra'] }), probe, 'a folder that now exists answers the probe')
         }),
       ).pipe(Effect.provide(layer)),
     60_000,
