@@ -369,6 +369,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'threads.many',
+    reason: 'Internal to the thread list: the Active section reads the named threads it holds none of in one call; threads.get is the exposed read',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'presence.get',
     reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it',
   },
