@@ -215,10 +215,41 @@ export interface TuiLeaseFeature {
   }) => Effect.Effect<void, unknown>
 }
 
+/** One ask a thread's agent waits on: what the card says, the options it offers and how the person answers it. */
+export interface TuiChoiceAsk {
+  readonly id: string
+  readonly question: string
+  readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string }>
+  readonly multiSelect: boolean
+  readonly allowCustom: boolean
+}
+
+/**
+ * A `choice-card` feature: the ask the card draws under the transcript now, and the answer the person sends. The shell
+ * owns the card, its digits and its Enter; a plugin only says what waits and what an answer carries, so answering stays a
+ * person's decision -- an agent has no command that reaches {@link TuiChoiceCard.answer}.
+ */
+export interface TuiChoiceCard {
+  /** The open thread's pending ask, read up to `attempts` times when the ask lands just after the message names it. */
+  readonly ask: (options: {
+    readonly connection: TuiFeatureConnection
+    readonly thread: string
+    readonly attempts: number
+  }) => Effect.Effect<TuiChoiceAsk | null, unknown>
+  /** Answers the ask `id`: the picked labels and the person's own words, neither of which skips it. */
+  readonly answer: (options: {
+    readonly connection: TuiFeatureConnection
+    readonly id: string
+    readonly selected: ReadonlyArray<string>
+    readonly custom: string
+  }) => Effect.Effect<void, unknown>
+}
+
 /** What a feature module default-exports: its id, matching its manifest row, and the capabilities its kind draws from. */
 export interface TuiFeatureSpec {
   readonly id: string
   readonly lease?: TuiLeaseFeature | undefined
+  readonly choices?: TuiChoiceCard | undefined
 }
 
 const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''

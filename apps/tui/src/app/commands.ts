@@ -1,7 +1,7 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { agentContext } from '@notrecode/agent-loop/context'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
-import { TuiContributions } from '@notrecode/cli-plugin/tui'
+import { TuiContributions, type TuiChoiceCard } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -15,18 +15,8 @@ import { type Connection, errorHint, OperationDenied, ResolutionError } from '@n
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
 import { Cause, Clock, Effect, Match, Option, Result, Schema, Stream } from 'effect'
 import { FeatureRegistry } from './features/index.ts'
-import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
+import { type Command, type Feature, type Msg, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
-
-/** The pending question the card shows, decoded from `questions.list`'s output at the TUI boundary. */
-const PendingQuestion = Schema.Struct({
-  id: Schema.String,
-  question: Schema.String,
-  options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.optionalKey(Schema.String) })),
-  multiSelect: Schema.Boolean,
-  allowCustom: Schema.Boolean,
-})
-const PendingQuestions = Schema.Array(PendingQuestion)
 
 /**
  * The mention menu's operation, read from the module that declares it when the menu opens rather than at boot: every
@@ -154,7 +144,6 @@ const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText
 type CommandFeatures = { readonly [Tag in Command['_tag']]?: Feature }
 const commandFeatures: CommandFeatures = {
   LoadContext: 'context',
-  LoadQuestions: 'questions',
   LoadModels: 'models',
   LoadAgents: 'agents',
   LoadTools: 'tools',
@@ -162,6 +151,15 @@ const commandFeatures: CommandFeatures = {
 }
 
 const featureOf = (command: Command): Feature | undefined => ('feature' in command ? command.feature : commandFeatures[command._tag])
+
+/** What a `choice-card` feature declares about the ask its plugin owns, or the sentence its card cannot be drawn. */
+const choiceCards = (feature: Feature): Effect.Effect<{ readonly choices: TuiChoiceCard } | { readonly message: string }> =>
+  FeatureRegistry.load(feature).pipe(
+    Effect.match({
+      onFailure: error => ({ message: describe(error) }),
+      onSuccess: spec => (spec.choices === undefined ? { message: `the ${feature} feature declares no question card` } : { choices: spec.choices }),
+    }),
+  )
 
 const sendAndRun = (
   connection: Connection,
@@ -365,24 +363,18 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       ),
     LoadQuestions: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        let question: QuestionCard | null = null
-        const attempts = Math.max(1, command.attempts)
-        for (let attempt = 0; attempt < attempts; attempt++) {
-          const output = yield* connection.invokeEncoded('questions.list', { threadId: command.thread, status: 'open', limit: 1 })
-          const pending = yield* Schema.decodeUnknownEffect(PendingQuestions)(output)
-          const first = pending[0]
-          if (first !== undefined) {
-            question = first
-            break
-          }
-          if (attempt + 1 < attempts) yield* Effect.yieldNow
-        }
-        yield* emit({ _tag: 'QuestionsLoaded', thread: command.thread, question })
+        const loaded = yield* choiceCards(command.feature)
+        if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
+        const asked = yield* loaded.choices.ask({ connection, thread: command.thread, attempts: Math.max(1, command.attempts) }).pipe(Effect.result)
+        if (asked._tag === 'Failure') return yield* emit(failure(asked.failure, command.feature))
+        yield* emit({ _tag: 'QuestionsLoaded', thread: command.thread, question: asked.success, feature: command.feature })
       }),
     AnswerQuestion: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        const answer = { id: command.id, selected: [...command.selected] }
-        yield* connection.invokeEncoded('questions.answer', command.custom === '' ? answer : { ...answer, custom: command.custom })
+        const loaded = yield* choiceCards(command.feature)
+        if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
+        const answered = yield* loaded.choices.answer({ connection, id: command.id, selected: command.selected, custom: command.custom }).pipe(Effect.result)
+        if (answered._tag === 'Failure') return yield* emit({ _tag: 'Failed', message: describe(answered.failure) })
         yield* emit({ _tag: 'QuestionAnswered', thread: command.thread })
       }),
     PairOpen: (command): Effect.Effect<void, unknown> =>
