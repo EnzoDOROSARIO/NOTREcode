@@ -237,10 +237,20 @@ const program = Effect.gen(function* () {
     ]
     const staticStepsLine = `node tooling/land-queue/static-steps.ts --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics" >"$O/static.log" 2>&1`
 
-    const remoteScript = (sha: string) =>
+    // last-sha is written only once a record is installed: its age bounds how long shard-unit waits for idle hosts.
+    const recordAge = Effect.gen(function* () {
+      const info = yield* fs.stat(path.join(outDir, 'last-sha')).pipe(Effect.option)
+      const written = Option.flatMap(info, stat => stat.mtime)
+      if (Option.isNone(written)) return ''
+      const now = yield* Clock.currentTimeMillis
+
+      return ` --record-age ${String(Math.max(0, Math.floor((now - written.value.getTime()) / 1000)))}`
+    })
+
+    const remoteScript = (sha: string, ageFlag: string) =>
       [
         ...prepareScript({ sha, w: mwt, o: mout }),
-        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record >"$O.out" 2>&1`,
+        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record${ageFlag} >"$O.out" 2>&1`,
         `urc=$?`,
         `echo rc=$urc >"$O/remote.rc"`,
         `case $urc in`,
@@ -250,7 +260,7 @@ const program = Effect.gen(function* () {
 
     const runUnit = (sha: string) =>
       Effect.gen(function* () {
-        const ran = yield* onLander(remoteScript(sha))
+        const ran = yield* onLander(remoteScript(sha, yield* recordAge))
         if (ran.stdout !== '') yield* Console.log(trimTrailingNewlines(ran.stdout))
         if (ran.stderr !== '') yield* Console.error(trimTrailingNewlines(ran.stderr))
       })

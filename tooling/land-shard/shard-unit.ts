@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Duration, Effect, Fiber, FileSystem, Option, Path, Stdio } from 'effect'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
-import { ShardPlan } from './shard-plan.ts'
+import { ShardPlan, type StaticPlan } from './shard-plan.ts'
 import { mergeRecordCaches } from './shard-record.ts'
 
 /**
@@ -36,7 +36,7 @@ const configKeys = [
   'LANDER_TEST_MAP',
 ]
 
-const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--record]'
+const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--record [--record-age <seconds>]]'
 
 const promotion =
   '; command -v chrt >/dev/null && (s=$$; while kill -0 $s; do for p in $(ps -o pid= -s $s); do for t in /proc/$p/task/*; do chrt -o -p 0 ${t##*/}; renice -n 0 -p ${t##*/}; done; done; sleep 5; done) >/dev/null 2>&1 </dev/null & true'
@@ -101,6 +101,7 @@ const program = Effect.gen(function* () {
   }
   let tag = 'lander'
   let record = false
+  let recordAge: number | undefined
   let index = 2
   while (index < args.length) {
     const arg = args[index] ?? ''
@@ -116,6 +117,15 @@ const program = Effect.gen(function* () {
     } else if (arg === '--record') {
       record = true
       index += 1
+    } else if (arg === '--record-age') {
+      const value = Number(args[index + 1])
+      if (!Number.isInteger(value) || value < 0) {
+        yield* Console.error(usage)
+
+        return yield* new ToolExit({ code: 64 })
+      }
+      recordAge = value
+      index += 2
     } else {
       yield* Console.error(`shard-unit: unknown ${arg}`)
 
@@ -193,6 +203,8 @@ const program = Effect.gen(function* () {
   const excludePattern = compilePattern(yield* envString('SHARD_EXCLUDE'))
   const reservePattern = compilePattern(yield* envString('SHARD_RESERVE'))
   const promote = (yield* envString('SHARD_PROMOTE', '1')) === '1'
+  const freshMinutes = Number(yield* envString('SHARD_RECORD_FRESH_MINUTES', '60'))
+  const landLock = yield* envString('SHARD_LAND_LOCK', '/tmp/land-git.lock')
   const hasTimeout = yield* Runner.detectTimeout
   const recordFlag = record ? '--experimental.recordDependencies' : ''
   const remoteDir = `${remoteRoot}/shard-${tag}`
@@ -220,9 +232,18 @@ const program = Effect.gen(function* () {
 
   const localMaxWorkers = yield* envString('SHARD_LOCAL_MAX_WORKERS')
 
+  const landingHere = Effect.gen(function* () {
+    const pid = Number((yield* readText(path.join(landLock, 'pid'))).trim())
+    if (!Number.isInteger(pid) || pid <= 0) return false
+
+    return yield* Effect.try(() => process.kill(pid, 0)).pipe(Effect.orElseSucceed(() => false))
+  })
+
   const probeHost = (entry: HostEntry, cores: string, maxw: string) =>
     Effect.gen(function* () {
       if (entry.target === 'local') {
+        // Only a record run asks: the gate's own shard on its lander would see its own gate here.
+        if (record && (yield* landingHere)) return { workers: 0, why: 'landing' }
         const sysctl = yield* Runner.capture({ command: 'sysctl', args: ['-n', 'vm.loadavg'] })
         let load = ''
         if (sysctl.code === 0) {
@@ -270,7 +291,7 @@ const program = Effect.gen(function* () {
   const workers: Record<string, number> = {}
   const active: Array<string> = []
   const skipped: Array<{ readonly name: string; readonly why: string; readonly maxWorkers: number; readonly cores: string }> = []
-  const reserve: Array<{ readonly name: string; readonly workers: number }> = []
+  const reserve: Array<{ readonly name: string; readonly workers: number; readonly maxWorkers: number; readonly landing: boolean }> = []
   let skipNote = ''
 
   for (const line of hostsText.split('\n')) {
@@ -291,6 +312,11 @@ const program = Effect.gen(function* () {
     ports[name] = port
     speeds[name] = speed
     const probed = yield* probeHost({ name, target, port, speed }, cores, maxw)
+    if (probed.workers === 0 && record && probed.why === 'landing' && matches(reservePattern, name)) {
+      skipNote += ` ${name} reserve (landing);`
+      reserve.push({ name, workers: 0, maxWorkers: Number(maxw), landing: true })
+      continue
+    }
     if (probed.workers === 0) {
       skipNote += ` ${name} skipped (${probed.why});`
       skipped.push({ name, why: probed.why, maxWorkers: Number(maxw), cores })
@@ -298,15 +324,16 @@ const program = Effect.gen(function* () {
     }
     if (matches(reservePattern, name)) {
       skipNote += ` ${name} reserve;`
-      reserve.push({ name, workers: probed.workers })
+      reserve.push({ name, workers: probed.workers, maxWorkers: Number(maxw), landing: false })
       continue
     }
     workers[name] = probed.workers
     active.push(name)
   }
 
+  // A record run picks its reserve by the plan, after the list (below); it never takes a landing host back.
   let capacity = active.reduce((sum, h) => sum + (workers[h] ?? 0), 0)
-  if (capacity < minCapacity) {
+  if (!record && capacity < minCapacity) {
     for (const entry of reserve) {
       workers[entry.name] = entry.workers
       active.push(entry.name)
@@ -328,11 +355,13 @@ const program = Effect.gen(function* () {
   const landing = skipped.filter(entry => entry.why === 'landing')
   for (const entry of landing)
     skipNote = skipNote.replace(` ${entry.name} skipped (landing);`, ` ${entry.name} left alone (landing, ${String(capacity)}w left);`)
+  // A record run with a reserve plans on it below instead of waiting.
+  const recordReserve = record && reserve.length > 0
   const landingWait = Number(yield* envString('SHARD_LANDING_WAIT', '300'))
   const landingPoll = Number(yield* envString('SHARD_LANDING_POLL', '15'))
   const waitStart = yield* Clock.currentTimeMillis
   let waited = 0
-  while (active.length === 0 && landing.length > 0 && waited < landingWait) {
+  while (active.length === 0 && !recordReserve && landing.length > 0 && waited < landingWait) {
     yield* Effect.sleep(Duration.seconds(Math.min(landingPoll, landingWait - waited)))
     waited = Math.round(((yield* Clock.currentTimeMillis) - waitStart) / 1000)
     for (const entry of landing) {
@@ -347,8 +376,8 @@ const program = Effect.gen(function* () {
       skipNote += ` ${entry.name} free after ${String(waited)}s at ${String(probed.workers)}w;`
     }
   }
-  if (active.length === 0 && landing.length > 0) skipNote += ` waited ${String(waited)}s for a landing gate to end;`
-  if (active.length === 0) {
+  if (active.length === 0 && !recordReserve && landing.length > 0) skipNote += ` waited ${String(waited)}s for a landing gate to end;`
+  if (active.length === 0 && !recordReserve) {
     yield* writeText(path.join(out, 'shards.note'), `no shard host reachable:${skipNote}\n`)
     yield* writeText(path.join(out, 'rc'), '75\n')
 
@@ -368,7 +397,8 @@ const program = Effect.gen(function* () {
 
     return yield* new ToolExit({ code: 75 })
   }
-  const hostsActiveText = active.map(h => `${h} ${workers[h] ?? 0} ${speeds[h] ?? ''}\n`).join('')
+  const hostLines = (names: ReadonlyArray<string>) => names.map(h => `${h} ${workers[h] ?? 0} ${speeds[h] ?? ''}\n`).join('')
+  const hostsActiveText = hostLines(active)
   yield* writeText(path.join(out, 'hosts.active'), hostsActiveText)
 
   const listText = yield* readText(listFile)
@@ -686,34 +716,50 @@ const program = Effect.gen(function* () {
     Effect.forEach(fibers, fiber => Fiber.join(fiber), { concurrency: 'unbounded', discard: true })
 
   if (record) {
-    const planned = ShardPlan.planStatic({
-      listText,
-      durationsText,
-      hostsText: hostsActiveText,
-      tree,
-      only,
-      picked,
-    })
+    const planFor = (names: ReadonlyArray<string>) => ShardPlan.planStatic({ listText, durationsText, hostsText: hostLines(names), tree, only, picked })
     yield* writeText(path.join(out, 'plan.txt'), '')
-    if (Option.isNone(planned)) {
+    const base = planFor(active)
+    if (Option.isNone(base)) {
       yield* writeText(path.join(out, 'shards.note'), 'shard plan failed\n')
       yield* writeText(path.join(out, 'rc'), '75\n')
 
       return yield* new ToolExit({ code: 75 })
     }
-    const overrun = ShardPlan.unfit({ plan: planned.value, timeoutSeconds })
-    if (overrun.length > 0) {
-      const shares = overrun.map(host => `${host.name} ${String(workers[host.name] ?? 0)}w ~${secs(host.seconds)}`).join(', ')
-      yield* writeText(path.join(out, 'shards.note'), `not started: ${shares} over SHARD_TIMEOUT ${secs(timeoutSeconds)};${skipNote}\n`)
-      yield* writeText(path.join(out, 'rc'), '69\n')
+    const fits = (plan: StaticPlan) => plan.hosts.length > 0 && ShardPlan.unfit({ plan, timeoutSeconds }).length === 0
+    // A fresh record waits for idle hosts; past `SHARD_RECORD_FRESH_MINUTES` main has gone too long without one, so the
+    // reserve joins even while it lands, at 2 workers, or at its most when 2 cannot finish inside SHARD_TIMEOUT.
+    const fresh = recordAge !== undefined && recordAge < freshMinutes * 60
+    const age = recordAge === undefined ? 'record age unknown, taken as old' : `record ${String(Math.floor(recordAge / 60))}m old`
+    let planned = base.value
+    let ruleNote = ` ${age}: reserve not needed;`
+    if (!fits(planned)) {
+      const tried = ShardPlan.reserveSteps({ reserve, fresh }).find(step => {
+        workers[step.name] = step.workers
+        const plan = planFor([...active, step.name])
+        if (Option.isNone(plan) || !fits(plan.value)) return false
+        planned = plan.value
+        return true
+      })
+      if (tried === undefined) {
+        const overrun = ShardPlan.unfit({ plan: base.value, timeoutSeconds })
+        const shares = overrun.map(host => `${host.name} ${String(workers[host.name] ?? 0)}w ~${secs(host.seconds)}`).join(', ')
+        const why = overrun.length === 0 ? 'no host free of a landing' : `${shares} over SHARD_TIMEOUT ${secs(timeoutSeconds)}`
+        const kept = fresh ? ', landing hosts kept out' : ''
+        yield* writeText(path.join(out, 'shards.note'), `not started: ${age}${kept}; ${why};${skipNote}\n`)
+        yield* writeText(path.join(out, 'rc'), '69\n')
 
-      return yield* new ToolExit({ code: 69 })
+        return yield* new ToolExit({ code: 69 })
+      }
+      active.push(tried.name)
+      ruleNote = ` ${age}: ${tried.name} taken${tried.landing ? ' while landing' : ''}, ${String(tried.workers)}w;`
     }
-    for (const host of planned.value.hosts) {
+    skipNote += ruleNote
+    yield* writeText(path.join(out, 'hosts.active'), hostLines(active))
+    for (const host of planned.hosts) {
       yield* writeText(path.join(queue, `record-${host.name}.files`), `${host.files.join('\n')}\n`)
     }
     const counts: Record<string, number> = {}
-    for (const host of planned.value.hosts) counts[host.name] = host.files.length
+    for (const host of planned.hosts) counts[host.name] = host.files.length
     const running = active.filter(h => (counts[h] ?? 0) > 0)
     const fibers: Array<Fiber.Fiber<void, never>> = []
     for (const h of running) {

@@ -129,6 +129,7 @@ exit 0
       SHARD_HOSTS_FILE: hosts,
       SHARD_DURATIONS: durations,
       SHARD_REMOTE_ROOT: path.join(root, 'remote'),
+      SHARD_LAND_LOCK: path.join(root, 'no-land-lock'),
       PATH: `${bin}:${globalThis.process.env['PATH'] ?? ''}`,
     },
   })

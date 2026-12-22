@@ -27,6 +27,29 @@ describe('shard plan fit', () => {
     assert.deepStrictEqual(ShardPlan.unfit({ plan: plan('emi 2 1.0\n'), timeoutSeconds: 1500 }), [])
     assert.deepStrictEqual(ShardPlan.unfit({ plan: plan('m1 1 4.8\n'), timeoutSeconds: 1500 }), [])
   })
+
+  it('has no host to fit when no host answered', () => {
+    assert.deepStrictEqual(plan('').hosts, [])
+  })
+})
+
+describe('shard reserve steps', () => {
+  const reserve = [
+    { name: 'm1', maxWorkers: 4, landing: true },
+    { name: 'spare', maxWorkers: 1, landing: false },
+  ]
+
+  it('keeps a landing reserve out while the record is fresh', () => {
+    assert.deepStrictEqual(ShardPlan.reserveSteps({ reserve, fresh: true }), [{ name: 'spare', workers: 1, landing: false }])
+  })
+
+  it('tries each reserve at 2 workers, then at its most, once the record is old', () => {
+    assert.deepStrictEqual(ShardPlan.reserveSteps({ reserve, fresh: false }), [
+      { name: 'm1', workers: 2, landing: true },
+      { name: 'm1', workers: 4, landing: true },
+      { name: 'spare', workers: 1, landing: false },
+    ])
+  })
 })
 
 describe('shard retry host', () => {

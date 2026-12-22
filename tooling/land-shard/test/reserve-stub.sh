@@ -98,5 +98,26 @@ rm -f "$S/hosts/me@build-box/free-after"; echo 1 >"$S/hosts/me@build-box/landing
 out=$S/run7; : >"$S/calls"; start=$(date +%s)
 SHARD_LANDING_POLL=1 SHARD_LANDING_WAIT=3 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?; took=$(($(date +%s) - start))
 check "a gate that outlasts the wait: rc 75 (host failure, no red) after the bound, note says it waited" '[ "$rc" = 75 ] && [ "$took" -ge 3 ] && [ "$took" -lt 15 ] && grep -q "waited [0-9]*s for a landing gate to end" "$out/shards.note" && [ ! -s "$S/calls" ]'
+
+# main-check's record (2026-12-22): a fresh record waits for idle hosts; a stale or unknown one takes the reserve even
+# while it lands, at 2 workers, or at its most when 2 cannot finish. Eight 30 s files: emi alone needs 240 s, emi with
+# the reserve at 2w 90 s, at 4w 60 s. The reserve `me` gates its own landing (a live pid in its land lock).
+printf 'me local 22 10 4 1.0\nemi wsl-box@wsl-box 2222 16 1 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+export FAKE_FILES="g1.test.ts g2.test.ts g3.test.ts g4.test.ts g5.test.ts g6.test.ts g7.test.ts g8.test.ts"
+node -e 'const files={};for(const f of process.argv[1].split(" "))files[f]={duration:30000};process.stdout.write(JSON.stringify({version:1,projects:{unit:{files}}}))' "$FAKE_FILES" >"$S/results.json"
+mkdir -p "$S/land-lock" && echo $$ >"$S/land-lock/pid"
+record() { out=$S/$1; shift; : >"$S/calls"; SHARD_RESERVE=me SHARD_MIN_CAPACITY=1 SHARD_LAND_LOCK=$S/land-lock env "$@" node "$SU" "$S/tree" "$out" --record $RECORD_AGE >/dev/null 2>&1; rc=$?; }
+echo 1 >"$S/hosts/wsl-box@wsl-box/landing"
+RECORD_AGE="--record-age 600" record rec6 SHARD_TIMEOUT=100
+check "fresh record, every host landing: not started (69), the reserve untouched" '[ "$rc" = 69 ] && ! grep -q "^local " "$S/calls" && grep -q "not started: record 10m old, landing hosts kept out" "$out/shards.note"'
+echo 0 >"$S/hosts/wsl-box@wsl-box/landing"
+RECORD_AGE="--record-age 600" record rec7 SHARD_TIMEOUT=100
+check "fresh record, emi answers but cannot finish: not started (69), the landing reserve untouched" '[ "$rc" = 69 ] && ! grep -q "^local " "$S/calls" && grep -q "emi 1w ~4m00s over SHARD_TIMEOUT" "$out/shards.note"'
+RECORD_AGE="--record-age 7200" record rec8 SHARD_TIMEOUT=100
+check "stale record, the reserve landing, emi unfit: the reserve runs at 2w" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record 120m old: me taken while landing, 2w" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 8 ]'
+RECORD_AGE="--record-age 7200" record rec9 SHARD_TIMEOUT=70
+check "stale record, 2w cannot finish: the reserve runs at 4w" '[ "$rc" = 0 ] && grep -q "me taken while landing, 4w" "$out/shards.note" && grep -q "^me 4 " "$out/hosts.active"'
+RECORD_AGE="" record rec10 SHARD_TIMEOUT=100
+check "no record age: taken as old, the reserve runs, and the note says so" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record age unknown, taken as old: me taken while landing, 2w" "$out/shards.note"'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
