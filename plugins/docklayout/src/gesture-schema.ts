@@ -1,5 +1,8 @@
 import { Schema } from 'effect'
-import { DropTarget, GroupId, PanelId, PanelSource, Rect } from '@notrecode/runtime-contracts/layout'
+import { DropTarget, GroupId, PanelId, Rect } from '@notrecode/runtime-contracts/layout'
+import { PanelSource } from '@notrecode/runtime-contracts/layout'
+
+export { PanelSource }
 
 /** The pointer gesture's snapshot as the Model holds it; the machine that moves it lives in `gesture.ts`, with the body. */
 
