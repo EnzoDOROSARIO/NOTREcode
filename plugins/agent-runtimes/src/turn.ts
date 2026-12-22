@@ -61,6 +61,7 @@ import {
 import { callBound } from './call-bound.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
+import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { gatewayCalls } from './gateway-calls.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
@@ -449,10 +450,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after }).pipe(
       Effect.flatMap(messages => ExternalThreadHistory.withTexts(messages, readArtifactText(as))),
     )
+    const liveHistory = yield* liveGoalRounds(history)
     const range = { after: input.after, through: input.through, agent: input.agent }
-    let prompt = ExternalThreadHistory.promptOf(history, range)
+    let prompt = ExternalThreadHistory.promptOf(liveHistory, range)
     /** The pictures this CLI receives itself; a text-only CLI is told about each one in the prompt instead. */
-    const pictures = deps.protocol.images === true ? ExternalThreadHistory.imagesOf(history, range) : []
+    const pictures = deps.protocol.images === true ? ExternalThreadHistory.imagesOf(liveHistory, range) : []
     if (prompt.trim() === '')
       return yield* new ExternalAgentFailure({
         message: `no pending messages for ${input.agent} on thread ${input.threadId}`,

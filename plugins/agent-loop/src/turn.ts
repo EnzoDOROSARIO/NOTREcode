@@ -26,6 +26,7 @@ import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposu
 import { toolsSearch } from '@notrecode/mcp/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { assemblePrompt, threadMessages } from './context.ts'
+import { liveGoalRounds } from './goal-rounds.ts'
 import type { ContextInjection } from './context-injection-contracts.ts'
 import { StoredContextInjection } from './context-injection.ts'
 import { contextInjectionRecipient } from './context-injection-delta.ts'
@@ -211,10 +212,9 @@ const steeredAway = (started: boolean): ToolOutcome => ({
 export const hasPending = Effect.fn('has pending')(function* (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) {
   const kernel = yield* Kernel
   const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
+  const live = yield* liveGoalRounds(page.messages)
 
-  return page.messages.some(
-    message => contextInjectionRecipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
-  )
+  return live.some(message => contextInjectionRecipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId))
 })
 
 /**
