@@ -10,8 +10,11 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * Vite) on `--port 0` with its own `NOTRECODE_HOME`, the scripted model and a sealed environment, so it can never read the
  * user's home, accounts or keys and never spends a token. It runs detached in its own process group; `down` signals that
  * group, removes the scratch directory and proves nothing that names it is left. `up` records an owner (the process that
- * asked for it) and a lease every scratch command renews: `gc`, and every `up`, reap an instance whose owner is gone or
- * whose lease ran out, so a helper that crashed before `down` does not leave a server running.
+ * asked for it) and a lease every scratch command renews.
+ *
+ * Nothing outlives its owner even when nobody runs `down` or `gc`: the group carries a watchdog (`watch.ts`) that stops the
+ * dev entry once the owner is gone or the lease ran out, and `gc`, and every `up`, reap what a watchdog could not reach
+ * (2026-12-22: three scratch servers on this Mac had been running 14 to 36 hours with their parent gone).
  */
 export class ScratchFailure extends Schema.TaggedError<ScratchFailure>()('ScratchFailure', {
   message: Schema.String,
@@ -24,8 +27,11 @@ export class ScratchFailure extends Schema.TaggedError<ScratchFailure>()('Scratc
 const ScratchOwner = Schema.Struct({ pid: Schema.Number, command: Schema.String })
 type ScratchOwner = typeof ScratchOwner.Type
 
-/** How long an instance lives after its last scratch command, unless `up --lease-minutes` set another. */
-export const defaultLeaseMs = 60 * 60_000
+/**
+ * How long an instance lives after its last scratch command, unless `up --lease-minutes` set another: the bound the
+ * watchdog in its process group enforces, and the one `gc` reads.
+ */
+export const defaultLeaseMs = 2 * 60 * 60_000
 
 export const ScratchState = Schema.Struct({
   dir: Schema.String,
@@ -356,6 +362,13 @@ const readState = Effect.fn('state read')(function* (dir: string) {
 const tailOf = (text: string, lines = 15) => text.trim().split('\n').slice(-lines).join('\n')
 
 /**
+ * What the spawned shell runs: the watchdog in the background, then the dev entry in the foreground, `exec`'d so it stays
+ * the process group leader whose pid the state records. The watchdog shares the group, so `down`'s group signal stops it
+ * with the server, and it stops the server on its own once this instance is abandoned (`watch.ts`).
+ */
+const launchScript = '"$1" "$2" </dev/null >/dev/null 2>&1 & shift 2; exec "$@" >"$NOTRECODE_VERIFY_LOG" 2>&1'
+
+/**
  * Starts the dev entry detached (its own process group, output in `dev.log`) and resolves once it printed `READY`. The
  * wait is on the log file's change events, raced against the process exiting.
  */
@@ -434,21 +447,24 @@ const up = Effect.fn('scratch up')(function* (options: {
   // failure closing it stops the group this attempt spawned instead of detaching a process nobody can name.
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      // `exec` makes node the group leader whose pid we record; the shell only redirects its output to the log.
+      // `exec` makes node the group leader whose pid we record; the shell only starts the watchdog beside it (same
+      // process group, so `down` stops both) and redirects the dev entry's output to the log.
       const handle = yield* spawner
         .spawn(
           ChildProcess.make(
             '/bin/sh',
             [
               '-c',
-              'exec "$@" >"$NOTRECODE_VERIFY_LOG" 2>&1',
+              launchScript,
               'sh',
+              host.execPath,
+              path.join(import.meta.dirname, 'watch.ts'),
               host.execPath,
               ...devArguments({ dev: layout.dev, home: partial.home, keepConfig: (options.config ?? []).length > 0, project, host: options.host }),
             ],
             {
               cwd: layout.webDirectory,
-              env: { ...env, NOTRECODE_VERIFY_LOG: partial.log },
+              env: { ...env, NOTRECODE_VERIFY_LOG: partial.log, NOTRECODE_SCRATCH_DIR: dir },
               extendEnv: false,
               stdin: 'ignore',
               stdout: 'ignore',
@@ -841,4 +857,9 @@ export class Scratch {
   static readonly disown = disown
   static readonly parseProcesses = parseProcesses
   static readonly strayProcesses = strayProcesses
+  static readonly listProcesses = listProcesses
+  static readonly leaderDoubt = leaderDoubt
+  static readonly abandonment = abandonment
+  static readonly leaseFile = leaseFile
+  static readonly launchScript = launchScript
 }
