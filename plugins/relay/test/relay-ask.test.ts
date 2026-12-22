@@ -170,7 +170,7 @@ const clientOf = (credentials: DeviceCredentials) =>
 
 const refusalOf = (fiber: Fiber.Fiber<unknown, { readonly message: string }>) => Effect.map(Effect.flip(Fiber.join(fiber)), error => error.message)
 
-describe('asking for a thread through the relay (M58)', () => {
+describe.concurrent('asking for a thread through the relay (M58)', () => {
   it.live(
     'nothing is raised for a thread nobody opened to requests, and closing them refuses the next phone',
     () =>
@@ -390,7 +390,7 @@ describe('asking for a thread through the relay (M58)', () => {
  * a request the server stopped under ends instead of lingering; and the one-request-per-phone limit is about phones the
  * installation knows (its relay devices), since a key is something any page can mint.
  */
-describe('asking for a thread through the relay, the rest (M63)', () => {
+describe.concurrent('asking for a thread through the relay, the rest (M63)', () => {
   it.live(
     'a request is raised to every person who may manage the thread, and an answer closes it for all of them with who answered',
     () =>
@@ -584,7 +584,7 @@ describe('asking for a thread through the relay, the rest (M63)', () => {
  * thread's link took), not time, which a stranger with fresh keys only has to wait out; and with no organization a
  * person shared `manage` is not a manager, so the request reaches the installation's owners only (D152).
  */
-describe('asking for a thread through the relay, the budget and who hears (M68)', () => {
+describe.concurrent('asking for a thread through the relay, the budget and who hears (M68)', () => {
   it.live(
     'a link that took ten requests nobody let in takes no more once their window passed: it closes until a manager opens it again',
     () =>
@@ -739,7 +739,7 @@ describe('asking for a thread through the relay, the budget and who hears (M68)'
  * link. It is the same relay device asking, so the request goes to that thread's managers like any phone's, and Approve
  * adds the thread to that device rather than replacing it; each thread stays its own invitation, removed on its own.
  */
-describe('one phone reaching several threads (M71)', () => {
+describe.concurrent('one phone reaching several threads (M71)', () => {
   /** Opens `thread` to requests and lets the phone with `device` in for `role`, the way a manager does from the inbox. */
   const letIn = (
     kernel: Installation['kernel'],

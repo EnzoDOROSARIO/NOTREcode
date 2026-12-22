@@ -56,7 +56,7 @@ const installation = (dirs: Scratch) =>
 
 const run = (dirs: Scratch, args: ReadonlyArray<string>): Effect.Effect<CliResult> => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-describe('notre plugins discover', () => {
+describe.concurrent('notre plugins discover', () => {
   live('lists built-ins with this installation’s switch and the index’s plugins, filters by every word, and prints one plugin’s page', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

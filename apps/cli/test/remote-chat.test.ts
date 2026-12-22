@@ -142,7 +142,7 @@ const pair = (client: Scratch, server: Scratch, url: string) =>
     assert.isTrue(added.success, added.output)
   })
 
-describe('notre chat --remote-url / --server: the turn runs on the server, not here', () => {
+describe.concurrent('notre chat --remote-url / --server: the turn runs on the server, not here', () => {
   live(
     'a new thread and a follow-up turn run there, stream their text back, and record the server’s project',
     () =>
@@ -249,7 +249,7 @@ const gate = (target: string) =>
 
 const occurrences = (lines: ReadonlyArray<string>, needle: string) => lines.filter(line => line.includes(needle)).length
 
-describe('notre chat --follow against a remote server, from a second participant', () => {
+describe.concurrent('notre chat --follow against a remote server, from a second participant', () => {
   live(
     'the second participant replays the running turn’s prefix once, streams its tail live, and resumes from its printed cursor with nothing repeated',
     () =>

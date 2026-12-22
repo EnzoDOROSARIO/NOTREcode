@@ -127,7 +127,7 @@ const writePack = (dirs: Scratch) => dirs.write('parity-pack.json', JSON.stringi
 
 const setState = (dirs: Scratch, args: ReadonlyArray<string>) => notre(dirs, args)
 
-describe('the admin batch prints what the hand-written commands printed', () => {
+describe.concurrent('the admin batch prints what the hand-written commands printed', () => {
   it.live(
     'budgets set/resume, plugins install/add/update/enable/disable and packs preview/install/update',
     () =>
@@ -198,7 +198,7 @@ describe('the admin batch prints what the hand-written commands printed', () => 
 /** The token `remoteParity` writes into `server.tokens`: its secret variable has to be set for a `--remote-url` call. */
 const tokenEnv = { NOTRECODE_SECRET_ME: 'me-token' }
 
-describe('the same admin commands over --remote-url print what the local ones print', () => {
+describe.concurrent('the same admin commands over --remote-url print what the local ones print', () => {
   it.live(
     'budgets, plugins and packs commands match locally and on the server, and the writes land there',
     () =>

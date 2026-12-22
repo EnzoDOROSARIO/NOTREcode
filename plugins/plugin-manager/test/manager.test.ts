@@ -54,7 +54,7 @@ const readJson = (file: string) => Effect.flatMap(Effect.service(FileSystem.File
 // Each test boots a runtime (SQLite, built-ins, the plugin host) and imports plugin modules from disk: seconds, not milliseconds.
 const boots = 30_000
 
-describe('plugin manager', () => {
+describe.concurrent('plugin manager', () => {
   it.live(
     'installs a local directory: lockfile, shim, config, live operation, list and info',
     () =>
@@ -787,7 +787,7 @@ const kindsListed = Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('notif
  * M69 (D165): an untrusted install runs isolated, so its code never declares anything in this process: the kinds its
  * manifest lists as data reach Notification rules through the shim, and go with the plugin.
  */
-describe('an installed plugin whose manifest declares notification kinds', () => {
+describe.concurrent('an installed plugin whose manifest declares notification kinds', () => {
   it.live(
     'runs isolated, lists its kinds in Notification rules, and takes them away when it is removed',
     () =>

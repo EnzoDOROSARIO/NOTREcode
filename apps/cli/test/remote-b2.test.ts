@@ -106,7 +106,7 @@ const maskedCheck = (options: {
 const Created = Schema.fromJsonString(Schema.Struct({ threadId: Schema.String, runId: Schema.String }))
 const CheckpointList = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String })))
 
-describe('batch B2 commands print their recorded baseline', () => {
+describe.concurrent('batch B2 commands print their recorded baseline', () => {
   it.live(
     'threads, workspaces, checkpoints, processes and tools',
     () =>
@@ -163,7 +163,7 @@ describe('batch B2 commands print their recorded baseline', () => {
   )
 })
 
-describe('batch B2 commands print the same text locally and over --remote-url', () => {
+describe.concurrent('batch B2 commands print the same text locally and over --remote-url', () => {
   it.live(
     'threads, workspaces, checkpoints, processes and tools',
     () =>

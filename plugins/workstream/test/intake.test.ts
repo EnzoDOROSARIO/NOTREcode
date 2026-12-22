@@ -59,11 +59,12 @@ const jjRead = (root: string, args: ReadonlyArray<string>) =>
 /**
  * Every case drives real `jj`: the fixture builds a scratch repository (a git init, a commit, two bookmark moves) and the
  * case reads it back with `jj file show` and `jj log`, each a process of its own. That is 2-5 s on an idle host, so the
- * file names its own budget: a subprocess has no clock a test could fake.
+ * file names its own budget: a subprocess has no clock a test could fake. Each case has its own repository, database and
+ * remote, so the cases wait on their processes side by side.
  */
 vi.setConfig({ testTimeout: 30_000 })
 
-describe('workstream intake', () => {
+describe.concurrent('workstream intake', () => {
   it.effect('writes one binding’s proposals into the work file as one notre-sync revision', () =>
     Effect.gen(function* () {
       const scratch = yield* scratchRepository
