@@ -853,7 +853,7 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 
 | Item                                                                    | Status   | Why                                                                                                                                                                                                                                                    | Source                                 | Date       |
 | ----------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- | ---------- |
-| The TUI's new thread starts on the model picked last, as the web's does | DEFERRED | The owner asked for it in a web thread; the web keeps the pick per browser (`apps/web/src/web/shell/new-thread-model.ts`). The TUI has no per-device store for it yet, so a TUI new thread still starts on the installation's `agent-loop.modelRoute`. | plans/09-decisions.md, model route row | 2026-12-13 |
+| The TUI's new thread starts on the model picked last, as the web's does | DEFERRED | The owner asked for it in a web thread; the web keeps the pick per browser (`plugins/threads/src/ui/new-thread-route.ts`). The TUI has no per-device store for it yet, so a TUI new thread still starts on the installation's `agent-loop.modelRoute`. | plans/09-decisions.md, model route row | 2026-12-13 |
 
 ## No turn starts on a default (2026-12-15)
 
