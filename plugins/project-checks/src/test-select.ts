@@ -2,6 +2,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Array, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
+import { type EntityTable, type FileCoverage, FunctionCarry } from './function-carry.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
@@ -147,6 +148,95 @@ export const traceOf = Effect.fn('test-select traces')(function* (cwd: string) {
     if (Option.isSome(decoded)) files.set(decoded.value.file, { read: decoded.value.read, listed: decoded.value.listed, probed: decoded.value.probed })
   }
   return files.size === 0 ? Option.none<Map<string, FileTrace>>() : Option.some(files)
+})
+
+/**
+ * What each unit test file executed on main's recording run (`tooling/vitest/trace-coverage.ts`): per module it loaded,
+ * the hash of its text and the functions it called. `coverage.json` is the merged form main-check keeps beside the record;
+ * `coverage/` holds the per-file output of an unmerged run.
+ */
+const coverageFile = 'coverage.json'
+const coverageFolder = 'coverage'
+const ModuleRecord = Schema.Union([
+  Schema.Struct({
+    blob: Schema.String,
+    skeleton: Schema.String,
+    called: Schema.Record(Schema.String, Schema.String),
+    bindings: Schema.Record(Schema.String, Schema.String),
+    loads: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({ blob: Schema.String, opaque: Schema.String }),
+])
+const CoveredFile = Schema.Struct({ file: Schema.String, passed: Schema.Boolean, modules: Schema.Record(Schema.String, ModuleRecord) })
+/** The merged form (tooling/land-shard/shard-record.ts): every distinct module record once, each file naming its own by index. */
+const CoverageFile = Schema.Struct({
+  version: Schema.Literal(1),
+  modules: Schema.Array(Schema.Tuple([Schema.String, ModuleRecord])),
+  files: Schema.Record(Schema.String, Schema.Struct({ passed: Schema.Boolean, modules: Schema.Array(Schema.Number) })),
+})
+
+/** Each file of a merged `coverage.json` with its module records looked up; `none` when an index names no record. */
+const unfoldCoverage = (merged: typeof CoverageFile.Type): Option.Option<ReadonlyMap<string, FileCoverage>> => {
+  const files = new Map<string, FileCoverage>()
+  for (const [file, row] of Object.entries(merged.files)) {
+    const modules: Record<string, typeof ModuleRecord.Type> = {}
+    for (const index of row.modules) {
+      const entry = merged.modules[index]
+      if (entry === undefined) return Option.none()
+      modules[entry[0]] = entry[1]
+    }
+    files.set(file, { file, passed: row.passed, modules })
+  }
+  return Option.some(files)
+}
+
+/** Per unit test file, its recorded coverage; `none` when no recording run left any. */
+const coverageOf = Effect.fn('test-select coverage')(function* (cwd: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const merged = yield* Effect.option(fs.readFileString(path.join(cwd, cacheDir, coverageFile)))
+  const decodedMerged = Option.flatMap(Option.flatMap(merged, Schema.decodeUnknownOption(Schema.fromJsonString(CoverageFile))), unfoldCoverage)
+  if (Option.isSome(decodedMerged)) return decodedMerged
+  const folder = path.join(cwd, cacheDir, coverageFolder)
+  const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
+  const own = Schema.decodeUnknownOption(Schema.fromJsonString(CoveredFile))
+  const texts = yield* Effect.forEach(entries, entry => Effect.option(fs.readFileString(path.join(folder, entry))), { concurrency: 32 })
+
+  const files = new Map<string, FileCoverage>()
+  for (const text of texts.flatMap(Option.toArray)) Option.map(own(text), decoded => files.set(decoded.file, decoded))
+  return files.size === 0 ? Option.none<ReadonlyMap<string, FileCoverage>>() : Option.some<ReadonlyMap<string, FileCoverage>>(files)
+})
+
+/**
+ * The selected files whose recorded pass still holds at head (`carries`), from the ones only an import selected: a file
+ * that a rule other than `imports` reached (its own edit, a trace, a mark, a table, a guard) keeps every reason it has.
+ * Every module the candidates observed is read at head once.
+ */
+const carriedOf = Effect.fn('test-select carry')(function* (input: {
+  readonly why: ReadonlyMap<string, ReadonlyArray<string>>
+  readonly coverage: ReadonlyMap<string, FileCoverage>
+  readonly after: (file: string) => Effect.Effect<Option.Option<string>, never, Reads>
+}) {
+  const candidates = [...input.why].flatMap(([file, reasons]) => {
+    const coverage = input.coverage.get(file)
+    if (coverage === undefined || !coverage.passed || reasons.length === 0 || !reasons.every(reason => reason.startsWith('imports '))) return []
+    return [{ file, coverage, reached: reasons.map(reason => reason.slice('imports '.length)) }]
+  })
+  const paths = [...new Set(candidates.flatMap(candidate => Object.keys(candidate.coverage.modules)))]
+  const texts = new Map<string, string>()
+  yield* Effect.forEach(paths, file => Effect.map(input.after(file), text => Option.map(text, value => texts.set(file, value))), {
+    concurrency: 32,
+    discard: true,
+  })
+
+  const tables = new Map<string, EntityTable | undefined>()
+  const table = (file: string, text: string) => {
+    if (!tables.has(file)) tables.set(file, FunctionCarry.entityTable(file, text))
+    return tables.get(file)
+  }
+  return candidates
+    .filter(candidate => FunctionCarry.carries({ coverage: candidate.coverage, reached: candidate.reached, head: file => texts.get(file), table }))
+    .map(candidate => candidate.file)
 })
 
 /** The traces in the pinned cache directory, inverted to "which unit files touched this path". */
@@ -956,6 +1046,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   readonly text: (file: string) => Effect.Effect<string, never, Reads>
   readonly after: (file: string) => Effect.Effect<Option.Option<string>, never, Reads>
   readonly before: (file: string) => Effect.Effect<Option.Option<string>, never, Reads>
+  /** What each unit file executed when recorded: a file only imports selected is dropped when its pass still holds. */
+  readonly coverage?: Option.Option<ReadonlyMap<string, FileCoverage>> | undefined
 }) {
   const { root, records } = input
   // A source edit that only moved comments or whitespace changes nothing a test observes: it selects no importer and
@@ -1137,8 +1229,27 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   because(buildReaders, 'web-build')
   because(consumers, 'package-consumer')
   because(quarantineReaders, 'quarantine')
-  const { files, unrecorded, why } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
-  const selected = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded, why: Object.fromEntries(why) }
+  const selectedAll = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
+  const { unrecorded } = selectedAll
+  // Land's carry at the granularity of functions: a file only an import selected, whose recorded run executed none of
+  // the code that moved, keeps its pass.
+  // Only beside a read trace: the import record cannot see a file a test opens (a generated file it compares), and the
+  // trace is what selects that test for another reason than its imports, which keeps it out of the carry.
+  const carried =
+    input.coverage !== undefined && Option.isSome(input.coverage) && Option.isSome(traced)
+      ? yield* carriedOf({ why: selectedAll.why, coverage: input.coverage.value, after: input.after })
+      : []
+
+  const files = selectedAll.files.filter(file => !carried.includes(file))
+  const why = new Map([...selectedAll.why].filter(([file]) => !carried.includes(file)))
+  const selected = {
+    _tag: 'Selected' as const,
+    files,
+    recorded: files.length - unrecorded.length,
+    unrecorded,
+    why: Object.fromEntries(why),
+    ...(carried.length > 0 ? { carried: carried.toSorted() } : {}),
+  }
   // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
   // the change selected from a file the record named.
   const receipt = [
@@ -1215,11 +1326,13 @@ export const select = (input: {
     const changes = yield* changed({ cwd: root, base })
     const records = yield* recordedFiles(root)
     const traces = yield* tracedReads(root)
+    const coverage = yield* coverageOf(root)
     const selection = yield* answer({
       root,
       changes,
       records,
       traces,
+      coverage,
       universe: unitFiles(root),
       text: file => fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')),
       after: file => Effect.option(fs.readFileString(path.join(root, file))),
@@ -1267,6 +1380,8 @@ export class TestSelectCore {
   static readonly answer = answer
   static readonly foldRecords = foldRecords
   static readonly foldTraces = foldTraces
+  static readonly coverageOf = coverageOf
+  static readonly tracedReads = tracedReads
   static readonly parseJj = parseJj
 }
 
@@ -1297,6 +1412,7 @@ export const whyLines = (selection: Selection): ReadonlyArray<string> => {
     ...(selection.added ?? []).map(reason => `added: ${reason}`),
     ...(Array.isReadonlyArrayNonEmpty(selection.files) && selection.why !== undefined ? [`selected by: ${ruleCounts(selection.files, why)}`] : []),
     ...(selection.inert ?? []).map(each => `${each.path}: ${each.why} — ${inertWords[each.why]}`),
+    ...(selection.carried ?? []).map(file => `carried ${file}: its recorded run executed none of the code that moved`),
     ...(selection.deferred?.files ?? []).map(
       file =>
         `deferred ${file}: ${selection.deferred?.slow.includes(file) ? 'over the per-file cap' : 'over the bound'} (selected by ${(why[file] ?? ['?']).join('; ')})`,
