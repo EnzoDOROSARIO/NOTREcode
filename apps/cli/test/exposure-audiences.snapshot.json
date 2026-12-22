@@ -284,6 +284,7 @@
     "threads.side.open",
     "threads.side.promote",
     "threads.titles",
+    "threads.turns",
     "threads.unarchive",
     "threads.unshare",
     "threads.watch",

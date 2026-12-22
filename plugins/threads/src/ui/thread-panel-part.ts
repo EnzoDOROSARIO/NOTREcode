@@ -1,9 +1,10 @@
-import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
-import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
-import { turnList } from '@notrecode/web-plugin/turn-list'
+import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
+import { railCountsOf, railMarksOf, type RailMark } from './turn-rail-component.ts'
+import type { TurnSummary } from '@notrecode/threads/contracts'
+import { RailTurns } from './rail-buckets.ts'
 import { Clock, Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
@@ -184,12 +185,12 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   HeaderAsked: { ask: ThreadHeaderAsk },
   GotRunControlMessage: { message: RunControlMessage },
   GotThreadViewMessage: { message: ThreadViewMessage },
-  /** A rail mark was pressed: scroll the timeline to that person's message. */
-  PressedTurn: { elementId: Schema.String },
+  /** A rail mark was pressed: that turn's message, scrolled to — read around first when the page has not loaded it. */
+  PressedTurn: { messageId: Schema.String, seq: Schema.Number },
   PickedTurnScope: { panel: Schema.String, scope: TurnScope },
   ReadTurnScope: { scope: TurnScope },
   SavedTurnScope: {},
-  /** The timeline scrolled the message into view (`ScrollToTurn`). */
+  /** The timeline scrolled, or glided, to where a mark or the bottom button asked for. */
   ScrolledToTurn: {},
   /** A scroll in this panel's current thread (`FollowTail`). */
   Scrolled: { threadId: Schema.String, place: ReadingPlace },
@@ -549,11 +550,9 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       const resumed = threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.Retried({ runId: message.message.runId })))
       return { model: resumed.model, commands: [...wrapped(step.commands, fromRunControl), ...resumed.commands] }
     },
-    // The rail's own scroll-to-turn, shared with the composer statistics' jump list (`@notrecode/web-plugin/scroll-to-turn`).
-    PressedTurn: (message): ThreadPanelStep => ({
-      model,
-      commands: [Command.map(ScrollToTurn.make({ elementId: message.elementId }), () => ThreadPanelMessage.ScrolledToTurn())],
-    }),
+    // A rail mark: the thread view lands on that turn, reading the messages around it when the page has not loaded it.
+    PressedTurn: (message): ThreadPanelStep =>
+      threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.OpenedTurn({ messageId: message.messageId, seq: message.seq }))),
     PickedTurnScope: (message): ThreadPanelStep => ({
       model: { ...model, turnScope: message.scope },
       commands: [saveTurnScope.make({ panel: message.panel, scope: message.scope })],
@@ -598,7 +597,12 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: { ...model, columnWidth: width }, commands: [RememberColumn.make({ width })] }
     },
     RememberedColumn: (): ThreadPanelStep => ({ model, commands: [] }),
-    PressedBottom: (): ThreadPanelStep => ({ model, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') })] }),
+    // Back to the newest message: after a jump back, that page is not loaded any more, so it is read again (`LoadTail`)
+    // and the box, reversed, opens on it; otherwise the column glides to its bottom.
+    PressedBottom: (): ThreadPanelStep =>
+      model.threadView.later === null
+        ? { model, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') })] }
+        : threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.ReturnedToNewest())),
     JumpedToComposer: (): ThreadPanelStep => ({ model, commands: [FocusDraft.make({ elementId: scopedId('message-draft') })] }),
     GotThreadViewMessage: (message): ThreadPanelStep => threadViewStepped(model, ThreadViewPart.update(model.threadView, message.message)),
     DragEntered: (): ThreadPanelStep => ({ model: model.dropping ? model : { ...model, dropping: true }, commands: [] }),
@@ -769,6 +773,9 @@ const styles = {
     // composer's own controls (a narrow pane hides the rail and keeps the width).
     paddingInlineEnd: '40px',
     '@container (inline-size < 768px)': { paddingInlineEnd: 0 },
+    // A phone keeps 44 px for the rail's marks instead of hiding it: the jump back to an old turn is what a thumb
+    // reaches for, and a finger's target is 44 px (`turn-rail-component.ts`). The rail sits in that gutter.
+    phoneLayout: { paddingInlineEnd: '44px' },
   }),
   /**
    * The column: 320 px (the council's width, t3code's ~300), drawn while the conversation keeps its reading measure beside
@@ -877,16 +884,21 @@ const styles = {
       flex: 'none',
       '&[data-find-open]': { top: 'auto' },
     },
-    // A phone floats the rail's two arrows at the conversation's right (`turn-rail-component.ts`), over the composer and
-    // the back-to-newest pill, under the thumb: under the top bar they covered the first message's words (owner,
-    // 2026-12-16). The composer's column is their anchor, since its top moves with the draft.
+    // A phone keeps the rail's marks in the conversation's own 44 px gutter (`conversation`): under the thumb, above the
+    // composer and the back-to-newest pill, never over a word. The strip is always there — at the newest message is
+    // exactly when a reader wants the turn twelve hours back (owner, 2026-12-22) — and scrolls when a day holds more
+    // marks than fit. The composer's column anchors its foot, since its top moves with the draft.
     phoneLayout: {
       position: 'absolute',
-      top: 'auto',
-      right: '6px',
+      // A band with both ends named, so its marks scroll inside it instead of running under the top bar.
+      top: '20px',
+      height: 'auto',
+      right: '0',
+      width: '44px',
+      overflowY: 'auto',
+      scrollbarWidth: 'none',
       zIndex: 6,
-      '&[data-find-open]': { top: 'auto' },
-      '&[data-following]': { display: 'none' },
+      '&[data-find-open]': { top: '100px' },
       $raw: { bottom: 'calc(anchor(--notre-composer top) + 60px)' },
     },
   }),
@@ -1596,11 +1608,12 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   const scrub = model.threadView.scrub
   const ordered = <C, S, K>(composer: C, scroll: S, skip: K): ReadonlyArray<C | S | K> =>
     model.threadView.threadId === '' ? [composer, scroll] : [skip, scroll, composer]
-  // The thread's turns, counted once for its rail and published for its own islands (the composer's statistics popover
-  // lists them and jumps to one), so the two never disagree on what a turn is. The list is the rail's, newest marks only:
-  // a turn older than the loaded window is reached by scrolling the timeline (`page.timeline.earlier`), as in the rail.
-  const turns = turnsOf(model.threadView.messages, model.runControl.state === 'failed')
-  if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns })
+  // The thread's turns, read once through `threads.turns` (one light row each) for its rail, and published for its own
+  // islands (the composer's statistics popover lists them and jumps to one), so the two never disagree on what a turn is.
+  // The marks are those turns grouped by time, so the rail covers the whole thread whatever page the panel has loaded.
+  const counts = railCountsOf(model.threadView.turns)
+  const marks = railMarksOf({ turns: model.threadView.turns, scope: model.turnScope, failedLatest: model.runControl.state === 'failed' })
+  if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns: turnRefsOf(model.threadView.turns) })
   return (
     h.div
       .class(styles.panel)
@@ -1628,7 +1641,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                 // Find in thread docks under the header, inside the conversation: a row of its own at 1280, a full-width
                 // row at 390, so it never covers a transcript row, a meta line or the header's own actions.
                 ThreadViewPart.view(h, model.threadView, { part: 'find', panel: inputs.panel, wrap: toThreadView }),
-                inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs, turns) }),
+                inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs, marks, counts) }),
                 columnHandle(h, model, inputs),
                 ...ordered(
                   scrub !== null
@@ -2135,94 +2148,38 @@ const bottomStatus = (model: ThreadPanelModel): string => {
   return working(model.threadView) ? 'Working' : ''
 }
 
+/**
+ * The turns this panel hands its islands (`turnList`): the rail's own numbering as a row id, and the words the rail draws,
+ * so the composer's statistics popover and a jump list name a turn exactly as the rail does.
+ */
+const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =>
+  turns.map(turn => ({ elementId: scopedId(`msg-${turn.id}`), title: turn.label, preview: turn.preview, kind: RailTurns.kindOf(turn) }))
+
 /** The turn works: it is busy and not only waiting on a person's approval. */
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)
 
-/** The newest marks the rail draws: past this many turns the earliest ones are reached by scrolling. */
-const railMarks = 60
-
-/** DSH's turn rail: a mark per message a person sent, the message's first words as its name; a press scrolls to it. */
-/** The words of a message, in one line. */
-const textOf = (message: ThreadMessage) =>
-  message.parts
-    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-    .join(' ')
-    .replace(/\s+/gu, ' ')
-    .trim()
-
-/** What a turn did, in DSH's words, from the tools its answer called. */
-const turnKind = (tools: ReadonlyArray<string>) => {
-  if (tools.some(tool => /write|edit|patch|move|delete|remove|create/u.test(tool))) return { kind: 'Edited files', changed: true }
-  if (tools.some(tool => /shell|exec|run|command/u.test(tool))) return { kind: 'Ran commands', changed: false }
-  return tools.length > 0 ? { kind: 'Used tools', changed: false } : { kind: 'Answered', changed: false }
-}
-
-/**
- * The thread's turns for the rail: a message a person sent opens one, and what answered it until the next one gives it
- * its kind and its preview.
- */
-const turnsOf = (messages: ReadonlyArray<ThreadMessage>, latestFailed: boolean) => {
-  const turns: Array<{ elementId: string; title: string; preview: string; at: number; tools: Array<string>; failed: boolean }> = []
-  for (const message of messages) {
-    const text = textOf(message)
-    if (message.author.kind === 'human') {
-      turns.push({
-        elementId: scopedId(`msg-${message.id}`),
-        title: text === '' ? 'User message' : text.length > 120 ? `${text.slice(0, 120)}…` : text,
-        preview: '',
-        at: message.at,
-        tools: [],
-        failed: false,
-      })
-      continue
-    }
-    const turn = turns.at(-1)
-    if (turn === undefined) continue
-    for (const part of message.parts) {
-      if (part._tag === 'ToolCall') turn.tools.push(part.tool)
-      if (part._tag === 'ToolResult' && part.isError) turn.failed = true
-    }
-    if (turn.preview === '' && text !== '') turn.preview = text.length > 240 ? `${text.slice(0, 240)}…` : text
-  }
-  const latest = turns.at(-1)
-  if (latest !== undefined && latestFailed) latest.failed = true
-  return turns.slice(-railMarks).map(turn => {
-    const activity = turnKind(turn.tools)
-    const question = turn.tools.some(tool => tool === 'questions.ask' || tool === 'questions_ask' || tool === 'AskUserQuestion')
-    return {
-      elementId: turn.elementId,
-      title: turn.title,
-      preview: turn.preview,
-      at: turn.at,
-      changed: activity.changed,
-      failed: turn.failed,
-      question,
-      kind: turn.failed ? 'Error' : question ? 'Asked a question' : activity.kind,
-    }
-  })
-}
-
-type RailTurn = ReturnType<typeof turnsOf>[number]
-
-const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>, turns: ReadonlyArray<RailTurn>) => {
-  if (turns.length === 0) return null
+const railView = <M, RS>(
+  h: Html.H<M>,
+  model: ThreadPanelModel,
+  inputs: ThreadPanelInputs<M, RS>,
+  marks: ReadonlyArray<RailMark>,
+  counts: ReadonlyArray<{ readonly scope: TurnScope; readonly count: number }>,
+) => {
+  if (model.threadView.turns.length === 0) return null
   return (
     h.div
       .key(`rail:${inputs.panel}`)
       .class(styles.rail)
       // An open find row takes the top of the conversation: the rail starts below it, never over the bar.
       .attr('data-find-open', model.threadView.find.open ? '' : undefined)
-      // At the newest message a phone hides the arrows: they would sit on the last card's answers. A scope in force stays
-      // in sight, since it hides turns.
-      .attr('data-following', isFollowing(model.reading) && model.turnScope === 'all' ? '' : undefined)
       .children(
         TurnRail(h, {
           key: `rail:${inputs.panel}`,
-          props: { threadId: model.threadView.threadId, panel: inputs.panel, turnScope: model.turnScope, turns },
+          props: { threadId: model.threadView.threadId, panel: inputs.panel, turnScope: model.turnScope, marks, counts },
           onEmit: event =>
             inputs.wrap(
               event._tag === 'Pressed'
-                ? ThreadPanelMessage.PressedTurn({ elementId: event.elementId })
+                ? ThreadPanelMessage.PressedTurn({ messageId: event.messageId, seq: event.seq })
                 : ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.scope }),
             ),
         }),

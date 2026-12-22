@@ -90,6 +90,7 @@
     "./web/thread-regions": "./src/ui/thread-regions.ts",
     "./web/thread-rights": "./src/ui/thread-rights.ts",
     "./web/thread-start": "./src/ui/thread-start.ts",
+    "./web/rail-buckets": "./src/ui/rail-buckets.ts",
     "./web/turn-rail-component": "./src/ui/turn-rail-component.ts",
     "./web/turn-scope": "./src/ui/turn-scope.ts",
     "./cli/digest": "./src/cli/digest.ts"

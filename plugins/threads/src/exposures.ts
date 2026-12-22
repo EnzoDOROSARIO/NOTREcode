@@ -303,6 +303,22 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'threads.turns',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'turns',
+          lines: ['{at|time}\t#{seq}\t{state}[[\t{failed|yes:failed}]]\t{label}'],
+          empty: 'this thread has no turns yet; a turn starts with a message a person sends.',
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'threads.diff',
     cli: { capabilities: [], flags: { threadId: 'thread', otherThreadId: 'other' }, positional: [threadArgument('threadId'), 'otherThreadId'] },
     render: {

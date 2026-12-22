@@ -10,36 +10,48 @@ import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { watchInView } from '@notrecode/web-plugin/in-view'
+import { scopedId } from '@notrecode/web-plugin/id-scope'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import type { TurnSummary } from '../contracts.ts'
+import { RailTurns } from './rail-buckets.ts'
 
 /**
- * DSH's minimap as an Effect UI component (owner round 3, r3-img14), loaded with the first thread that has two turns: a
- * pill of marks, one per turn (a message a person sent and what answered it), the turn in view longer and darker while
- * the transcript scrolls; a turn that changed files is darker than one that only talked. Above it the split filter
- * toggles User messages and opens other scopes, and ↑ ↓ step across the selected scope. A mark's card (hover or focus)
- * names what the turn did, the person's words and the start of the answer, with what plugins put beside the kind
- * (`timeline.rail.meta`, `{ threadId, at }`: the turn's time); a press reports the message's element id, and the thread
- * panel scrolls to it.
+ * DSH's minimap as an Effect UI component (owner round 3, r3-img14), covering the whole thread (owner, 2026-12-22): the
+ * marks are read from `threads.turns`, one light row per turn of the entire thread, instead of from the messages this page
+ * happens to hold. A thread of a few turns draws a mark each; a longer one groups its turns by the finest time slot that
+ * fits `railMarks` marks (`rail-buckets.ts`), so the column stays aimable at hundreds of turns. A mark's card (hover,
+ * focus or a finger) names what the turn did, its time — and the day where the day changes — the person's words and the
+ * start of the answer, with what plugins put beside the kind (`timeline.rail.meta`, `{ threadId, at }`); a press reports
+ * the turn's message, and the thread panel reads the messages around it when it has not loaded it. Above the track the
+ * split filter toggles the scopes, and ↑ ↓ step across the marks.
  */
 
-const Turn = Schema.Struct({
+const RailMark = Schema.Struct({
+  /** The oldest turn of the mark, as a row id (`msg-<id>`, scoped to its panel): what a press lands on. */
   elementId: Schema.String,
-  /** The person's words, as the card's title. */
-  title: Schema.String,
-  /** The start of the answer, as the card's preview; `''` while none came. */
-  preview: Schema.String,
-  /** What the turn did, in DSH's words: \"Edited files\", \"Ran commands\", \"Used tools\", \"Answered\". */
-  kind: Schema.String,
-  /** It edited files: the filter keeps it, and its mark is darker. */
-  changed: Schema.Boolean,
-  question: Schema.Boolean,
-  failed: Schema.Boolean,
-  /** When the person sent it (ms since the epoch). */
+  /** The same turn as `messages.list` names it: what the panel reads around when the page does not hold it. */
+  messageId: Schema.String,
+  seq: Schema.Number,
+  /** The mark's own identity and the day it starts on (`2026-12-22`). */
+  key: Schema.String,
+  day: Schema.String,
+  /** The oldest turn's time (ms since the epoch), and the newest one's. */
   at: Schema.Number,
+  to: Schema.Number,
+  /** How many turns the mark holds: `1` while the thread fits the rail. */
+  turns: Schema.Number,
+  title: Schema.String,
+  preview: Schema.String,
+  /** What the turn did, in DSH's words: `Edited files`, `Ran commands`, `Used tools`, `Answered`, `Error`. */
+  kind: Schema.String,
+  changed: Schema.Boolean,
+  failed: Schema.Boolean,
+  question: Schema.Boolean,
 })
+export type RailMark = typeof RailMark.Type
 
-const TurnRailProps = Schema.Struct({ threadId: Schema.String, panel: Schema.String, turnScope: TurnScope, turns: Schema.Array(Turn) })
-
-const matches = (turn: typeof Turn.Type, scope: TurnScope) => {
+/** The turns a scope keeps: a question, a failure, an edit, every turn, or a person's messages only. */
+const matches = (turn: TurnSummary, scope: TurnScope) => {
   switch (scope) {
     case 'all':
     case 'users':
@@ -49,12 +61,55 @@ const matches = (turn: typeof Turn.Type, scope: TurnScope) => {
     case 'errors':
       return turn.failed
     case 'edits':
-      return turn.changed
+      return turn.state === 'edited'
   }
 }
 
+/**
+ * What the rail draws: the turns a scope keeps, grouped by time, and the turn's own row and message so a press can land on
+ * it. `failedLatest` marks the newest turn when the run that answered it failed (`model.runControl`), which the turns read
+ * cannot know.
+ */
+export const railMarksOf = (input: {
+  readonly turns: ReadonlyArray<TurnSummary>
+  readonly scope: TurnScope
+  readonly failedLatest: boolean
+}): ReadonlyArray<RailMark> => {
+  const kept = input.turns.filter(turn => matches(turn, input.scope))
+  const last = kept.at(-1)
+  const turns = input.failedLatest && last !== undefined ? [...kept.slice(0, -1), { ...last, failed: true }] : kept
+  return RailTurns.groupsOf(turns).map(group => ({
+    elementId: scopedId(`msg-${group.first.id}`),
+    messageId: group.first.id,
+    seq: group.first.seq,
+    key: group.key,
+    day: group.day,
+    at: group.first.at,
+    to: group.to,
+    turns: group.turns,
+    title: group.first.label,
+    preview: group.first.preview,
+    kind: RailTurns.kindOf(group.first),
+    changed: group.changed,
+    failed: group.failed,
+    question: group.first.question,
+  }))
+}
+
+/** The turns each scope keeps, for the filter's counts: the whole thread's, not the loaded page's. */
+export const railCountsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<{ readonly scope: TurnScope; readonly count: number }> =>
+  TurnScope.literals.map(scope => ({ scope, count: turns.filter(turn => matches(turn, scope)).length }))
+
+const TurnRailProps = Schema.Struct({
+  threadId: Schema.String,
+  panel: Schema.String,
+  turnScope: TurnScope,
+  marks: Schema.Array(RailMark),
+  counts: Schema.Array(Schema.Struct({ scope: TurnScope, count: Schema.Number })),
+})
+
 const TurnRailMessage = UiSchema.TaggedEnum({
-  Pressed: { elementId: Schema.String },
+  Pressed: { messageId: Schema.String, seq: Schema.Number },
   Scrolled: { current: Schema.String },
   ScopePicked: { scope: TurnScope },
   MenuToggled: {},
@@ -64,20 +119,48 @@ const TurnRailMessage = UiSchema.TaggedEnum({
   RegistryChanged: { version: Schema.Number },
 })
 
-const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { elementId: Schema.String }, ScopePicked: { scope: TurnScope } })
+const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { messageId: Schema.String, seq: Schema.Number }, ScopePicked: { scope: TurnScope } })
 
 /**
- * The turn in view: the last person's message whose top has passed the upper third of the transcript. Read on scroll,
- * once per frame, from the scroll box the rail sits beside; the ids are the rail's own marks.
+ * The mark in view, and the rail's keyboard: the last mark whose turn's row has passed the upper third of the transcript,
+ * read on scroll once per frame from the scroll box the rail sits beside, so a mark whose turn the page has not loaded is
+ * simply skipped and the nearest loaded one is marked. ↑ ↓ Home End walk the marks from the one in the tab order — the
+ * roving tabindex VS Code's and GitHub's mark lists use, so a thread of hundreds of marks is one Tab stop, not hundreds.
  */
 export const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HTMLElement) =>
-  watchInView(rail, {
-    scroller: () => rail.closest('[data-thread-panel]')?.querySelector<HTMLElement>('[id^="thread-scroll"]') ?? null,
-    marks: '[data-turn-mark]',
-    targetOf: m => document.getElementById(m.dataset['turnMark'] ?? ''),
-    idOf: m => m.dataset['turnMark'] ?? '',
-    line: s => s.getBoundingClientRect().top + s.clientHeight / 3,
-  }),
+  Stream.merge(
+    watchInView(rail, {
+      scroller: () => rail.closest('[data-thread-panel]')?.querySelector<HTMLElement>('[id^="thread-scroll"]') ?? null,
+      marks: '[data-turn-mark]',
+      targetOf: m => document.getElementById(m.dataset['turnMark'] ?? ''),
+      idOf: m => m.dataset['turnMark'] ?? '',
+      line: s => s.getBoundingClientRect().top + s.clientHeight / 3,
+    }),
+    Stream.callback<string>(() =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const onKey = (event: KeyboardEvent) => {
+            const mark = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-turn-mark]') : null
+            if (mark === null || mark === undefined) return
+            const marks = [...rail.querySelectorAll<HTMLElement>('[data-turn-mark]')]
+            const at = marks.indexOf(mark)
+            let target: HTMLElement | undefined
+            if (event.key === 'Home') target = marks[0]
+            else if (event.key === 'End') target = marks.at(-1)
+            else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') target = marks[at + 1]
+            else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') target = marks[at - 1]
+            if (target === undefined) return
+            event.preventDefault()
+            for (const other of marks) other.tabIndex = other === target ? 0 : -1
+            target.focus()
+          }
+          rail.addEventListener('keydown', onKey)
+          return () => rail.removeEventListener('keydown', onKey)
+        }),
+        remove => Effect.sync(remove),
+      ).pipe(Effect.andThen(Effect.never)),
+    ),
+  ),
 )
 
 const styles = {
@@ -88,31 +171,17 @@ const styles = {
     justifyContent: 'center',
     gap: 0.5,
     height: '100%',
-    '@container (inline-size < 768px)': { flexDirection: 'row', justifyContent: 'end', paddingInline: 1 },
-    // A phone's turn navigation is two floating arrows at the conversation's right, not a row: no filter, no scope menu.
-    phoneLayout: {
-      flexDirection: 'column',
-      gap: 0.75,
-      padding: 0,
-      '& > :first-child': { display: 'none' },
-      '& > button': {
-        width: '40px',
-        height: '40px',
-        borderWidth: '1px',
-        borderStyle: 'solid',
-        borderColor: 'border',
-        borderRadius: 'round',
-        backgroundColor: 'bg-sidebar',
-      },
-    },
+    // A phone's rail is the column itself: no filter, no arrows, and every mark a 44 px target (turns, below).
+    '@container (inline-size < 768px)': { paddingInline: 0 },
   }),
   filters: css.class({
     display: 'flex',
     alignItems: 'center',
     gap: 0.25,
-    phone: { gap: 0, borderRadius: 'md', backgroundColor: 'bg-muted' },
+    '@container (inline-size < 768px)': { gap: 0, borderRadius: 'md', backgroundColor: 'bg-muted' },
   }),
-  step: css.class({ '@container (inline-size < 768px)': { display: 'none' } }),
+  /** The step arrows and the filter are a wide screen's: a phone scrolls its marks instead. */
+  wide: css.class({ '@container (inline-size < 768px)': { display: 'none' } }),
   menuItem: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -167,7 +236,7 @@ const styles = {
     phone: { width: '44px', height: '44px' },
   }),
   up: css.class({ transform: 'rotate(180deg)' }),
-  // DSH's pill: the marks on a rounded track, scrolling inside it when a long thread has more than fit.
+  // DSH's pill: the marks on a rounded track, scrolling inside it when the thread's day holds more than fit.
   track: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -181,6 +250,16 @@ const styles = {
     paddingInline: 0.5,
     borderRadius: 'lg',
     backgroundColor: 'bg-muted',
+    '@container (inline-size < 768px)': { paddingBlock: 0, paddingInline: 0, gap: 0, backgroundColor: 'transparent' },
+  }),
+  // The line between two days' turns: the rail's one landmark, drawn where the day changes.
+  dayRule: css.class({
+    flex: 'none',
+    width: '18px',
+    height: '1px',
+    marginBlock: 0.5,
+    backgroundColor: 'border',
+    '@container (inline-size < 768px)': { width: '28px', marginBlock: 0 },
   }),
   mark: css.class({
     position: 'relative',
@@ -203,8 +282,10 @@ const styles = {
     _hover: { '& > [data-part="turn-card"]': { visibility: 'visible', opacity: 1, transform: 'translate(0, -50%)' } },
     '&:focus-visible > [data-part="turn-card"]': { visibility: 'visible', opacity: 1, transform: 'translate(0, -50%)' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    // A finger gets 44 px of mark to land on, with the tick it draws still 3 px tall.
+    '@container (inline-size < 768px)': { width: '44px', height: '44px' },
   }),
-  // A mark's card, to the rail's left: the kind, the title in bold and two lines of the answer.
+  // A mark's card, to the rail's left: the kind and its time, the day where it changes, the words and two lines of the answer.
   card: css.class({
     position: 'fixed',
     zIndex: 30,
@@ -231,7 +312,8 @@ const styles = {
     transitionDuration: 'fast',
     transitionTimingFunction: 'out',
   }),
-  cardHead: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, color: 'fg-muted', fontSize: 'sm' }),
+  cardHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, color: 'fg-muted', fontSize: 'sm' }),
+  cardWhen: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
   cardTitle: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'semibold', fontSize: 'md' }),
   // Two lines of the answer, as DSH's card shows.
   cardPreview: css.class({ maxHeight: '2lh', overflow: 'hidden', color: 'fg-muted', fontSize: 'sm' }),
@@ -266,45 +348,50 @@ export const PlaceCard = Mount.makeStream('PlaceTurnCard', { args: {} }, (rail: 
 const TurnRailDef = Html.component({
   name: 'TurnRail',
   props: TurnRailProps,
-  model: Schema.Struct({ current: Schema.String, menu: Schema.Boolean, registry: Schema.Number }),
+  model: Schema.Struct({ current: Schema.String, menu: Schema.Boolean, registry: Schema.Number, now: Schema.Number }),
   message: TurnRailMessage,
   events: TurnRailEvents,
 })
 
 export const TurnRail = TurnRailDef.make({
-  init: $ => $.set({ current: '', menu: false, registry: 0 }),
+  init: $ => $.set({ current: '', menu: false, registry: 0, now: WallClock.currentTimeMillis() }),
   subscriptions: () => [Subscription.make('registry', registryVersions.pipe(Stream.map(version => TurnRailMessage.RegistryChanged({ version }))))],
   update: {
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
-    Pressed: ($, { elementId }) => $.emit(TurnRailEvents.Pressed({ elementId })),
+    Pressed: ($, { messageId, seq }) => $.emit(TurnRailEvents.Pressed({ messageId, seq })),
     Scrolled: ($, { current }) => $.evolve({ current }),
     ScopePicked: ($, { scope }) => $.evolve({ menu: false }).emit(TurnRailEvents.ScopePicked({ scope })),
     MenuToggled: $ => $.evolve({ menu: !$.model.menu }),
     MenuClosed: $ => $.evolve({ menu: false }),
     Stepped: ($, { delta }) => {
-      const shown = $.props.turns.filter(turn => matches(turn, $.props.turnScope))
-      const at = shown.findIndex(turn => turn.elementId === $.model.current)
-      // From the turn in view; with none (or one the filter hides), ↑ goes to the last and ↓ to the first.
-      const next = at === -1 ? (delta < 0 ? shown.at(-1) : shown[0]) : shown[at + delta]
-      return next === undefined ? $ : $.emit(TurnRailEvents.Pressed({ elementId: next.elementId }))
+      const marks = $.props.marks
+      const at = marks.findIndex(mark => mark.elementId === $.model.current)
+      // From the mark in view; with none (or one the filter hides), ↑ goes to the last and ↓ to the first.
+      const next = at === -1 ? (delta < 0 ? marks.at(-1) : marks[0]) : marks[at + delta]
+      return next === undefined ? $ : $.emit(TurnRailEvents.Pressed({ messageId: next.messageId, seq: next.seq }))
     },
   },
   view: (h, model) => {
     const scope = h.props.turnScope
-    const shown = h.props.turns.filter(turn => matches(turn, scope))
+    const marks = h.props.marks
     const menuId = `turn-scopes-${h.props.panel}`
     const triggerId = `turn-scopes-trigger-${h.props.panel}`
-    const choices = TurnScope.literals.map(value => {
-      const count = h.props.turns.filter(turn => matches(turn, value)).length
-      return { value, label: turnScopeLabels[value], count, disabled: value !== scope && count === 0 }
-    })
+    const countOf = (value: TurnScope) => h.props.counts.find(each => each.scope === value)?.count ?? 0
+    const choices = TurnScope.literals.map(value => ({
+      value,
+      label: turnScopeLabels[value],
+      count: countOf(value),
+      disabled: value !== scope && countOf(value) === 0,
+    }))
+    // The mark in the tab order: the turn in view, else the first. ↑ ↓ move from it (`WatchTurns`' keys).
+    const step = marks.findIndex(mark => mark.elementId === model.current)
     return h.nav
       .class(styles.rail)
       .attr('aria-label', 'Turns')
       .attr('data-part', 'turn-rail')
       .onMount(WatchTurns({}).pipe(Mount.map(current => TurnRailMessage.Scrolled({ current }))))
       .children(
-        h.div.class(styles.filters).children(
+        h.div.class(classes(styles.filters, styles.wide)).children(
           MenuTrigger(h, {
             element: h.button
               .attr('id', triggerId)
@@ -362,56 +449,87 @@ export const TurnRail = TurnRailDef.make({
         }),
         h.button
           .attr('type', 'button')
-          .class(styles.control)
-          .disabled(shown.length === 0)
+          .class(classes(styles.control, styles.wide))
+          .disabled(marks.length === 0)
           .attr('data-part', 'turn-previous')
           .attr('aria-label', 'Previous turn')
           .attr('data-tip', 'Previous turn')
           .on('click', TurnRailMessage.Stepped({ delta: -1 }))
           .children(h.span.class(classes(iconMasks.chevronDown, styles.up)).attr('aria-hidden', 'true')),
         h.div
-          .class(classes(styles.track, styles.step))
-          .style(shown.length === 0 ? { display: 'none' } : {})
+          .class(styles.track)
+          .style(marks.length === 0 ? { display: 'none' } : {})
           .attr('inert', model.menu ? '' : undefined)
           .onMount(PlaceCard({}).pipe(Mount.map(() => Component.noop)))
           .children(
-            ...shown.map(turn =>
-              h.button
-                .key(turn.elementId)
-                .attr('type', 'button')
-                .class(styles.mark)
-                .attr('data-turn-mark', turn.elementId)
-                .attr('data-current', turn.elementId === model.current ? '' : undefined)
-                .attr('data-changed', turn.changed ? '' : undefined)
-                .attr('aria-label', scope === 'users' ? turn.title : `${turn.kind}: ${turn.title}`)
-                .attr('aria-description', turn.at > 0 ? TextKit.fullDate({ at: turn.at }) : undefined)
-                .attr('aria-current', turn.elementId === model.current ? 'true' : undefined)
-                .on('click', TurnRailMessage.Pressed({ elementId: turn.elementId }))
-                .children(
-                  h.span
-                    .class(styles.card)
-                    .attr('data-part', 'turn-card')
-                    .attr('aria-hidden', 'true')
-                    .children(
-                      h.span.class(styles.cardHead).children(
-                        h.span.children(scope === 'users' ? 'User message' : turn.kind),
-                        ...slotItems(h, {
-                          slot: 'timeline.rail.meta',
-                          params: { threadId: h.props.threadId, at: String(turn.at) },
-                          key: `rail-meta:${turn.elementId}`,
-                          inline: true,
-                        }),
+            ...marks.flatMap((mark, index) => {
+              const changesDay = index === 0 || mark.day !== marks[index - 1]?.day
+              return [
+                // The day's first mark carries a line: the rail reads as days, which is how a reader finds "1am" again.
+                changesDay && index > 0
+                  ? h.span.key(`day:${mark.key}`).class(styles.dayRule).attr('data-rail-day', mark.day).attr('aria-hidden', 'true')
+                  : null,
+                h.button
+                  .key(mark.key)
+                  .attr('type', 'button')
+                  .class(styles.mark)
+                  .attr('data-turn-mark', mark.elementId)
+                  .attr('data-turn-seq', String(mark.seq))
+                  .attr('data-turn-day', mark.day)
+                  .attr('data-turns', String(mark.turns))
+                  .attr('data-current', mark.elementId === model.current ? '' : undefined)
+                  .attr('data-changed', mark.changed ? '' : undefined)
+                  .attr('tabindex', index === (step === -1 ? 0 : step) ? '0' : '-1')
+                  .attr('aria-label', scope === 'users' ? mark.title : `${mark.kind}: ${mark.title}`)
+                  .attr('aria-description', mark.at > 0 ? TextKit.fullDate({ at: mark.at }) : undefined)
+                  .attr('aria-current', mark.elementId === model.current ? 'true' : undefined)
+                  .on('click', TurnRailMessage.Pressed({ messageId: mark.messageId, seq: mark.seq }))
+                  .children(
+                    h.span
+                      .class(styles.card)
+                      .attr('data-part', 'turn-card')
+                      .attr('aria-hidden', 'true')
+                      .children(
+                        h.span.class(styles.cardHead).children(
+                          h.span.children(scope === 'users' ? 'User message' : mark.kind),
+                          ...slotItems(h, {
+                            slot: 'timeline.rail.meta',
+                            params: { threadId: h.props.threadId, at: String(mark.at) },
+                            key: `rail-meta:${mark.key}`,
+                            inline: true,
+                          }),
+                          // The day only where it changes: a card otherwise names the time alone, as DSH's did. A mark that
+                          // joins several turns names its days in the range below.
+                          ...(changesDay && mark.turns === 1
+                            ? [
+                                h.span
+                                  .key('day')
+                                  .class(styles.cardWhen)
+                                  .children(TextKit.day({ at: mark.at, now: model.now })),
+                              ]
+                            : []),
+                          ...(mark.turns > 1
+                            ? [
+                                h.span
+                                  .key('turns')
+                                  .class(styles.cardWhen)
+                                  .children(
+                                    `${String(mark.turns)} turns · ${TextKit.clock({ at: mark.at, now: model.now })}–${TextKit.clock({ at: mark.to, now: model.now })}`,
+                                  ),
+                              ]
+                            : []),
+                        ),
+                        h.span.class(styles.cardTitle).children(mark.title),
+                        ...(scope === 'users' || mark.preview === '' ? [] : [h.span.class(styles.cardPreview).children(mark.preview)]),
                       ),
-                      h.span.class(styles.cardTitle).children(turn.title),
-                      ...(scope === 'users' || turn.preview === '' ? [] : [h.span.class(styles.cardPreview).children(turn.preview)]),
-                    ),
-                ),
-            ),
+                  ),
+              ]
+            }),
           ),
         h.button
           .attr('type', 'button')
-          .class(styles.control)
-          .disabled(shown.length === 0)
+          .class(classes(styles.control, styles.wide))
+          .disabled(marks.length === 0)
           .attr('data-part', 'turn-next')
           .attr('aria-label', 'Next turn')
           .attr('data-tip', 'Next turn')

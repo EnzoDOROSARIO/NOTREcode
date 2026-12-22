@@ -13,8 +13,10 @@ import {
   messagesWatch,
   threadsCreate,
   threadsReplay,
+  threadsTurns,
   threadsWatch,
   ThreadTitles,
+  TurnSummary,
 } from '@notrecode/threads/contracts'
 import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
@@ -584,6 +586,20 @@ export const ThreadViewModel = Schema.Struct({
    */
   earlier: Schema.NullOr(Schema.Number),
   /**
+   * The whole thread's turns, read through `threads.turns` (`TurnSummary`): one light row per turn, no message body, so a
+   * rail over a thread of thousands of messages reads once instead of paging through every message. The rail draws these,
+   * which is why it covers the thread's first turn while the page still holds its newest page only.
+   */
+  turns: Schema.Array(TurnSummary),
+  /** The thread and newest seq the turns were read for: a newer message reads them again, without a reload. */
+  turnsFor: Schema.String,
+  /**
+   * The seq the messages after the loaded window are read from (`messages.list` `asc`), once a press on the rail's oldest
+   * turns showed a page that is not the newest (`Back to the newest message` reads the newest page again); null while the
+   * loaded window reaches the newest message, which is what every thread starts as.
+   */
+  later: Schema.NullOr(Schema.Number),
+  /**
    * The newest seq this tab drew of this thread before it opened it: the page kept from the last mount
    * (`RecentThread`), which `messages.watch` resumes from so a reopen asks only for what came after it. `0` on a thread
    * the page holds nothing of, which opens on the newest page instead.
@@ -697,6 +713,27 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     messages: Schema.Array(ThreadMessageSchema),
     next: Schema.NullOr(Schema.Number),
   },
+  /** The whole thread's turns (`threads.turns`), one light row each: what the rail draws. */
+  ReceivedTurns: { threadId: Schema.String, asked: Schema.String, turns: Schema.Array(TurnSummary) },
+  /**
+   * The page of messages ending at `seq`: a turn pressed on the rail that the page did not hold. It replaces the loaded
+   * window, so the reader lands on that turn instead of drawing every row between it and the newest message.
+   */
+  ReceivedTurnPage: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    messageId: Schema.String,
+    /** The seq of the pressed turn: the page before the window is read from it. */
+    cursor: Schema.Number,
+    messages: Schema.Array(ThreadMessageSchema),
+    next: Schema.NullOr(Schema.Number),
+  },
+  /** The newest page, read again: `Back to the newest message` while the window sits on an older page. */
+  ReceivedTail: { threadId: Schema.String, opened: Schema.Number, messages: Schema.Array(ThreadMessageSchema), next: Schema.NullOr(Schema.Number) },
+  /** A turn pressed on the rail: its row scrolled to and washed, or the page around it read first. */
+  OpenedTurn: { messageId: Schema.String, seq: Schema.Number },
+  /** `Back to the newest message` while an older page is loaded: the newest page is read again. */
+  ReturnedToNewest: {},
   /**
    * One message read whole, for a call whose payload body the page left out (`dropped`): the person opened it. Carries
    * the open it was asked under, so an answer for a tab that moved on is dropped.
@@ -1019,6 +1056,63 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
       return ({ threadId, cursor, opened }) =>
         client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage, view: 'page' }, messagesOnce).pipe(
           Effect.map(page => ThreadViewMessage.ReceivedEarlier({ threadId, opened, cursor, messages: [...page.messages], next: page.next })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/**
+ * Every turn of the thread, one light row each (`threads.turns`): a few hundred short rows whatever the thread's length,
+ * without a message body. A rail built from this covers the thread's first turn while the page holds only its newest page,
+ * which a rail built from the loaded messages could not (`turn-rail-component.ts`).
+ */
+class LoadTurns extends Command.Service<LoadTurns>()('LoadTurns', { args: { threadId: Schema.String, asked: Schema.String }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId, asked: key }) =>
+        client.invoke(threadsTurns, { thread: threadId }).pipe(
+          Effect.map(answer => ThreadViewMessage.ReceivedTurns({ threadId, asked: key, turns: [...answer.turns] })),
+          // A rail that cannot read its turns draws no marks; the thread itself reads and answers as before.
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedTurns({ threadId, asked: key, turns: [] }))),
+        )
+    }),
+  )
+}
+
+/**
+ * The messages from the turn a press named forward: one read lands on a turn however far back it sits, with the turn at
+ * the top of the window and the answers after it drawn below (Slack's and Discord's jump to a date, without paging the
+ * whole history in between). `opened` is the open that asked: an answer for a tab that moved on draws nothing.
+ */
+class LoadTurnPage extends Command.Service<LoadTurnPage>()('LoadTurnPage', {
+  args: { threadId: Schema.String, opened: Schema.Number, messageId: Schema.String, seq: Schema.Number },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId, opened, messageId, seq }) =>
+        client.invoke(messagesList, { thread: threadId, order: 'asc', cursor: seq - 1, limit: timelinePage, view: 'page' }, messagesOnce).pipe(
+          Effect.map(page => ThreadViewMessage.ReceivedTurnPage({ threadId, opened, messageId, cursor: seq, messages: [...page.messages], next: page.next })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** The newest page again, for a reader coming back from a jump (`Back to the newest message`). */
+class LoadTail extends Command.Service<LoadTail>()('LoadTail', { args: { threadId: Schema.String, opened: Schema.Number }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId, opened }) =>
+        client.invoke(messagesList, { thread: threadId, order: 'desc', limit: timelinePage, view: 'page' }, messagesOnce).pipe(
+          Effect.map(page => ThreadViewMessage.ReceivedTail({ threadId, opened, messages: [...page.messages], next: page.next })),
           Effect.catch(failed),
         )
     }),
@@ -1900,6 +1994,9 @@ const layer = Layer.mergeAll(
   LoadPicture.layer,
   LoadEarlier.layer,
   LoadMessage.layer,
+  LoadTurns.layer,
+  LoadTurnPage.layer,
+  LoadTail.layer,
   InvalidateMessages.layer,
   LoadReplay.layer,
   LoadReplayPage.layer,
@@ -1933,6 +2030,9 @@ type ThreadViewServices =
   | LoadPicture
   | LoadEarlier
   | LoadMessage
+  | LoadTurns
+  | LoadTurnPage
+  | LoadTail
   | LoadThumb
   | SteerQueued
   | RestoreCopied
@@ -2472,12 +2572,30 @@ const sentThumbs = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage
   )
 }
 
+/**
+ * Reads the thread's turns again when the thread or its newest message moved since the last read: a turn that arrives
+ * while the page is open appears on the rail without a reload (`threads.turns` is one light read, so a delta asks for it).
+ * `turnsFor` is set with the ask, so two messages arriving together read once.
+ */
+const withTurns = (step: ThreadViewStep): ThreadViewStep => {
+  const model = step.model
+  if (model.threadId === '' || model.replay) return step
+  const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), 0)
+  const key = `${model.threadId}:${String(newest)}`
+  if (key === model.turnsFor) return step
+  return { ...step, model: { ...model, turnsFor: key }, commands: [...step.commands, LoadTurns.make({ threadId: model.threadId, asked: key })] }
+}
+
 const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
+  // A page a jump back loaded (`later`) is not the newest: a message arriving now would be drawn past a hole, so it waits
+  // for the reader to come back to the newest message, which reads that page again.
+  if (event._tag === 'Delta' && model.later !== null) return only(model)
   const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
-  // A bounded snapshot after a reopen can start past the cached rows: keep them only when they reach its page.
+  // A bounded snapshot after a reopen can start past the cached rows: keep them only when they reach its page. A snapshot
+  // is the newest page again, so it replaces a page a jump loaded instead of leaving a hole under it.
   const pageStart = event._tag === 'Snapshot' ? event.earlier : undefined
   const reaches = pageStart === undefined || pageStart === null || model.messages.some(item => item.seq >= pageStart - 1)
-  const kept = reaches ? model.messages : model.messages.filter(item => item.seq >= pageStart)
+  const kept = model.later !== null ? [] : reaches ? model.messages : model.messages.filter(item => item.seq >= pageStart)
   // A resumed watch (a redialed socket) pages from its cursor, so its `earlier` says nothing of the pages before the
   // cached rows: while those rows stay the oldest loaded, the page before them is still theirs to read.
   const cachedOldest = kept[0]?.seq
@@ -2489,6 +2607,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
       ...model,
       messages: upsertAll(kept, arrived),
       earlier: event._tag === 'Snapshot' && !keepsCursor ? (event.earlier ?? null) : model.earlier,
+      later: event._tag === 'Snapshot' ? null : model.later,
       thumbs: { ...sentThumbs(model, arrived), ...model.thumbs },
       snapshotted: model.snapshotted || event._tag === 'Snapshot',
     },
@@ -2507,10 +2626,10 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
     askedNames: [...loaded.model.askedNames, ...nameless],
     seen: follows ? { ...place, seq: Math.max(place.seq, newest) } : place,
   })
-  return {
+  return withTurns({
     model: seen.model,
     commands: [...loaded.commands, ...(nameless.length === 0 ? [] : [ResolveNames.make({ ids: nameless })]), ...seen.commands],
-  }
+  })
 }
 
 /**
@@ -3168,6 +3287,46 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // ReceivedNames replaces each answered profile whole: a new hash loads its picture, a removed one leaves the initials.
       return model.replay || ids.length === 0 ? only(model) : { model, commands: [ResolveNames.make({ ids })] }
     },
+    // The whole thread's turns, for the rail: one light row each, however few of them the page holds.
+    ReceivedTurns: (message): ThreadViewStep => (message.threadId !== model.threadId ? only(model) : only({ ...model, turns: message.turns })),
+    /**
+     * A turn pressed on the rail: the row scrolled to and washed when the page holds it, else the messages around it read
+     * first (`LoadTurnPage`), one read however far back the turn sits.
+     */
+    OpenedTurn: (message): ThreadViewStep => {
+      if (model.threadId === '' || model.replay) return only(model)
+      if (model.messages.some(item => item.id === message.messageId))
+        return seekMessage(only({ ...model, seek: { messageId: message.messageId, root: scopedId('thread-scroll'), wash: true } }))
+      return { model, commands: [LoadTurnPage.make({ threadId: model.threadId, opened: model.opened, messageId: message.messageId, seq: message.seq })] }
+    },
+    ReceivedTurnPage: (message): ThreadViewStep => {
+      if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
+      if (message.messages.length === 0) return only(model)
+      // The page ends at the pressed turn: the messages after it are not loaded any more, so the watch stops appending
+      // (`later`) and no row is drawn with a hole before it. `Back to the newest message` reads the newest page again.
+      const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), 0)
+      const last = message.messages.at(-1)?.seq ?? 0
+      // The window opens on the pressed turn: the pages before it are read from its own seq, and the messages after it are
+      // drawn below, so the reader can carry on reading forward from where the jump landed.
+      const page = withThumbs(
+        { ...model, messages: [...message.messages], earlier: message.cursor, shown: timelinePage, later: last >= newest ? null : last, error: '' },
+        message.messages,
+      )
+      return seekMessage({
+        model: { ...page.model, seek: { messageId: message.messageId, root: scopedId('thread-scroll'), wash: true } },
+        commands: page.commands,
+      })
+    },
+    ReceivedTail: (message): ThreadViewStep => {
+      if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
+      const page = withThumbs(
+        { ...model, messages: [...message.messages], earlier: message.next, shown: timelinePage, later: null, error: '' },
+        message.messages,
+      )
+      return only(page.model)
+    },
+    ReturnedToNewest: (): ThreadViewStep =>
+      model.later === null || model.threadId === '' ? only(model) : { model, commands: [LoadTail.make({ threadId: model.threadId, opened: model.opened })] },
     ReceivedEarlier: (message): ThreadViewStep => {
       // Only the open that asked can take the answer, and only the page it is still waiting for: a reply for a thread
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
@@ -3843,6 +4002,9 @@ const emptyModel: ThreadViewModel = {
   answerWait: false,
   answering: '',
   earlier: null,
+  turns: [],
+  turnsFor: '',
+  later: null,
   since: 0,
   find: { open: false, query: '', kinds: [...FindInThread.defaultKinds], opens: 0, index: -1, matches: [], truncated: false, loading: false },
   replay: false,

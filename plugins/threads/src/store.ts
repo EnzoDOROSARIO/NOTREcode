@@ -18,6 +18,8 @@ import {
   ThreadProjectUnavailable,
   ThreadsInvalidCursor,
   ThreadsStorageFailure,
+  type TurnState,
+  type TurnSummary,
 } from './contracts.ts'
 import { maxSearchEntries, type SearchRow, ThreadSearch } from './search.ts'
 
@@ -242,12 +244,62 @@ const LinkedRowDb = Schema.Struct({
 })
 const CountRow = Schema.Struct({ thread_id: Schema.String, messages: Schema.Number, last_seq: Schema.Number })
 
+/** One row of the turns read: the person's words, the start of the answer and the tools it called, never a body. */
+const TurnRow = Schema.Struct({
+  id: Schema.String,
+  seq: Schema.Number,
+  at: Schema.Number,
+  label: Schema.NullOr(Schema.String),
+  preview: Schema.NullOr(Schema.String),
+  tools: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.NullOr(Schema.String)))),
+  failed: Schema.Number,
+})
+
+/** A turn's title: the person's words in one line, clipped where the rail stops reading. */
+const maxLabel = 120
+/** The start of a turn's answer, clipped as the rail's card shows two lines of it. */
+const maxPreview = 240
+
+/** One line out of a message's text, or `''`: every run of space, tab and newline becomes a single space. */
+const oneLine = (text: string | null): string => (text ?? '').replace(/\s+/gu, ' ').trim()
+
+const clipped = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
+
+/** The tools that change what they point at, and those that run something, as the rail words them (`turnKind`). */
+const editTools = /write|edit|patch|move|delete|remove|create/u
+const shellTools = /shell|exec|run|command/u
+/** The tools a turn asks a person something with. */
+const questionTools = new Set(['questions.ask', 'questions_ask', 'AskUserQuestion'])
+
+/** What a turn did, from the tools its answer called. */
+const turnState = (tools: ReadonlyArray<string>): TurnState => {
+  if (tools.some(tool => editTools.test(tool))) return 'edited'
+  if (tools.some(tool => shellTools.test(tool))) return 'commands'
+  return tools.length > 0 ? 'tools' : 'answered'
+}
+
+const toTurn = (row: typeof TurnRow.Type): TurnSummary => {
+  const tools = (row.tools ?? []).flatMap(tool => (tool === null ? [] : [tool]))
+  const label = oneLine(row.label)
+  return {
+    id: row.id,
+    seq: row.seq,
+    at: row.at,
+    label: label === '' ? 'User message' : clipped(label, maxLabel),
+    preview: clipped(oneLine(row.preview), maxPreview),
+    state: turnState(tools),
+    failed: row.failed !== 0,
+    question: tools.some(tool => questionTools.has(tool)),
+  }
+}
+
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
 const decodeThreadIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeSearchRows = Schema.decodeUnknownEffect(Schema.Array(SearchRowDb))
 const decodeLinkedRows = Schema.decodeUnknownEffect(Schema.Array(LinkedRowDb))
 const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
+const decodeTurns = Schema.decodeUnknownEffect(Schema.Array(TurnRow))
 const encodeParticipant = (participant: ParticipantRef) => Effect.mapError(Schema.encodeEffect(ParticipantJson)(participant), storageFailure)
 const encodeChain = (chain: ReadonlyArray<ParticipantRef>) => Effect.mapError(Schema.encodeEffect(ChainJson)(chain), storageFailure)
 const encodeParts = (parts: ReadonlyArray<MessagePart>) => Effect.mapError(Schema.encodeEffect(PartsJson)(parts), storageFailure)
@@ -991,6 +1043,55 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         input.order === 'asc'
           ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ORDER BY seq ASC LIMIT ${input.limit}`
           : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ORDER BY seq DESC LIMIT ${input.limit}`,
+      ),
+
+    /**
+     * One row per turn of a thread, oldest first, without a message body: the message a person sent opens a turn, and the
+     * messages after it until the next one say what it did. One statement, so a rail over a thread of thousands of
+     * messages reads a few hundred short rows instead of every page; the tool names a turn's answer called are grouped
+     * here and worded in `toTurn`, since the rail already words them (`Edited files`, `Ran commands`, …).
+     *
+     * The `LIKE` skips parsing the JSON of the messages that name no tool: a turn's own words still come from `json_each`,
+     * but only on the person's messages, and an answer's preview only on the message that first text sits in.
+     */
+    listTurns: (input: { readonly thread: string }): Effect.Effect<ReadonlyArray<TurnSummary>, ThreadsStorageFailure> =>
+      sql`WITH ranked AS (
+            SELECT seq, at, id, parts,
+              json_extract(author, '$.kind') = 'human' AS human,
+              SUM(CASE WHEN json_extract(author, '$.kind') = 'human' THEN 1 ELSE 0 END) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) AS turn
+            FROM messages WHERE thread_id = ${input.thread}
+          ), asked AS (
+            SELECT turn, seq, at, id,
+              replace(replace((SELECT group_concat(json_extract(part.value, '$.text'), ' ')
+                FROM json_each(ranked.parts) part WHERE json_extract(part.value, '$._tag') = 'Text'), char(10), ' '), char(9), ' ') AS label
+            FROM ranked WHERE human
+          ), said AS (
+            SELECT ranked.turn AS turn, ranked.seq AS seq, part.key AS place, json_extract(part.value, '$.text') AS text
+            FROM ranked, json_each(ranked.parts) part
+            WHERE ranked.human = 0 AND ranked.parts LIKE '%"Text"%' AND json_extract(part.value, '$._tag') = 'Text'
+          ), answering AS (
+            SELECT turn, text FROM (
+              SELECT turn, text, ROW_NUMBER() OVER (PARTITION BY turn ORDER BY seq, place) AS first
+              FROM said
+            ) WHERE first = 1
+          ), calls AS (
+            SELECT ranked.turn AS turn,
+              json_group_array(DISTINCT CASE WHEN json_extract(part.value, '$._tag') = 'ToolCall' THEN json_extract(part.value, '$.tool') END) AS tools,
+              MAX(CASE WHEN json_extract(part.value, '$._tag') = 'ToolResult' AND json_extract(part.value, '$.isError') THEN 1 ELSE 0 END) AS failed
+            FROM ranked, json_each(ranked.parts) part
+            WHERE ranked.human = 0 AND ranked.parts LIKE '%"Tool%'
+              AND json_extract(part.value, '$._tag') IN ('ToolCall', 'ToolResult')
+            GROUP BY ranked.turn
+          )
+          SELECT asked.id AS id, asked.seq AS seq, asked.at AS at, asked.label AS label,
+            answering.text AS preview, calls.tools AS tools, COALESCE(calls.failed, 0) AS failed
+          FROM asked
+          LEFT JOIN answering ON answering.turn = asked.turn
+          LEFT JOIN calls ON calls.turn = asked.turn
+          ORDER BY asked.seq`.pipe(
+        Effect.flatMap(decodeTurns),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows.map(toTurn)),
       ),
   }
 }

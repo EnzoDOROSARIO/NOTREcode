@@ -32,16 +32,27 @@ const drawnRow = (input: { readonly root: string; readonly selector: string; rea
     Effect.orElseSucceed(() => undefined),
   )
 
-const wash = (input: { readonly row: Element | undefined; readonly part: string; readonly flash?: boolean }): boolean => {
+/**
+ * Whether the reveal glides. A smooth scroll only survives a pane or two: the rows the jump skipped mount under the
+ * glide and the browser drops it, so the reader landed nowhere near the turn (a rail press on an old turn, 2026-12-22).
+ * Further than that the row is put in place at once.
+ */
+const glides = (row: Element, root: string): boolean => {
+  const pane = document.getElementById(root)?.getBoundingClientRect()
+  if (pane === undefined || pane.height === 0) return false
+  return Math.abs(row.getBoundingClientRect().top - pane.top) < pane.height * 2
+}
+
+const wash = (input: { readonly row: Element | undefined; readonly part: string; readonly flash?: boolean; readonly root: string }): boolean => {
   if (input.row === undefined) return false
-  input.row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  input.row.scrollIntoView({ block: 'center', behavior: glides(input.row, input.root) ? 'smooth' : 'auto' })
   if (input.flash !== false) QuoteMarks.flash({ element: input.row.querySelector(input.part) ?? input.row })
   return true
 }
 
 const reveal = (input: { readonly root: string; readonly callId: string }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-call="${CSS.escape(input.callId)}"]:has([data-part="tool-body"])`, waitMs: revealWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: '[data-part="tool-head"]' })),
+    Effect.map(row => wash({ row, part: '[data-part="tool-head"]', root: input.root })),
   )
 
 /**
@@ -50,13 +61,13 @@ const reveal = (input: { readonly root: string; readonly callId: string }): Effe
  */
 const revealMessage = (input: { readonly root: string; readonly messageId: string; readonly wash: boolean }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-message-id="${CSS.escape(input.messageId)}"]`, waitMs: messageWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: '[data-part="message-body"]', flash: input.wash })),
+    Effect.map(row => wash({ row, part: '[data-part="message-body"]', flash: input.wash, root: input.root })),
   )
 
 /** `page.timeline.turn.reveal`: what plugins draw under the turn `runId`, its live slot while it runs, else its footer. */
 const revealTurn = (input: { readonly root: string; readonly runId: string }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-turn-run="${CSS.escape(input.runId)}"]`, waitMs: revealWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: ':scope > *' })),
+    Effect.map(row => wash({ row, part: ':scope > *', root: input.root })),
   )
 
 export class CallReveal {

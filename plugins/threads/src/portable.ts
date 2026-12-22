@@ -50,6 +50,7 @@ import {
   threadsTree,
   threadsModel,
   threadsReplay,
+  threadsTurns,
   type ThreadsEvent,
   threadsAdopt,
   threadsExport,
@@ -1357,6 +1358,19 @@ export const makePortableThreadsPlugin = (
           name: 'byte-bound',
           band: 'resilience',
           map: (page, input) => Effect.succeed(input.maxBytes === undefined ? page : MessageViews.bounded(page, input.maxBytes)),
+        }),
+        // One light row per turn, for a rail over the whole thread: the same thread guard and redactions as a page
+        // (`store.getThread` refuses a thread this caller may not read), and none of the bodies.
+        contribute(threadsTurns).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              yield* store.getThread(input.thread)
+              const turns = yield* store.listTurns({ thread: input.thread })
+
+              return { thread: input.thread, turns }
+            }),
         }),
         contribute(messagesWatch).impl({
           name: 'sqlite',

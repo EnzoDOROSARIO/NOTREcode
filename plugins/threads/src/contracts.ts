@@ -943,6 +943,44 @@ export const messagesWatch = defineOperation({
   resume: { cursor: event => String(event.cursor), from: (input, cursor) => ({ ...input, cursor: Number(cursor) }) },
 })
 
+/** What a turn did, from the tools its answer called: the rail words it (`Edited files`, `Ran commands`, …). */
+export const TurnState = Schema.Literals(['answered', 'edited', 'commands', 'tools'])
+export type TurnState = typeof TurnState.Type
+
+/**
+ * One turn of a thread as a rail over the whole thread needs it: the message a person sent opens it, its answers say what
+ * it did. No message body travels: a label, the start of the answer, and what the rail draws from.
+ */
+export const TurnSummary = Schema.Struct({
+  /** The message a person sent that opened the turn, as `messages.list` names it: what a jump lands on. */
+  id: Schema.String,
+  seq: Seq,
+  /** When the person sent it (ms since the epoch). */
+  at: Schema.Int,
+  /** The person's words in one line, at most 120 characters; `User message` when they carried none. */
+  label: Schema.String,
+  /** The start of what answered it in one line, at most 240 characters; `''` while nothing did. */
+  preview: Schema.String,
+  /** What its answer did. */
+  state: TurnState,
+  /** A tool result of its answer failed, or the run that answered it did. */
+  failed: Schema.Boolean,
+  /** It asked a person something (`questions.ask` and the other question tools). */
+  question: Schema.Boolean,
+})
+export type TurnSummary = typeof TurnSummary.Type
+
+export const threadsTurns = defineOperation({
+  id: 'threads.turns',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, when they sent it, a short label, the start of what answered it, what that answer did and whether it failed or asked a person something. No message bodies, so a rail over a thread of thousands of messages costs one small read instead of every page. Read as the caller, through the same redactions as `messages.list`. Read-only.',
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }) }),
+  output: Schema.Struct({ thread: Schema.String, turns: Schema.Array(TurnSummary) }),
+  error: ReadError,
+})
+
 export const Presence = Schema.Struct({
   thread: Schema.String,
   state: Schema.Literals(['attended', 'unattended']),
@@ -1048,5 +1086,6 @@ export const operations = [
   messagesSend,
   messagesList,
   messagesWatch,
+  threadsTurns,
   presenceGet,
 ] as const
