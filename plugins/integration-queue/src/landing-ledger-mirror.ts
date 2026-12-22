@@ -1,7 +1,8 @@
 import { ContentHash } from '@notrecode/kernel/hash'
-import { Effect, FileSystem, Option, Schema, Semaphore } from 'effect'
+import { Data, Effect, FileSystem, Option, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { LandingQueueUnavailable } from './contracts.ts'
+import { StoreModel } from './landing-store-model.ts'
 import { type DamagedLedgerLine, type FleetEvent, isStatus, type LedgerLine, LandingQueueFiles } from './landing-fleet.ts'
 
 /**
@@ -69,8 +70,22 @@ interface LedgerComparison {
   readonly reason: string | null
 }
 
+/** One event to write through (R3b): the time is stamped by the caller, the line's place is the mirror's. */
+export interface LedgerWrite {
+  readonly seq: number
+  readonly at: string
+  readonly branch: string
+  readonly state: string
+  readonly detail: string
+}
+
 export interface LedgerMirror {
   readonly importNow: Effect.Effect<MirrorReport, LandingQueueUnavailable>
+  /**
+   * R3b: one event written into the table and exported to `ledger.tsv` in one transaction. The caller holds the ledger's
+   * `.seq.lock`. Answers the row as a reader reads it back.
+   */
+  readonly write: (event: LedgerWrite) => Effect.Effect<MirrorRow, LandingQueueUnavailable>
   readonly events: Effect.Effect<MirrorEvents, LandingQueueUnavailable>
   readonly rows: Effect.Effect<ReadonlyArray<MirrorRow>, LandingQueueUnavailable>
   readonly compare: Effect.Effect<LedgerComparison, LandingQueueUnavailable>
@@ -129,6 +144,9 @@ interface Entry {
   readonly line: LedgerLine | undefined
 }
 
+/** A write whose export line did not land right after the bytes its catch-up read: someone else appended in between. */
+class LedgerMoved extends Data.TaggedError('LedgerMoved')<{}> {}
+
 const sameRow = (left: MirrorRow, right: MirrorRow) =>
   left.ordinal === right.ordinal &&
   left.seq === right.seq &&
@@ -142,6 +160,9 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
   const sql = yield* SqlClient.SqlClient
   // One import pass at a time in this process: the settle pass and every reader ask for one, and they share the cursor.
   const importing = yield* Semaphore.make(1)
+  // The ledger's size as the last import pass's stat saw it (0 when missing). Only read under `importing`, by the writer
+  // right after its own catch-up, so it is always that catch-up's size, never a second stat taken later.
+  let seenSize = 0n
 
   // Every statement is built where it runs, never once at setup: the client a plugin holds is the one its current
   // generation provides, and one captured in a closure outlives the context it was prepared in.
@@ -214,6 +235,7 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
   const importPass = Effect.fn('fleet ledger mirror import')(function* () {
     const current = yield* cursor()
     const info = yield* fs.stat(input.ledger).pipe(Effect.option)
+    seenSize = Option.match(info, { onNone: () => 0n, onSome: found => BigInt(found.size) })
     if (Option.isNone(info)) return skipped(current, `the ledger ${input.ledger} is missing`)
     const stamp = stampOf(info.value)
     // The same stat as the last pass: no byte was appended or rewritten, so there is nothing to read.
@@ -271,6 +293,92 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
 
   const importNow = importing.withPermits(1)(importPass())
 
+  /** Whether the ledger's last byte (at `size`) ends a line: a cut-short append (disk full) leaves half a line. */
+  const endsLine = (size: bigint) =>
+    size === 0n
+      ? Effect.succeed(true)
+      : Effect.scoped(
+          Effect.gen(function* () {
+            const file = yield* fs.open(input.ledger, { flag: 'r' })
+            yield* file.seek(size - 1n, 'start')
+            const last = new Uint8Array(1)
+            const read = yield* file.read(last)
+
+            return read === 1 && last[0] === 10
+          }),
+        ).pipe(Effect.mapError(storageFailure(`read the end of ${input.ledger}`)))
+
+  /**
+   * R3b's writer. The table is the source of truth and `ledger.tsv` its export, written in the same transaction:
+   *
+   * - It catches up first, so a line another writer appended (`landq.sh` until the cutover's canary) takes its ordinal
+   *   before this one, and the two never claim the same line number.
+   * - The export line is appended before the commit: a failed append rolls the row back, and a commit that fails after
+   *   the append leaves a file one line longer than the cursor, which the next catch-up imports like any other append.
+   * - The shell writer takes no lock for `append`, so a line can land between the catch-up and this append. The file's
+   *   size after the append must be the catch-up's size plus this line's bytes; any other size rolls the row and cursor
+   *   back (the export line stays in the file) and a second catch-up reads every line in file order, this one included.
+   * - A ledger whose last line was cut short (no newline) gets one first, so this line never glues onto it: the half line
+   *   becomes a damaged line the import reports, and this line keeps its own.
+   */
+  const writePass = Effect.fn('fleet ledger write')(function* (event: LedgerWrite) {
+    const text = StoreModel.ledgerLine({ seq: event.seq, at: event.at, branch: event.branch, state: event.state, detail: event.detail })
+    const attempt = sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* importPass()
+          const current = yield* cursor()
+          const ordinal = (current?.lines ?? 0) + 1
+          // The row is the line read back by the one parser, so the table and the export never disagree on a byte.
+          const line = LandingQueueFiles.parseLedgerReport(text, { firstOrdinal: ordinal }).lines[0]
+          if (line === undefined)
+            return yield* new LandingQueueUnavailable({
+              message: `the ledger event ${String(event.seq)} ${event.branch} ${event.state} is not a line the ledger can read back`,
+              hint: 'Name a non-empty branch and one of the ledger’s states.',
+            })
+          const clean = yield* endsLine(seenSize)
+          yield* insertLine(line).pipe(Effect.mapError(storageFailure('write its row')))
+          yield* fs.writeFileString(input.ledger, clean ? text : `\n${text}`, { flag: 'a' }).pipe(Effect.mapError(storageFailure(`append to ${input.ledger}`)))
+          const info = yield* fs.stat(input.ledger).pipe(Effect.mapError(storageFailure(`read ${input.ledger} back`)))
+          if (!clean || BigInt(info.size) !== seenSize + BigInt(new TextEncoder().encode(text).length)) return yield* new LedgerMoved()
+          yield* writeCursor({ lines: ordinal, hash: hashOf(text.slice(0, -1)), stamp: stampOf(info) })
+
+          return { ordinal, seq: line.n, time: line.at, bookmark: line.bookmark, state: line.state, detail: line.detail } satisfies MirrorRow
+        }),
+      )
+      .pipe(Effect.catchTag('SqlError', error => Effect.fail(storageFailure('commit its row')(error))))
+
+    return yield* attempt.pipe(
+      Effect.catchTag('LedgerMoved', () =>
+        Effect.gen(function* () {
+          const before = (yield* cursor())?.lines ?? 0
+          yield* importPass()
+          // The same line as the file holds it: the one parser's reading, compared field by field.
+          const own = LandingQueueFiles.parseLedgerReport(text).lines[0]
+          const found = (yield* rows()).findLast(
+            row =>
+              own !== undefined &&
+              row.ordinal > before &&
+              row.seq === own.n &&
+              row.time === own.at &&
+              row.bookmark === own.bookmark &&
+              row.state === own.state &&
+              row.detail === own.detail,
+          )
+          if (found === undefined)
+            return yield* new LandingQueueUnavailable({
+              message: `the ledger ${input.ledger} moved under the write of ${String(event.seq)} ${event.branch} ${event.state}, and its line was not found after`,
+              hint: 'Read the ledger with landq.sh status; the next landing write imports whatever the file holds.',
+            })
+
+          return found
+        }),
+      ),
+    )
+  })
+
+  const write = (event: LedgerWrite) => importing.withPermits(1)(writePass(event))
+
   // The events of the last version read: every landing trigger polls landing.history, and an unchanged ledger must cost
   // one stat, not a read and decode of every row.
   let cached: { readonly version: string; readonly events: ReadonlyArray<FleetEvent> } | undefined
@@ -321,5 +429,5 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
     return { agree: false, ordinal: found[shared]?.ordinal ?? null, file: null, table: found[shared] ?? null, reason: null } satisfies LedgerComparison
   })
 
-  return { importNow, events, rows: rows(), compare: compareRead() } satisfies LedgerMirror
+  return { importNow, write, events, rows: rows(), compare: compareRead() } satisfies LedgerMirror
 })

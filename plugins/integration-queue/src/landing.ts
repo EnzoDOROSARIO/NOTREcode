@@ -34,6 +34,7 @@ import {
 import { configEnvironmentNames, QueueConfigRules } from './landing-config.ts'
 import { type FleetEvent, LandingQueueFiles } from './landing-fleet.ts'
 import type { LedgerMirror } from './landing-ledger-mirror.ts'
+import { makeStoredLandingLedger } from './landing-ledger-stored.ts'
 import { unpushedBranches } from './landing-host-steps.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
@@ -184,6 +185,18 @@ const moveLine =
 /** The ledger beside the configured `ledger.tsv`, the one the consumer drains, written as `landq.sh` writes it. */
 export const ledgerOf = Effect.fn('fleet ledger open')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
+  if (fleet.state === 'storage') {
+    if (deps.mirror === undefined)
+      return yield* new LandingQueueUnavailable({
+        message: 'the fleet ledger is set to plugin storage, and this process has none',
+        hint: 'Run the landing operations on a `notre serve` host, or set `integration-queue.fleet.state` back to `files`.',
+      })
+    return yield* makeStoredLandingLedger({ directory: deps.path.dirname(fleet.ledger), mirror: deps.mirror }).pipe(
+      Effect.provideService(FileSystem.FileSystem, deps.fs),
+      Effect.provideService(Path.Path, deps.path),
+      Effect.mapError(ledgerFailure(fleet.ledger)),
+    )
+  }
   return yield* makeLandingLedger({ directory: deps.path.dirname(fleet.ledger) }).pipe(
     Effect.provideService(FileSystem.FileSystem, deps.fs),
     Effect.provideService(Path.Path, deps.path),
