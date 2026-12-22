@@ -5,5 +5,7 @@ import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.t
 // oxfmt-ignore
 export const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([
   ['keeper', () => import('@notrecode/agent-runtimes/keeper/keeper-main')],
+  ['backup', () => import('@notrecode/backup/backup-main')],
+  ['check-archive', () => import('@notrecode/backup/check-archive-main')],
   ['supervisor', () => import('@notrecode/processes/supervisor/daemon')],
 ])

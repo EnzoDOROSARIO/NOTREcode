@@ -21,6 +21,7 @@
     "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/annotations": "workspace:*",
     "@notrecode/assist": "workspace:*",
+    "@notrecode/backup": "workspace:*",
     "@notrecode/budgets": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
     "@notrecode/cli-chat": "workspace:*",

@@ -440,6 +440,9 @@ importers:
       '@notrecode/assist':
         specifier: workspace:*
         version: link:../../plugins/assist
+      '@notrecode/backup':
+        specifier: workspace:*
+        version: link:../../plugins/backup
       '@notrecode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
@@ -3382,6 +3385,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport

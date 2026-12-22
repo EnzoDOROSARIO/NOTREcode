@@ -275,6 +275,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 27. ◐ A page never reloads onto a new build while its person has it in front of them, however long they read; a tab they left reloads after a minute without input, and a visible one offers Reload to update after two minutes. missing: the scroll position kept across the reload, and the card reloading by itself once the person leaves.
 28. ◐ A turn that stopped or failed (an account spend limit, a crash) runs again on demand: agent.run with retry: true answers the thread as it stands when nothing new is pending, so a timer trigger can resume it, and an external CLI resumes its stored session with the last input. missing: an end-to-end proof of the external CLI retry.
 
+29. ◐ A backup a server restart interrupts is not lost: the gate backup runs in a `nice -n 19` child that outlives the server, the next server joins that attempt instead of starting a second one, the working copies a cut attempt left behind are removed only once `ps` proves its owner dead, and a boot after a cut waits (ten minutes, doubling to six hours) and says so in one log line. The archive's gzip level is measured rather than guessed: level 3 costs 2.9× fewer milliseconds than zlib's default for a 12 % larger archive on a 219 MB database, and the container does not change, so every older archive still restores and verifies. missing: proof that a 2.6 GB gate backup now finishes across the restarts that used to kill it — measured on a 219 MB database and proven in the gate's tests, not yet on the live installation.
+
 ## 8. Work management
 
 1. ✓ A backlog board shared by people and agents: columns and claims, and each item flows from a thread with its workspace and run, to review, to done.
