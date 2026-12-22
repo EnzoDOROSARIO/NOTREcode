@@ -135,6 +135,7 @@ describe('local profile', () => {
               'members',
               'backup',
               'doctor',
+              'toolchain',
               'secrets',
               'secret-stores',
               'participants',
