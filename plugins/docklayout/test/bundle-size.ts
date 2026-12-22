@@ -316,7 +316,10 @@ const pureCalls = [
 // 41 600 → 42 450 on 2026-12-22 for the scroll keeper every view swap uses (`scroll-keep.ts`): a swapped view keeps its
 // own scrollers' offsets in every build, only within its container, and stops when the person scrolls. 42 341 B gz
 // measured on emi (Linux); ~100 B over that for the lander's next host.
-export const layoutBudgets = { eagerGzipBytes: 42_450 } as const
+// 42 450 → 42 550 on 2026-12-22 for `IslandEvents.RunAsked`: an island asks the page to ask a person and then run a
+// declared operation. The event union is one Schema every view decodes at boot, so its fields cannot load later.
+// 42 464 B gz measured on cachyos (Linux).
+export const layoutBudgets = { eagerGzipBytes: 42_550 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
