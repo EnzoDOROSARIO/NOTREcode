@@ -600,3 +600,6 @@ pageSettingsPart.provide({
   focusSearch: FocusSearch.make,
 })
 registerSettingPickers(pageRegistry.of())
+
+/** The settings form island, loaded with its own chunk on its first draw (`shell/children.ts`). */
+export const loadConfig = () => import('./settings-form.ts').then(module => module.Config)
