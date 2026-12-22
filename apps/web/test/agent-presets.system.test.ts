@@ -17,6 +17,7 @@ const CreatedThread = Schema.Struct({ id: Schema.String })
 const Listed = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) })
 const Messages = Schema.Struct({ messages: Schema.Array(Schema.Struct({ author: Schema.Struct({ id: Schema.String }) })) })
 const Shown = Schema.Struct({ thread: Schema.Struct({ panel: Schema.String, threadId: Schema.String }) })
+const AgentList = Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String) }))
 
 describe('web: the composer agent menu', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -44,6 +45,13 @@ describe('web: the composer agent menu', () => {
             yield* seeAttached(page, '[data-thread-agent="default"] [data-thread-tools]:not([disabled])')
             // Owner d22#1099: the select reads "Agent" until a role is picked; the tile beside it is the profile's own.
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-tools] [data-part="tools-label"]').innerText()), 'Agent')
+            // The initial the tile wears comes from the profile the session declares (`agent.name ?? agent.id`, as
+            // `plugins/agent-presets/src/ui/tools.ts` reads it), not a letter kept in step by hand: the built-in agent
+            // has been NOTREcode since the product's rename (`plugins/agent-loop/src/settings.ts`).
+            const profiles = Schema.decodeUnknownSync(AgentList)((yield* tools.request('agents.list', {})).body)
+            const defaultProfile = profiles.find(profile => profile.id === 'default')
+            assert.isDefined(defaultProfile, 'the session offers the built-in default profile')
+            const declaredName = defaultProfile?.name ?? defaultProfile?.id ?? ''
             // The trigger wears the profile's tile — its declared glyph, else the first letter, on its tone — not a robot.
             const triggerTile = yield* Effect.promise(() =>
               page
@@ -57,7 +65,7 @@ describe('web: the composer agent menu', () => {
                 })),
             )
             assert.strictEqual(triggerTile.glyph, 'letter', 'a profile that declares no glyph wears its initial')
-            assert.strictEqual(triggerTile.text, 'M')
+            assert.strictEqual(triggerTile.text, declaredName.slice(0, 1).toUpperCase(), `the tile wears ${declaredName}'s initial`)
             assert.notStrictEqual(triggerTile.fill, 'rgba(0, 0, 0, 0)', 'the tile is tinted, never a colourless outline')
             // On a phone the trigger is the 44 px mark alone; its accessible name and box keep it operable.
             if (viewport.touch === true) {
@@ -133,9 +141,15 @@ describe('web: the composer agent menu', () => {
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
           const viewport = variants[0]!
           const first = yield* open(viewport)
+          // An agent is saved only with a model (c992a87aa7a): this session's turns run on the scripted provider's model.
           const saved = yield* (yield* pairedTools(first, viewport)).request('agents.save', {
             create: true,
-            agent: { handle: 'wordy', name: 'Wordy', description: 'A brief long enough to wrap onto a second line in the agent menu details. '.repeat(2) },
+            agent: {
+              handle: 'wordy',
+              name: 'Wordy',
+              model: 'scripted/default',
+              description: 'A brief long enough to wrap onto a second line in the agent menu details. '.repeat(2),
+            },
           })
           assert.isTrue(saved.ok, JSON.stringify(saved.body))
           // Saving an agent writes the installation configuration, which ends the first tab's pairing: pair a fresh tab.
