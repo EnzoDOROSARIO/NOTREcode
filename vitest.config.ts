@@ -39,6 +39,7 @@ const shared = {
   // (`tooling/vitest/trace-reads.ts`), the inputs no import records; every other run loads nothing extra.
   setupFiles: [
     './tooling/vitest/reset-url.ts',
+    './tooling/vitest/database-template.ts',
     ...(process.env['NOTRECODE_TRACE_READS'] === '1' ? ['./tooling/vitest/trace-reads.ts'] : []),
     ...(process.env['NOTRECODE_TRACE_COVERAGE'] === '1' ? ['./tooling/vitest/trace-coverage.ts'] : []),
   ],

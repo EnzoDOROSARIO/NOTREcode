@@ -201,6 +201,8 @@ const program = Effect.gen(function* () {
 
   const trace = record ? yield* envString('SHARD_TRACE', '1') : '0'
   const coverage = record ? yield* envString('SHARD_COVERAGE', '1') : '0'
+  // main's own run migrates every home instead of copying a migrated database (tooling/vitest/database-template.ts).
+  const ownMigrations = record ? { NOTRECODE_TEST_DATABASE_COPY: '0' } : {}
   const coverageFlags = coverage === '1' ? ['--isolate'] : []
   const timeoutSeconds = Number(yield* envString('SHARD_TIMEOUT', '1500'))
   const minCapacity = Number(yield* envString('SHARD_MIN_CAPACITY', '8'))
@@ -674,7 +676,7 @@ const program = Effect.gen(function* () {
             ...files,
           ],
           cwd: tree,
-          env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage },
+          env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage, ...ownMigrations },
           timeout: { seconds: timeoutSeconds, available: hasTimeout },
           file: log,
         })
@@ -686,7 +688,13 @@ const program = Effect.gen(function* () {
         } else {
           installed = yield* nowSeconds
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
-          const script = `${rpath}; cd ${remoteDir} && rm -rf ${readsDirectory} ${coverageDirectory} && NOTRECODE_TRACE_READS=${trace} NOTRECODE_TRACE_COVERAGE=${coverage} timeout ${String(timeoutSeconds)} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} ${coverageFlags.join(' ')} $(cat ${remoteList})`
+          const script = `${rpath}; cd ${remoteDir} && rm -rf ${readsDirectory} ${coverageDirectory} && NOTRECODE_TRACE_READS=${trace} NOTRECODE_TRACE_COVERAGE=${coverage} ${Object.entries(
+            ownMigrations,
+          )
+            .map(([name, value]) => `${name}=${value} `)
+            .join(
+              '',
+            )}timeout ${String(timeoutSeconds)} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} ${coverageFlags.join(' ')} $(cat ${remoteList})`
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
           if (record) {
             yield* makeDir(`${log}.cache`)

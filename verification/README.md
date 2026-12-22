@@ -107,6 +107,14 @@ repository holds no machine of its own. Every worker needs the same Nix profile 
 plus the browser and binaries the selected tests use. Only send trusted workspaces: tests run as the remote SSH user,
 not in a sandbox.
 
+### A test home starts from a migrated copy
+
+From the second boot of a plugin set on, a unit test's new home starts from a copy of a database those migrations made
+(`tooling/vitest/database-template.ts`). A test about migrations, backups, setup or the first start never does; it is
+recognised by its path (`migratesItself` in that file), so name such a file after its subject.
+`NOTRECODE_TEST_DATABASE_COPY=0` turns copies off for a whole run: use it when a boot fails only in a test.
+main-check's run after every push has them off, so a fault a copy would hide is red on main the same day.
+
 ### Where unit-test time goes
 
 About 60% of unit file-seconds boot the whole application in-process (often the real CLI entry `runCliIn`), about 20%

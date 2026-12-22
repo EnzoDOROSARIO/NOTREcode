@@ -44,7 +44,11 @@ const unitExclude = [/\.system\.test\.ts$/u, /^poc\/interop\/test\//u, /^poc\/ma
 
 const isUnitTest = (path: string): boolean => unitInclude.some(pattern => pattern.test(path)) && !unitExclude.some(pattern => pattern.test(path))
 
-/** `vitest.config.ts`'s `setupFiles`: every unit file loads them before its own imports. */
+/**
+ * `vitest.config.ts`'s `setupFiles`: every unit file loads them before its own imports. `tooling/vitest/database-template.ts`
+ * is left out: it imports a module of types and one empty object, and storage only in a file that boots a runtime, which
+ * loads storage anyway.
+ */
 const setupFiles: ReadonlyArray<string> = ['tooling/vitest/reset-url.ts']
 
 const isModule = (path: string): boolean => /\.tsx?$/u.test(path) && !path.endsWith('.d.ts')
