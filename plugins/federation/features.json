@@ -113,8 +113,8 @@
     },
     {
       "id": "trust",
-      "title": "A peer call is signed, scoped, versioned and redacted",
-      "summary": "No central authority: every peer request carries a signature over its body with the caller's did and an audience, its timestamp must be fresh and its nonce unused, and the capability must grant the exact operation and resource or the request is refused before it reaches the kernel. The allowlist is explicit (a thread grant cannot name hosting.export), the delegation chain keeps every hop and drops a forged one, mixed installation versions negotiate down with a hint, and redaction keeps a planted key, token, env value or home path from crossing in either direction.",
+      "title": "A peer call is signed, scoped and redacted",
+      "summary": "No central authority: every peer request carries a signature over its body with the caller's did and an audience, its timestamp must be fresh and its nonce unused, and the capability must grant the exact operation and resource or the request is refused before it reaches the kernel. The allowlist is explicit (a thread grant cannot name hosting.export), the delegation chain keeps every hop and drops a forged one, and redaction keeps a planted key, token, env value or home path from crossing in either direction.",
       "surfaces": ["server", "agent"],
       "operations": [],
       "proof": [
@@ -142,11 +142,6 @@
           "kind": "unit",
           "file": "plugins/federation/test/security.test.ts",
           "test": "a forged delegation chain from a peer is refused and writes nothing"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/federation/test/protocol.test.ts",
-          "test": "a host answers in the highest common version, accepts a version-1 sender, and refuses a range it lacks with a hint"
         },
         {
           "kind": "unit",
