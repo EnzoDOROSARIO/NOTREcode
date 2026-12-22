@@ -26,8 +26,8 @@ export type AskedOperations = Readonly<Record<string, AskedOperation>>
  */
 export const askedOperationOf = (modules: ReadonlyArray<AskedOperations>, operation: string): AskedOperation | undefined => {
   for (const module of modules) {
-    const found = module[operation]
-    if (found !== undefined) return found
+    // Own names only: `toString` is on every object, and no plugin declared it.
+    if (Object.hasOwn(module, operation)) return module[operation]
   }
 
   return undefined

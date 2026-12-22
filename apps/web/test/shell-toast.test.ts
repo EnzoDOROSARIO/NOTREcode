@@ -4,6 +4,7 @@ import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { browserStore, LayoutStore } from '@notrecode/docklayout'
 import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
+import { askedOperationOf } from '@notrecode/web-plugin/asked-operations'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, Option, Schema } from 'effect'
@@ -218,6 +219,8 @@ describe('a question an island asks the page', () => {
         ['Nothing ran: no plugin declares that operation.'],
       )
       assert.strictEqual(answered.asked, null, 'the question is settled')
+      // A name every object inherits is no declaration either.
+      assert.strictEqual(askedOperationOf([{}], 'toString'), undefined)
       // The same event, as it arrives: the page's own shape keeps the name, and the closure is the table's, not a literal.
       assert.isTrue(
         Option.isSome(Schema.decodeUnknownOption(IslandEvents)({ _tag: 'RunAsked', title: 'Purge?', confirm: 'Purge', operation: 'threads.purge', input: {} })),
