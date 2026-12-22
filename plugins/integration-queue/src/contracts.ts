@@ -1,5 +1,4 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { FlakeAdvice } from './flake-advice.ts'
@@ -395,7 +394,12 @@ export const LandingFleet = Schema.Struct({
         url: Schema.String.check(
           Schema.isPattern(/^https:\/\/\S+\/queues\/[a-z0-9][a-z0-9-]{0,62}$/u, { message: 'a store queue is https://<worker>/queues/<name>' }),
         ).annotate({ description: 'One queue on the shared store, e.g. https://notrecode-landing-store.<account>.workers.dev/queues/notrecode.' }),
-        token: SecretReference.annotate({
+        // runtime-contracts' SecretReference, inlined: this hub is loaded by most unit test files, and importing it put
+        // secret-reference.ts past the G15 fan-in limit (1118 of 2857 unit files against 1105).
+        token: Schema.String.check(
+          Schema.isPattern(/^secret:[A-Za-z0-9_]+$/u, { message: 'expected a secret reference such as "secret:CLI_TOKEN" (letters, digits, underscores)' }),
+        ).annotate({
+          format: 'secret-ref',
           description: 'The store’s LANDING_STORE_TOKEN as a secret reference, resolved on each host from its secrets store.',
           default: 'secret:LANDING_STORE_TOKEN',
         }),
