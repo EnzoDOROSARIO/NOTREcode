@@ -12,10 +12,16 @@ import { Scratch } from './instance.ts'
  * stopped the server itself, so a crashed helper, a killed shell or a thread that ended left one answering on a port with a
  * scratch home behind it.
  *
- * It stops the dev entry when either bound passes, then exits:
+ * It stops the dev entry when one of these bounds passes, then exits:
  *   1. the process that asked for the instance is gone (the state's `owner`, matched on its command line too, so a recycled
- *      pid is not mistaken for it), or
- *   2. the instance sat unused for its lease (`up --lease-minutes`, default 2 h): every scratch command renews it.
+ *      pid is not mistaken for it),
+ *   2. the instance sat unused for its lease (`up --lease-minutes`, default 2 h): every scratch command renews it, or
+ *   3. the boot never finished: before the state exists, `/boot.json` carries the leader, the owner and the deadline `up`
+ *      gave the boot. A `up` killed before READY (kill -9, a crashed harness) used to leave the dev entry and this
+ *      watchdog both running, which is the leak this file exists for.
+ *
+ * Before READY it signals only a leader that `leaderDoubt` proves is this scratch's dev entry *and* is the leader of its
+ * own process group (its parent, since the shell that started both was `exec`'d into the dev entry), never by pattern.
  *
  * It only ever signals a leader it can prove is this scratch's dev entry (`leaderDoubt`), never by pattern. It shares the dev
  * entry's process group, so `down`'s group signal stops it with the server. A watchdog that cannot decide (`ps` failed, no
@@ -71,13 +77,49 @@ const program = Effect.gen(function* () {
       yield* Console.log(line)
     })
 
+  /**
+   * The window between the spawn and READY: `up` writes `/boot.json` before it waits for the log, so the watchdog knows
+   * the leader, the owner and the boot bound even when `up` never gets to write a state (kill -9, a crashed harness).
+   */
+  const beforeReady = (processes: ReadonlyArray<{ readonly pid: number; readonly ppid: number; readonly command: string }>) =>
+    Effect.gen(function* () {
+      const boot = yield* Scratch.readBoot(dir).pipe(Effect.option)
+      // `up` writes it a moment after the spawn: nothing to judge yet.
+      if (Option.isNone(boot)) return { _tag: 'Wait' } as const
+      const recorded = boot.value
+      // The dev entry first, so a dev entry that died before READY is reported as gone rather than as an unknown parent.
+      const doubt = Scratch.leaderDoubt({ processes, devPid: recorded.devPid, dev: layout.dev, home: recorded.home })
+      if (doubt !== undefined) return { _tag: 'Done', reason: `nothing to stop: ${doubt}` } as const
+      // And it must be the leader of this watchdog's own group: the shell that started both was `exec`'d into it, so its
+      // pid is this watchdog's parent. A pid that is not that is never signalled, however its command line reads.
+      const leader = processes.find(entry => entry.pid === host.pid)?.ppid ?? 1
+      if (leader !== recorded.devPid)
+        return { _tag: 'Done', reason: `nothing to stop: dev entry ${recorded.devPid} is not the leader of this watchdog's process group` } as const
+      const owner = processes.find(entry => entry.pid === recorded.owner.pid)
+      if (owner?.command !== recorded.owner.command)
+        return {
+          _tag: 'Stop',
+          devPid: recorded.devPid,
+          reason: `owner ${recorded.owner.pid} (${recorded.owner.command.slice(0, 80)}) is gone before the instance wrote its state`,
+        } as const
+      const now = yield* Clock.currentTimeMillis
+      if (now > recorded.deadlineAt)
+        return {
+          _tag: 'Stop',
+          devPid: recorded.devPid,
+          reason: `the dev entry did not finish booting by ${new Date(recorded.deadlineAt).toISOString()} (started ${recorded.startedAt}), so \`up\` is gone or hung`,
+        } as const
+
+      return { _tag: 'Wait' } as const
+    })
+
   const poll = Effect.gen(function* () {
-    const state = yield* Scratch.readState(dir).pipe(Effect.option)
-    // `up` writes the state once the dev entry printed READY: a watchdog started beside it has nothing to judge until then.
-    if (Option.isNone(state)) return { _tag: 'Wait' } as const
     const processes = yield* Scratch.listProcesses.pipe(Effect.option)
     // A process listing this watchdog could not read proves nothing: stop nothing, look again after one poll.
     if (Option.isNone(processes)) return { _tag: 'Wait' } as const
+    const state = yield* Scratch.readState(dir).pipe(Effect.option)
+    // `up` writes the state once the dev entry printed READY; before that the boot record is what there is to judge.
+    if (Option.isNone(state)) return yield* beforeReady(processes.value)
     const recorded = state.value
     const doubt = Scratch.leaderDoubt({ processes: processes.value, devPid: recorded.devPid, dev: layout.dev, home: recorded.home })
     if (doubt !== undefined) return { _tag: 'Done', reason: `nothing to stop: ${doubt}` } as const

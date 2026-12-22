@@ -13,8 +13,9 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * asked for it) and a lease every scratch command renews.
  *
  * Nothing outlives its owner even when nobody runs `down` or `gc`: the group carries a watchdog (`watch.ts`) that stops the
- * dev entry once the owner is gone or the lease ran out, and `gc`, and every `up`, reap what a watchdog could not reach
- * (2026-12-22: three scratch servers on this Mac had been running 14 to 36 hours with their parent gone).
+ * dev entry once the owner is gone, the lease ran out, or a boot never finished (`boot.json`), and `gc`, and every `up`,
+ * reap what a watchdog could not reach (2026-12-22: three scratch servers on this Mac had been running 14 to 36 hours
+ * with their parent gone).
  */
 export class ScratchFailure extends Schema.TaggedError<ScratchFailure>()('ScratchFailure', {
   message: Schema.String,
@@ -51,7 +52,22 @@ export const ScratchState = Schema.Struct({
 })
 export type ScratchState = typeof ScratchState.Type
 
+/**
+ * What the watchdog needs between the spawn and READY, when no state file exists yet: the dev entry it was started beside
+ * (the pid `up` spawned, which `exec` made the group leader), that instance's owner, and the moment `up` gives up on the
+ * boot. Without it a `up` killed before READY (kill -9, a crashed harness) left the dev entry and the watchdog both running.
+ */
+const ScratchBoot = Schema.Struct({
+  devPid: Schema.Number,
+  home: Schema.String,
+  owner: ScratchOwner,
+  startedAt: Schema.String,
+  /** Epoch ms: after this, a dev entry that never printed READY is stopped instead of left behind. */
+  deadlineAt: Schema.Number,
+})
+
 const decodeState = Schema.decodeUnknownEffect(Schema.fromJsonString(ScratchState))
+const decodeBoot = Schema.decodeUnknownEffect(Schema.fromJsonString(ScratchBoot))
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
 
 /** Scripted turns, answered in order by whichever process asks; no turn calls a provider. */
@@ -359,6 +375,24 @@ const readState = Effect.fn('state read')(function* (dir: string) {
   )
 })
 
+/** Where `up` records the instance before it can write a state: <dir>/boot.json. */
+const bootFile = (dir: string) => `${dir}/boot.json`
+
+const readBoot = Effect.fn('scratch boot read')(function* (dir: string) {
+  const fs = yield* FileSystem.FileSystem
+  const file = bootFile(dir)
+  const text = yield* fs
+    .readFileString(file)
+    .pipe(Effect.mapError(() => fail(`no boot record at ${file}`, 'Start the instance again with `up`: the file is written before the dev entry starts.')))
+
+  return yield* decodeBoot(text).pipe(
+    Effect.mapError(error => fail(`${file} is not a scratch boot record: ${error.message}`, 'Remove it and start the instance again with `up`.')),
+  )
+})
+
+/** How long past `--ready-timeout-ms` a boot may take before the watchdog stops the dev entry `up` never saw READY from. */
+const bootMarginMs = 60_000
+
 const tailOf = (text: string, lines = 15) => text.trim().split('\n').slice(-lines).join('\n')
 
 /**
@@ -475,6 +509,26 @@ const up = Effect.fn('scratch up')(function* (options: {
         )
         .pipe(Effect.mapError(platformError('could not start the dev entry', 'Run `node apps/web/src/dev.ts --port 0 --home <dir>` by hand to see why.')))
       const devPid = Number(handle.pid)
+      // Before READY there is no state to read: the watchdog gets the leader, the owner and the boot bound here, so a
+      // `up` that dies in this window leaves nothing running.
+      const bootedAt = yield* Clock.currentTimeMillis
+      yield* fs
+        .writeFileString(
+          bootFile(dir),
+          `${JSON.stringify(
+            {
+              devPid,
+              home: partial.home,
+              owner,
+              startedAt: new Date(bootedAt).toISOString(),
+              deadlineAt: bootedAt + options.readyTimeoutMs + bootMarginMs,
+            },
+            null,
+            2,
+          )}\n`,
+          { mode: 0o600 },
+        )
+        .pipe(Effect.mapError(platformError(`could not write the boot record ${bootFile(dir)}`, 'Check that the scratch directory is writable, then retry.')))
       const body = Effect.gen(function* () {
         yield* scan
         const started = yield* Effect.raceFirst(
@@ -588,10 +642,16 @@ const listProcesses = Effect.gen(function* () {
   return parseProcesses(listing)
 }).pipe(Effect.scoped)
 
+/**
+ * A killed leader stays in `ps` until its parent reaps it, with no command line left: `[node] <defunct>` where the kernel
+ * writes one, `(node)` on macOS. It runs nothing, so it is gone for every caller that would signal it.
+ */
+const defunct = (command: string) => command.includes('<defunct>') || /^\([^)]*\)$/u.test(command.trim())
+
 /** Why the recorded leader is not provably this scratch's dev entry, or `undefined` when it is. */
 const leaderDoubt = (options: { readonly processes: ReadonlyArray<ProcessLine>; readonly devPid: number; readonly dev: string; readonly home: string }) => {
   const leader = options.processes.find(entry => entry.pid === options.devPid)
-  if (leader === undefined) return `recorded dev process ${options.devPid} is gone`
+  if (leader === undefined || defunct(leader.command)) return `recorded dev process ${options.devPid} is gone`
   // The exact `--home <dir>` pair, not a prefix: a recycled pid, another scratch's dev entry or a stand-in is not this
   // instance, and signalling one of those is how a teardown takes down somebody else's server.
   const args = leader.command.split(/\s+/u)
@@ -862,4 +922,6 @@ export class Scratch {
   static readonly abandonment = abandonment
   static readonly leaseFile = leaseFile
   static readonly launchScript = launchScript
+  static readonly bootFile = bootFile
+  static readonly readBoot = readBoot
 }
