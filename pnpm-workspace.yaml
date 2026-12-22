@@ -67,3 +67,4 @@ minimumReleaseAgeExclude:
 patchedDependencies:
   '@effect/sql-sqlite-node@4.2.1': patches/@effect__sql-sqlite-node@4.2.1.patch
   '@effect/ui': patches/@effect__ui@0.0.0.patch
+  yumcss@0.2.3: patches/yumcss@0.2.3.patch
