@@ -56,9 +56,10 @@ Port revisions **P1–P16** in §4 land before **R2**; each P is its own revisio
 
 Cutover after R8: freeze intake at idle, back up state, reconcile queued/running entries, stop old starters, enable the plugin consumer, run one canary, then remove external lead-tools wrappers.
 
-State (2026-12-21, main `b3683c8a`): R1 landed (`7a855483`). R2–R8 not on main: `integrations.*` operations remain,
-`workspaces.integrate` still drives the workspace chip, reviews and backlog, and `tooling/land/`, `landq.sh` and
-`land-git.sh` remain. Queued and not in this table: `l-e387-landing-store` (shared landing store, claim/renew/pushTurn/settle).
+State (2026-12-22, main `203c38bd`): R1 (`7a855483`), R2 (2858, `f2e2f886`) and R4 (3029, `b287226e` + `bb2323d7`)
+landed. R5's first slice (R5a) is queued; R3, R6, R7 and R8 are not on main: `workspaces.integrate` still drives the
+workspace chip, reviews and backlog, and `tooling/land/`, `landq.sh` and `land-git.sh` remain. Not in this table: the
+shared landing store's S2–S4 (`landing.claim/renew/pushTurn/settle`) landed as 2973 (`0da2600b`).
 
 ## 4. `.sh` → TypeScript porting order
 
@@ -83,7 +84,7 @@ One script per revision; add the TS implementation and parity test in that revis
 | P15 | `tooling/land-line/land-line.sh` → `plugins/integration-queue/src/landing-staging.ts` | `refactor(landing): port line staging into the queue` | `test:remote -- system plugins/integration-queue/test/fleet-intake.system.test.ts` |
 | P16 | `tooling/land-queue/land-git.sh` → `plugins/integration-queue/src/lander-main.ts` + lander modules | `refactor(landing): port the fleet lander to TypeScript` | `test:remote -- system tooling/land-queue/test/land-git-batch.system.test.ts` + `plugins/integration-queue/test/fleet-lane.system.test.ts` |
 
-Progress (2026-12-20): P1–P16 done, each TypeScript target on main@origin 8a5dbe88; `landq.sh` and `land-git.sh` remain for R8.
+Progress (2026-12-22): P1–P16 done, each TypeScript target on main (`203c38bd`); `landq.sh` and `land-git.sh` remain for R8.
 
 ## 5. Landed-copy rule decision
 
