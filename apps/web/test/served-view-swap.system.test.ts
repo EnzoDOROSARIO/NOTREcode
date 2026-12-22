@@ -23,6 +23,7 @@ const threadList = '@notrecode/threads/ui/thread-list'
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ build: Schema.String, shell: Schema.String, stylesheet: Schema.NullOr(Schema.String), views: Schema.Record(Schema.String, Schema.String) }),
 )
+const CreatedThread = Schema.Struct({ id: Schema.String })
 
 const seen = (locator: Locator, what: string) =>
   Effect.tryPromise(() => locator.waitFor({ state: 'visible', timeout: 90_000 })).pipe(
@@ -168,6 +169,10 @@ const servedThenRestarted = (options: {
   readonly next: string
   /** Default on: a build the page cannot swap reloads it on reconnect; off leaves the Reload to continue bar. */
   readonly reloadOnUpdate?: boolean
+  /** Threads created in the scratch project before the page opens, so the thread list scrolls. */
+  readonly seedThreads?: number
+  /** Runs on the open page just before the next build replaces the served one. */
+  readonly beforeRestart?: (page: Page) => Effect.Effect<void>
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -183,6 +188,26 @@ const servedThenRestarted = (options: {
     const env = { NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_SERVE_PROBATION_MS: '2000', NOTRECODE_WEB_DIST: served }
     const serve = yield* startOwnedServe({ bundle: cliEntry, home, cwd: project, env, args: ['--no-hot'] })
     yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
+    if (options.seedThreads !== undefined) {
+      const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
+      yield* Effect.promise(async () => {
+        for (let index = 1; index <= (options.seedThreads ?? 0); index += 1) {
+          const response = await fetch(`${serve.url}/invoke/threads.create`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ title: `Thread ${index} for scroll`, project }),
+          })
+          if (!response.ok) throw new Error(`threads.create answered ${response.status}: ${await response.text()}`)
+          const created = Schema.decodeUnknownSync(CreatedThread)(await response.json())
+          const message = await fetch(`${serve.url}/invoke/messages.send`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ thread: created.id, parts: [{ _tag: 'Text', text: 'scroll seed' }] }),
+          })
+          if (!message.ok) throw new Error(`messages.send answered ${message.status}: ${await message.text()}`)
+        }
+      })
+    }
     const browser = yield* Effect.acquireRelease(
       Effect.promise(() => chromium.launch()),
       instance => Effect.promise(() => instance.close()),
@@ -196,6 +221,7 @@ const servedThenRestarted = (options: {
     let loads = 0
     page.on('load', () => (loads += 1))
     const url = page.url()
+    if (options.beforeRestart !== undefined) yield* options.beforeRestart(page)
     // The old server read its build into memory at boot; the new one reads what the directory holds now.
     yield* fs.remove(served, { recursive: true })
     yield* fs.copy(options.next, served)
@@ -237,10 +263,35 @@ describe('web: a new build swaps the views it can, in place', () => {
           yield* nextBuild({ from: own, to: path.join(scratch, 'build-broken'), id: 'brokenvw', broken: true })
           yield* sharedBuild({ from: own, to: path.join(scratch, 'build-shared'), id: 'sharedch' })
 
-          // Only the thread list changed: it draws from the new build, and nothing else moved.
-          const swapped = yield* servedThenRestarted({ root: path.join(scratch, 'view'), own, next: path.join(scratch, 'build-view') })
+          // Only the thread list changed: it draws from the new build, keeping its own scroll, and nothing else moved.
+          let scrolled = 0
+          const swapped = yield* servedThenRestarted({
+            root: path.join(scratch, 'view'),
+            own,
+            next: path.join(scratch, 'build-view'),
+            seedThreads: 40,
+            beforeRestart: page =>
+              Effect.gen(function* () {
+                yield* seen(page.locator('#thread-list [data-thread]').first(), 'the thread list rows')
+                const list = page.locator('#thread-list')
+                yield* Effect.promise(() => list.evaluate(element => (element.scrollTop = 120)))
+                scrolled = yield* Effect.promise(() => list.evaluate(element => element.scrollTop))
+                assert.isAbove(scrolled, 0, 'the thread list scrolls before the swap')
+              }),
+          })
           yield* seen(swapped.page.getByText('Every thread').first(), 'the thread list from the new build')
           yield* keptThePage(swapped)
+          yield* Effect.promise(() =>
+            swapped.page.waitForFunction(expected => document.querySelector<HTMLElement>('#thread-list')?.scrollTop === expected, scrolled, {
+              timeout: 30_000,
+            }),
+          )
+          assert.closeTo(
+            yield* Effect.promise(() => swapped.page.locator('#thread-list').evaluate(element => element.scrollTop)),
+            scrolled,
+            1,
+            'the swapped view keeps the scroll of its own container',
+          )
           assert.strictEqual(
             yield* Effect.promise(() => swapped.page.locator('#connection-notice[data-status="update"]').count()),
             0,
