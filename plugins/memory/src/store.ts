@@ -428,7 +428,7 @@ export const makeStore = (options: {
           ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
           ...(input.kind === undefined ? [] : [sql`n.kind = ${input.kind}`]),
           ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
-        ])} ORDER BY COALESCE(n.archived_at, n.created_at) DESC, n.rowid DESC LIMIT ${input.limit}`,
+        ])} ORDER BY COALESCE(n.archived_at, n.created_at) DESC, n.text DESC, n.id DESC LIMIT ${input.limit}`,
       ),
 
     notesById: (ids: ReadonlyArray<string>) =>

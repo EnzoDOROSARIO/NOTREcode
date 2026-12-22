@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { ParticipantRef } from '@notrecode/threads/contracts'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { FlakeAdvice } from './flake-advice.ts'
 import { FleetSettings } from './landing-config.ts'
@@ -400,6 +401,7 @@ export const LandingFleet = Schema.Struct({
           Schema.isPattern(/^secret:[A-Za-z0-9_]+$/u, { message: 'expected a secret reference such as "secret:CLI_TOKEN" (letters, digits, underscores)' }),
         ).annotate({
           format: 'secret-ref',
+          [settingKindKey]: 'secret',
           description: 'The store’s LANDING_STORE_TOKEN as a secret reference, resolved on each host from its secrets store.',
           default: 'secret:LANDING_STORE_TOKEN',
         }),
