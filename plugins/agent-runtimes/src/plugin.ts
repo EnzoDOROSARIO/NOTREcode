@@ -767,6 +767,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteStallMs: definition.remoteStallMs ?? 60_000,
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
+        keeperLostMs: definition.keeperLostMs,
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
         launchPriority: LaunchPriority.chosen(definition.launchPriority),
         onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }, wake.runId),

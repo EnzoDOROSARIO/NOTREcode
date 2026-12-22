@@ -351,6 +351,8 @@ export interface TurnDeps {
   readonly keeperHome: string | null
   /** How long a server waits for its keeper to listen, and a keeper for a server to attach (`keeperAttachTimeoutMs`). */
   readonly keeperAttachTimeoutMs: number
+  /** The longest a running turn takes to notice that its keeper died (`keeperLostMs`). */
+  readonly keeperLostMs: number | undefined
   /**
    * The niceness a local CLI starts at, and every command it starts with it (`agent-runtimes.processPriority`); null
    * leaves it at the server's own priority, as on a platform with no `nice`.
@@ -579,7 +581,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const questionWaits = yield* Ref.make(0)
     const unanswered: CliAnswer = { selected: [], custom: null }
     const askQuestion = questionsLoaded
-      ? (questions: ReadonlyArray<CliQuestion>, callId?: string) =>
+      ? (questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) =>
           Effect.gen(function* () {
             const single = questions.length === 1
             const specs = questions.map(question => ({
@@ -636,7 +638,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               key: `cli-question:${wait}:${approvalDigest(request).slice(0, 12)}`,
               request,
               live: true,
-              settledElsewhere: Effect.as(Deferred.await(answer), { by: 'question' }),
+              // A CLI that died takes its question with it: the wait ends unanswered, and the question is withdrawn below.
+              settledElsewhere: Effect.raceFirst(
+                Effect.as(Deferred.await(answer), { by: 'question' }),
+                gone === undefined
+                  ? Effect.never
+                  : Effect.as(gone, {
+                      by: 'agent-runtimes',
+                      rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
+                    }),
+              ),
             }).pipe(
               Effect.provideService(RunScope, scope),
               Effect.map(decision => decision._tag === 'Approved'),
@@ -1462,6 +1473,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         account: options.account,
         cleanup,
         attachTimeoutMs: deps.keeperAttachTimeoutMs,
+        lostMs: deps.keeperLostMs,
         authorize: authorizeLaunch,
         session,
       }
@@ -1548,6 +1560,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           account,
           cleanup: [],
           attachTimeoutMs: deps.keeperAttachTimeoutMs,
+          lostMs: deps.keeperLostMs,
           existing: Option.getOrUndefined(record),
           spooled: Option.getOrUndefined(spool),
           authorize: authorizeLaunch,
@@ -1616,6 +1629,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             account,
             cleanup: [],
             attachTimeoutMs: deps.keeperAttachTimeoutMs,
+            lostMs: deps.keeperLostMs,
             authorize: authorizeLaunch,
             session: {
               threadId: input.threadId,

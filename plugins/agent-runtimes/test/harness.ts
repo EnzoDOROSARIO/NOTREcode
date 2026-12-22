@@ -153,6 +153,7 @@ export interface SessionOptions {
         readonly quotaResume?: boolean
         readonly handoverRetry?: 'manual' | 'auto'
         readonly keeperAttachTimeoutMs?: number
+        readonly keeperLostMs?: number
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number
         readonly claudeUnansweredMs?: number

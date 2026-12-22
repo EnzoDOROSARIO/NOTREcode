@@ -1904,6 +1904,60 @@ describe('warm sessions with a process killed', () => {
     }),
   )
 
+  /** Kills the session's keeper (not its CLI) under a turn this server drives, once `ready`; the run as it settled, if it did in 10 s. */
+  const keeperKilledUnder = (text: string, ready: (threadId: string, runId: string) => Effect.Effect<boolean, unknown, Kernel>) =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const host = yield* Host
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate })
+      return yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'keeper killed under a turn' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+          const runId = globalThis.crypto.randomUUID()
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          const record = yield* sessionKeeper(dirs.home)
+          yield* ready(thread.id, runId).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: done => done }), Effect.timeout('15 seconds'))
+          yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
+          const settled = yield* Fiber.await(drive).pipe(Effect.timeoutOption('10 seconds'))
+          const run = yield* kernel.invoke(runsGet, { runId })
+          const questions = yield* kernel.invoke(questionsList, { threadId: thread.id })
+          // The turn sent the CLI a SIGKILL before it settled; the system takes a moment to end the process.
+          const cliGone = yield* host
+            .isAlive(record.childPid)
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeoutOption('5 seconds'))
+
+          return { settled: Option.isSome(settled), run, questions, cliAlive: Option.isNone(cliGone) }
+        }),
+      )
+    })
+
+  live('a keeper killed under a working turn ends the turn within seconds', () =>
+    Effect.gen(function* () {
+      const outcome = yield* keeperKilledUnder('first', threadId => Effect.map(messagesOf(threadId), messages => textOf(messages).includes('echo: first')))
+      assert.isTrue(outcome.settled, `the run is still ${outcome.run.state} 10 s after its keeper died`)
+      assert.strictEqual(outcome.run.state, 'failed', outcome.run.reason ?? '')
+      assert.isFalse(outcome.cliAlive, 'no claude is left without a keeper')
+    }),
+  )
+
+  // Takeover 2026-12-22 01:01: a keeper died at 01:10:28 and its run read "running" until 01:36:41.
+  live('a keeper killed while its CLI waits on a question ends the turn within seconds and withdraws the question', () =>
+    Effect.gen(function* () {
+      const outcome = yield* keeperKilledUnder('QUESTIONS for the person', (_, runId) =>
+        Effect.flatMap(Kernel, kernel => Effect.map(kernel.invoke(runsGet, { runId }), run => run.state === 'waitingApproval')),
+      )
+      assert.isTrue(outcome.settled, `the run is still ${outcome.run.state} 10 s after its keeper died`)
+      assert.strictEqual(outcome.run.state, 'failed', outcome.run.reason ?? '')
+      assert.lengthOf(outcome.questions, 0, 'no question is left open that no CLI can read the answer of')
+      assert.isFalse(outcome.cliAlive, 'no claude is left without a keeper')
+    }),
+  )
+
   live('a session keeper killed while a background task is pending leaves no claude running and no wake pending forever', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

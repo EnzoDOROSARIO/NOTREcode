@@ -28,7 +28,8 @@
 //
 // A message containing ASKS sends a `can_use_tool` request before its result, as claude does for a command its own parser
 // cannot analyse, and prints nothing more until the `control_response` naming that request arrives. A message containing
-// WAKE-ASK does so in the CLI's own turn, once its background task (BACKGROUND) reported.
+// WAKE-ASK does so in the CLI's own turn, once its background task (BACKGROUND) reported. A message containing QUESTIONS
+// asks the person a question the same way (`AskUserQuestion` on the permission channel).
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
@@ -73,14 +74,14 @@ let stdinEnded = false
 
 /** The permission requests still waiting for an answer: the request id and what goes on once it arrives. */
 const asked = new Map()
-const permission = uuid =>
+const permission = (uuid, tool_name = 'Bash', input = { command: 'echo ${(u)HOME}' }) =>
   new Promise(resolve => {
     const id = `ask-${uuid}`
     asked.set(id, resolve)
     write({
       type: 'control_request',
       request_id: id,
-      request: { subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: `toolu-${id}`, input: { command: 'echo ${(u)HOME}' } },
+      request: { subtype: 'can_use_tool', tool_name, tool_use_id: `toolu-${id}`, input },
     })
   })
 
@@ -119,6 +120,20 @@ const next = async () => {
     const behavior = await permission(line.uuid)
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `permission: ${behavior}` }] } })
   }
+  if (text.includes('QUESTIONS'))
+    await permission(line.uuid, 'AskUserQuestion', {
+      questions: [
+        {
+          question: 'Which one?',
+          header: 'Pick',
+          options: [
+            { label: 'A', description: 'a' },
+            { label: 'B', description: 'b' },
+          ],
+          multiSelect: false,
+        },
+      ],
+    })
   await opened()
   if (turn.aborted) return
   if (process.env.FAKE_WARM_LEDGER !== undefined) {

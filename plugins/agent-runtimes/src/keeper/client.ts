@@ -208,6 +208,8 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly until?: ((text: string) => Effect.Effect<boolean>) | undefined
   /** False for a reader that never writes to the CLI's stdin (a wake turn, a background watcher), so it takes no control. */
   readonly control?: boolean | undefined
+  /** The longest a closed connection's keeper goes unlooked at, so how soon its death ends this attach. Default 5 s. */
+  readonly lostMs?: number | undefined
 }) {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   const host = yield* Host
@@ -228,7 +230,11 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
     const outcome = yield* Effect.scoped(
       Effect.gen(function* () {
         const socket = yield* dialKeeper(options.record.port)
-        const conn = yield* socketLines(socket)
+        // A killed keeper refuses the reconnect a moment before its pid is gone: that is a closed connection too, so the
+        // look at its pid below decides, and stops the CLI it left.
+        const opened = yield* socketLines(socket).pipe(started ? Effect.option : Effect.map(Option.some))
+        if (Option.isNone(opened)) return { _tag: 'closed' as const }
+        const conn = opened.value
         const frames = yield* Queue.unbounded<string, Cause.Done>()
         const closed = yield* Deferred.make<void>()
         yield* conn.lines.pipe(
@@ -242,13 +248,17 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
         yield* Effect.forkScoped(
           Effect.gen(function* () {
             yield* Deferred.await(closed)
-            const dead = yield* host.isAlive(options.record.pid).pipe(
-              Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive, times: 20 }),
-              Effect.map(alive => !alive),
+            // Looked at until it is gone, however long it takes to die: this turn may be waiting on a person, and then
+            // nothing else here notices. A reconnect ends this scope, and the look with it.
+            yield* host.isAlive(options.record.pid).pipe(
+              Effect.repeat({
+                schedule: Schedule.min([Schedule.exponential('50 millis'), Schedule.spaced(Duration.millis(options.lostMs ?? 5_000))]),
+                while: alive => alive,
+              }),
             )
-            if (!dead) return
-            yield* Deferred.succeed(done, undefined)
+            // Stopped first: whoever hears that the CLI is gone finds it gone.
             yield* orphaned
+            yield* Deferred.succeed(done, undefined)
           }).pipe(Effect.ignore),
         )
         const next: Effect.Effect<Option.Option<KeeperFrame>> = Effect.gen(function* () {
@@ -266,6 +276,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
           }),
         )
         const welcome = yield* next
+        if (Option.isNone(welcome) && started) return { _tag: 'closed' as const }
         if (Option.isNone(welcome) || welcome.value._tag !== 'Welcome') return yield* keeperFailure('the keeper of this turn did not answer as a keeper')
         const w = welcome.value
         if (cursor === null) cursor = w.printed

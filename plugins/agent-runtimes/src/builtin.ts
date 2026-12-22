@@ -71,6 +71,10 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       "How long the server waits for a local turn's keeper process to start listening, and the keeper for a server to attach before it exits without running the CLI. Raise it on a heavily loaded host. Default 2 min.",
   }),
+  keeperLostMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      'The longest a running local turn takes to notice that its keeper process died. The turn then stops what is left of the CLI, withdraws a question or approval nobody can answer any more, and ends so you can retry it. Default 5 s.',
+  }),
   mcpGateway: Schema.Boolean.annotate({
     description:
       "Hand each Claude Code, Codex and OpenCode turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",

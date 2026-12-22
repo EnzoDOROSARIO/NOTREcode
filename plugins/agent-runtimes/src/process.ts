@@ -62,6 +62,8 @@ export interface KeeperOptions {
   /** Directories made for this CLI that the keeper removes once it ended (pictures, an instructions scope). */
   readonly cleanup: ReadonlyArray<string>
   readonly attachTimeoutMs: number
+  /** The longest this turn takes to notice that its keeper died. */
+  readonly lostMs?: number | undefined
   /** The keeper a previous server left for this run: re-attach to it instead of starting a CLI. */
   readonly existing?: KeeperRecord | undefined
   /** The spool a keeper that is gone left for this run: settle the turn from it instead of starting a CLI. */
@@ -344,7 +346,9 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
    */
   readonly askPermission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
   /** The person answers the questions the CLI asks mid-turn (Codex's app-server, Claude's AskUserQuestion); absent when no questions plugin is loaded. */
-  readonly askQuestion?: ((questions: ReadonlyArray<CliQuestion>, callId?: string) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
+  readonly askQuestion?:
+    | ((questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) => Effect.Effect<ReadonlyArray<CliAnswer>>)
+    | undefined
   /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
   readonly editsAllowed?: boolean
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
@@ -571,7 +575,7 @@ export const runExternalProcess = <E>(
               // the CLI's call id, so its timeline row finds them whether it was posted before or after this ask.
               const questionAsk = prompt.question === undefined ? Option.none() : prompt.question(asked.value)
               if (Option.isSome(questionAsk) && askQuestion !== undefined && prompt.answerQuestion !== undefined) {
-                const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions, asked.value.callId))
+                const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions, asked.value.callId, Deferred.await(cliGone)))
                 if (yield* Deferred.isDone(cliGone)) return yield* cut()
                 yield* Queue.offer(answers, prompt.answerQuestion(asked.value, decided))
                 return
@@ -958,6 +962,7 @@ export const runExternalProcess = <E>(
           const attached = KeeperClient.attach({
             record,
             authorize: keeper.authorize ?? Effect.void,
+            lostMs: keeper.lostMs,
             // The prompt goes with the launch, so a server that dies right after it cannot leave the CLI without one. A CLI
             // that asks keeps its stdin open: each answer is written through the keeper, and the turn's end closes it.
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.

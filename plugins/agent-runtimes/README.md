@@ -176,7 +176,8 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    spool and exits. A server that dies before that leaves the keeper running, and a keeper that then gives up (or
    dies) leaves its spool: the next drive re-attaches to the keeper or settles the turn from the spool, applying only
    the unacknowledged lines. A dead session's spool may serve several turns (the one it was answering, and the wakes
-   of its background tasks): the last of them to settle removes it.
+   of its background tasks): the last of them to settle removes it. A turn whose keeper dies under it notices within
+   `keeperLostMs` (default 5 s), also while it waits on a person, stops what is left of the CLI and withdraws the ask.
    A spool without the CLI's end settles the turn as "delivery uncertain". After `runs.recover`, a boot sweep removes
    the spools of runs that already settled.
 4. A server that hands its port over calls `agent.external.handover`: its keeper turns detach instead of stopping their

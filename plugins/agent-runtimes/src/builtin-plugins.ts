@@ -31,7 +31,10 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   // person's global instructions or not alike.
   const remoteLimit = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
   const stallLimit = config.remoteStallMs === undefined ? {} : { remoteStallMs: config.remoteStallMs }
-  const keeperLimit = config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }
+  const keeperLimit = {
+    ...(config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }),
+    ...(config.keeperLostMs === undefined ? {} : { keeperLostMs: config.keeperLostMs }),
+  }
   // Every runtime launches its CLI at this niceness, and the whole command tree under it inherits it (`LaunchPriority`).
   const priority = { launchPriority: LaunchPriority.chosen(config.processPriority) }
   const turnOptions = {
