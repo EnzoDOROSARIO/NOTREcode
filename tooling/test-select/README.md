@@ -97,6 +97,14 @@ the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
 7. **A `pnpm-workspace.yaml` edit of `catalog:` entries only** selects nothing by itself: a version moves nothing until
    the lockfile carries it, and the lockfile rule answers that edit.
 
+8. **A tsconfig edit that moves only `include`, `exclude` or `files`** selects the files that read it and the files that are,
+   or load, a path under a moved entry (`added: tsconfig-scope`): Vite compiles a file its tsconfig does not cover without
+   that config's options, so the entry can change what a test runs. Any other field, a pattern with no fixed start, or no
+   trace runs the whole project.
+
+`tooling/vitest/test/config-inputs.test.ts` lists the modules the unit project's config and global setup load: an edit to
+any of them runs everything, so the config imports `@notrecode/host/heavy-runs`, never the whole package.
+
 A traced child process is invisible to the trace, which is why a data path's own name stays a reader mark beside it.
 With a trace, a reader mark counts only in a source that reads out of the trace's sight (it spawns a process, starts a
 worker, or bundles with Vite, Rolldown or esbuild), and only in its code: comments are stripped before any mark is

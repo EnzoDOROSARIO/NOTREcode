@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { testOwnerVariable } from '@notrecode/host'
+import { testOwnerVariable } from '@notrecode/host/test-owner'
 import { Effect, FileSystem, Option } from 'effect'
 import { TestLeaks, TestLeakScanFailed, type TemporaryEntry } from './leaks.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'

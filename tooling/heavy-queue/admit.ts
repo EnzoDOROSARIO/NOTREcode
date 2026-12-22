@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { HeavyRuns } from '@notrecode/host'
+import { HeavyRuns } from '@notrecode/host/heavy-runs'
 import { Effect } from 'effect'
 import { FullRunGuard } from '../vitest/full-run-guard.ts'
 

@@ -1,6 +1,6 @@
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Host } from '../../packages/host/src/index.ts'
+import { Host } from '@notrecode/host/host'
 
 /**
  * Finds what a test run leaked: a pid alive after the run whose command line names a temporary home the test harnesses

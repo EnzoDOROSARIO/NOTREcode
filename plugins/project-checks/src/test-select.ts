@@ -7,6 +7,7 @@ import { type Selection, TestSelectFailed, type TestSelection } from './contract
 import { LockfileImpact } from './lockfile-impact.ts'
 import { type Links, TrackedLinks } from './tracked-links.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
+import { TsconfigScope } from './tsconfig-scope.ts'
 
 export { type Selection, TestSelectFailed, type TestSelection }
 
@@ -492,7 +493,7 @@ const toolchain = (path: string): boolean =>
   path === 'pnpm-lock.yaml' ||
   path === 'pnpm-workspace.yaml' ||
   path === '.node-version' ||
-  /(^|\/)tsconfig[^/]*\.json$/.test(path) ||
+  TsconfigScope.isTsconfig(path) ||
   path.startsWith('tooling/vitest/')
 
 const manifest = (path: string) => path === 'package.json' || path.endsWith('/package.json')
@@ -1192,11 +1193,22 @@ const answer = Effect.fn('test-select answer')(function* (input: {
       : quarantineReleased({ before: quarantineSides[0], after: quarantineSides[1] })
   const quarantineNarrow = Option.isSome(quarantineMove)
   const released = Option.match(quarantineMove, { onNone: (): ReadonlyArray<string> => [], onSome: move => move.released })
+  // A tsconfig edit that moved only which files it covers reaches the files it now covers or no longer does.
+  const scoped = new Map<string, (file: string) => boolean>()
+  yield* Effect.forEach(
+    changes.filter(change => change.status === 'M' && TsconfigScope.isTsconfig(change.path)),
+    ({ path }) =>
+      Effect.map(Effect.all([input.before(path), input.after(path)]), ([before, after]) =>
+        Option.map(TsconfigScope.covers({ path, before, after }), covers => scoped.set(path, covers)),
+      ),
+    { discard: true },
+  )
   const toolchainPaths = changes
     .map(change => change.path)
     .filter(path => path !== quarantinePath || !quarantineNarrow)
     .filter(path => !(path === 'pnpm-lock.yaml' && impact?._tag === 'Importers'))
     .filter(path => !(path === 'pnpm-workspace.yaml' && workspaceYaml))
+    .filter(path => !scoped.has(path) || inputs.has(absolute(root, path)))
     .filter(path => toolchain(path) || rootToolchain.includes(path) || inputs.has(absolute(root, path)) || addedRootManifest(path, changes))
   if (toolchainPaths.length > 0) return selectionFull('toolchain', toolchainPaths)
   const traced = traceable(input.traces, records)
@@ -1241,7 +1253,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
       for (const file of through.get(change.path) ?? []) readers.add(file)
       for (const file of readers) tracedFiles.add(file)
       because(readers, `traced ${change.path}`)
-      if (readers.size === 0 && dataPaths.includes(change.path)) (docsPath(change.path) ? docsInert : fallbacks).push(change.path)
+      // A tsconfig's scope edit has no fallback: the trace names its readers and the record who loads what it covers.
+      if (readers.size === 0 && dataPaths.includes(change.path) && !scoped.has(change.path)) (docsPath(change.path) ? docsInert : fallbacks).push(change.path)
     }
   }
   // A data path no trace names (the trace predates it, or its reader never ran on main) is read by a file that spells
@@ -1294,6 +1307,11 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     reachedImporters.size === 0
       ? []
       : universe.filter(file => owned(file) || [...(records.value.files.get(file) ?? [])].some(module => owned(relative(module))))
+  for (const [path, covers] of scoped)
+    because(
+      universe.filter(file => covers(file) || [...(records.value.files.get(file) ?? [])].some(module => covers(relative(module)))),
+      `tsconfig-scope ${path}`,
+    )
   because(tables, 'table-reader')
   because(guards, 'tree-guard')
   because(loaders, `folder-loader ${newModules.join(', ')}`)
@@ -1333,6 +1351,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     ...(buildReaders.length > 0 ? (['web-build-readers'] as const) : []),
     ...(impact?._tag === 'Importers' ? (['lockfile-consumers'] as const) : []),
     ...(packageDirs.size > 0 ? (['package-consumers'] as const) : []),
+    ...(scoped.size > 0 ? (['tsconfig-scope'] as const) : []),
     ...(tracedFiles.size > 0 ? (['traced-readers'] as const) : []),
     ...(fallbacks.length > 0 ? (['package-fallback'] as const) : []),
   ]

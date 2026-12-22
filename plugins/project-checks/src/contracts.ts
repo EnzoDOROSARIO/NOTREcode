@@ -285,6 +285,7 @@ const ChecksError = Schema.Union([
  * `capture-readers`: the capture-freshness check, for a changed picture or capture stamp.
  * `lockfile-consumers`: the unit files of the importers a lockfile edit reaches, and the files that loaded their modules.
  * `package-consumers`: the same for a workspace package whose manifest moved more than inert fields.
+ * `tsconfig-scope`: for a tsconfig edit that moved only `include`, `exclude` or `files`, the files that are or load a path under a moved entry.
  * `traced-readers`: the files that read, listed or probed a changed path on main's traced run (`tooling/vitest/trace-reads.ts`).
  * `package-fallback`: for a data path no trace names, the files that name it in code and the traced readers and listers of its folder (never its package); `fallbacks` lists those paths.
  * `inert`: the changed paths that select nothing, and why: `comment-only`, a source edit that only moved comments or
@@ -317,6 +318,7 @@ export const Selection = Schema.Union([
           'web-build-readers',
           'lockfile-consumers',
           'package-consumers',
+          'tsconfig-scope',
           'traced-readers',
           'package-fallback',
         ]),

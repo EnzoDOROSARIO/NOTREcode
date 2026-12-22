@@ -182,7 +182,6 @@
     "tooling/plugin-islands/generate.ts → ../../packages/web-plugin/src/shared-modules.ts",
     "tooling/plugin-surfaces/generate.ts → ../../packages/runtime/src/manifest.ts",
     "tooling/regen/alias-levels.ts → ../../apps/cli/src/command-aliases.ts",
-    "tooling/test-leaks/leaks.ts → ../../packages/host/src/index.ts",
     "tooling/test-remote/main.ts → ../../plugins/fleet/src/index.ts",
     "tooling/test-remote/main.ts → ../../plugins/project-checks/src/test-select.ts",
     "tooling/test-remote/route.ts → ../../plugins/project-checks/src/contracts.ts",
