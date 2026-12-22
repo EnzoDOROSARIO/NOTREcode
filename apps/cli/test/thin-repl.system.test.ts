@@ -158,6 +158,8 @@ describe('notre repl as a thin client', () => {
               Effect.map(found => (found !== undefined && found.sessions >= sessions ? found : undefined)),
             ),
             message,
+            // A REPL boots every built-in plugin from sources before it attaches, as a one-shot does: the dial's 30 s.
+            '30 seconds',
           )
 
         // One terminal at a time: the first attach boots pa in the daemon (1–2 s), and a second probe lands while that
