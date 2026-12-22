@@ -1,5 +1,5 @@
 import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
-import type { TuiChoiceAsk, TuiCommand } from '@notrecode/cli-plugin/tui'
+import type { TuiChoiceAsk, TuiCommand, TuiContextRead } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
@@ -302,7 +302,7 @@ export interface Model {
    */
   readonly statusItems: ReadonlyArray<StatusItemText>
   /** The selected thread's mode (`agent.context`) and the message it was read through, for the status line's mode chip. */
-  readonly context: { readonly through: number; readonly mode: 'build' | 'plan' } | null
+  readonly context: TuiContextRead | null
   readonly overlay: Overlay
   /**
    * The overlay a dialog covered when it opened: answering a confirmation puts the screen back rather than
@@ -538,7 +538,7 @@ export type Command =
       readonly title: string
       readonly thread: string | null
     }
-  | { readonly _tag: 'LoadContext'; readonly thread: string }
+  | { readonly _tag: 'LoadContext'; readonly thread: string; readonly feature: string }
   /** Reads the page of messages before the loaded ones: a bounded snapshot carries the thread's newest page only. */
   | { readonly _tag: 'LoadOlder'; readonly thread: string; readonly cursor: number }
   | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number; readonly feature: string }

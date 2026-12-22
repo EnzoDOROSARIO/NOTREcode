@@ -181,6 +181,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
   }
   if (id === null) return run(base, { _tag: 'LoadStatusItems', thread: null })
   const questions = questionSources(model)
+  const contexts = offered(model, 'context-source')
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
   return run(
     { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
@@ -188,7 +189,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     { _tag: 'LoadStatusItems', thread: id },
     { _tag: 'LoadCards', thread: id },
     ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: id, attempts: 1, feature }) as const),
-    ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
+    ...contexts.map(feature => ({ _tag: 'LoadContext', thread: id, feature }) as const),
   )
 }
 
@@ -1712,7 +1713,8 @@ const update = (model: Model, msg: Msg): Next => {
       if (model.models.length > 0) commands.push({ _tag: 'LoadModels' })
       const thread = model.selected
       if (thread !== null) {
-        if (model.context !== null) commands.push({ _tag: 'LoadContext', thread })
+        const contexts = model.context === null ? [] : offered(model, 'context-source')
+        commands.push(...contexts.map(feature => ({ _tag: 'LoadContext', thread, feature }) as const))
         commands.push({ _tag: 'LoadCards', thread })
       }
       if (model.overlay._tag === 'Screen') {
@@ -1798,7 +1800,7 @@ const update = (model: Model, msg: Msg): Next => {
         return run(
           ended,
           { _tag: 'LoadStatusItems', thread },
-          ...(thread === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread } as const]),
+          ...(thread === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread, feature }) as const)),
           // A run held for review, a check that ran: what the turn left behind is the cards' to say.
           ...(thread === null ? [] : [{ _tag: 'LoadCards', thread } as const]),
         )
@@ -1818,7 +1820,7 @@ const update = (model: Model, msg: Msg): Next => {
         next,
         { _tag: 'ReadRun', runId: msg.runId },
         ...(parkedOn === null ? [] : [{ _tag: 'LoadStatusItems', thread: parkedOn } as const]),
-        ...(parkedOn === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: parkedOn } as const]),
+        ...(parkedOn === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread: parkedOn, feature }) as const)),
       )
     },
     RunRead: (msg): Next => {

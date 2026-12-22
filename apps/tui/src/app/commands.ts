@@ -1,7 +1,6 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
-import { agentContext } from '@notrecode/agent-loop/context'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
-import { TuiContributions, type TuiChoiceCard } from '@notrecode/cli-plugin/tui'
+import { TuiContributions, type TuiChoiceCard, type TuiContextSource } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -143,7 +142,6 @@ const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText
 /** The feature a command reads, so a failure from a missing plugin hides that feature instead of raising a banner. */
 type CommandFeatures = { readonly [Tag in Command['_tag']]?: Feature }
 const commandFeatures: CommandFeatures = {
-  LoadContext: 'context',
   LoadModels: 'models',
   LoadAgents: 'agents',
   LoadTools: 'tools',
@@ -151,6 +149,15 @@ const commandFeatures: CommandFeatures = {
 }
 
 const featureOf = (command: Command): Feature | undefined => ('feature' in command ? command.feature : commandFeatures[command._tag])
+
+/** What a `context-source` feature declares about the read its plugin owns, or the sentence nothing can be drawn. */
+const contextSources = (feature: Feature): Effect.Effect<{ readonly context: TuiContextSource } | { readonly message: string }> =>
+  FeatureRegistry.load(feature).pipe(
+    Effect.match({
+      onFailure: error => ({ message: describe(error) }),
+      onSuccess: spec => (spec.context === undefined ? { message: `the ${feature} feature declares no context read` } : { context: spec.context }),
+    }),
+  )
 
 /** What a `choice-card` feature declares about the ask its plugin owns, or the sentence its card cannot be drawn. */
 const choiceCards = (feature: Feature): Effect.Effect<{ readonly choices: TuiChoiceCard } | { readonly message: string }> =>
@@ -354,13 +361,13 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         emit({ _tag: 'MessagesOlder', thread: command.thread, messages: page.messages, earlier: page.next }),
       ),
     LoadContext: (command): Effect.Effect<void, unknown> =>
-      Effect.flatMap(connection.invoke(agentContext, { threadId: command.thread }), context =>
-        emit({
-          _tag: 'ContextLoaded',
-          thread: command.thread,
-          context: { through: context.through, mode: context.mode },
-        }),
-      ),
+      Effect.gen(function* () {
+        const loaded = yield* contextSources(command.feature)
+        if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
+        const read = yield* loaded.context.read({ connection, thread: command.thread }).pipe(Effect.result)
+        if (read._tag === 'Failure') return yield* emit(failure(read.failure, command.feature))
+        yield* emit({ _tag: 'ContextLoaded', thread: command.thread, context: read.success })
+      }),
     LoadQuestions: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
         const loaded = yield* choiceCards(command.feature)

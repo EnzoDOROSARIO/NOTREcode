@@ -245,11 +245,23 @@ export interface TuiChoiceCard {
   }) => Effect.Effect<void, unknown>
 }
 
+/** The open thread's context as the status line reads it: the message it was read through, and the mode a turn runs in. */
+export interface TuiContextRead {
+  readonly through: number
+  readonly mode: 'build' | 'plan'
+}
+
+/** A `context-source` feature: the read the mode chip and the context wait behind, for the thread the shell has open. */
+export interface TuiContextSource {
+  readonly read: (options: { readonly connection: TuiFeatureConnection; readonly thread: string }) => Effect.Effect<TuiContextRead, unknown>
+}
+
 /** What a feature module default-exports: its id, matching its manifest row, and the capabilities its kind draws from. */
 export interface TuiFeatureSpec {
   readonly id: string
   readonly lease?: TuiLeaseFeature | undefined
   readonly choices?: TuiChoiceCard | undefined
+  readonly context?: TuiContextSource | undefined
 }
 
 const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''
