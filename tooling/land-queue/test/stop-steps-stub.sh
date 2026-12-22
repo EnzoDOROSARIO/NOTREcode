@@ -20,7 +20,11 @@ export LANDER_CONFIG=$T/conf/lander.conf GATES=$G LAND_STOP_GRACE=3
 # Not the gate's: a process whose pid a stale pid file names with another start time.
 sleep 300 & OTHER=$!
 printf '%s\nMon Jan  1 00:00:00 2001\n' "$OTHER" >"$G/stale.pid"
-cleanup() { pkill -KILL -f "$TOKEN" 2>/dev/null; kill -KILL "$OTHER" 2>/dev/null; rm -rf "$T"; }
+# Not a step either: main-check's rerun writes its pid on one line, so stop_steps must pass it by. Its own session, as
+# the detached rerun has: a stop that followed it ends only it, never this stub.
+perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sleep 300 & RERUN=$!
+echo "$RERUN" >"$G/main-rerun.pid"
+cleanup() { pkill -KILL -f "$TOKEN" 2>/dev/null; kill -KILL "$OTHER" "$RERUN" 2>/dev/null; rm -rf "$T"; }
 trap cleanup EXIT
 # The gate: a step under timeout whose command, and its child, ignore TERM; on the TERM the step forks one more child,
 # after stop_steps listed the tree. POSIX::setsid gives the gate its own group, as the lane's, on Linux and macOS alike
@@ -46,6 +50,7 @@ check "nothing of the step is left, not even its child that ignores TERM" '! pgr
 check "a child the step forked after the listing is killed too" '! pgrep -f "$TOKEN-late" >/dev/null'
 check "the stop says what it ended and what needed a KILL" 'grep -q "killed after" "$G/stop.log" 2>/dev/null'
 check "a pid file whose start time is not the process's own leaves it alone" 'kill -0 "$OTHER" 2>/dev/null'
+check "a live one-line main-rerun.pid survives the stop" 'kill -0 "$RERUN" 2>/dev/null'
 [ "$fail" -gt 0 ] && { echo "--- gate"; cat "$T/gate.out" "$G"/*.pid "$G/stop.log" "$G/stop.list" 2>&1; ps -A -o pid,pgid,ppid,args | grep -F "$TOKEN" | grep -v grep; }
 echo "stop-steps-stub: $pass passed, $fail failed"
 [ "$fail" = 0 ]
