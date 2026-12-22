@@ -26,13 +26,7 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/ops-ids.test.ts',
   'apps/cli/test/render-parity.test.ts',
   'apps/web/test/control-radius.test.ts',
-  'apps/web/test/css-bindings.test.ts',
-  // A layer reading panel params is provided per instance (2026-12-09: a second panel read the first one's params).
-  'apps/web/test/island-local-provide.test.ts',
-  'apps/web/test/native-title-guard.test.ts',
   'apps/web/test/no-native-select.test.ts',
-  // One word per concept (owner 2026-12-18): the banned synonyms come from PRINCIPLES.md.
-  'apps/web/test/vocabulary.test.ts',
   'apps/web/test/rail-icons.test.ts',
   // Running state is a still dot or a sweep on its words; the composer send progress is the one spinner (owner, 2026-12-16).
   'apps/web/test/running-mark-guard.test.ts',
@@ -82,28 +76,23 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/capture-freshness/test/*.test.ts',
   // The composition guards G1–G15 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
   'tooling/composition/test/apps-deps.test.ts',
-  'tooling/composition/test/apps-no-plugin.test.ts',
   'tooling/composition/test/builtin-home.test.ts',
-  'tooling/composition/test/comment-blocks.test.ts',
   'tooling/composition/test/evidence-home.test.ts',
-  'tooling/composition/test/exposure-ids.test.ts',
-  'tooling/composition/test/fan-in.test.ts',
-  'tooling/composition/test/no-cross-root.test.ts',
   'tooling/composition/test/no-raw-ui.test.ts',
   'tooling/composition/test/packages-no-plugin.test.ts',
-  'tooling/composition/test/plugin-contract-imports.test.ts',
-  'tooling/composition/test/system-boots.test.ts',
   'tooling/composition/test/boundary.test.ts',
   'tooling/composition/test/cli-core-gate.test.ts',
   'tooling/composition/test/god-plugins.test.ts',
   'tooling/antislop/test/rule-paths.test.ts',
   // A migration rewrites an existing table only in batches: the draining serve shares the file (2026-12-20).
   'tooling/migration-guard/test/heavy-migrations.test.ts',
-  'tooling/obvious/test/hints.test.ts',
   'tooling/obvious/test/settings.test.ts',
-  'tooling/plugin-boundaries/test/*.test.ts',
+  'tooling/plugin-boundaries/test/cli-commands.test.ts',
   'tooling/quarantine/test/quarantine.test.ts',
   'tooling/test-leaks/test/serve-owner.test.ts',
+  // Every guard that parses the sources, over one reading: vocabulary, tooltips, YumCSS bindings, panel params, hints,
+  // plugin boundaries and the composition guards G1, G2, G4, G5, G8, G10, G12, G14 and G15.
+  'tooling/tree-rules/test/tree-rules.test.ts',
   'tooling/url-state-check/test/url-state-check.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
   'tooling/workspace-cycles/test/ui-peer-declared.test.ts',

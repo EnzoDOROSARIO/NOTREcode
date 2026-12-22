@@ -1,6 +1,7 @@
 import { Array, Effect, Option, Predicate, Schema } from 'effect'
-import { parseSync } from 'oxc-parser'
 import { Tree } from '../composition/tree.ts'
+import { edges, ImportScan } from '../tree-rules/rules/imports.ts'
+import type { TreeReading } from '../tree-rules/tree.ts'
 
 /**
  * The static import graph of the tree and each module's transitive fan-in in the `unit` test files: how many of them load
@@ -55,26 +56,6 @@ const isModule = (path: string): boolean => /\.tsx?$/u.test(path) && !path.endsW
  */
 interface GraphOptions {
   readonly lazy?: boolean | undefined
-}
-
-/** One static value import or re-export a file writes. `import type` and `export type` load nothing and are not edges. */
-const specifiersOf = (file: SourceFile, options: { readonly lazy: boolean }): ReadonlyArray<string> => {
-  if (!/\b(?:import|export)\b/u.test(file.text)) return []
-  const parsed = parseSync(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' })
-  const typeOnly = (start: number, keyword: 'import' | 'export') => new RegExp(`^${keyword}\\s+type\\s`, 'u').test(file.text.slice(start, start + 16))
-  const imports = parsed.module.staticImports.filter(entry => !typeOnly(entry.start, 'import')).map(entry => entry.moduleRequest.value)
-  const reexports = parsed.module.staticExports
-    .filter(entry => !typeOnly(entry.start, 'export'))
-    .flatMap(entry => entry.entries.flatMap(exported => (exported.moduleRequest === null ? [] : [exported.moduleRequest.value])))
-
-  const lazy = options.lazy
-    ? parsed.module.dynamicImports.flatMap(entry => {
-        const literal = /^\s*['"`]([^'"`$]+)['"`]\s*$/u.exec(file.text.slice(entry.moduleRequest.start, entry.moduleRequest.end))
-        return literal?.[1] === undefined ? [] : [literal[1]]
-      })
-    : []
-
-  return [...new Set([...imports, ...reexports, ...lazy])]
 }
 
 const normalize = (segments: ReadonlyArray<string>): string => {
@@ -140,21 +121,19 @@ export interface ImportGraph {
   readonly setup: ReadonlyArray<number>
 }
 
-/** The graph of a set of files: pure, so a fixture builds one from strings. */
-const buildGraph = (options: {
-  readonly files: ReadonlyArray<SourceFile>
+/** The graph of a set of modules and the specifiers each one loads. */
+const linkGraph = (options: {
+  readonly files: ReadonlyArray<{ readonly path: string; readonly specifiers: ReadonlyArray<string> }>
   readonly packages: ReadonlyArray<WorkspacePackage>
-  readonly setup?: ReadonlyArray<string>
-  readonly lazy?: boolean | undefined
+  readonly setup?: ReadonlyArray<string> | undefined
 }): ImportGraph => {
   const modules = options.files.map(file => file.path)
   const index = new Map(modules.map((path, at) => [path, at] as const))
   const known = new Set(modules)
   const packages = options.packages.toSorted((left, right) => right.name.length - left.name.length)
-  const lazy = options.lazy ?? true
   const imports = options.files.map(file => [
     ...new Set(
-      specifiersOf(file, { lazy })
+      file.specifiers
         .map(specifier => resolveSpecifier({ from: file.path, specifier, modules: known, packages }))
         .flatMap(target => (target === undefined || target === file.path ? [] : [index.get(target) ?? -1]))
         .filter(at => at >= 0),
@@ -168,6 +147,18 @@ const buildGraph = (options: {
     tests: modules.flatMap((path, at) => (isUnitTest(path) ? [at] : [])),
     setup: (options.setup ?? setupFiles).flatMap(path => (index.has(path) ? [index.get(path) ?? 0] : [])),
   }
+}
+
+/** The graph of a set of files: pure, so a fixture builds one from strings. */
+const buildGraph = (options: {
+  readonly files: ReadonlyArray<SourceFile>
+  readonly packages: ReadonlyArray<WorkspacePackage>
+  readonly setup?: ReadonlyArray<string>
+  readonly lazy?: boolean | undefined
+}): ImportGraph => {
+  const lazy = options.lazy ?? true
+  const files = options.files.map(file => ({ path: file.path, specifiers: ImportScan.edges(file, { lazy }) }))
+  return linkGraph({ files, packages: options.packages, setup: options.setup })
 }
 
 /** Every module one unit file loads, itself excluded: its imports' closure plus the setup files' closure. */
@@ -295,9 +286,17 @@ const treeGraph = Effect.fn('fan-in graph')(function* (root: string, options: Gr
   return buildGraph({ files, packages, lazy: options.lazy })
 })
 
+/** The graph of a tree the shared pass already read (`tooling/tree-rules`). */
+const readingGraph = Effect.fn('fan-in reading graph')(function* (options: { readonly root: string; readonly tree: TreeReading }) {
+  const found = options.tree.factsOf(edges)
+  const files = options.tree.readBy(edges).map(path => ({ path, specifiers: found.get(path) ?? [] }))
+  return linkGraph({ files, packages: yield* workspacePackages(options.root) })
+})
+
 /** Reading the tree as an import graph, and counting what each unit test file loads. */
 export class FanInGraph {
   static readonly tree = treeGraph
+  static readonly reading = readingGraph
   static readonly build = buildGraph
   static readonly count = countFanIn
   static readonly chainTo = chainTo

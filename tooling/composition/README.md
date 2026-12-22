@@ -320,7 +320,7 @@ the plugin, its second implementation is configuration, or the parts share one l
 
 ## Test fan-in (G15)
 
-G15 (`tooling/fan-in/`, judged by `node tooling/composition/guards.ts fan-in` and `tooling/composition/test/fan-in.test.ts`)
+G15 (`tooling/fan-in/`, judged by `node tooling/composition/guards.ts fan-in` and `tooling/tree-rules/test/tree-rules.test.ts`)
 counts, per module, the share of the unit test files whose static closure loads it: value imports and re-exports, plus a
 literal `import('./x')`. A module above 37 % of the suite is a hub and is frozen in
 `tooling/composition/test/fan-in.allow.json` with its count; a frozen hub may not grow past its count (scaled to the

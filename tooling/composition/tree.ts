@@ -8,6 +8,8 @@ interface Walk {
   readonly root: string
   readonly directory: string
   readonly keep: (path: string) => boolean
+  /** Told of a directory that is there but cannot be listed; without it, such a directory counts as empty. */
+  readonly unlisted?: (directory: string) => void
 }
 
 /** Every file under one repository-relative directory, named repository-relative, that `keep` accepts. A missing directory is empty. */
@@ -21,7 +23,14 @@ const filesUnder = Effect.fn('tree files')(function* (options: Walk) {
       level,
       directory =>
         Effect.map(
-          fs.readDirectoryEntries(path.join(options.root, directory)).pipe(Effect.orElseSucceed((): ReadonlyArray<FileSystem.DirectoryEntry> => [])),
+          fs.readDirectoryEntries(path.join(options.root, directory)).pipe(
+            Effect.catch(error =>
+              Effect.sync((): ReadonlyArray<FileSystem.DirectoryEntry> => {
+                if (error.reason._tag !== 'NotFound') options.unlisted?.(directory)
+                return []
+              }),
+            ),
+          ),
           entries => entries.map(entry => ({ name: `${directory}/${entry.name}`, entry })),
         ),
       { concurrency: 16 },
