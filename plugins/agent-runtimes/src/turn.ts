@@ -250,6 +250,13 @@ export const artifactScheme = 'artifact:'
 /** What `artifacts.get` answers with `include: "base64"`, read by id: the artifacts plugin is another plugin's. */
 export const decodeArtifactBytes = Schema.decodeUnknownOption(Schema.Struct({ base64: Schema.NullOr(Schema.String) }))
 
+/** `artifacts.get` for one stored file's text, up to `maxChars` characters, as `ExternalThreadHistory.withTexts` reads it. */
+export const readArtifactText = (as: Invocation) => (id: string, maxChars: number) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    return yield* kernel.invokeEncoded('artifacts.get', { id, include: 'text', maxChars }).pipe(withInvocation(as))
+  })
+
 /** A picture's file name inside the turn's directory: its own name's safe characters, numbered so two never clash. */
 const imageFileName = (index: number, name: string | undefined) => `${index + 1}-${(name ?? 'image').replace(/[^\w.-]+/g, '_').slice(-80)}`
 
@@ -434,7 +441,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const runModel = (asked === undefined ? (input.sessionModel ?? deps.model) : Option.getOrUndefined(cli)) ?? null
     // Only what the prompt reads: a turn's closures outlive it in a warm session's registration, and a whole thread held
     // there per turn grew the serve by hundreds of MB.
-    const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after })
+    const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after }).pipe(
+      Effect.flatMap(messages => ExternalThreadHistory.withTexts(messages, readArtifactText(as))),
+    )
     const range = { after: input.after, through: input.through, agent: input.agent }
     let prompt = ExternalThreadHistory.promptOf(history, range)
     /** The pictures this CLI receives itself; a text-only CLI is told about each one in the prompt instead. */

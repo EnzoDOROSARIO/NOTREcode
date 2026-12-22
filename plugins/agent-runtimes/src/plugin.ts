@@ -324,6 +324,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             })
             .pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : reservation.value.release)))
           const progress = yield* reservation.value.expect(message.id)
+          // A long paste steered in reads as its text, as in a turn's prompt (`ExternalThreadHistory.withTexts`).
+          const [read] = yield* ExternalThreadHistory.withTexts([message], (id, maxChars) =>
+            kernel.invokeEncoded('artifacts.get', { id, include: 'text', maxChars }),
+          )
           const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
           const pictures = message.parts.filter(
             (part): part is Extract<MessagePart, { readonly _tag: 'AttachmentRef' }> =>
@@ -348,7 +352,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : []
           yield* input.warm.write(
             ClaudeSessions.steerInput({
-              text: ExternalThreadHistory.steerLine(message, handed && protocol.images === true),
+              text: ExternalThreadHistory.steerLine(read ?? message, handed && protocol.images === true),
               images,
               uuid: message.id,
               mode: input.mode,
