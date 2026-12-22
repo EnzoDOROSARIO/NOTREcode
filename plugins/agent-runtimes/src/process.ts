@@ -582,7 +582,9 @@ export const runExternalProcess = <E>(
               )
               return
             }
-            if (turnEnded?.(line) === true) yield* Queue.end(answers)
+            // Ending the answers closes a one-turn CLI's stdin. A warm session's stays open, and its turn may go on after a
+            // result (its next message): an answer offered to an ended queue is dropped, and the CLI waits for it forever.
+            if (turnEnded?.(line) === true && request.keeper?.session === undefined) yield* Queue.end(answers)
           }
           if (resultLine?.(line) === true) yield* Ref.set(sawResult, true)
           const parsed = request.protocol.parseLine(line)

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schedule, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol } from '../src/index.ts'
 import { KeeperClient } from '../src/keeper/client.ts'
@@ -183,6 +183,68 @@ describe('a keeper shared by two turns of one session', () => {
       const result = yield* Fiber.join(third).pipe(Effect.timeout('20 seconds'))
       assert.strictEqual(result.exitCode, 0, result.signal ?? '')
       assert.lengthOf(yield* linesOf(files.spawns), 1, 'the next drive read the same session CLI, not a second claude')
+    }),
+  )
+})
+
+describe('a turn that carries several messages', () => {
+  // Incident 2026-12-22 18:27: a turn sent its queued messages together, the CLI printed the first one's result and went
+  // on with the next, and the permission request of a later command was never answered: the turn froze for 30 minutes.
+  live('answers a permission request that comes after an earlier message of the same turn got its result', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_INPUTS: files.inputs })
+      const threadId = threadIdOf('asks-after-result')
+      const said = yield* Ref.make<ReadonlyArray<string>>([])
+      const drive = yield* Effect.forkChild(
+        runExternalProcess(spawner, {
+          binary: claude,
+          extraArgs: [],
+          cwd: dirs.workspace,
+          environment: {},
+          protocol: claudeCodeProtocol,
+          prompt: '',
+          sessionId: null,
+          model: null,
+          exportDir: null,
+          approvalMode: 'full-access',
+          askQuestion: () => Effect.succeed([]),
+          register: () => undefined,
+          unregister: () => undefined,
+          onEvents: events => Ref.update(said, all => [...all, ...events.flatMap(event => (event._tag === 'Text' ? [event.text] : []))]),
+          keeper: {
+            home: dirs.workspace,
+            runId: 'asks-after-result',
+            account: null,
+            cleanup: [],
+            attachTimeoutMs: 10_000,
+            authorize: Effect.void,
+            session: {
+              threadId,
+              messages: [
+                { uuid: 'uuid-a', text: 'first message', images: [] },
+                { uuid: 'uuid-b', text: 'second message ASKS', images: [] },
+              ],
+              idleMs: 600_000,
+              backgroundPinMs: 1_800_000,
+              maxWarmIdle: 8,
+            },
+          },
+        }),
+      )
+      const record = yield* sessionKeeper(dirs.workspace, threadId)
+      yield* Effect.addFinalizer(() =>
+        Effect.all([
+          host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore),
+          host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
+        ]),
+      )
+      const result = yield* Fiber.join(drive).pipe(Effect.timeoutOption('15 seconds'))
+      assert.isTrue(Option.isSome(result), `the permission request was never answered; the turn said ${JSON.stringify(yield* Ref.get(said))}`)
+      assert.include((yield* Ref.get(said)).join('\n'), 'permission: allow')
     }),
   )
 })

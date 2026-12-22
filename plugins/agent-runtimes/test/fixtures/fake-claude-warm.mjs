@@ -24,6 +24,9 @@
 // FAKE_WARM_LEDGER=1     each result carries the process's cumulative `modelUsage` (and no `model_usage_since_last_result`),
 //                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
 //
+// A message containing ASKS sends a `can_use_tool` request before its result, as claude does for a command its own parser
+// cannot analyse, and prints nothing more until the `control_response` naming that request arrives.
+//
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
 // interrupt-with-queued-later.ndjson recorded (claude 2.1.332). A user line whose uuid it already read is dropped without a
@@ -64,6 +67,19 @@ const held = new Set(resumed >= 0 && heldFile !== undefined && existsSync(heldFi
 let running = null
 let stdinEnded = false
 
+/** The permission requests still waiting for an answer: the request id and what goes on once it arrives. */
+const asked = new Map()
+const permission = uuid =>
+  new Promise(resolve => {
+    const id = `ask-${uuid}`
+    asked.set(id, resolve)
+    write({
+      type: 'control_request',
+      request_id: id,
+      request: { subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: `toolu-${id}`, input: { command: 'echo ${(u)HOME}' } },
+    })
+  })
+
 const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: session })
 
 /** The process-wide ledger a `FAKE_WARM_LEDGER` result carries: each turn adds one prompt of 10 uncached, 90 read, 4 written. */
@@ -95,6 +111,10 @@ const next = async () => {
     backgroundTasks.add(task)
   }
   if (tasks.length > 0) write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
+  if (text.includes('ASKS')) {
+    const behavior = await permission(line.uuid)
+    write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `permission: ${behavior}` }] } })
+  }
   await opened()
   if (turn.aborted) return
   if (process.env.FAKE_WARM_LEDGER !== undefined) {
@@ -186,6 +206,12 @@ process.stdin.on('data', chunk => {
     buffer = buffer.slice(at + 1)
     if (line.type === 'control_request' && line.request?.subtype === 'interrupt') {
       interrupt(line)
+      continue
+    }
+    if (line.type === 'control_response') {
+      const id = line.response?.request_id
+      asked.get(id)?.(line.response?.response?.behavior ?? 'none')
+      asked.delete(id)
       continue
     }
     if (line.type !== 'user') continue
