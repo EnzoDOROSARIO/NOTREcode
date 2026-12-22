@@ -67,10 +67,22 @@ const mentionWriters = async () => {
   return comments === undefined ? [] : [comments.commentMentions]
 }
 
-/** The kinds this runtime registers with the center: its own producers', then those the built-in entries declare. */
+/**
+ * The kinds this runtime registers with the center: its own producers', then those the built-in entries declare, sorted
+ * by the title a settings surface shows and then by id. The catalog's own order is not a declaration: it moved when a
+ * built-in's entry moved between packages, which reordered a person's rules page one kind at a time. The plain string
+ * comparison keeps that order the same on every host, where a locale-aware one would not.
+ */
 export const installedNotificationKinds = async (catalog: ReadonlyArray<BuiltinPlugin>) => {
   const declared = await Promise.all(catalog.map(entry => entry.notificationKinds?.() ?? Promise.resolve([])))
-  return [...(await producedNotificationKinds()), ...declared.flat()]
+  const byTitle = (
+    left: { readonly kind: { readonly title: string; readonly id: string } },
+    right: { readonly kind: { readonly title: string; readonly id: string } },
+  ) => {
+    if (left.kind.title !== right.kind.title) return left.kind.title < right.kind.title ? -1 : 1
+    return left.kind.id === right.kind.id ? 0 : left.kind.id < right.kind.id ? -1 : 1
+  }
+  return [...(await producedNotificationKinds()), ...declared.flat()].sort(byTitle)
 }
 
 /** What the inbox and the router read about notifications from this runtime, against the configuration as it is now. */

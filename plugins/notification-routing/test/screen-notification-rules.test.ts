@@ -73,11 +73,12 @@ const drive = (size: { readonly columns: number; readonly rows: number }) =>
     yield* term.press('return')
     const opened = yield* frameMatching(frames, seen => inScreen(seen) && keysOf(seen).length > 2, 'the rule rows')
     const keys = keysOf(opened)
-    assert.deepStrictEqual(keys.slice(0, 3), ['quiet', 'cell:*/desktop', 'cell:web.access-request/desktop'], 'quiet hours, then every kind under desktop')
+    assert.deepStrictEqual(keys.slice(0, 3), ['quiet', 'cell:*/desktop', 'cell:budgets.exceeded/desktop'], 'quiet hours, then every kind under desktop')
     assert.include(keys, 'cell:questions.asked/desktop', 'a kind the agent loop declares is listed by its title')
+    assert.include(keys, 'cell:web.access-request/desktop', 'a kind the web plugin declares is listed by its title')
     assert.include(opened.text, 'Quiet hours')
     assert.include(opened.text, '● All notifications')
-    assert.include(opened.text, 'Someone asks to sign in')
+    assert.include(opened.text, 'A budget is exceeded')
     yield* snapshot('opened', opened)
 
     // Down to All notifications, then `t`: one rule muting every kind on desktop, and the reload shows it off.

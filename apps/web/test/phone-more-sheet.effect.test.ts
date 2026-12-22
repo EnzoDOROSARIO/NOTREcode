@@ -6,13 +6,16 @@ import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, commandMessages, until } from './fixtures/shell-root.ts'
 
-/** Waits for the page's own fibers to settle a condition no DOM mutation reports (a scroll position). */
-const settled = (holds: () => boolean) => Effect.yieldNow.pipe(Effect.repeat({ until: holds }))
+/** The sheet, or null while the shell has not drawn it: a wait's predicate reads this, so it never throws. */
+const sheetOrNull = (element: Element) => {
+  const found = element.querySelector('#sidebar')
+  return found instanceof HTMLElement ? found : null
+}
 
 const sheetOf = (element: Element) => {
-  const found = element.querySelector('#sidebar')
+  const found = sheetOrNull(element)
   assert.instanceOf(found, HTMLElement)
-  if (!(found instanceof HTMLElement)) throw new Error('no sidebar sheet')
+  if (found === null) throw new Error('no sidebar sheet')
   return found
 }
 
@@ -43,7 +46,7 @@ describe('the phone More sheet', () => {
         sheetOf(page.element).scrollTop = 480
         page.root.send(ShellMessage.ToggledSidebar())
         yield* until(page.element, () => page.element.querySelector('[data-sidebar="open"]') !== null)
-        yield* settled(() => sheetOf(page.element).scrollTop === 0)
+        yield* until(page.element, () => sheetOrNull(page.element)?.scrollTop === 0)
         assert.strictEqual(sheetOf(page.element).scrollTop, 0, 'reopened on its top')
         page.root.send(ShellMessage.ClosedSidebar())
         yield* until(page.element, () => page.element.querySelector('[data-sidebar="closed"]') !== null)

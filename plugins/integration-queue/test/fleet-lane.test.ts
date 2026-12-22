@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Array, Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { vi } from 'vitest'
 import { LaneGate, makeLandingLane } from '../src/landing-lane.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 import { makeLandingPush } from '../src/landing-push.ts'
@@ -14,6 +15,13 @@ import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
  */
 const consumer = '4242'
 const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 0, tickMillis: 20 }
+
+/**
+ * Each case here builds its own git repositories and runs its gate through bash, and some scenarios' gates are slow on
+ * purpose (a `sleep 2` twice, a split's fresh budget). That is 3-6 s of real work on an idle host, so the file names its
+ * own budget: the gate's own waits are what these tests assert, and no clock can shorten a subprocess.
+ */
+vi.setConfig({ testTimeout: 30_000 })
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

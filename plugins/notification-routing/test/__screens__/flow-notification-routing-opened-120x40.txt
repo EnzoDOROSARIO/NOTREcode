@@ -6,22 +6,22 @@
 │              ┌─ Notification rules · quiet hours · 19 ────────────────────────────────────────────────┐              │
 │              │ › Quiet hours                          off                                             │              │
 │              │   ● All notifications                  on                                              │              │
-│              │   ● Someone asks to sign in            on                                              │              │
-│              │   ● A budget nears its limit           on                                              │              │
 │              │   ● A budget is exceeded               on                                              │              │
-│              │   ● A harness update is available      on                                              │              │
-│              │   ● A landing is parked                on                                              │              │
-│              │   ● A shell command asks for attention on                                              │              │
-│              │   ● An agent CLI asks for attention    on                                              │              │
-│              │   ● A health check fails               on                                              │              │
-│              │   ● A review is requested              on                                              │              │
+│              │   ● A budget nears its limit           on                                              │              │
 │              │   ● A goal stopped                     on                                              │              │
+│              │   ● A harness update is available      on                                              │              │
+│              │   ● A health check fails               on                                              │              │
+│              │   ● A landing is parked                on                                              │              │
 │              │   ● A new machine connects             on                                              │              │
-│              │   ● An agent asks you a question       on                                              │              │
+│              │   ● A review is requested              on                                              │              │
+│              │   ● A secret grant waits for approval  on                                              │              │
+│              │   ● A shell command asks for attention on                                              │              │
 │              │   ● A thread lost its model            on                                              │              │
 │              │   ● Agent mail arrives                 on                                              │              │
+│              │   ● An agent CLI asks for attention    on                                              │              │
+│              │   ● An agent asks you a question       on                                              │              │
 │              │   ● Auto landed a thread               on                                              │              │
-│              │   ● A secret grant waits for approval  on                                              │              │
+│              │   ● Someone asks to sign in            on                                              │              │
 │              │   ● Something is dropped to you        on                                              │              │
 │              │ [q] Quiet hours on or off  [b] Blocking breaks through  [esc] close                    │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
