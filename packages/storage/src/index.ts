@@ -53,7 +53,10 @@ const ledgerReady = new WeakSet<SqlClient.SqlClient>()
 /** A migration write that holds the lock past this is logged: every other writer on the file waited for it. */
 const lockBudgetMillis = 100
 
-/** Runs one write transaction and logs it when it held the write lock past the budget. */
+/**
+ * Runs one write transaction; its span carries the time it held the write lock, and a hold past the budget is logged at
+ * INFO: the server's log keeps it, while a CLI command, which prints from WARN up, stays quiet (golden rule 11).
+ */
 const locked = Effect.fn('storage migration write')(function* <A, E, R>(
   where: { readonly plugin: string; readonly migration: string },
   effect: Effect.Effect<A, E, R>,
@@ -61,8 +64,9 @@ const locked = Effect.fn('storage migration write')(function* <A, E, R>(
   const started = yield* Clock.currentTimeMillis
   const result = yield* transaction(effect)
   const heldMs = (yield* Clock.currentTimeMillis) - started
+  yield* Effect.annotateCurrentSpan({ plugin: where.plugin, migration: where.migration, heldMs })
   if (heldMs > lockBudgetMillis)
-    yield* Effect.logWarning('storage migration held the write lock').pipe(Effect.annotateLogs({ plugin: where.plugin, migration: where.migration, heldMs }))
+    yield* Effect.logInfo('storage migration held the write lock').pipe(Effect.annotateLogs({ plugin: where.plugin, migration: where.migration, heldMs }))
 
   return { result, heldMs }
 })
