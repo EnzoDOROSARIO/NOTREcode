@@ -24,6 +24,10 @@ const flag = (name) => {
 }
 const out = flag('out') ?? ''
 const diagnostics = flag('diagnostics')
+if (process.env.STUB_STATIC_INTERRUPT === '1') {
+  console.error('static-steps: interrupted (fmt 137: timed out, killed or never started)')
+  process.exit(75)
+}
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(diagnostics ?? `${out}/static-diagnostics`, 'lint\t<ws>/tooling/static-check.ts\tno-unused-vars\tVariable x is declared but never used.\n')
 console.log('static: typecheck 0 0s lint 1 0s fmt 0 0s regen 0 0s map 0 0s features 0 0s 1 finding(s)')
@@ -31,6 +35,13 @@ JS
 cat >"$T/src/tooling/land-shard/shard-unit.ts" <<'JS'
 import fs from 'node:fs'
 const out = process.argv[3]
+// STUB_UNIT_HOLD=<path>: the unit run says it started, then waits (30 s at most) for <path>.release.
+const hold = process.env.STUB_UNIT_HOLD
+if (hold) {
+  fs.writeFileSync(`${hold}.started`, '')
+  const until = Date.now() + 30_000
+  while (!fs.existsSync(`${hold}.release`) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+}
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(out + '/tests.log', ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n')
 fs.writeFileSync(out + '/shards.note', 'shard 1 done\n')
@@ -159,8 +170,14 @@ mkdir -p "$T/fleet3/main-system"
 : >"$T/fleet3/main-system/reds.txt"
 rm -f "$T/calls3"; run3 landq3.conf
 check "a green run installs the map and a record for main's tip" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${MAIN:0:12}: 0 red" "$T/out3" && grep -q "^main $MAIN " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MAIN" ]'
-check "the run stores main's static diagnostics beside the lander's known reds, step-annotated" '[ -s "$L/base-status/$MAIN.json" ] && grep -qF "lint\t<ws>/tooling/static-check.ts\t" "$L/base-status/$MAIN.json"'
-check "a red static step is its own answer and never makes the unit run incomplete" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "static: .*lint 1 " "$L/out/static.log" && [ -s "$T/fleet3/main-check/static-$MAIN.diagnostics" ]'
+check "main-check runs no static step and writes no base-status record: that is landq.sh base-status's" '! grep -q "static-steps.ts" "$T/calls3" && [ ! -e "$L/base-status/$MAIN.json" ] && [ ! -e "$T/fleet3/main-check/base-status-$MAIN.json" ]'
+# --- base-status (owner, 2026-12-22): `landq.sh base-status` (main-check --static-only) runs the static steps alone on
+# main's tip and is the record's only writer; two starts take turns on main-check/.static-lock.
+MCD=$T/fleet3/main-check
+static3() { (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" bash "$MC" --static-only >"$T/out3" 2>&1; echo $? >"$T/rc3"); }
+rm -f "$T/calls3"; static3
+check "the static-only run stores main's static diagnostics beside the lander's known reds, step-annotated" '[ -s "$L/base-status/$MAIN.json" ] && grep -qF "lint\t<ws>/tooling/static-check.ts\t" "$L/base-status/$MAIN.json"'
+check "a red static step is its own answer: the record holds its finding" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "static: .*lint 1 " "$L/out-static/static.log" && [ -s "$MCD/static-$MAIN.diagnostics" ]'
 check "a queue host without a main checkout says the hold misses the sha's static diagnostics" 'grep -q "WARNING no checkout= in .* names a main checkout" "$T/out3"'
 # The clone prunes a worktree's registration but the working directory survives: every git command there now answers
 # `fatal: gitfile does not point to a valid repository`.
@@ -178,6 +195,29 @@ printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
 mkdir -p "$L/never"; : >"$L/never/keep"
 landerconf landq4.conf "$L/never"; run3 landq4.conf
 check "a main_check_wt that names the lander's own worktree is refused, and nothing is removed" 'grep -q "names the lander" "$T/out3" && [ -f "$L/never/keep" ]'
+
+advance outside; rm -f "$T/calls3"; static3
+check "a tip with no record: the static-only run writes its record in its own worktree, with no unit run" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "base-status $NEW (static steps only" "$T/out3" && [ -s "$MCD/base-status-$NEW.json" ] && [ -s "$L/base-status/$NEW.json" ] && grep -q "W=$L/mcwt-static" "$T/calls3" && ! grep -q shard-unit "$T/calls3"'
+check "the static-only run drops its lock" '[ ! -e "$MCD/.static-lock" ]'
+rm -f "$T/calls3"; static3
+check "a second start for the same tip runs nothing" 'grep -q "record is already written" "$T/out3" && [ ! -s "$T/calls3" ]'
+advance locked; mkdir -p "$MCD/.static-lock"; echo $$ >"$MCD/.static-lock/pid"
+rm -f "$T/calls3"; static3
+check "a second static-only start while one runs (live lock): no second run" 'grep -q "another static-only run holds" "$T/out3" && [ ! -s "$T/calls3" ] && [ ! -e "$MCD/base-status-$NEW.json" ] && [ "$(cat "$MCD/.static-lock/pid")" = $$ ]'
+bash -c 'exit 0' & dead=$!; wait "$dead"; echo "$dead" >"$MCD/.static-lock/pid"
+static3
+check "a lock whose holder is gone is cleared and the sha gets its record" '[ -s "$MCD/base-status-$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
+advance killed; export STUB_STATIC_INTERRUPT=1; static3; unset STUB_STATIC_INTERRUPT
+check "an interrupted static run writes no record anywhere and drops its lock" 'grep -q "no base-status record" "$T/out3" && [ ! -e "$MCD/base-status-$NEW.json" ] && [ ! -e "$L/base-status/$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
+# Tonight's case (53bb474e): main-check took the tip first and the record waited for its unit run. Now the record is
+# written while main-check is still in its units.
+advance busy; rm -f "$T/hold.started" "$T/hold.release"
+(cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" STUB_UNIT_HOLD="$T/hold" bash "$MC" >"$T/out-units" 2>&1) & units=$!
+for _ in $(seq 300); do [ -e "$T/hold.started" ] && break; sleep 0.1; done
+static3
+check "main-check in its unit run on the tip: base-status writes the record before the units end" '[ -e "$T/hold.started" ] && kill -0 "$units" 2>/dev/null && [ -s "$MCD/base-status-$NEW.json" ] && [ -s "$L/base-status/$NEW.json" ]'
+: >"$T/hold.release"; wait "$units"
+check "the held unit run then ends on its own" 'grep -q "main-check ${NEW:0:12}: 0 red" "$T/out-units"'
 
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
 echo "pass=$pass fail=$fail"
