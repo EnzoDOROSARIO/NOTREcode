@@ -16,7 +16,6 @@ import { ShellMessage, type ShellModel } from './shell-model.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import type { HistoryMenuNode } from './history-menu.ts'
 import { ThemeMessage } from './theme-part.ts'
-import { HotIndicator } from './hot-indicator.ts'
 
 /**
  * A launcher's tip with the key its command answers to (Linear's "Create issue  C"), and the chord for
@@ -267,10 +266,10 @@ export const shellStyles = {
   railButtonBadge: css.class({ position: 'absolute', top: '-2px', right: '-4px' }),
   menuButtonBadge: css.class({ marginLeft: 'auto' }),
   // DSH's rail foot (owner round 6, r6-img3): a hairline over the column of controls. Every control takes a row of its
-  // own; the hot bolt and the connection dot share the foot's last row.
+  // own; the connection dot is the foot's last row.
   railFoot: css.class({
     display: 'grid',
-    gridTemplateColumns: 'auto auto',
+    gridTemplateColumns: 'auto',
     justifyContent: 'center',
     justifyItems: 'center',
     alignItems: 'center',
@@ -280,7 +279,6 @@ export const shellStyles = {
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
-    '& > [data-ui-region] > [data-ui-item]:not([data-ui-item="core:hot"]):not([data-ui-item="core:connection"])': { gridColumn: '1 / -1' },
   }),
   // Discord's server column at the rail's top (VP8, B8): the projects' tiles, then a hairline over the launchers. Many
   // projects scroll inside it, as Discord's servers do, and it never takes more than half the rail: the launchers and the
@@ -551,7 +549,6 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       .attr('data-opens-in', model.settingsOpensIn),
   // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
   // under the panel header is the one place that says it in words (WW6).
-  'core:hot': () => (model.hot === null ? null : HotIndicator(h, { key: 'hot-indicator', props: { hot: model.hot } })),
   'core:connection': () =>
     h.span
       .attr('id', 'connection')

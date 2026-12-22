@@ -32,6 +32,7 @@ import { makeRegion, type RegionOptions, Regions, ShellRegions } from './regions
 import { PanelPage } from './panel-page.ts'
 import { SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { StatusItems } from './status-items.ts'
+import { HotIndicator } from './hot-indicator.ts'
 import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
 import { HistoryMenu } from './history-menu.ts'
@@ -131,6 +132,11 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /** A slot's items, drawn by the layout (`contributeUi`); a slot nothing fills draws nothing. */
   const filled = (name: string) => registry.slotItems(name).length > 0
+  /**
+   * Whether the status bar's slot draws anything: a plugin's declared item, or the shell's own hot item, which is a core
+   * item of the same slot (`regions.ts`) and is there only while this server live-updates.
+   */
+  const statusbarDrawn = (model: ShellModel) => filled(shellSlots.statusbar) || model.hot !== null
   const slot = (
     h: H,
     model: ShellModel,
@@ -718,13 +724,18 @@ export const makeShellView = (options: ShellViewOptions) => {
         followChip(h, model),
         layoutView(h, model.panels, { wrap: toPanels, part: 'status' }),
         // The plugins' items, each declared data a person drags into order or takes off the bar
-        // (`status-items.ts`); the menu at the end lists them all, the ones offered hidden included.
-        filled(shellSlots.statusbar) &&
+        // (`status-items.ts`), and the shell's own hot item, a core item of the same slot; the menu at the end lists
+        // the plugins' items, the ones offered hidden included.
+        statusbarDrawn(model) &&
           region(h, model, {
             name: shellSlots.statusbar,
             input: {},
+            // What the bar's own item's `when` reads (`regions.ts`): it is on the bar only while this server live-updates.
+            when: { hot: model.hot === null ? '' : 'true' },
             key: 'statusbar',
-            core: {},
+            core: {
+              'core:hot': () => (model.hot === null ? null : HotIndicator(h, { key: 'hot-indicator', props: { hot: model.hot, connection: model.status } })),
+            },
             drag: StatusItems.drag,
             dragAxis: 'row',
             onDrop: (item, onto) => ShellMessage.RanStatusMenu({ command: { id: pageCommandId('status.move'), input: { item, before: onto } } }),

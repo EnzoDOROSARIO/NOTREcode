@@ -35,6 +35,7 @@ export const statusChip = {
     fontVariantNumeric: 'tabular-nums',
     '&[data-tone="accent"]': { color: 'accent-ink' },
     '&[data-tone="warning"]': { color: 'warning-ink' },
+    '&[data-tone="success"]': { color: 'success-ink' },
     '&[data-tone="danger"]': { color: 'danger-ink' },
     '&:is(button, a)': { cursor: 'pointer', _hover: { color: 'fg', backgroundColor: 'bg-hover' } },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },

@@ -14,6 +14,7 @@ import { Effect, Schema } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { coreRegionItems, ShellRegions } from '../src/web/shell/regions.ts'
+import { StatusItems } from '../src/web/shell/status-items.ts'
 import { ThreadRegions } from '@notrecode/threads/web/thread-regions'
 import { threadListPanel } from '@notrecode/threads/ui-metadata'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
@@ -38,7 +39,7 @@ const regions = {
   'shell.scrim': ['core:scrim'],
   'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo', 'core:follow'],
   'shell.empty-main': ['core:new-thread'],
-  'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:hot', 'core:connection'],
+  'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
   // The bubblify plugin's bubbles are its only item (its `ui-metadata.ts`, off by default); the shell has none there.
   'shell.rail-projects': [],
   // The bubblify plugin's apps column (VP8): a second 60 px column beside the rail, its only item.
@@ -64,7 +65,7 @@ const regions = {
 const names = Object.keys(regions)
 
 /** The rail foot's core items leave ranks free for the plugins' launchers between them (Board 100, Notifications 300, Pair 400). */
-const railFootRanks = [200, 500, 600, 650, 700]
+const railFootRanks = [200, 500, 600, 700]
 
 /** Every region the page names: the shell's, then the thread tab's own (the panel's three, `thread-regions.ts`). */
 const pageNames = [...names, ...Object.values(ThreadRegions)]
@@ -469,7 +470,7 @@ describe('the shell’s regions as slots', () => {
         }),
       )
       yield* until(page.element, () => items(page.element, 'shell.rail-foot')[0] === 'core:settings')
-      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), ['core:settings', 'core:theme', 'core:hot', 'core:connection'])
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), ['core:settings', 'core:theme', 'core:connection'])
       assert.deepStrictEqual(items(page.element, 'shell.notices'), ['core:connection', 'core:rail-undo', 'core:follow'])
       conform(page.element)
       page.root.send(ShellMessage.ReceivedRegionLayout({ layout: {} }))
@@ -492,9 +493,9 @@ describe('the shell’s regions as slots', () => {
       })
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')
-      const foot = ['open-board', 'core:install', 'pair-webmcp', 'core:theme', 'core:settings', 'core:hot', 'core:connection']
+      const foot = ['open-board', 'core:install', 'pair-webmcp', 'core:theme', 'core:settings', 'core:connection']
       yield* appeared(page.element, '[data-rail-foot] #open-board')
-      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), foot, 'Board, Install, Pair WebMCP, theme, Settings, hot, connection')
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), foot, 'Board, Install, Pair WebMCP, theme, Settings, connection')
       conform(page.element)
       const board = page.element.querySelector('[data-rail-foot] #open-board')
       assert.strictEqual(board?.getAttribute('data-tip'), 'Board', 'its title is its tip')
@@ -566,9 +567,14 @@ describe('the shell’s region items as data', () => {
     const summary = (items: ReadonlyArray<{ readonly slot: string; readonly id: string; readonly rank?: number | undefined }>) =>
       items.map(item => `${item.slot} ${item.id} ${String(item.rank)}`).sort()
     // The rank is the order the shell drew them in: lowest first, one core item per step, or the gaps a region leaves.
-    const expected = Object.entries(regions).flatMap(([slot, ids]) =>
-      ids.map((id, index) => ({ slot, id, rank: slot === ShellRegions.railFoot ? railFootRanks[index] : 100 * (index + 1) })),
-    )
+    const expected = [
+      ...Object.entries(regions).flatMap(([slot, ids]) =>
+        ids.map((id, index) => ({ slot, id, rank: slot === ShellRegions.railFoot ? railFootRanks[index] : 100 * (index + 1) })),
+      ),
+      // The status bar's items are of its own slot, not of a `shell.*` region: the bar's hot item ends them, so nothing
+      // sits to its right and a state that grows or shrinks moves nothing.
+      { slot: StatusItems.slot, id: 'core:hot', rank: 900 },
+    ]
     assert.deepStrictEqual(summary(slots), summary(expected))
   })
 })

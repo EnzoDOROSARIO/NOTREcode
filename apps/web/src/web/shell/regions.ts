@@ -115,12 +115,13 @@ type RegionName = ShellRegionName | ThreadRegionName | typeof composerPopoverSlo
  */
 type ShellSlotItem = Omit<Extract<UiContribution, { readonly _tag: 'SlotItem' }>, 'source'>
 
-const coreItem = (slot: ShellRegionName, id: string, rank: number): ShellSlotItem => ({
+const coreItem = (slot: RegionName, id: string, rank: number, when?: ShellSlotItem['when']): ShellSlotItem => ({
   _tag: 'SlotItem',
   plugin: 'core',
   slot,
   id,
   rank,
+  ...(when === undefined ? {} : { when }),
 })
 
 /**
@@ -141,10 +142,14 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.railFoot, 'core:install', 200),
   coreItem(ShellRegions.railFoot, 'core:theme', 500),
   coreItem(ShellRegions.railFoot, 'core:settings', 600),
-  coreItem(ShellRegions.railFoot, 'core:hot', 650),
   coreItem(ShellRegions.railFoot, 'core:connection', 700),
   coreItem(ShellRegions.phoneNav, 'core:phone-nav', 100),
   coreItem(ShellRegions.statusbar, 'core:status-row', 100),
+  // The bar's own item among the plugins' (`statusbar.items`): `notre serve --hot`'s one word and glyph, last in the bar
+  // (the plugins' items rank 0) so nothing sits to its right and a state that grows or shrinks moves nothing. It draws
+  // only while this server live-updates, which is the `when` the bar's region hands it, so a server without `--hot` leaves
+  // the bar to the plugins and the page carries no empty box.
+  coreItem(StatusItems.slot, 'core:hot', 900, [{ param: 'hot', equals: 'true' }]),
   coreItem(ShellRegions.overlays, 'core:settings', 100),
   coreItem(ShellRegions.overlays, 'core:palette', 200),
   coreItem(ShellRegions.overlays, 'core:shortcuts', 300),
