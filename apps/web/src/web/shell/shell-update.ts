@@ -405,15 +405,22 @@ const DispatchPageEvent = Command.make('DispatchPageEvent', { args: { event: Sch
 
 /**
  * The More sheet back at its top, ready to change project (VP23): the sheet is one scrolling page that stays drawn while
- * closed, so its last scroll would come back with it. The position is the element's own `scrollTop`.
+ * closed, so its last scroll would come back with it. Run while the update holds the message, before the render that shows
+ * the sheet: a command would run after that render, and the sheet is out of the page in some orders by then, which left it
+ * on the scroll it was left at (measured in `web/test/phone-more-sheet.effect.test.ts`).
  */
-const ScrollSheetToTop = Command.make('ScrollSheetToTop', { args: {} }, () =>
-  Effect.sync(() => {
-    const sheet = document.querySelector('#sidebar')
-    if (sheet instanceof HTMLElement) sheet.scrollTop = 0
-    return ShellMessage.MovedFocus()
-  }),
-)
+const resetSheetScroll = (): void => {
+  const sheet = document.querySelector('#sidebar')
+  if (sheet instanceof HTMLElement) sheet.scrollTop = 0
+}
+
+/** The bar's More or the logo's chip: the sheet opens on its bubbles, or closes leaving its panels' menu behind. */
+const sheetToggled = (model: ShellModel): ShellStep => {
+  if (!model.sidebarOpen) resetSheetScroll()
+  return step({ ...model, sidebarOpen: !model.sidebarOpen, panels: model.sidebarOpen ? model.panels : { ...model.panels, menu: null, menuText: '' } }, [
+    MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
+  ])
+}
 
 const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
   Effect.sync(() => {
@@ -1022,12 +1029,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       WebMcpMenuToggled: (): ShellStep => step({ ...model, webmcpMenuOpen: !model.webmcpMenuOpen }),
       // The sheet opens on its whole list: a layout popover left open (a folder's, whose name fills the shared search
       // text) closes, and its text does not filter the sheet's views.
-      ToggledSidebar: (): ShellStep =>
-        step({ ...model, sidebarOpen: !model.sidebarOpen, panels: model.sidebarOpen ? model.panels : { ...model.panels, menu: null, menuText: '' } }, [
-          MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
-          // Opened from the logo's chip or the bar's More, the sheet starts on its bubbles, not where it was left (VP23).
-          ...(model.sidebarOpen ? [] : [ScrollSheetToTop.make({})]),
-        ]),
+      ToggledSidebar: (): ShellStep => sheetToggled(model),
       ClosedSidebar: (): ShellStep =>
         model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model),
       MovedFocus: (): ShellStep => step(model),

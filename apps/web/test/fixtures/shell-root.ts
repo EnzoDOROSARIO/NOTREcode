@@ -46,6 +46,36 @@ export const shellRegistry = (): ShellRegistry => {
   return registry
 }
 
+/**
+ * Resolves once `holds` is true, checked again on every change the root draws and once per frame. A page change that is
+ * not a DOM mutation — a `scrollTop` write, a canvas, a value cached off the tree — has no observer to fire, and the frame
+ * is the state the page drew, not a clock: nothing here waits a fixed time, and the test's own budget still bounds it.
+ */
+export const untilDrawn = (element: Element, holds: () => boolean) =>
+  Effect.callback<void>(resume => {
+    if (holds()) return resume(Effect.void)
+    let settled = false
+    let frame = 0
+    const stop = () => {
+      settled = true
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+    const check = () => {
+      if (settled || !holds()) return
+      stop()
+      resume(Effect.void)
+    }
+    const observer = new MutationObserver(check)
+    observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
+    const tick = () => {
+      check()
+      if (!settled) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return Effect.sync(stop)
+  })
+
 /** Resolves once `holds` is true, checked again on every change the root draws. */
 export const until = (element: Element, holds: () => boolean) =>
   Effect.callback<void>(resume => {
