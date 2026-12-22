@@ -64,6 +64,8 @@ const scriptedLanding = (options: {
   readonly enqueueId: string
   /** `none`: the enqueue answers no entry, the way a refused enqueue does. */
   readonly enqueue?: 'entry' | 'none'
+  /** Answers an entry the queue already held, enqueued this many ms before now: what an idempotent enqueue does. */
+  readonly backdateMs?: number
 }) =>
   definePlugin({
     id: 'scripted-landing',
@@ -75,7 +77,7 @@ const scriptedLanding = (options: {
         run: input =>
           Effect.gen(function* () {
             if (options.enqueue === 'none') return { integration: null }
-            const enqueuedAt = yield* Clock.currentTimeMillis
+            const enqueuedAt = (yield* Clock.currentTimeMillis) - (options.backdateMs ?? 0)
 
             return {
               integration: {
@@ -448,6 +450,70 @@ describe('a review the landing queue will finish', () => {
           yield* PubSub.publish(events, requeued)
           const done = yield* itemWithin(item.id, each => each.status === 'done')
           assert.strictEqual(done.status, 'done', done.attentionNote ?? "a thread's own landing settles the item waiting on it")
+        }),
+      )
+    }),
+  )
+
+  live('a landing the queue already held before the review lands the item whose note names it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const listed = yield* Ref.make<ReadonlyArray<Entry>>([])
+      const events = yield* PubSub.unbounded<Entry>()
+      const reads = yield* Queue.unbounded<ReadonlyArray<Entry>>()
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          turns: reviewedTurn('already-queued.txt'),
+          backlog: { doneWhen: 'integrated' },
+          workspaces: {},
+          // The thread was queued a minute before its run ended: the enqueue is idempotent and answers that entry.
+          plugins: [scriptedLanding({ listed, events, reads, enqueueId: 'h0001', backdateMs: 60_000 })],
+        },
+        Effect.gen(function* () {
+          const { item, thread } = yield* acceptedReview('Queued before the review')
+          const waiting = yield* itemWithin(item.id, each => (each.attentionNote ?? '').includes('queued for landing'))
+          assert.include(waiting.attentionNote ?? '', 'integration h0001', 'the note names the entry the accept was given')
+
+          const landed = entryOf(item, thread, { id: 'h0001', status: 'landed', enqueuedAt: (yield* Clock.currentTimeMillis) - 60_000 })
+          yield* Ref.set(listed, [landed])
+          yield* PubSub.publish(events, landed)
+          const done = yield* itemWithin(item.id, each => each.status === 'done')
+          assert.strictEqual(done.status, 'done', done.attentionNote ?? 'the entry its own note names is this item’s landing')
+        }),
+      )
+    }),
+  )
+
+  live('the same older entry parking writes the parked note on the item that waits on it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const listed = yield* Ref.make<ReadonlyArray<Entry>>([])
+      const events = yield* PubSub.unbounded<Entry>()
+      const reads = yield* Queue.unbounded<ReadonlyArray<Entry>>()
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          turns: reviewedTurn('already-queued-park.txt'),
+          backlog: { doneWhen: 'integrated' },
+          workspaces: {},
+          plugins: [scriptedLanding({ listed, events, reads, enqueueId: 'h0002', backdateMs: 60_000 })],
+        },
+        Effect.gen(function* () {
+          const { item, thread } = yield* acceptedReview('Queued before the review, then parked')
+          yield* itemWithin(item.id, each => (each.attentionNote ?? '').includes('queued for landing'))
+
+          const parked = {
+            ...entryOf(item, thread, { id: 'h0002', status: 'refused', enqueuedAt: (yield* Clock.currentTimeMillis) - 60_000 }),
+            note: 'the gate refused it',
+          }
+          yield* Ref.set(listed, [parked])
+          yield* PubSub.publish(events, parked)
+          const blocked = yield* itemWithin(item.id, each => (each.attentionNote ?? '').includes('parked'))
+          assert.strictEqual(blocked.status, 'review')
+          assert.include(blocked.attentionNote ?? '', 'the gate refused it', 'the recovery the queue gave reaches the item')
         }),
       )
     }),

@@ -1459,8 +1459,10 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
    * every stored entry when a subscriber arrives and says nothing about which came last, so an event is only the reason
    * to look again, and three things keep a replay harmless: only an item whose note this file wrote for a landing is
    * touched (`LandingWait`), only a landing newer than the item's newest review is its to settle (a decision made after
-   * the landing was queued wins), and an entry names its item (`b:<id>`, what the accept enqueues with) or, for a person
-   * re-enqueueing the thread, names none and settles every waiting item of that thread.
+   * the landing was queued wins) unless the item's own note names that very entry — `landing.enqueue` is idempotent, so
+   * an accept can be handed an entry queued before its review, and that note is the tie — and an entry names its item
+   * (`b:<id>`, what the accept enqueues with) or, for a person re-enqueueing the thread, names none and settles every
+   * waiting item of that thread.
    */
   const settleLanding = (thread: string) =>
     Effect.gen(function* () {
@@ -1490,8 +1492,11 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
               if (Option.isNone(latest)) return
               const current = latest.value
               if (current.status !== 'review' || !LandingWait.is(current.attention, current.attentionNote)) return
+              // The accept can be handed the entry the thread already had, queued before its review opened: the note it
+              // then writes names that entry, which is the one tie an older landing still has to this item.
+              const tied = current.attentionNote === LandingWait.queued(newest.id)
               const review = newestReviewAt(current)
-              if (review !== undefined && enqueuedAtSecond < Math.floor(review / 1_000)) return
+              if (!tied && review !== undefined && enqueuedAtSecond < Math.floor(review / 1_000)) return
               if (newest.status === 'landed') {
                 yield* move(current, 'done', backlogService, `landing ${short} landed and integrated`, {
                   claim: null,
