@@ -237,3 +237,72 @@ describe('a keeper with no hand-over', () => {
     spawns(2),
   )
 })
+
+
+
+describe('a wake reader sharing a session keeper', () => {
+  // A wake reader (control: false) never writes the session's stdin; in one process the session's live turn folds a
+  // wake run instead of attaching beside it, so the reader's hold here stands for the reader another server follows.
+  live('a live turn leaving beside a wake reader stops its CLI', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const host = yield* Host
+      const fs = yield* FileSystem.FileSystem
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const threadId = `live-beside-wake-${String(Date.now())}`
+      const live = yield* Effect.forkChild(
+        runExternalProcess(spawner, {
+          binary: claude,
+          extraArgs: [],
+          cwd: dirs.workspace,
+          environment: {},
+          protocol: claudeCodeProtocol,
+          prompt: '',
+          sessionId: null,
+          model: null,
+          exportDir: null,
+          fullAccess: false,
+          register: () => undefined,
+          unregister: () => undefined,
+          onEvents: () => Effect.void,
+          onReplayed: () => Effect.void,
+          keeper: {
+            home: dirs.workspace,
+            runId: 'live-beside-wake-a',
+            account: null,
+            cleanup: [],
+            attachTimeoutMs: 10_000,
+            authorize: Effect.void,
+            session: {
+              threadId,
+              messages: [{ uuid: 'uuid-live', text: 'live message', images: [] }],
+              idleMs: 600_000,
+              backgroundPinMs: 1_800_000,
+              maxWarmIdle: 8,
+            },
+          },
+        }),
+      )
+      const record = yield* sessionKeeper(dirs.workspace, threadId)
+      yield* Effect.addFinalizer(() =>
+        Effect.all([
+          host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore),
+          host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
+        ]),
+      )
+      yield* Effect.repeat(linesOf(files.inputs), { schedule: Schedule.spaced('50 millis'), until: inputs => inputs.length >= 1 }).pipe(
+        Effect.timeout('20 seconds'),
+      )
+      // A wake reader of the same session still holds the keeper when the live turn leaves.
+      yield* Effect.sync(() => KeeperTurns.hold({ keeperId: record.runId, runId: 'wake-reader-beside-live', session: true, live: false }))
+      yield* Fiber.interrupt(live)
+      const died = yield* host
+        .isAlive(record.childPid ?? 0)
+        .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: alive => alive }), Effect.timeoutOption('8 seconds'))
+      assert.isTrue(Option.isSome(died), 'a wake reader kept the CLI running when the live turn left')
+      yield* Effect.sync(() => KeeperTurns.release({ keeperId: record.runId, runId: 'wake-reader-beside-live' }))
+    }),
+  )
+})

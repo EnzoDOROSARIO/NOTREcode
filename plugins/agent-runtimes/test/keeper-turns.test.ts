@@ -72,6 +72,20 @@ describe('KeeperTurns', () => {
       assert.isFalse(KeeperTurns.keepAlive('keeper-plain-only-test', 'plain-turn'))
     }),
   )
+  it.effect('a live turn leaving beside a wake reader stops the keeper, while a wake reader leaving beside a live turn does not', () =>
+    Effect.sync(() => {
+      const keeperId = 'session-live-wake-test'
+      KeeperTurns.hold({ keeperId, runId: 'run-live', session: true, live: true })
+      KeeperTurns.hold({ keeperId, runId: 'run-wake', session: true, live: false })
+      assert.isTrue(KeeperTurns.keepAlive(keeperId, 'run-wake'), 'a wake reader leaving beside a live turn stays quiet')
+      assert.isFalse(KeeperTurns.keepAlive(keeperId, 'run-live'), 'a live turn leaving is not kept alive by a wake reader')
+      KeeperTurns.handOver()
+      assert.isTrue(KeeperTurns.keepAlive(keeperId, 'run-wake'), 'both after a hand-over stay alive (wake)')
+      assert.isTrue(KeeperTurns.keepAlive(keeperId, 'run-live'), 'both after a hand-over stay alive (live)')
+      KeeperTurns.release({ keeperId, runId: 'run-live' })
+      KeeperTurns.release({ keeperId, runId: 'run-wake' })
+    }),
+  )
 })
 
 describe('the keeper wire across versions', () => {
