@@ -4,6 +4,7 @@ import {
   type CallerShape,
   type CliCommand,
   type CliInput,
+  CliHost,
   CliInstallation,
   type CliInstallationShape,
   CliKernel,
@@ -24,6 +25,7 @@ import { Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Option, Redacted, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { type Capability, capabilities } from './capabilities.ts'
+import { makeCliHost } from './cli-host.ts'
 import { callerOf, withCaller } from './caller.ts'
 import { confirm } from './confirm.ts'
 import { cliErrors } from './errors.ts'
@@ -174,6 +176,7 @@ export const runWhileOff = (options: {
         Effect.provideService(Scope.Scope, scope),
         Effect.provideService(Caller, caller),
         Effect.provideService(Server, server),
+        Effect.provideService(CliHost, makeCliHost(context)),
         Effect.provideService(CliKernel, undefined),
         Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
       )
@@ -218,6 +221,7 @@ export const runContribution = (options: {
   Effect.scoped(
     Effect.gen(function* () {
       const context = yield* Effect.context<CliRequirements>()
+      const host = makeCliHost(context)
       // The command's own scope, provided to it: `prepare` keeps what it acquires here until `run` returns.
       const scope = yield* Effect.scope
       // Everything the command must do while no kernel exists yet: ask for consent, create the object its plugins guard,
@@ -230,6 +234,7 @@ export const runContribution = (options: {
           : yield* options.command.prepare(options.input).pipe(
               Effect.mapError(cliErrors.renderError),
               Effect.provideService(Scope.Scope, scope),
+              Effect.provideService(CliHost, host),
               Effect.provideService(LiveServe, {
                 connection: liveServe().pipe(Effect.provideContext(context)),
                 held: heldServe.pipe(Effect.provideContext(context)),
@@ -246,6 +251,7 @@ export const runContribution = (options: {
           Effect.provideService(Scope.Scope, scope),
           Effect.provideService(Caller, services.caller),
           Effect.provideService(Server, services.server),
+          Effect.provideService(CliHost, host),
           Effect.provideService(CliKernel, services.kernel),
           Effect.provideService(TuiLoopHost, tuiReplayHost),
           Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
