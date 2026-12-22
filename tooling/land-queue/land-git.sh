@@ -303,6 +303,17 @@ floor_split() { # floor_split <file>... → $G/floor.files (the floor among them
 $(node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null)"
   lander floor-split "$G" "$guards" "$(echo $TESTS)" "$@"
 }
+# cache_note: why a gate can hit nothing. A gate reads signed passes only, so a lander with no key, or one trusted-keys.json
+# does not list, stores passes nothing reads (2026-12-12..22: 79 gates said `cache hits 0`, the env still had the old prefix).
+cache_note() {
+  local answer
+  answer=$($CACHE signer 2>/dev/null | tail -1)
+  case "$answer" in
+    *'"trusted":true'* | '') ;;
+    *'"signer":null'*) echo "; cache unsigned, no hit possible" ;;
+    *) echo "; cache signer $(node -e 'console.log(JSON.parse(process.argv[1]).signer)' "$answer" 2>/dev/null) untrusted, no hit possible" ;;
+  esac
+}
 unit_run() { # unit_run <name> <file>...: the signed per-file cache, then its failing files plainly so triage reads FAIL lines
   local n=$1 failed; shift
   if $CACHE vitest --project unit --trust signed "$@" >"$G/$n.cache.json" 2>"$G/$n.cache.err"; then cp "$G/$n.cache.json" "$G/$n.log"; return 0; fi
@@ -1041,7 +1052,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   THITS=$(lander cache-hits "$G/tests.cache.json" 2>/dev/null || echo 0)
   [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(lander cache-hits "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
   # (the ledger, gates.ts and the stats read `gate=`); REDS lists them all and FAILLINE joins each one's first line.
