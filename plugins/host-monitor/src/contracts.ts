@@ -228,6 +228,39 @@ export const hostLimits = defineOperation({
   error: HostMonitorFailure,
 })
 
+/** One heavy run: holding a slot, or waiting for one (`@notrecode/host`'s `HeavyRuns`). */
+const HeavyRunRow = Schema.Struct({
+  pid: Schema.Int,
+  /** Epoch milliseconds, UTC. */
+  since: Schema.Number,
+  workspace: Schema.String,
+  command: Schema.String,
+})
+type HeavyRunRow = typeof HeavyRunRow.Type
+
+/**
+ * The heavy work this machine holds and the line for it (orchestrator's decision, 2026-12-22; the owner may veto): the
+ * `system` and `acceptance` vitest runs,
+ * web builds and whole typechecks that took a slot, who is waiting for one, and how many slots the machine allows now
+ * (two, one while the kernel reports memory pressure or heavy swapping). Read from the same files the queue itself reads,
+ * one reader for both. Read-only.
+ */
+export const hostQueue = defineOperation({
+  id: 'host.queue',
+  kind: 'query',
+  description:
+    'The heavy work this machine is hosting and the runs waiting for a slot: a vitest run of the `system` or `acceptance` project, a web build, a whole typecheck. Each slot and each place in line names its owner, its start, its workspace and its command; the machine line says how many cores it has, how many slots that leaves, and whether memory pressure brought it to one. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    /** Where the slots and the line live: one directory per user, outside every checkout. */
+    directory: Schema.String,
+    slots: Schema.Array(HeavyRunRow),
+    waiting: Schema.Array(HeavyRunRow),
+    machine: Schema.Struct({ cores: Schema.Int, pressure: Schema.Boolean, outcome: Schema.String, limit: Schema.Int }),
+  }),
+  error: HostMonitorFailure,
+})
+
 export const hostEndSurplus = defineOperation({
   id: 'host.endSurplus',
   kind: 'mutation',

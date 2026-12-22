@@ -7,6 +7,7 @@ import { BuildInputs, inputsFile } from './build-inputs.ts'
 import { TransformMemo } from './transform-memo.ts'
 import { hotBuildDefine, webViteConfig } from './vite-config.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { HeavyRuns } from '@notrecode/host'
 
 const packageDirectory = `${import.meta.dirname}/..`
 const repositoryRoot = `${import.meta.dirname}/../../..`
@@ -54,6 +55,36 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
   /** `false` keeps names, for a CPU profile of the built page (`verification/bench/web-frame`); the shipped build is minified. */
   readonly minify?: boolean
 }) {
+  // A web build is heavy work on the machine its owner is using (orchestrator's decision, 2026-12-22; the owner may
+  // veto): it takes a slot, or inherits the one a test run around it holds. It waits for that slot rather than failing:
+  // an auto-update and the CLI's own embedded assets are builds nobody can retry by hand, so a queue must never be the
+  // reason an update does not happen. Its own Node services, because a build never takes them from a test's scope.
+  //
+  // The slot goes back the moment this build ends, and `--watch` (`notre serve --hot`) holds none between builds: it
+  // rebuilds through `watchWeb`, which asks the machine for nothing.
+  const admission = yield* HeavyRuns.admit({
+    env: globalThis.process?.env ?? {},
+    command: 'web build',
+    workspace: packageDirectory,
+    fleet: 'node --run test:remote -- unit --changed',
+    // No deadline: a build waits as long as the machine is busy, and the slot owner in front of it is a live run.
+    waitMs: Number.POSITIVE_INFINITY,
+  }).pipe(Effect.provide(NodeServices.layer))
+  const env = globalThis.process?.env
+  const mine = admission._tag === 'Admitted' ? admission.token : undefined
+  const before = env?.[HeavyRuns.heavySlotVariable]
+  if (mine !== undefined && env !== undefined) env[HeavyRuns.heavySlotVariable] = mine
+  const freed =
+    mine === undefined
+      ? Effect.void
+      : Effect.gen(function* () {
+          // Released by token, not by pid: this process outlives the build (a script that builds twice, an update that keeps
+          // serving), and a slot held in between would block the queue for a build that already ended.
+          yield* HeavyRuns.release({ env: env ?? {}, token: mine }).pipe(Effect.provide(NodeServices.layer), Effect.ignore)
+          if (env === undefined) return
+          if (before === undefined) delete env[HeavyRuns.heavySlotVariable]
+          else env[HeavyRuns.heavySlotVariable] = before
+        })
   const config = webViteConfig({ root: packageDirectory })
   const result = yield* Effect.promise(async () => {
     const previous = globalThis.process.env['NODE_ENV']
@@ -74,7 +105,7 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
       if (previous === undefined) delete globalThis.process.env['NODE_ENV']
       else globalThis.process.env['NODE_ENV'] = previous
     }
-  })
+  }).pipe(Effect.ensuring(freed))
 
   const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
   return outputs.flatMap(output =>

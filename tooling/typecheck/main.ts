@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host } from '@notrecode/host'
+import { HeavyRuns, Host } from '@notrecode/host'
 import { Console, DateTime, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -355,6 +355,22 @@ const program = Effect.gen(function* () {
   const cacheFile = stateDirectory === undefined ? undefined : path.join(stateDirectory, `${scope}.tsbuildinfo`)
   const run = (extra: ReadonlyArray<string>) =>
     Effect.gen(function* () {
+      // The whole repository is the heavy kind (orchestrator's decision, 2026-12-22; the owner may veto): it takes a slot, or inherits the one
+      // a run around it holds. Queued, it says so in one line and ends with 75 rather than a failure.
+      if (chosen.mode === 'all') {
+        const admission = yield* HeavyRuns.admit({
+          env,
+          command: 'typecheck: whole repository',
+          workspace: root,
+          fleet: 'node --run test:remote -- typecheck',
+        })
+        if (admission._tag === 'Queued') {
+          yield* Console.log(HeavyRuns.queuedLine({ position: admission.position, running: admission.running, fleet: 'node --run test:remote -- typecheck' }))
+
+          return yield* Effect.sync(() => globalThis.process?.exit(75))
+        }
+        if (admission._tag === 'Admitted') globalThis.process.env[HeavyRuns.heavySlotVariable] = admission.token
+      }
       if (cacheFile !== undefined) yield* TypecheckState.restore({ workspaceFile: buildInfo, cacheFile })
       const passed = yield* typecheck({ root, config: configPath, buildInfo, checkers, extra })
       if (cacheFile !== undefined) yield* TypecheckState.save({ workspaceFile: buildInfo, cacheFile })

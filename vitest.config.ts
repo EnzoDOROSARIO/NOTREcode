@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { HeavyQueue } from './tooling/heavy-queue/admit.ts'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
 import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
 import { FullRunGuard } from './tooling/vitest/full-run-guard.ts'
@@ -42,7 +43,8 @@ const shared = {
   ],
   pool: 'threads' as const,
   // Six workers keeps the process-spawning files from thrashing each other on a loaded machine; the default sequencer
-  // still runs the longer files first, from the durations the previous run cached.
+  // still runs the longer files first, from the durations the previous run cached. An admitted heavy run lowers it to a
+  // quarter of the cores instead, so two slots leave half the machine for the person using it.
   maxWorkers: 6,
 }
 
@@ -69,6 +71,39 @@ const failureLoadReport = process.env['NOTRECODE_TEST_LOAD_REPORT'] === '0' ? []
 
 FullRunGuard.assertAllowed({ argv: process.argv, ci: Boolean(process.env['CI']) })
 
+/**
+ * The heavy work this machine hosts is queued before it starts (orchestrator's decision, 2026-12-22; the owner may veto):
+ * a `system` or `acceptance` run
+ * starts hundreds of servers, browsers and daemons, and on a laptop the owner is using, two at a time is already all the
+ * machine has to give. The gate is here, and not in the test files, because a project has no other place every entry
+ * point passes through: `node --run test:system`, `pnpm exec vitest run --project acceptance <file>` and a test run from
+ * another checkout all load this file before a single test starts, so the wait is never inside a test's own clock.
+ *
+ * A run of one or two unit files, or a `vitest related` run, is light and never waits. Nothing running is ever stopped,
+ * and a queued run ends with the one line and code 75 rather than a failure, so the same command run again keeps the
+ * place it already had.
+ */
+const heavyRun = HeavyQueue.isHeavyVitestRun(process.argv)
+
+// A top-level await, so the config stays the object literal `defineConfig` (and every tool reading it) expects.
+const admission = heavyRun
+  ? await HeavyQueue.admitOrExit({
+      command: `vitest:${process.argv.slice(2).join(' ')}`,
+      workspace: process.cwd(),
+      fleet: HeavyQueue.fleetOf(process.argv),
+      sharded: process.argv.includes('--shard') || process.argv.some(argument => argument.startsWith('--shard=')),
+    })
+  : undefined
+// A quarter of the cores per slot (two slots), for a run this machine admitted itself: a CI job, a landing gate or a
+// fleet worker skipped the queue, so capping it would slow every gate for a machine it never queued on.
+const workers = {
+  maxWorkers: HeavyQueue.workersFor({
+    admission,
+    cores: admission === 'Admitted' ? await HeavyQueue.coresNow() : 0,
+    fallback: shared.maxWorkers,
+  }),
+}
+
 export default defineConfig({
   // Vitest's results cache and the per-test-file record `tooling/test-select` answers from live here. Inside
   // `node_modules`, the cache belongs to the workspace that recorded it (a `jj workspace` has its own), and `git clean`
@@ -89,6 +124,7 @@ export default defineConfig({
       {
         test: {
           ...shared,
+          ...workers,
           name: 'unit',
           globalSetup: [leakTeardown, './apps/web/test/production-build-global.ts'],
           include: [
@@ -111,6 +147,7 @@ export default defineConfig({
       {
         test: {
           ...shared,
+          ...workers,
           name: 'system',
           hookTimeout: processHookTimeout,
           // The served web proofs share one `notre` bundle per run (`apps/web/test/served-app.ts`): this gives it a home.
@@ -139,6 +176,7 @@ export default defineConfig({
       {
         test: {
           ...shared,
+          ...workers,
           name: 'quarantine',
           hookTimeout: processHookTimeout,
           globalSetup: [leakTeardown, './apps/web/test/served-bundle-global.ts'],
@@ -149,6 +187,7 @@ export default defineConfig({
       {
         test: {
           ...shared,
+          ...workers,
           name: 'acceptance',
           include: ['verification/acceptance/test/**/*.test.ts'],
           // One `notre` bundle for the whole run, keyed by this variable: twelve files used to build their own copy, each

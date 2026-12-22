@@ -12,6 +12,8 @@ export type HostMonitorExposureEntry =
       readonly readOnly: boolean
       readonly destructive?: boolean
       readonly cli: { readonly path: ReadonlyArray<string>; readonly positional?: ReadonlyArray<string> }
+      /** `people` pins this to the palette's everyday list: a person reads who is using their machine, not an agent. */
+      readonly audience?: 'people' | 'agents'
       readonly render: { readonly _tag: 'Text'; readonly lines: ReadonlyArray<unknown> }
     }
   | { readonly _tag: 'Internal'; readonly operation: string; readonly reason: string }
@@ -95,6 +97,28 @@ export const hostMonitorExposureEntries = [
       _tag: 'Text',
       lines: [
         { each: 'limits', lines: ['{command|pad:16} max {max}  running {running}'], empty: 'no per-command spawn limits configured (processes plugin limits)' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'host.queue',
+    title: 'Heavy runs on this machine',
+    readOnly: true,
+    // A person decides what their machine runs; an agent reads the queue through the run's own line, never this table.
+    audience: 'people',
+    cli: { path: ['host', 'queue'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '[[machine {machine.cores} cores · {machine.limit} slot(s) · {machine.outcome}]]',
+        {
+          each: 'slots',
+          lines: ['holding  {pid|pad:7}{since|pad:14}{command}', '         {workspace}'],
+          empty: 'nothing heavy runs here; a system run, a web build or a whole typecheck would take a slot',
+        },
+        { each: 'waiting', lines: ['waiting  {pid|pad:7}{since|pad:14}{command}', '         {workspace}'], empty: 'nobody waits' },
+        'next: run a queued command again to keep its place, or on the fleet: node --run test:remote',
       ],
     },
   },

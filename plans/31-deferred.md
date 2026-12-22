@@ -1081,3 +1081,15 @@ The pack `packs/notrecode-skills` is read in place by `plugins/skills` (an insta
 | Item                                               | Status   | Why                                                                             |
 | -------------------------------------------------- | -------- | ------------------------------------------------------------------------------- |
 | Quick actions flick without holding (marking menu) | DEFERRED | Hold-to-pick ships first; a flick needs measured mis-pick rates on real phones. |
+
+## One machine shared with its owner: what this work does not do (orchestrator's decision, 2026-12-22; the owner may veto)
+
+The queue and the niceness of the agent CLIs are in [06-resources.md](06-resources.md) ("One machine shared with its owner"); each row below is work that was in the council's answer and is deliberately left out of it.
+
+| Item                                                                       | Status   | Why                                                                                                                                                                                                      | Date       |
+| -------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Run whole agents on other machines, not only the heavy commands they start | DEFERRED | Agent sign-ins may not be copied between machines: each worker needs its own sign-in by a person, so this is a setup change before it is a scheduling one                                                | 2026-12-22 |
+| One shared agent server for many agents                                    | REJECTED | The twelve agent programs measured 0.11 core and about 1 GB together, so the ceiling is about 1 GB and almost no processor time — less than one test runner's 1.4 GB                                     | 2026-12-22 |
+| Freeze an idle dev server while its agent's model thinks                   | DEFERRED | A proxy would have to hold the port and wake it in under a second; nothing measured says an idle server costs enough to pay for that, and a frozen server a test depends on would look like a hang       | 2026-12-22 |
+| Share one run between two agents asking the same check                     | DEFERRED | The queue knows two runs of the same command are the same work, but joining them changes what a test's own output and exit code mean to each caller: its own change, after the queue has run for a while | 2026-12-22 |
+| Restart for updates only while the owner is idle                           | DEFERRED | Another change owns the updater and its restart policy; a second rule here would fight it                                                                                                                | 2026-12-22 |

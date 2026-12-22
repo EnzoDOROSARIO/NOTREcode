@@ -1,5 +1,5 @@
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
-import { Host } from '@notrecode/host'
+import { HeavyRuns, Host } from '@notrecode/host'
 import { processesLimits } from '@notrecode/processes/contracts'
 import type { ResolvedCommandLimit } from '@notrecode/processes/limits'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
@@ -9,7 +9,7 @@ import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Config, Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
+import { Config, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import {
   HostMetrics,
   HostMonitorFailure,
@@ -20,6 +20,7 @@ import {
   hostKill,
   hostLimits,
   hostMetrics,
+  hostQueue,
   hostProcesses,
   hostStatus,
   type HostTarget,
@@ -112,6 +113,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
       hostTargets,
       hostKill,
       hostLimits,
+      hostQueue,
       hostEndSurplus,
       peersHostMetrics,
       peersHostProcesses,
@@ -121,6 +123,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
       const configuredHome = yield* Config.option(Config.String('NOTRECODE_HOME'))
       const userHome = yield* Config.option(Config.String('HOME'))
       const home = Option.getOrElse(
@@ -403,6 +406,38 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               const limits = yield* configuredLimits
 
               return { limits: surplusOf({ rows: processRows(reading), limits }) }
+            }),
+        }),
+        contribute(hostQueue).impl({
+          name: 'queue',
+          // One reader for the queue and for `notre host queue` (`HeavyRuns`): no `ps` of its own, no second system.
+          run: () =>
+            Effect.gen(function* () {
+              const env = yield* host.env
+              // The services setup already resolved, handed to the one reader the queue and this panel share.
+              const reading = yield* HeavyRuns.read({ env }).pipe(
+                Effect.provideService(FileSystem.FileSystem, fs),
+                Effect.provideService(Path.Path, path),
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              )
+              const row = (run: { readonly pid: number; readonly since: number; readonly workspace: string; readonly command: string }) => ({
+                pid: run.pid,
+                since: run.since,
+                workspace: run.workspace,
+                command: run.command,
+              })
+
+              return {
+                directory: reading.directory,
+                slots: reading.slots.map(row),
+                waiting: reading.waiting.map(row),
+                machine: {
+                  cores: reading.machine.cores,
+                  pressure: reading.machine.pressure,
+                  outcome: reading.machine.outcome,
+                  limit: reading.machine.limit,
+                },
+              }
             }),
         }),
         contribute(hostEndSurplus).impl({

@@ -77,6 +77,7 @@ const assertAllowed = (input: { readonly argv: ReadonlyArray<string>; readonly c
 }
 
 export class FullRunGuard {
+  static readonly shapeOf = shapeOf
   static readonly refusalOf = refusalOf
   static readonly assertAllowed = assertAllowed
 }
