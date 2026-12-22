@@ -14,8 +14,6 @@ import { loadChunkOnce } from '@notrecode/web-plugin/chunk-load'
 import { Effect, Stream, Struct } from 'effect'
 import { provideAttachmentReads } from './attachment-reads.ts'
 import { provideFleetLink } from './fleet-link.ts'
-import { registerSettingPickers } from './setting-pickers.ts'
-import './settings-sections-part.ts'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 
 /**
@@ -25,9 +23,6 @@ import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
  */
 export const pageRegistry: ShellRegistry = createRegistry()
 ShellLayout.registerKinds(pageRegistry)
-// The shell's IdPicker, the default setting control for the kinds it names, registered as a plugin's would be: a plugin
-// replaces it with `replace: settingControls.pickerId(kind)` or draws first with a lower `rank`.
-registerSettingPickers(pageRegistry)
 
 // What a plugin's view may offer to open (the new tab's launcher, from the same offers the rail `+` lists), after the
 // thread tab as New thread. The shell's descriptions and the offers policy load with the list, never with the first paint.

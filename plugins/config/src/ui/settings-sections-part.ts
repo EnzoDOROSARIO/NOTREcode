@@ -8,19 +8,20 @@ import { Link } from '@notrecode/web-plugin/link'
 import { documentColumnClass } from '@notrecode/web-plugin/document-column'
 import { SettingsGroups, type SettingsSection } from '@notrecode/web-plugin/settings-groups'
 import type { LayoutAction } from '@notrecode/runtime-contracts/layout'
-import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { pageSettingsUrl } from '@notrecode/web-plugin/page-settings-url'
 import { SettingsOrigin } from '@notrecode/web-plugin/settings-origin'
 import {
-  pageSettingsPart,
   SettingsSectionsMessage,
   SettingsSectionsModel,
   settingsSectionsList,
   type SettingsSectionsInputs,
   type SettingsSectionsStep,
 } from '@notrecode/web-plugin/settings-sections-part'
-import { loadSettingsSections, settingsSectionsFacts } from '@notrecode/config/settings-sections'
+import { loadSettingsSections, settingsSectionsFacts } from './settings-sections.ts'
 import { settingsPanelLink } from '@notrecode/web-plugin/settings-panel-link'
+import { pageSettingsPart } from '@notrecode/web-plugin/settings-sections-part'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
+import { registerSettingPickers } from './setting-pickers.ts'
 
 /**
  * Settings as DSH's settings shell draws it, a part of the Effect UI shell: a left list with the search, the Modified
@@ -581,9 +582,6 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
   return h.div.class(styles.layout).children(host, panel)
 }
 
-export { SettingsSectionsMessage } from '@notrecode/web-plugin/settings-sections-part'
-export type { SettingsSectionsModel } from '@notrecode/web-plugin/settings-sections-part'
-
 export class SettingsSectionsPart {
   static readonly init = init
   static readonly update = update
@@ -592,11 +590,13 @@ export class SettingsSectionsPart {
   static readonly focusSearch = FocusSearch.make
 }
 
-// The shell holds the part through the web-plugin seam (`@notrecode/web-plugin/settings-sections-part`); its own module
-// registers the provided implementation at boot.
+// The shell holds the part through the web-plugin seam (`@notrecode/web-plugin/settings-sections-part`) and registers its
+// default setting pickers through the page-registry view; this module names both at boot (page-views awaits the config UI
+// chunk before the shell mounts).
 pageSettingsPart.provide({
   init,
   update,
   view,
   focusSearch: FocusSearch.make,
 })
+registerSettingPickers(pageRegistry.of())

@@ -120,7 +120,8 @@ const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<
   // here and landed before the shell draws: a detached page (`?gallery`, a pairing link) never mounts it.
   Effect.runFork(
     Effect.promise(() => import('./shell/page-views.ts')).pipe(
-      Effect.map(module => module.providePageViews()),
+      Effect.tap(module => Effect.sync(() => module.providePageViews())),
+      Effect.tap(module => Effect.promise(() => module.provideSettingsPart())),
       Effect.flatMap(() => openConnected(resources)),
       Effect.flatMap(taken => (taken ? Effect.void : Effect.sync(() => mountShellRoot(resources, connected)))),
     ),

@@ -7,6 +7,7 @@ import { presenceReads } from '@notrecode/web-plugin/presence-reads'
 import type { ThreadViews } from '@notrecode/web-plugin/thread-views'
 import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { Effect, Stream } from 'effect'
+import { loadConfigUi } from './children.ts'
 
 /**
  * The page's views of the plugins that depend on `threads` itself, for the panel that now lives in `plugins/threads`: the
@@ -71,4 +72,12 @@ export const providePageViews = (): void => {
   pageAddFlow.provide(addFlow)
   pageThreadViews.provide(threadViews)
   presenceReads.provide(presence)
+}
+
+/**
+ * Names the Settings part and its default pickers from the config plugin's chunk, before the shell mounts, so the shell
+ * holds the part through the web-plugin seam with no value import of `@notrecode/config`.
+ */
+export const provideSettingsPart = async (): Promise<void> => {
+  await loadConfigUi()
 }

@@ -5,7 +5,7 @@ import { profileSection } from '@notrecode/participants/ui-metadata'
 import { setupSettingsSection } from '@notrecode/plugin-manager/ui-metadata'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
-import { SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
+import { SettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 
 const index = { plugins: [], modified: [] }

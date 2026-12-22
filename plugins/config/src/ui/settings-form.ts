@@ -28,6 +28,8 @@ import { FrameRate, ThemePicker } from '@notrecode/themes/theme-picker'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { ProfileTarget, SaveTarget, SaveTargets } from './save-target.ts'
 
+import './settings-sections-part.ts'
+
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
 /**
