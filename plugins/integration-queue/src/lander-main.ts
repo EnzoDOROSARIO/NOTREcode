@@ -45,6 +45,17 @@ const readLog = Effect.fn('lander log read')(function* (log: string) {
   return yield* fs.readFileString(log).pipe(Effect.orElseSucceed(() => ''))
 })
 
+/** A red names a test file of the tree the lander runs in: an id whose file is not there is no red of this gate. */
+const inTree = Effect.fn('lander failing ids in tree')(function* (ids: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  const kept = yield* Effect.filter(ids, id => fs.exists(id.split(' > ')[0] ?? id).pipe(Effect.orElseSucceed(() => false)))
+  // A wrong cwd or a file the line deleted drops reds: the gate log says which.
+  const dropped = ids.filter(id => !kept.includes(id))
+  if (dropped.length > 0) yield* Console.error(`lander: not counted, no such file in ${(yield* Path.Path).resolve('.')}: ${dropped.join(', ')}`)
+
+  return kept
+})
+
 const dropPassed = Effect.fn('lander known reds drop')(function* (input: { readonly file: string; readonly logs: ReadonlyArray<string> }) {
   const fs = yield* FileSystem.FileSystem
   if (!(yield* fs.exists(input.file))) return
@@ -96,7 +107,10 @@ const rerun = Effect.fn('lander known reds rerun')(function* (input: { readonly 
   const log = yield* readLog(input.log)
   if (!LanderTestLog.complete(log)) return
   yield* dropPassed({ file: input.file, logs: [input.log] })
-  yield* addRows({ file: input.file, rows: [...input.files.map(file => `checked ${file}`), ...LanderTestLog.failingIds(log).map(id => `red ${id}`)] })
+  yield* addRows({
+    file: input.file,
+    rows: [...input.files.map(file => `checked ${file}`), ...(yield* inTree(LanderTestLog.failingIds(log))).map(id => `red ${id}`)],
+  })
 })
 
 const knownFlaky = Effect.fn('lander known flakes move')(function* (input: {
@@ -137,7 +151,7 @@ const triageNew = Effect.fn('lander triage new reds')(function* (input: { readon
 })
 
 const triageRerun = Effect.fn('lander triage rerun split')(function* (input: { readonly gates: string; readonly gate: string; readonly rerunCode: number }) {
-  const rerunIds = LanderTestLog.failingIds(yield* readLog(yield* gateFile({ gates: input.gates, name: `${input.gate}-rerun.log` })))
+  const rerunIds = yield* inTree(LanderTestLog.failingIds(yield* readLog(yield* gateFile({ gates: input.gates, name: `${input.gate}-rerun.log` }))))
   const newFile = yield* gateFile({ gates: input.gates, name: `${input.gate}.new` })
   const split = LanderTriage.afterRerun({ newIds: yield* readLines(newFile), rerunIds, rerunCode: input.rerunCode })
   yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.rerun` }), lines: rerunIds })
@@ -675,7 +689,7 @@ const program = Effect.gen(function* () {
   if (command === 'floor-split') return yield* floorSplit({ gates: first, guards: second, changed: third, files: rest })
   if (command === 'kr-drop-passed') return yield* dropPassed({ file: first, logs: logs.slice(1) })
   if (command === 'kr-reds') return yield* printLines(yield* carriedReds(first))
-  if (command === 'failing-ids') return yield* printLines(LanderTestLog.failingIds(yield* readLog(first)))
+  if (command === 'failing-ids') return yield* printLines(yield* inTree(LanderTestLog.failingIds(yield* readLog(first))))
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({

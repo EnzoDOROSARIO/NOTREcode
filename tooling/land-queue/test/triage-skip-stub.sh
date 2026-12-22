@@ -13,7 +13,7 @@ export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_C
 export W=$T/work G=$T/gates
 git init -q --bare "$T/origin.git"
 git init -q -b main "$W" && cd "$W" || exit 1
-printf 'base\n' >README && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
+mkdir -p apps && : >apps/red.test.ts && printf 'base\n' >README && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
@@ -22,7 +22,7 @@ mkdir -p "$G" "$T/x/map"
 cat >"$T/rr.sh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/rr.called"
-printf ' FAIL  apps/red.test.ts > stays red 42ms\n' >"\$2"
+printf '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  apps/red.test.ts > stays red 42ms\n' >"\$2"
 printf 'RERAN lander\n'
 exit 1
 EOF
@@ -36,7 +36,7 @@ run() { # run <typecheck rc> <lint rc> [LAND_TRIAGE_SKIP]: SKIP, RC, NOTE, and t
   # and its red test id already sits in the known reds as main's.
   : >"$T/rr.called"; : >"$T/worktree.called"; : >"$T/x/known-reds.txt"
   [ "${RECORD:-}" = red ] && printf 'main %s t\nred apps/red.test.ts > stays red\n' "$(git -C "$W" rev-parse origin/main)" >"$T/x/known-reds.txt"
-  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G TC=$1 LI=$2 LAND_TRIAGE_SKIP=${3:-} DL=${DEADLINE:-} REC=${RECORD:-unknown} bash -c '
+  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G TC=$1 LI=$2 LAND_TRIAGE_SKIP=${3:-} DL=${DEADLINE:-} REC=${RECORD:-unknown} TL=${TESTSLOG:-$'⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  apps/red.test.ts > stays red 42ms\n'} bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; RERUN_ALONE='"$T"'/rr.sh; TESTNOTE=""
     record_answer() { for f in "$@"; do echo "$REC $f"; done; }
@@ -44,7 +44,7 @@ run() { # run <typecheck rc> <lint rc> [LAND_TRIAGE_SKIP]: SKIP, RC, NOTE, and t
     rm -f "$G"/tests.* "$G"/typecheck.* "$G"/lint.* "$G/landq.deadline"; : >"$G/reds.main"
     [ -n "$DL" ] && : >"$G/landq.deadline"
     echo "$TC" >"$G/typecheck.rc"; echo "$LI" >"$G/lint.rc"; echo 1 >"$G/tests.rc"
-    printf " FAIL  apps/red.test.ts > stays red 42ms\n" >"$G/tests.log"
+    printf "%s" "$TL" >"$G/tests.log"
     TRIAGE_SKIP=$(triage_skip_step)
     printf "SKIP=%s\n" "$TRIAGE_SKIP"
     triage tests
@@ -89,6 +89,11 @@ check "the note says it was not triaged: out of time" 'echo "$NOTE" | grep -q "1
 DEADLINE=1 RECORD=red run 0 0
 check "past the deadline a red main's record holds is excused" '[ "$RC" = 0 ] && [ ! -s "$G/tests.new" ] && [ ! -f "$G/tests.untriaged" ]'
 check "and nothing was rerun for it" '[ ! -s "$T/rr.called" ] && [ ! -s "$T/worktree.called" ]'
+
+# 8. A red step whose log names no test id vitest could have run (a dead worker) stays red: nothing to triage, the line refuses.
+TESTSLOG=$'⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  [22:11:06.350] ERROR (#1): the worker died\n' run 0 0
+check "a red step with no parsable id names no red" '[ ! -s "$G/tests.failing" ]'
+check "and stays red, so the line is refused" '[ "$RC" = 1 ] && [ ! -s "$T/rr.called" ]'
 
 [ "$fail" -gt 0 ] && { echo "--- out"; cat "$T/out"; }
 echo "triage-skip-stub: $pass passed, $fail failed"
