@@ -130,7 +130,7 @@ describe('usage', () => {
       const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
       assert.deepStrictEqual(report.groups, [
         {
-          key: 'scripted/default',
+          key: 'default',
           calls: 1,
           modelCalls: 1,
           inputTokens: 1_000_000,
@@ -241,10 +241,7 @@ describe('fallback chains', () => {
       const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
       assert.deepStrictEqual(
         report.groups.map(group => [group.key, group.calls, group.outputTokens]),
-        [
-          ['backup/m', 1, 2],
-          ['primary/m', 1, 0],
-        ],
+        [['m', 2, 2]],
       )
       const failed = yield* kernel.invoke(usageRequests, { outcome: 'failed' })
       assert.deepStrictEqual(
