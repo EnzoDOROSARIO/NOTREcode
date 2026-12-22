@@ -75,6 +75,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['servers list', () => import('@notrecode/paired-servers/cli/servers').then(module => module.listCommand)],
   ['servers remove', () => import('@notrecode/paired-servers/cli/servers').then(module => module.removeCommand)],
   ['join', () => import('@notrecode/pairing/cli/join').then(module => module.joinCommand)],
+  ['setup', () => import('@notrecode/plugin-manager/cli/setup').then(module => module.setupCommand)],
   ['plugins discover', () => import('@notrecode/plugin-manager/cli/discover').then(module => module.discoverCommand)],
   ['plugins list', () => import('@notrecode/plugin-manager/cli/plugins').then(module => module.list)],
   ['plugins info', () => import('@notrecode/plugin-manager/cli/plugins').then(module => module.info)],

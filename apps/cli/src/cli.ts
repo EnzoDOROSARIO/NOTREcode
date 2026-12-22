@@ -377,33 +377,6 @@ const plugins = (generated: Generated) =>
     ),
   )
 
-const setup = Command.make(
-  'setup',
-  {
-    yes: Flag.Boolean('yes').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription("Run every pending step with its defaults, without asking; steps that read other tools' data or widen access are left."),
-    ),
-    skip: Flag.String('skip').pipe(Flag.atLeast(0), Flag.withDescription('Skip a step (`<plugin>/<id>`, repeatable); `notre setup --json` lists them.')),
-    unskip: Flag.String('unskip').pipe(Flag.atLeast(0), Flag.withDescription('Offer a skipped step again (`<plugin>/<id>`, repeatable).')),
-    web: Flag.Boolean('web').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription("Open the web UI's setup page (<server>/?setup) with a one-use login link; starts `notre serve` when this home runs none."),
-    ),
-    port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('With --web, when it starts `notre serve`: the port to bind (default server.port).')),
-  },
-  config =>
-    config.web
-      ? run(
-          () => import('./commands/setup-web.ts'),
-          module => module.setupWeb({ port: Option.getOrUndefined(config.port) }),
-        )
-      : run(
-          () => import('./commands/setup.ts'),
-          module => module.setup({ yes: config.yes, skip: config.skip, unskip: config.unskip }),
-        ),
-).pipe(described('setup'))
-
 const yesTrustFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Trust without asking (scripts, CI).'))
 
 const trust = (generated: Generated) =>
@@ -954,7 +927,6 @@ const builders = [
   ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],
   ['server', (generated: Generated) => server(generated)],
   ['plugins', (generated: Generated) => plugins(generated)],
-  ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
   ['tools', (generated: Generated) => toolsGroup(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],

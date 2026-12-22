@@ -29,8 +29,6 @@ export const coreCommands = {
     'keep: the managed-service restart an update owes is a module the update path calls, not a command (`notre serve install` keeps its own beside it)',
   'serve.ts': 'keep: `notre serve` entry',
   'setup-web.ts': 'keep: `notre setup --web` finds or starts this home’s `notre serve` before any plugin loads',
-  'setup.ts':
-    'keep: guided onboarding routes the walk before any plugin loads; the walk engine is the plugin manager’s (`@notrecode/plugin-manager/cli/setup-walk`)',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
   'tools.ts': 'keep: the generic any-operation call (`notre tool`)',
   'trust.ts': 'keep: trust gates plugin loading itself',

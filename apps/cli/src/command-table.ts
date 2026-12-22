@@ -346,15 +346,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'setup',
-    featured: true,
-    summary:
-      "Guided setup: trust, a model account, a first thread and each plugin's onboarding; a pipe prints the one step that blocks and its action, --json prints every step as data, and either exits non-zero while the installation is incomplete; --web opens the same steps on the web UI's setup page (<server>/?setup) with a one-use login link, starting `notre serve` when none runs.",
-    target: ops('onboarding.status'),
-    json: 'OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]}',
-    remote: { localOnly: "writes this machine's home" },
-  },
-  {
     path: 'trust',
     summary: 'Trust this project so its .notrecode/ config, plugins and hooks load: shows what would load and asks once (--yes skips).',
     target: ops('trust.status', 'trust.grant'),
