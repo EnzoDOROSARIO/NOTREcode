@@ -431,7 +431,7 @@ describe.concurrent('jj thread workspaces', () => {
           held.map(hold => hold.by),
           ['workspace'],
         )
-        assert.include(held[0]?.hint ?? '', 'landing.enqueue')
+        assert.include(held[0]?.hint ?? '', `notre landing enqueue --thread ${workspace.thread}`, 'the hint names the command that lands the thread')
         yield* kernel.invoke(workspacesIntegrate, { thread: 'held' })
         assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: 'held' })).holds, [], 'landed work releases the thread')
       }).pipe(Effect.provide(services)),
