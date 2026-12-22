@@ -100,6 +100,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "docklayout.presets.save",
   "docklayout.reset",
   "docklayout.set",
+  "drafts.append",
   "drafts.claim",
   "drafts.create",
   "drafts.cursor",
@@ -175,6 +176,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "installation.dropLocalChanges",
   "installation.fetchUpdates",
   "installation.keepLocalChanges",
+  "installation.recentBackup",
   "installation.restore",
   "installation.restorePreview",
   "installation.update",
@@ -191,6 +193,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "keepAwake.release",
   "keepAwake.status",
   "leftovers.abandon",
+  "leftovers.declare",
   "leftovers.inspect",
   "leftovers.land",
   "leftovers.list",
@@ -379,6 +382,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "runs.archiveSteps",
   "runs.cancel",
   "runs.children",
+  "runs.compactDatabase",
   "runs.compensate",
   "runs.decideMany",
   "runs.diffRecords",
@@ -389,6 +393,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "runs.list",
   "runs.pause",
   "runs.prune",
+  "runs.reclaimSpace",
   "runs.record",
   "runs.reject",
   "runs.replay",
@@ -424,6 +429,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.approvals.set",
   "threads.archive",
   "threads.archiveHolds",
+  "threads.archiveMessages",
   "threads.counts",
   "threads.create",
   "threads.decide",
@@ -457,6 +463,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.side.promote",
   "threads.subscribe",
   "threads.subscriptions",
+  "threads.titles",
   "threads.tree",
   "threads.unarchive",
   "threads.unshare",
@@ -698,6 +705,7 @@ export type KeepAwakeReleaseOutput = { readonly enabled: boolean; readonly inhib
 export type LeftoversAbandonInput = { readonly ids: ReadonlyArray<string>; readonly confirm: true; readonly expectedToken?: string; readonly olderThanDays?: number; readonly project?: string; readonly thread?: string; readonly idempotencyKey?: string }
 export type ResultsItem = { readonly id: string; readonly done: boolean; readonly message: string }
 export type LeftoversAbandonOutput = { readonly results: ReadonlyArray<ResultsItem> }
+export type Owner3 = { readonly thread: string | null; readonly by: { readonly id: string; readonly kind: string } | null; readonly test: boolean; readonly pid: number | null; readonly since: number }
 export type InUse = { readonly by: string; readonly pid: number | null }
 export type McpApprovalsGrantOutput = { readonly id: string; readonly client: string; readonly operations: string; readonly grantedBy: string; readonly grantedAt: number | "Infinity" | "-Infinity" | "NaN" }
 export type Stdio = { readonly _tag: "Stdio"; readonly command: string; readonly args?: ReadonlyArray<string>; readonly env?: { readonly [key: string]: string }; readonly cwd?: string }
@@ -1036,6 +1044,7 @@ export interface ExposedOperations {
   readonly "docklayout.presets.save": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly document?: Document2; readonly device?: string }; readonly output: PresetsItem }
   readonly "docklayout.reset": { readonly kind: "mutation"; readonly input: { readonly device: string; readonly confirm: true }; readonly output: { readonly removed: boolean } }
   readonly "docklayout.set": { readonly kind: "mutation"; readonly input: { readonly device: string; readonly document: Document2 }; readonly output: { readonly updatedAt: number } }
+  readonly "drafts.append": { readonly kind: "mutation"; readonly input: { readonly draftId: string; readonly text?: string; readonly metaKey?: string; readonly items?: ReadonlyArray<unknown> }; readonly output: { readonly draft: Draft; readonly seq: number } }
   readonly "drafts.claim": { readonly kind: "mutation"; readonly input: { readonly draftId: string; readonly seq: number; readonly text: string }; readonly output: { readonly claimed: boolean; readonly by: string; readonly at: number } }
   readonly "drafts.create": { readonly kind: "mutation"; readonly input: { readonly title?: string; readonly text?: string; readonly thread?: string; readonly message?: string; readonly owner?: string; readonly project?: string }; readonly output: DraftsCreateOutput }
   readonly "drafts.cursor": { readonly kind: "mutation"; readonly input: { readonly draftId: string; readonly session: string; readonly anchor: string | null; readonly head: string | null }; readonly output: null }
@@ -1111,6 +1120,7 @@ export interface ExposedOperations {
   readonly "installation.dropLocalChanges": { readonly kind: "mutation"; readonly input: { readonly confirm?: boolean }; readonly output: { readonly applied: boolean; readonly files: ReadonlyArray<string>; readonly status: Status } }
   readonly "installation.fetchUpdates": { readonly kind: "mutation"; readonly input: unknown; readonly output: Status }
   readonly "installation.keepLocalChanges": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly files: ReadonlyArray<string>; readonly kept: string; readonly reapply: string; readonly status: Status } }
+  readonly "installation.recentBackup": { readonly kind: "mutation"; readonly input: { readonly maxAgeHours: number }; readonly output: { readonly archive: string; readonly createdAt: number; readonly taken: boolean } }
   readonly "installation.restore": { readonly kind: "mutation"; readonly input: { readonly archive: string; readonly home?: string; readonly confirm: true }; readonly output: InstallationRestoreOutput }
   readonly "installation.restorePreview": { readonly kind: "query"; readonly input: { readonly archive: string; readonly home?: string }; readonly output: InstallationRestoreOutput }
   readonly "installation.update": { readonly kind: "mutation"; readonly input: { readonly confirm: true }; readonly output: { readonly from: string; readonly to: string; readonly count: number; readonly files: ReadonlyArray<string> | null; readonly ran: ReadonlyArray<string>; readonly problem: string | null; readonly next: ReadonlyArray<string>; readonly status: Status } }
@@ -1127,9 +1137,10 @@ export interface ExposedOperations {
   readonly "keepAwake.release": { readonly kind: "mutation"; readonly input: unknown; readonly output: KeepAwakeReleaseOutput }
   readonly "keepAwake.status": { readonly kind: "query"; readonly input: unknown; readonly output: KeepAwakeReleaseOutput }
   readonly "leftovers.abandon": { readonly kind: "mutation"; readonly input: LeftoversAbandonInput; readonly output: LeftoversAbandonOutput }
+  readonly "leftovers.declare": { readonly kind: "mutation"; readonly input: { readonly kind: "process" | "server" | "daemon" | "job" | "workspace" | "scratch" | "port" | "route" | "spool" | "reservation" | "wake" | "bookmark" | "remote-branch" | "trigger" | "tmp" | "notification"; readonly key: string; readonly title: string; readonly detail: string; readonly epoch?: string | null; readonly worker?: string | null; readonly pid?: number | null; readonly command?: string | null; readonly path?: string | null; readonly marker?: string | null; readonly processGroup?: number | null; readonly revision?: string | null }; readonly output: { readonly id: string; readonly kind: "process" | "server" | "daemon" | "job" | "workspace" | "scratch" | "port" | "route" | "spool" | "reservation" | "wake" | "bookmark" | "remote-branch" | "trigger" | "tmp" | "notification"; readonly key: string; readonly title: string; readonly detail: string; readonly startedAt: number; readonly owner: Owner3; readonly epoch?: string | null; readonly worker?: string | null; readonly pid: number | null; readonly command: string | null; readonly path: string | null; readonly marker: string | null; readonly processGroup?: number | null; readonly revision?: string | null } }
   readonly "leftovers.inspect": { readonly kind: "query"; readonly input: { readonly ids: ReadonlyArray<string>; readonly olderThanDays?: number; readonly project?: string }; readonly output: { readonly details: ReadonlyArray<{ readonly id: string; readonly path: string | null; readonly target: string | null; readonly commits: ReadonlyArray<{ readonly changeId: string; readonly commitId: string; readonly description: string; readonly at: number; readonly filesChanged: number; readonly insertions: number; readonly deletions: number; readonly landed: "durable-ref" | "content" | "other-copy" | "no" | "unknown"; readonly pushed: boolean }>; readonly files: ReadonlyArray<{ readonly path: string; readonly sizeBytes: number | null; readonly looksSecret: boolean }>; readonly inUse: InUse | null; readonly sizeBytes: number | null; readonly error: string | null }> } }
   readonly "leftovers.land": { readonly kind: "mutation"; readonly input: LeftoversAbandonInput; readonly output: LeftoversAbandonOutput }
-  readonly "leftovers.list": { readonly kind: "query"; readonly input: { readonly kinds?: ReadonlyArray<string>; readonly olderThanDays?: number; readonly project?: string; readonly thread?: string; readonly refresh?: boolean }; readonly output: { readonly items: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly title: string; readonly detail: string; readonly since: number | null; readonly removable: boolean; readonly blocker: string | null; readonly owner: { readonly thread: string | null; readonly by: { readonly id: string; readonly kind: string } | null; readonly test: boolean; readonly pid: number | null; readonly since: number } | null; readonly ownerGone: boolean; readonly reasons?: ReadonlyArray<"in-use" | "unlanded" | "ignored-files" | "unreadable">; readonly gone?: boolean; readonly project?: string | null; readonly path?: string | null; readonly commits?: number; readonly ignoredFiles?: number; readonly inUse?: InUse | null; readonly blockers?: ReadonlyArray<{ readonly message: string; readonly action: "land" | "abandon" | "rescue" | "wait" | null }>; readonly sizeBytes?: number | null }>; readonly kinds: ReadonlyArray<{ readonly kind: string; readonly state: "ok" | "unavailable" | "failed"; readonly count: number; readonly message: string | null }>; readonly overBudget: ReadonlyArray<{ readonly gitDir: string; readonly remote: string; readonly branches: number; readonly budget: number }>; readonly asOf: number; readonly cached: boolean } }
+  readonly "leftovers.list": { readonly kind: "query"; readonly input: { readonly kinds?: ReadonlyArray<string>; readonly olderThanDays?: number; readonly project?: string; readonly thread?: string; readonly refresh?: boolean }; readonly output: { readonly items: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly title: string; readonly detail: string; readonly since: number | null; readonly removable: boolean; readonly blocker: string | null; readonly owner: Owner3 | null; readonly ownerGone: boolean; readonly reasons?: ReadonlyArray<"in-use" | "unlanded" | "ignored-files" | "unreadable">; readonly gone?: boolean; readonly project?: string | null; readonly path?: string | null; readonly commits?: number; readonly ignoredFiles?: number; readonly inUse?: InUse | null; readonly blockers?: ReadonlyArray<{ readonly message: string; readonly action: "land" | "abandon" | "rescue" | "wait" | null }>; readonly sizeBytes?: number | null }>; readonly kinds: ReadonlyArray<{ readonly kind: string; readonly state: "ok" | "unavailable" | "failed"; readonly count: number; readonly message: string | null }>; readonly overBudget: ReadonlyArray<{ readonly gitDir: string; readonly remote: string; readonly branches: number; readonly budget: number }>; readonly asOf: number; readonly cached: boolean } }
   readonly "leftovers.preview": { readonly kind: "query"; readonly input: { readonly action: "land" | "abandon" | "rescue" | "remove"; readonly ids: ReadonlyArray<string>; readonly olderThanDays?: number; readonly project?: string; readonly thread?: string }; readonly output: { readonly action: "land" | "abandon" | "rescue" | "remove"; readonly steps: ReadonlyArray<"land" | "abandon" | "rescue" | "remove">; readonly items: ReadonlyArray<{ readonly id: string; readonly title: string; readonly path: string | null; readonly outcome: "will" | "blocked" | "skipped"; readonly commits: number; readonly files: number; readonly bytes: number | null; readonly note: string | null }>; readonly bytes: number | null; readonly counts: { readonly will: number; readonly blocked: number; readonly skipped: number }; readonly token: string; readonly blocked: string | null } }
   readonly "leftovers.remove": { readonly kind: "mutation"; readonly input: LeftoversAbandonInput; readonly output: { readonly outcomes: ReadonlyArray<{ readonly id: string; readonly removed: boolean; readonly message: string }>; readonly freedBytes?: number } }
   readonly "leftovers.rescue": { readonly kind: "mutation"; readonly input: { readonly ids: ReadonlyArray<string>; readonly confirm: true; readonly expectedToken?: string; readonly olderThanDays?: number; readonly project?: string; readonly thread?: string; readonly idempotencyKey?: string; readonly destination?: string }; readonly output: { readonly results: ReadonlyArray<ResultsItem>; readonly saved: ReadonlyArray<{ readonly path: string; readonly to: string; readonly sizeBytes: number }> } }
@@ -1315,6 +1326,7 @@ export interface ExposedOperations {
   readonly "runs.archiveSteps": { readonly kind: "mutation"; readonly input: { readonly olderThanDays?: number; readonly kind?: string; readonly apply?: boolean }; readonly output: { readonly runs: number; readonly steps: number; readonly bytes: number; readonly segmentBytes: number } }
   readonly "runs.cancel": { readonly kind: "mutation"; readonly input: AgentInterruptInput; readonly output: RunsCancelOutput }
   readonly "runs.children": { readonly kind: "query"; readonly input: { readonly runId: string }; readonly output: ReadonlyArray<{ readonly runId: string; readonly kind: string; readonly threadId: string | null; readonly state: "queued" | "running" | "waitingApproval" | "waiting" | "paused" | "completed" | "failed" | "cancelled"; readonly reason: string | null; readonly pendingApproval: PendingApproval | null; readonly pendingWait: PendingWait | null; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly updatedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly lastActivityAt?: number | "Infinity" | "-Infinity" | "NaN"; readonly parentRunId?: string; readonly compensation?: Compensation; readonly timeoutMillis?: number | "Infinity" | "-Infinity" | "NaN"; readonly stoppedBy?: StoppedBy; readonly agent?: Agent; readonly host?: string; readonly depth: number | "Infinity" | "-Infinity" | "NaN" }> }
+  readonly "runs.compactDatabase": { readonly kind: "mutation"; readonly input: { readonly confirm?: boolean }; readonly output: { readonly incremental: boolean; readonly compacted: boolean; readonly bytesBefore: number; readonly bytesAfter: number; readonly freeDiskBytes: number; readonly millis: number } }
   readonly "runs.compensate": { readonly kind: "mutation"; readonly input: { readonly runId: string; readonly rePin?: boolean; readonly confirm: true }; readonly output: Run2 }
   readonly "runs.decideMany": { readonly kind: "mutation"; readonly input: { readonly decisions: ReadonlyArray<{ readonly runId: string; readonly approval?: string; readonly kind: "approve" | "reject"; readonly request?: string; readonly reason?: string; readonly remember?: "thread" }>; readonly idempotencyKey?: string }; readonly output: { readonly outcomes: ReadonlyArray<{ readonly _tag: "Answered"; readonly runId: string; readonly kind: "approve" | "reject"; readonly recorded: boolean; readonly decision: Decision | null; readonly run: Run2 } | { readonly _tag: "Refused"; readonly runId: string; readonly tag: string; readonly message: string }> } }
   readonly "runs.diffRecords": { readonly kind: "query"; readonly input: { readonly a: string; readonly b: string }; readonly output: { readonly a: string; readonly b: string; readonly identical: boolean; readonly differences: ReadonlyArray<DifferencesItem> } }
@@ -1325,6 +1337,7 @@ export interface ExposedOperations {
   readonly "runs.list": { readonly kind: "query"; readonly input: { readonly states?: ReadonlyArray<"queued" | "running" | "waitingApproval" | "waiting" | "paused" | "completed" | "failed" | "cancelled" | "parked">; readonly kind?: string; readonly threadId?: string; readonly project?: string; readonly runIds?: ReadonlyArray<string>; readonly limit?: number; readonly latestPerThread?: boolean }; readonly output: ReadonlyArray<Run2> }
   readonly "runs.pause": { readonly kind: "mutation"; readonly input: { readonly runId: string }; readonly output: RunsCancelOutput }
   readonly "runs.prune": { readonly kind: "mutation"; readonly input: { readonly runIds?: ReadonlyArray<string>; readonly olderThanDays?: number; readonly keepLatest?: number; readonly confirm: true }; readonly output: { readonly pruned: ReadonlyArray<string> } }
+  readonly "runs.reclaimSpace": { readonly kind: "mutation"; readonly input: { readonly budgetMillis?: number; readonly pagesPerStep?: number }; readonly output: { readonly skipped: "switchPending" | "runActive" | "inMemory" | null; readonly steps: number; readonly pagesFreed: number; readonly freePagesLeft: number; readonly stoppedBy: "empty" | "deadline" | null } }
   readonly "runs.record": { readonly kind: "query"; readonly input: { readonly runId: string }; readonly output: { readonly runId: string; readonly kind: string; readonly threadId: string | null; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly inputHash: string; readonly pin: Pin; readonly plugins: ReadonlyArray<{ readonly id: string; readonly version: string; readonly hash: string }>; readonly entries: ReadonlyArray<{ readonly name: string; readonly at: number | "Infinity" | "-Infinity" | "NaN"; readonly data: unknown }>; readonly recorded: boolean } }
   readonly "runs.reject": { readonly kind: "mutation"; readonly input: { readonly runId: string; readonly approval?: string; readonly request?: string; readonly reason?: string; readonly idempotencyKey?: string }; readonly output: RunsApproveOutput }
   readonly "runs.replay": { readonly kind: "query"; readonly input: { readonly runId: string; readonly until?: number }; readonly output: { readonly runId: string; readonly kind: string; readonly state: "queued" | "running" | "waitingApproval" | "waiting" | "paused" | "completed" | "failed" | "cancelled"; readonly outcome: "identical" | "diverged" | "stopped" | "live-edge"; readonly replayed: ReadonlyArray<string>; readonly journaled: number; readonly planDrift: { readonly pinned: string; readonly current: string; readonly added: ReadonlyArray<string>; readonly removed: ReadonlyArray<string>; readonly changed: ReadonlyArray<string> } | null; readonly divergence: { readonly kind: "activity" | "inputs" | "unvisited" | "past-end" | "outcome"; readonly position: number; readonly activity: string | null; readonly expected: string | null; readonly fields: ReadonlyArray<DifferencesItem>; readonly message: string } | null; readonly message: string } }
@@ -1360,6 +1373,7 @@ export interface ExposedOperations {
   readonly "threads.approvals.set": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly policy: "everyone" | "by-role" | "nobody" }; readonly output: ThreadsAccessOutput }
   readonly "threads.archive": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.archiveHolds": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly holds: ReadonlyArray<HoldsItem> } }
+  readonly "threads.archiveMessages": { readonly kind: "mutation"; readonly input: { readonly olderThanDays?: number; readonly limit?: number; readonly apply?: boolean }; readonly output: { readonly threads: number; readonly messages: number; readonly bytes: number; readonly segmentBytes: number } }
   readonly "threads.counts": { readonly kind: "query"; readonly input: { readonly project?: string; readonly open?: ReadonlyArray<string> }; readonly output: { readonly all: number | "Infinity" | "-Infinity" | "NaN"; readonly archived: number | "Infinity" | "-Infinity" | "NaN"; readonly pinned: number | "Infinity" | "-Infinity" | "NaN"; readonly done: number | "Infinity" | "-Infinity" | "NaN"; readonly unread: number | "Infinity" | "-Infinity" | "NaN"; readonly answered: number | "Infinity" | "-Infinity" | "NaN"; readonly working: number | "Infinity" | "-Infinity" | "NaN"; readonly attention: number | "Infinity" | "-Infinity" | "NaN"; readonly settleAfter: number | "Infinity" | "-Infinity" | "NaN"; readonly sections: { readonly "needs-you": number | "Infinity" | "-Infinity" | "NaN"; readonly pinned: number | "Infinity" | "-Infinity" | "NaN"; readonly active: number | "Infinity" | "-Infinity" | "NaN"; readonly failed: number | "Infinity" | "-Infinity" | "NaN"; readonly idle: number | "Infinity" | "-Infinity" | "NaN"; readonly done: number | "Infinity" | "-Infinity" | "NaN" }; readonly activeSubagents: ReadonlyArray<{ readonly thread: string; readonly ancestors: ReadonlyArray<string> }> } }
   readonly "threads.create": { readonly kind: "mutation"; readonly input: { readonly title: string; readonly project?: string; readonly folder?: "none"; readonly notifyCreator?: boolean; readonly message?: string; readonly parent?: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.decide": { readonly kind: "mutation"; readonly input: { readonly request: string; readonly allow: boolean; readonly minutes?: number }; readonly output: ThreadsDecideOutput }
@@ -1393,6 +1407,7 @@ export interface ExposedOperations {
   readonly "threads.side.promote": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly messageIds: ReadonlyArray<string> }; readonly output: { readonly threadId: string; readonly sideChat: SideChat; readonly note: MessagesItem } }
   readonly "threads.subscribe": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly subscriberThreadId?: string; readonly events?: readonly ["turn" | "question" | "goal", ...ReadonlyArray<"turn" | "question" | "goal">] }; readonly output: { readonly subscribed: boolean; readonly events: ReadonlyArray<"turn" | "question" | "goal"> } }
   readonly "threads.subscriptions": { readonly kind: "query"; readonly input: { readonly thread?: string }; readonly output: { readonly thread: string; readonly watching: ReadonlyArray<WatchingItem>; readonly watchers: ReadonlyArray<WatchingItem> } }
+  readonly "threads.titles": { readonly kind: "query"; readonly input: { readonly threads: ReadonlyArray<string> }; readonly output: { readonly threads: ReadonlyArray<{ readonly ref: string; readonly id: string; readonly title: string; readonly project: string | null; readonly createdBy: Participant; readonly updatedAt: number }> } }
   readonly "threads.tree": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly limit?: number }; readonly output: { readonly rootId: string; readonly focusId: string; readonly nodes: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly parent: { readonly threadId: string; readonly kind: string; readonly seq: number | null } | null; readonly depth: number; readonly messages: number; readonly lastSeq: number }>; readonly truncated: boolean } }
   readonly "threads.unarchive": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.unshare": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly with?: string }; readonly output: ThreadsAccessOutput }
