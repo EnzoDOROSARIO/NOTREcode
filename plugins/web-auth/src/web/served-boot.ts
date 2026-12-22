@@ -1,6 +1,9 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import type { ServedShellOptions } from '@notrecode/web-plugin/page-route'
+import { ReloadQuiet } from '@notrecode/web-plugin/reload-quiet'
+import { saveBeforeReload } from '@notrecode/web-plugin/reload-save'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option } from 'effect'
 import type { mountLogin } from './login-page.ts'
@@ -21,6 +24,15 @@ const showLock = async (container: HTMLElement, props: { readonly token: string;
 }
 
 /**
+ * What a page whose session ended says when it cannot reload yet: a field the draft store does not keep holds words it would
+ * drop, so a reload waits for that field and the person is told why, with the way out (Writing plugins 4). A toast rather
+ * than the sign-in page, which would draw a second root over the app the person is still typing in.
+ */
+const sessionEnded = (): void => {
+  toasts.show({ message: 'Your session ended. Reload the page to sign in again — the words in the field you are in are not kept.' })
+}
+
+/**
  * Follows the session on the shell's own connection: the watch checks over it from then on, so a served page opens one
  * WebSocket (the shell's) and never a throwaway one per check.
  */
@@ -31,11 +43,25 @@ const followSession = (credential: HeldCredential, client: TransportClient) =>
       wakes: connectionWakes(client.status),
       onExpired: Effect.gen(function* () {
         // A phone that locked is still signed in: the reload shows its PIN screen, and forgetting the session would not.
-        if (PhoneLock.locksHere() && (yield* PhoneLock.lockedNow(credential.current()))) return globalThis.location.reload()
-        // The running app owns its own root: reloading is the one plain way to give the page the sign-in screen, and the
-        // fresh load finds no session, so it never mounts the app again. The address keeps the thread it was opened at.
-        LoginSession.clear()
-        globalThis.location.reload()
+        // It goes at once, with the draft kept: what a lock hides must not stay on screen while a field holds the focus.
+        if (PhoneLock.locksHere() && (yield* PhoneLock.lockedNow(credential.current()))) {
+          saveBeforeReload()
+          return globalThis.location.reload()
+        }
+        // A session that ended reloads the page onto its sign-in screen; the person's typing must not be the page's last
+        // words, so the reload waits for them to stop (`whenQuiet`): a server restart that expires the session used to take
+        // the word under the cursor with it (owner 2026-12-22: "i got a page reload even tho i was typing"). A half-written
+        // message holds it no longer than the longest wait, and a field nothing keeps is never dropped: the page says why.
+        yield* ReloadQuiet.whenQuiet(
+          Effect.sync(() => {
+            // The running app owns its own root: reloading is the one plain way to give the page the sign-in screen, and the
+            // fresh load finds no session, so it never mounts the app again. The address keeps the thread it was opened at.
+            saveBeforeReload()
+            LoginSession.clear()
+            globalThis.location.reload()
+          }),
+          { ifHeld: Effect.sync(sessionEnded) },
+        )
       }),
     }),
   )
@@ -105,17 +131,27 @@ export const enterServed = async (input: {
   // waits for a throwaway socket (one round of handshake, Welcome and `ui.contributions` less: `verification/bench/tti`). A refusal
   // reloads this tab onto the strict path below, which probes before anything mounts and names the reason.
   if (!strict) {
-    const strictReload = () => {
+    /** The next load asks first and names why it could not enter, then mounts nothing before it knows. */
+    const strictBoot = Effect.sync(() => {
       LoginSession.strictNext()
+      saveBeforeReload()
       globalThis.location.reload()
-    }
+    })
     input.mountShell({
       token,
-      refused: strictReload,
+      // A first dial nothing answered reloads before the shell draws: no field is on screen yet, so it goes at once.
+      refused: () => Effect.runFork(strictBoot),
       // Follow the session on this same connection, then check it once: a refusal reloads onto the strict path below.
+      // That check lands beside the shell's mount, so its reload goes once the person stops typing (`whenQuiet`).
       connected: Effect.flatMap(KernelClient, client =>
         Effect.sync(() => void followSession({ current: () => token }, client)).pipe(Effect.andThen(LoginSession.check(client))),
-      ).pipe(Effect.map(problem => (problem === 'served' || problem === 'unreachable' ? undefined : strictReload()))),
+      ).pipe(
+        Effect.map(problem =>
+          problem === 'served' || problem === 'unreachable'
+            ? undefined
+            : Effect.runFork(ReloadQuiet.whenQuiet(strictBoot, { ifHeld: Effect.sync(sessionEnded) })),
+        ),
+      ),
     })
     return
   }

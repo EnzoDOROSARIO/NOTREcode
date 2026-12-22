@@ -41,6 +41,9 @@ const container = document.getElementById('app')
 if (container === null) throw new Error('the page has no #app element; restore index.html.')
 // One delegated keyboard listener gives every `[data-list]` / `[data-list-row]` list its roving focus.
 ListKeys.watch(document)
+// The person's input is counted from the first frame, so a reload nobody asked for (`reload-moment.ts`, a served page's
+// sign-in or strict boot) holds off their real last keystroke rather than a pause it has to guess.
+ReloadMoment.followInput()
 
 /**
  * The ways in: the server's own build enters through the plugins' sign-in route (`PageRoute` `SignIn`: a login link, a
