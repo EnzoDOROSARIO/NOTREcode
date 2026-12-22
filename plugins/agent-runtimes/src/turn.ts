@@ -251,7 +251,7 @@ export const artifactScheme = 'artifact:'
 export const decodeArtifactBytes = Schema.decodeUnknownOption(Schema.Struct({ base64: Schema.NullOr(Schema.String) }))
 
 /** `artifacts.get` for one stored file's text, up to `maxChars` characters, as `ExternalThreadHistory.withTexts` reads it. */
-export const readArtifactText = (as: Invocation) => (id: string, maxChars: number) =>
+const readArtifactText = (as: Invocation) => (id: string, maxChars: number) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     return yield* kernel.invokeEncoded('artifacts.get', { id, include: 'text', maxChars }).pipe(withInvocation(as))
