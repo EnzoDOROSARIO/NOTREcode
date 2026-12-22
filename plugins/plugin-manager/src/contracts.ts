@@ -19,7 +19,7 @@ import {
   PluginSummary,
 } from '@notrecode/runtime/plugin-switch-contracts'
 import { PluginPlacement, PluginScreenshot } from '@notrecode/runtime/schemas'
-import { NotificationKindData } from '@notrecode/runtime-contracts/notifications'
+import { NotificationKindData } from '@notrecode/runtime-contracts/notification-kind-data'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Record, Schema, Struct } from 'effect'
 

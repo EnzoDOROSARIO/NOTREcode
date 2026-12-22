@@ -5,7 +5,8 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
-import { type NotificationAction, NotificationEvent, NotificationKinds, notifyPublish, PublishReceipt } from '../src/notifications.ts'
+import { NotificationKindData } from '../src/notification-kind-data.ts'
+import { type NotificationAction, NotificationEvent, NotificationKinds, NotificationSeverity, notifyPublish, PublishReceipt } from '../src/notifications.ts'
 
 /**
  * Compile-time proof that the neutral contract rejects a wrong shape. Each `@ts-expect-error` must be an error; if the
@@ -102,4 +103,10 @@ describe('notification contract: type fixtures', () => {
       assert.deepStrictEqual(receipt, { _tag: 'Accepted' })
     }).pipe(Effect.scoped),
   )
+})
+
+describe('a kind written as data', () => {
+  it('takes every severity an event has, and no other', () => {
+    assert.deepStrictEqual(NotificationKindData.fields.severity.literals, NotificationSeverity.literals)
+  })
 })

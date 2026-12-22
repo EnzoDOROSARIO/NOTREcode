@@ -1,4 +1,4 @@
-import { NotificationKindData } from '@notrecode/runtime-contracts/notifications'
+import { NotificationKindData } from '@notrecode/runtime-contracts/notification-kind-data'
 import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
 import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'

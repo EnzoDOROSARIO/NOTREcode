@@ -34,6 +34,7 @@
     "./markdown": "./src/markdown.ts",
     "./mention-tokens": "./src/mention-tokens.ts",
     "./not-installed": "./src/not-installed.ts",
+    "./notification-kind-data": "./src/notification-kind-data.ts",
     "./notifications": "./src/notifications.ts",
     "./notre-command": "./src/notre-command.ts",
     "./owner-authority": "./src/owner-authority.ts",

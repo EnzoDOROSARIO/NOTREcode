@@ -1,9 +1,9 @@
 import type { BridgedCall, PluginDeclarations } from '@notrecode/plugin-host'
+import { NotificationKindData } from '@notrecode/runtime-contracts/notification-kind-data'
 import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
 import {
   inAppChannel,
   NotificationInstallation,
-  NotificationKindData,
   NotificationKinds,
   NotificationSeverity,
   type ProducedNotificationKind,
