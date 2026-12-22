@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
+import type { CliServerRoute } from '@notrecode/runtime-contracts/exposure-presentation'
 import type { CliFailure } from './errors.ts'
 import type { CliRequirements } from './runtime.ts'
 import type { ServerTarget } from './server-call.ts'
@@ -9,22 +10,27 @@ import { version } from './version.ts'
  * run`. Only types are imported statically: a thin client's bundle must never contain a project runtime.
  */
 
-/**
- * The two queue mutations an installation's own pump must receive. A landing is a durable run plus a claimed target: forked
- * into a one-shot `notre` it dies with the process, and the entry it claimed waits for a restart that may never come.
- */
-export const ownedByTheInstallation: ReadonlySet<string> = new Set(['integrations.enqueue', 'integrations.cancel'])
-
-const ThreadLanding = Schema.Struct({ source: Schema.optionalKey(Schema.Literal('thread')), thread: Schema.String })
+const InputFields = Schema.Record(Schema.String, Schema.Unknown)
+type InputFields = typeof InputFields.Type
 
 /**
- * Whether the installation's pump must receive this call: the queue mutations above, and a `landing.enqueue` that names a
- * thread, which queues the same integration entry. A revision goes to the fleet ledger, which has no pump, and stays in
- * this process: a call sent to the server carries no caller thread, so its ledger row would lose `by=thread-<id>`.
+ * Whether this home's running server must receive a local call, as its exposure declares (`CliNaming.server`). A landing
+ * is a durable run plus a claimed target: forked into a one-shot `notre` it dies with the process, and the entry it claimed
+ * waits for a restart that may never come. An operation that declares nothing stays in this process: a call sent to the
+ * server carries no caller thread, so a fleet ledger row would lose `by=thread-<id>`.
  */
-export const ownedCall = (call: { readonly operationId: string; readonly input: unknown }) =>
-  ownedByTheInstallation.has(call.operationId) ||
-  (call.operationId === 'landing.enqueue' && Option.isSome(Schema.decodeUnknownOption(ThreadLanding)(call.input)))
+export const ownedCall = (call: { readonly route: CliServerRoute | undefined; readonly input: unknown }) => {
+  if (call.route === undefined) return false
+  const fields = Option.getOrElse(Schema.decodeUnknownOption(InputFields)(call.input), (): InputFields => ({}))
+  const only = Object.entries(call.route.only ?? {})
+  return (
+    (call.route.set ?? []).every(field => fields[field] !== undefined) &&
+    only.every(([field, values]) => {
+      const value = fields[field]
+      return value === undefined || (typeof value === 'string' && values.includes(value))
+    })
+  )
+}
 
 /** A `Remote` target either way: the token-less one reads the installation's server or a paired one, the other already names one. */
 export type RemoteCallTarget = {

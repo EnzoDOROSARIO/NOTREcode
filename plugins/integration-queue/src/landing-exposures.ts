@@ -112,7 +112,13 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingQueue.id, render: queueLines, brief: queueBrief },
   { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
   { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] } },
-  { _tag: 'Tool', operation: landingEnqueue.id, cli: { positional: ['id', 'bookmark'] }, render: enqueueLines },
+  {
+    _tag: 'Tool',
+    operation: landingEnqueue.id,
+    // A thread source queues an integration entry the installation's pump runs; a revision goes to the fleet ledger here.
+    cli: { positional: ['id', 'bookmark'], server: { set: ['thread'], only: { source: ['thread'] } } },
+    render: enqueueLines,
+  },
   { _tag: 'Tool', operation: landingReorder.id, cli: { positional: ['bookmark', 'before'] }, render: queueLines },
   { _tag: 'Tool', operation: landingDrop.id, cli: { positional: ['bookmark'] }, render: queueLines },
   { _tag: 'Tool', operation: landingRequeue.id, cli: { positional: ['bookmark'] }, render: queueLines },
