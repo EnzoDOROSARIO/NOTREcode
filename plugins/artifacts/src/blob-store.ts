@@ -40,6 +40,8 @@ const hexOf = (key: string) => key.slice(key.indexOf(':') + 1)
 /**
  * Bytes as files under `root`, fanned out by the first two hex digits (`<root>/sha256/ab/abcdef…`). A write goes to a
  * temporary file renamed into place, so a reader never sees half a blob and a crash leaves no partial file at the key.
+ * The write is uninterruptible: an interrupted fiber would leave while the file system still writes, and the file would
+ * land after its scope closed (a test's scratch home removed under it, or a stray `.tmp` beside the key).
  */
 export const filesystemArtifactStore = (options: { readonly root: string }): Layer.Layer<ArtifactStore, never, FileSystem.FileSystem | Path.Path> =>
   Layer.effect(
@@ -62,7 +64,7 @@ export const filesystemArtifactStore = (options: { readonly root: string }): Lay
             const temporary = `${file}.${WallClock.randomId()}.tmp`
             yield* fs.writeFile(temporary, bytes)
             yield* fs.rename(temporary, file)
-          }).pipe(Effect.mapError(failure('write', key))),
+          }).pipe(Effect.uninterruptible, Effect.mapError(failure('write', key))),
         read: key =>
           Effect.gen(function* () {
             const file = fileOf(key)
