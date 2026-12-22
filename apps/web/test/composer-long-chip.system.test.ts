@@ -20,7 +20,7 @@ describe('web: a long model chip in the composer', () => {
             await page.locator('#message-draft').click()
             await page.keyboard.type('long chip')
             await page.getByRole('button', { name: 'Send', exact: true }).click()
-            await page.getByText('Done.').first().waitFor({ timeout: 30_000 })
+            await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
           })
           yield* seeText(page, '#model-chip', 'scripted')
           yield* seeAttached(page, '#thread-folder')

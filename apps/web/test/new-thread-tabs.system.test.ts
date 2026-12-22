@@ -49,7 +49,7 @@ describe('several new thread tabs', () => {
 
           // Send from the second: its tab becomes the thread, the first is still a new thread with its draft.
           yield* Effect.promise(() => page.locator(composerIn(second)).press('Enter'))
-          yield* Effect.promise(() => page.getByText('Second tab answer.').first().waitFor({ timeout: 0 }))
+          yield* Effect.promise(() => page.getByText('Second tab answer.').filter({ visible: true }).first().waitFor({ timeout: 0 }))
           yield* Effect.promise(() => page.locator(`[data-wb-tab="${second}"]`, { hasText: 'Draft two' }).waitFor({ timeout: 0 }))
           yield* Effect.promise(() => page.locator(`[data-wb-tab="${first}"]`).click())
           assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator(composerIn(first)))), 'Draft one')

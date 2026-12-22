@@ -48,7 +48,7 @@ describe('live streams across tabs', () => {
           yield* Effect.promise(async () => {
             await page.locator('#message-draft').fill('Hello')
             await page.locator('#message-draft').press('Enter')
-            await page.getByText('First answer.').first().waitFor({ timeout: 0 })
+            await page.getByText('First answer.').filter({ visible: true }).first().waitFor({ timeout: 0 })
           })
           const threadId = yield* Effect.promise(async () => (await page.locator('[data-thread-panel]').first().getAttribute('data-thread-panel')) ?? '')
           assert.notStrictEqual(threadId, '')

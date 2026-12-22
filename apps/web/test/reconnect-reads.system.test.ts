@@ -103,7 +103,7 @@ describe('reads across a dropped connection', () => {
           yield* Effect.promise(async () => {
             await page.locator('#message-draft').fill('Reconnect thread')
             await page.locator('#message-draft').press('Enter')
-            await page.getByText('Done.').first().waitFor({ timeout: 30_000 })
+            await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
           })
           const answered = yield* Effect.promise(() => page.getByText('Done.').count())
           yield* paths.shoot(page, 'reconnect/desktop-00-connected.png')
