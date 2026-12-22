@@ -79,6 +79,10 @@ const adapters = [
   // The stream-isolation turn writes `a.txt` and reads it back in its own copy of the snapshot, held open until the test
   // releases it: `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/stream-isolation.test.ts: require('fs",
+  // The lane-2 auto-deploy test's stand-in for deploy-lander.ts: the launcher runs it as `node <deployLander>`, so it is a
+  // Node script that keeps per-host sha files; `fs` and `path` are the child's imports, not this file's.
+  "plugins/integration-queue/test/fleet-launcher.test.ts: from 'node:fs",
+  "plugins/integration-queue/test/fleet-launcher.test.ts: from 'node:path",
   // The watch test's waiter children exit when a flag file appears, with no Effect runtime in their process:
   // `existsSync` is the child's import, not this file's.
   "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
