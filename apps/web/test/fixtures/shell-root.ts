@@ -15,9 +15,6 @@ import { ShellMessage, type ShellModel } from '../../src/web/shell/shell-model.t
 import { makeShellActions, makeShellUpdate } from '../../src/web/shell/shell-update.ts'
 import '@notrecode/web-plugin/testing-popover-api'
 
-// The page names the config plugin's Settings part in the web-plugin seam before the shell mounts.
-pageSettingsPart.provide(ConfigSettingsSectionsPart)
-
 /**
  * The shell root (`shell/root.ts`) as a test boots it: a registry with the shell's kinds, a scene kernel that answers
  * nothing, and a layout store that holds nothing yet, mounted into a fresh element for the test's Scope.
@@ -64,6 +61,13 @@ export const until = (element: Element, holds: () => boolean) =>
 /** Boots the root on its own element; `registry` and the shell actions are the page's unless a test passes its own. */
 export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
   Effect.gen(function* () {
+    // The page names the config plugin's Settings part in the web-plugin seam before the shell mounts, and gives the seam
+    // back when the page goes: the module graph is the worker's (`isolate: false`), so a part left behind is the part the
+    // next file reads.
+    yield* Effect.acquireRelease(
+      Effect.sync(() => pageSettingsPart.provide(ConfigSettingsSectionsPart)),
+      release => Effect.sync(release),
+    )
     const scene = yield* SceneKernel.make({ scene: 'shell-root', fixtures: [] })
     const registry = options.registry ?? shellRegistry()
     const { ShellRoot } = makeShellRoot({ registry, loadShellActions: options.loadShellActions ?? Effect.succeed(pageActions), pageAgent: options.pageAgent })
