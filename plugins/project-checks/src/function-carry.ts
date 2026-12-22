@@ -37,7 +37,20 @@
  * selector share one definition of "the same code".
  */
 import { ContentHash } from '@notrecode/kernel/hash'
-import { type ArrowFunctionExpression, type Directive, type Expression, type Function as FunctionNode, parseSync, type Statement, Visitor } from 'oxc-parser'
+import type { ArrowFunctionExpression, Directive, Expression, Function as FunctionNode, Statement } from 'oxc-parser'
+
+/**
+ * The parser, reached through a load of this module rather than imported by it: `oxc-parser` is a native addon kept out of
+ * every bundle (`tooling/build-externals.ts`), and a Bun-compiled binary resolves each *static* import of its bundle at
+ * startup, where no `node_modules` sits — every `notre` command stopped there with "Cannot find package 'oxc-parser'"
+ * (2026-12-22, the release binary `apps/cli/test/serve-install.test.ts` builds). Only the selector and the recorder load
+ * this module, on demand, and a host without the parser gets none: `entityTable` then cuts nothing and every caller
+ * answers `undefined`, which they already read as "compare the module whole".
+ */
+const parser: typeof import('oxc-parser') | undefined = await import('oxc-parser').then(
+  module => module,
+  () => undefined,
+)
 
 /** One function of a module, in preorder: its nesting path, its span, and the hash of its own text. */
 export interface FunctionEntry {
@@ -278,11 +291,13 @@ const lang = (path: string) => langs.find(([extension]) => path.endsWith(extensi
 const local = (source: string) => source.startsWith('.') || source.startsWith('@notrecode/') || source.startsWith('/')
 
 /**
- * A module's cut (see the top of this file), or `undefined` when it does not parse (the caller then compares it whole).
- * Offsets are UTF-16 indices into `text`, the unit V8 and source maps count in.
+ * A module's cut (see the top of this file), or `undefined` when it does not parse — or when this host has no parser, so
+ * nothing is cut (the caller then compares it whole). Offsets are UTF-16 indices into `text`, the unit V8 and source maps
+ * count in.
  */
 const entityTable = (path: string, text: string): EntityTable | undefined => {
-  const parsed = parseSync(path, text, { lang: lang(path), range: false, preserveParens: false })
+  if (parser === undefined) return undefined
+  const parsed = parser.parseSync(path, text, { lang: lang(path), range: false, preserveParens: false })
   if (parsed.errors.length > 0) return undefined
   const cuts: Array<readonly [number, number]> = []
   for (const comment of parsed.comments) if (!actedOn.test(comment.value)) cuts.push([comment.start, comment.end])
@@ -309,7 +324,7 @@ const entityTable = (path: string, text: string): EntityTable | undefined => {
   let whole = false
   const wholeTargets: Array<string> = []
   const reexported: Array<string> = []
-  new Visitor({
+  new parser.Visitor({
     FunctionDeclaration: enter,
     'FunctionDeclaration:exit': exit,
     FunctionExpression: enter,

@@ -14,7 +14,7 @@ unset FAKE_HOST
 # this fake fleet starts from none of them.
 unset $(compgen -v | grep -E '^(SHARD|LANDER)_')
 mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/emi@emi" "$S/hosts/me@cachyos"
-export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.json SHARD_REMOTE_ROOT=fleet/ci SHARD_CHUNK_SECONDS=20 PATH=$S/bin:$PATH
+export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.json SHARD_REMOTE_ROOT=fleet/ci SHARD_CHUNK_SECONDS=20 SHARD_PNPM=$S/bin/pnpm PATH=$S/bin:$PATH
 
 # Durations: a is the longest, so it is its own chunk and is named chunk-0000, the first name the queue hands out.
 printf '{"version":1,"projects":{"unit":{"files":{"a.test.ts":{"duration":40000},"b.test.ts":{"duration":9000},"c.test.ts":{"duration":9000},"d.test.ts":{"duration":9000},"e.test.ts":{"duration":9000},"f.test.ts":{"duration":5000}}}}}' >"$S/results.json"
@@ -37,6 +37,11 @@ cat >"$S/bin/rsync" <<'EOF'
 args=(); while [ $# -gt 0 ]; do case $1 in -e | --exclude) shift 2 ;; -*) shift ;; *) args+=("$1"); shift ;; esac; done
 src=${args[0]}; dest=${args[1]}
 case $dest in *:*) t=${dest%%:*}; [ -f "$FAKE_ROOT/hosts/$t/load" ] || exit 255; dest=$FAKE_ROOT/hosts/$t/${dest#*:} ;; esac
+# Case 3 kills the host that claimed first, so that host has to be emi: its tree ships here before the others', and the
+# queue host starts its own shard only once every remote said `.log.shipped`. Another host waits for emi's first batch.
+if [ -e "$FAKE_ROOT/emi-first" ] && [ "$(cat "$FAKE_ROOT/hosts/$t/name" 2>/dev/null)" != emi ]; then
+  for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ran-emi" ] && break; sleep 0.05; done
+fi
 mkdir -p "$dest"
 if [ -d "$src" ]; then cp -Rf "$src"/. "$dest"/; else cp -f "$src" "$dest"/; fi
 EOF
@@ -55,6 +60,7 @@ if [ "$1" = exec ] && [ "$2" = vitest ] && [ "$3" = list ]; then
 fi
 files=(); for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
 echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
+: >"$FAKE_ROOT/ran-$host"
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
 red=0
 for f in "${files[@]}"; do
@@ -86,8 +92,9 @@ check "the red file is in the merged log" 'grep -q "FAIL  |unit| b.test.ts" "$ou
 check "every chunk still completed" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" = 6 ]'
 : >"$S/rules"
 
-# 3. A host whose run dies leaves no summary: it stops claiming, another host runs its chunks, the run is green.
-touch "$S/dies-emi"; out=$S/run3; run "$out"; rm -f "$S/dies-emi"
+# 3. A host whose run dies leaves no summary: it stops claiming, another host runs its chunks, the run is green. Every
+# other host waits for emi's first batch, so the host that dies is the one that claimed first instead of whoever won a race.
+touch "$S/dies-emi" "$S/emi-first"; out=$S/run3; run "$out"; rm -f "$S/dies-emi" "$S/emi-first" "$S/ran-emi"
 check "dead run: exit 0 once another host ran the chunks" '[ "$(cat "$out.rc")" = 0 ]'
 check "the killed batch is named in the log" 'grep -q "=== batch 1 emi (did not complete)" "$out/emi.log"'
 check "a file the killed host ran went once more, on another host" '[ "$(sort "$S/calls" | awk "{print \$2}" | sort | uniq -d | wc -l)" -ge 1 ]'

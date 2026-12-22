@@ -113,7 +113,7 @@ const benchBinarySize = Effect.fn('bench binary-size')(function* () {
             '--minify',
             ...(input.bytecode ? ['--bytecode', '--format=esm'] : []),
             ...(target === undefined ? [] : [`--target=${target}`]),
-            ...['vite', '@lydell/node-pty', ...input.externals].flatMap(name => ['--external', name]),
+            ...['vite', '@lydell/node-pty', 'oxc-parser', ...input.externals].flatMap(name => ['--external', name]),
             '--outfile',
             input.outfile,
             input.entry,

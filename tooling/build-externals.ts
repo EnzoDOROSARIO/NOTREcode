@@ -17,10 +17,21 @@
  * the platform package. `apps/cli/test/bundle-pty.system.test.ts` opens a terminal through the bundle.
  *
  * `oxc-parser` finds its native half the same way. Inlined, every CLI command that loads the test selector's plugin stopped
- * with "Cannot find native binding"; external, it resolves from `apps/cli/node_modules`, and only when tests are selected.
+ * with "Cannot find native binding"; external, it resolves from `apps/cli/node_modules`. It is *not* imported statically
+ * anywhere either (`plugins/project-checks/src/function-carry.ts` loads it when it runs): a compiled binary resolves every
+ * static import of its bundle at startup, where no `node_modules` sits.
  *
  * `vite` is the loader `notre tui --hot` swaps this checkout's screen modules through, a development feature: leaving it
  * external keeps a release binary without it and never embeds the dev server in a bundle. `apps/tui/test/bundle.system.test.ts`
  * pins both.
  */
 export const bundleExternals: ReadonlyArray<string | RegExp> = ['bun:sqlite', /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, '@lydell/node-pty', 'oxc-parser', 'vite']
+
+/**
+ * The bare specifiers `bun build --compile` must also be told to leave alone. Rolldown keeps the three above as runtime
+ * imports, and Bun then resolves every bare import against the *bundle's* directory: an out-of-tree `--out-dir` (the
+ * release test's) or a dist with no `node_modules` beside it stopped the compile with `Could not resolve: "oxc-parser"`,
+ * which is what the two lists in `apps/cli` drifted into keeping by hand (2026-12-22). `bun:sqlite` and the addon are
+ * Bun's own or unloadable, so they never need naming.
+ */
+export const bunCompileExternals: ReadonlyArray<string> = ['vite', '@lydell/node-pty', 'oxc-parser']

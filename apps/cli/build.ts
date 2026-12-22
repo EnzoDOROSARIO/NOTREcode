@@ -12,7 +12,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
-import { bundleExternals } from '../../tooling/build-externals.ts'
+import { bundleExternals, bunCompileExternals } from '../../tooling/build-externals.ts'
 import { distributionEntriesPlugin, readDistributionEntries, slimDistribution } from '../../tooling/composition/distribution-entries.ts'
 import { PluginIndexBuild } from '../../tooling/composition/plugin-index-build.ts'
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
@@ -255,8 +255,9 @@ const buildCli = Effect.fn('cli build')(function* () {
 
   // Bun rebundles the Rolldown output. Keep the dev-only Vite loader external there too, including for an out-of-tree dist,
   // and node-pty: a binary opens terminals through Bun's own PTY (`plugins/processes/src/supervisor/pty.ts`) and never
-  // loads the addon, whose platform package Bun could not embed.
-  const bunExternals = ['--external', 'vite', '--external', '@lydell/node-pty']
+  // loads the addon, whose platform package Bun could not embed. `oxc-parser` is Rolldown's external too, so Bun must be
+  // told the same: resolving it against the bundle's directory failed the release compile (`tooling/build-externals.ts`).
+  const bunExternals = bunCompileExternals.flatMap(name => ['--external', name])
 
   // `--compile-executable-path` is not used: Bun downloads the target's own runtime (one ~80 MiB fetch per new target), so
   // a release build needs the network; it does not need the target's OS, which is what lets one host build every asset.

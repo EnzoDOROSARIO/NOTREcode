@@ -14,6 +14,10 @@ import { mergeRecordCaches } from './shard-record.ts'
  *   rc             0 green, 1 a test failed (every chunk complete), 75 a chunk never completed (host failure)
  *                  69 (--record) not started: a host's share at its workers and speed overruns SHARD_TIMEOUT
  *
+ * `SHARD_PNPM` names the package manager the local host runs (a path; `pnpm` on PATH by default), so a caller that must
+ * run its own cannot be overtaken by a host whose PATH puts another one first (`tooling/land-shard/test/shard-unit.test.ts`
+ * runs a fake one).
+ *
  * One shared work queue: the plan packs files longest first into chunks; a host claims its share of the next round
  * under one `mkdir` lock, runs every claimed chunk in one Vitest invocation, measures what it actually did and claims
  * its share of the next round. A host whose batch leaves no Vitest summary stops claiming and the end pass retries
@@ -205,6 +209,7 @@ const program = Effect.gen(function* () {
   const rounds = Number(yield* envString('SHARD_ROUNDS', '3'))
   const chunkTimeout = Number(yield* envString('SHARD_CHUNK_TIMEOUT', '900'))
   const only = yield* envString('SHARD_ONLY')
+  const pnpm = yield* envString('SHARD_PNPM', 'pnpm')
   const excludePattern = compilePattern(yield* envString('SHARD_EXCLUDE'))
   const reservePattern = compilePattern(yield* envString('SHARD_RESERVE'))
   const promote = (yield* envString('SHARD_PROMOTE', '1')) === '1'
@@ -391,7 +396,7 @@ const program = Effect.gen(function* () {
 
   const listFile = path.join(out, 'list.json')
   const listResult = yield* Runner.capture({
-    command: 'pnpm',
+    command: pnpm,
     args: ['exec', 'vitest', 'list', '--filesOnly', '--project', 'unit', `--json=${listFile}`],
     cwd: tree,
   })
@@ -434,7 +439,7 @@ const program = Effect.gen(function* () {
       if (targets[h] === 'local') {
         const files = listContent.split(/\s+/u).filter(Boolean)
         rc = yield* Runner.toFile({
-          command: 'pnpm',
+          command: pnpm,
           args: ['exec', 'vitest', 'run', '--project', 'unit', `--maxWorkers=${String(w)}`, ...(record ? ['--experimental.recordDependencies'] : []), ...files],
           cwd: tree,
           env: { NOTRECODE_TRACE_READS: trace },
@@ -656,7 +661,7 @@ const program = Effect.gen(function* () {
         yield* removePath(path.join(tree, coverageDirectory))
         const files = (yield* readText(listPath)).split(/\s+/u).filter(Boolean)
         rc = yield* Runner.toFile({
-          command: 'pnpm',
+          command: pnpm,
           args: [
             'exec',
             'vitest',

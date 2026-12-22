@@ -138,6 +138,14 @@ exit 0
       SHARD_DURATIONS: durations,
       SHARD_REMOTE_ROOT: path.join(root, 'remote'),
       SHARD_LAND_LOCK: path.join(root, 'no-land-lock'),
+      // The recording is what `--record` is for, so this case asks for the traces and the coverage instead of inheriting
+      // them: `extendEnv` keeps main-check's own `SHARD_COVERAGE=0` (it runs its shard without coverage to stay fast) on
+      // the host that runs the whole project, which dropped `--isolate` and the merged records on that host alone.
+      SHARD_COVERAGE: '1',
+      SHARD_TRACE: '1',
+      // Named, not looked up: a host whose own pnpm comes first on a spawned child's PATH (emi) ran it instead of this
+      // fake and `pnpm exec vitest` failed there with `Command "vitest" not found`.
+      SHARD_PNPM: pnpm,
       PATH: `${bin}:${globalThis.process.env['PATH'] ?? ''}`,
     },
   })

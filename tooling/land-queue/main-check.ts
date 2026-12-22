@@ -301,21 +301,23 @@ const program = Effect.gen(function* () {
         return /^rc=[01]$/mu.test(rcText)
       })
 
-    const parseReds = (unitLog: string) =>
-      [
-        ...new Set(
-          stripAnsi(unitLog)
-            .split('\n')
-            .filter(line => line.startsWith(' FAIL '))
-            .map(line => {
-              let rest = line.replace(/^ FAIL +(\|?[a-z]+\|? +)?/u, '')
-              rest = rest.replace(/ +\[ [^\]]* \]$/u, '')
-              rest = rest.replace(/ +[0-9]+ms$/u, '')
-              return rest
-            })
-            .filter(line => /^[^ ]+\.test\.[cm]?[jt]sx?( > |$)/u.test(line)),
-        ),
-      ].sort()
+    /**
+     * The reds the run names, read by the lander's own reader (`lander-main.ts failing-ids`) in the worktree the shard
+     * ran: vitest's failure summaries, kept to the ids whose test file that tree still has. Both halves matter — a shard
+     * prints the reports of what it runs, and `tooling/land-shard`'s fake fleet prints `FAIL  |unit| b.test.ts > it works`,
+     * which `LanderTestLog.failingIds` cannot tell from a red of its own once a quoted ` Test Files ` line has closed the
+     * summary: main-check named `b.test.ts > it works` as a red of main, a file no run has (2026-12-22, 63cc1af3).
+     */
+    const parseReds = Effect.gen(function* () {
+      const answer = yield* onLander(
+        `cd ${QueueConfRules.quote(mwt)} 2>/dev/null || exit 0; node plugins/integration-queue/src/lander-main.ts failing-ids ${QueueConfRules.quote(path.join(mout, 'tests.log'))}`,
+      )
+
+      return answer.stdout
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line !== '')
+    })
 
     /** The static run's log and diagnostics; a diagnostics file the run did not write (interrupted) stays absent. */
     const fetchStatic = (input: { readonly sha: string; readonly from: string }) =>
@@ -564,7 +566,7 @@ const program = Effect.gen(function* () {
         continue
       }
 
-      const reds = parseReds(yield* readText(path.join(outDir, `unit-${sha}.log`)))
+      const reds = yield* parseReds
       const redsFile = path.join(outDir, `reds-${sha}.txt`)
       yield* fs.writeFileString(redsFile, reds.length === 0 ? '' : `${reds.join('\n')}\n`)
       if (reds.length === 0 && total.includes('failed')) {
