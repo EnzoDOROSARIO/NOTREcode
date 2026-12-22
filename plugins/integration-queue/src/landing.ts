@@ -390,28 +390,63 @@ const reorderLine = Effect.fn('fleet queue reorder')(function* (deps: LandingDep
   return yield* entriesNow(deps)
 })
 
-/** Drops a file line under the queue lock; a line only the ledger holds is cancelled there (`landq.sh cancel`). */
+/** The who a write records: the thread that asked (`thread-<id>`), else the plugin itself, as an enqueue records it. */
+const byNow = Effect.gen(function* () {
+  const thread = (yield* CurrentInvocation).scope.thread
+
+  return thread === undefined ? 'notrecode' : `thread-${thread}`
+})
+
+/**
+ * A line whose last record is `cancelled` is not queued any more (a drop, or a discard of a refusal): the answer says how
+ * to bring it back rather than repeating "not in the queue" about a line the ledger still holds in full.
+ */
+const cancelledAlready = (bookmark: string, detail: string) =>
+  new LandingNotFound({
+    bookmark,
+    message: `${bookmark} was ${detail.startsWith('discarded by=') ? 'already discarded' : 'already dropped'}`,
+    hint: 'Its verdicts stay in the history; queue it again with `landing.requeue` (or `notre landing requeue --bookmark <branch>`) when you want it to land.',
+  })
+
+const runningItsGate = (bookmark: string) =>
+  new LandingNotFound({
+    bookmark,
+    message: `${bookmark} is running its gate`,
+    hint: 'A running line lands or is refused on its own; Discard it once it settles, and the ledger records who and when.',
+  })
+
+/**
+ * Drops a file line under the queue lock; a line only the ledger holds is cancelled there (`landq.sh cancel`). A refused
+ * line is discarded instead (2026-12-22): one `cancelled` record naming who let it go is appended, so nothing is deleted
+ * — the refusal stays in the history, `landing.requeue` queues the line again and the branch is left alone — and the
+ * state stays one every reader of the ledger already knows (`landq.sh` reads `cancelled` as it reads `cancel`'s).
+ */
 const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, bookmark: string) {
   const fleet = yield* fleetOf(deps)
   const filed = LandingQueueFiles.parseQueue(yield* readFile(deps, fleet.queue, 'queue')).some(line => line.bookmark === bookmark)
   const ledger = yield* ledgerOf(deps)
   const cancel = ledger.cancel(bookmark, 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
-  if (filed) {
+  const standing = (yield* ledger.latest.pipe(Effect.mapError(ledgerFailure(fleet.ledger)))).toReversed().find(row => row.branch === bookmark)
+  // A file line is edited under the queue lock before anything else is read, as it always was: a lock another writer
+  // holds refuses the whole drop, so a refused line takes the same lock below rather than a second path around it.
+  if (filed && standing?.state !== 'refused') {
     yield* editQueue(deps, { next: lines => lines.filter(line => line.bookmark !== bookmark), require: requireBookmark(bookmark) })
     // The ledger still holding the line queued would list it again as a ledger-only line.
-    yield* cancel
+    const cancelled = yield* cancel
+    if (cancelled._tag === 'Running') return yield* Effect.fail(runningItsGate(bookmark))
 
     return yield* entriesNow(deps)
   }
+  if (standing?.state === 'refused') {
+    if (filed) yield* editQueue(deps, { next: lines => lines.filter(line => line.bookmark !== bookmark), require: requireBookmark(bookmark) })
+    yield* ledger.discard({ seq: standing.seq, branch: bookmark, by: yield* byNow }).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+
+    return yield* entriesNow(deps)
+  }
+  if (standing?.state === 'cancelled') return yield* Effect.fail(cancelledAlready(bookmark, standing.detail))
+  if (standing?.state === 'running') return yield* Effect.fail(runningItsGate(bookmark))
   const cancelled = yield* cancel
-  if (cancelled._tag === 'Running')
-    return yield* Effect.fail(
-      new LandingNotFound({
-        bookmark,
-        message: `${bookmark} is running its gate`,
-        hint: 'A running line lands or is refused on its own; drop what is still queued once it settles.',
-      }),
-    )
+  if (cancelled._tag === 'Running') return yield* Effect.fail(runningItsGate(bookmark))
   if (cancelled._tag === 'NotQueued') return yield* Effect.fail(missing(bookmark))
 
   return yield* entriesNow(deps)

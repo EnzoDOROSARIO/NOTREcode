@@ -17,7 +17,8 @@ import { workstreamLink } from '@notrecode/workstream/contracts'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder, landingRequeue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
-import { LedgerFormat } from '../src/landing-ledger.ts'
+import { LandingQueueFiles } from '../src/landing-fleet.ts'
+import { LedgerFormat, makeLandingLedger } from '../src/landing-ledger.ts'
 import { scratchJjRepo } from './scratch-jj-repo.ts'
 
 /**
@@ -564,6 +565,98 @@ describe('landing writes', () => {
           const error = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r120-nope' }).pipe(withInvocation(alice)))
           assert.strictEqual(error._tag, 'LandingNotFound')
           assert.include(error.hint, 'notre landing queue')
+        }),
+      ),
+    20_000,
+  )
+
+  // 2026-12-22 (owner: "should these be landed or not? cause if not we should discard them or somth"): a refused
+  // attempt nobody will fix leaves Needs attention through the one drop operation, and the ledger keeps every line.
+  it.live(
+    'a refused line is discarded, never deleted: its verdict stays, one cancelled record names who, and landq.sh still reads the ledger',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const stale = 'l-r124-stale-1'
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          yield* fs.writeFileString(
+            fleet.ledger,
+            [
+              ledger.trimEnd(),
+              `60\t2026-12-21 08:00:00\t${stale}\tqueued\tby=thread-b8f7186b`,
+              `60\t2026-12-21 08:01:00\t${stale}\trunning\tbatch of 1 on builder-1 (lane 1) mode=selected`,
+              `60\t2026-12-21 08:04:00\t${stale}\trefused\tNOT_PUSHED gate=tests reds=tests`,
+              '',
+            ].join('\n'),
+          )
+          // The note `landq.sh refused` lists: a line nobody will fix must stop being listed as an open refusal.
+          const noteFile = path.join(path.dirname(fleet.ledger), 'refused', `${stale}.txt`)
+          yield* fs.makeDirectory(path.dirname(noteFile), { recursive: true })
+          yield* fs.writeFileString(noteFile, `${stale} refused 2026-12-21 08:04:00\n`)
+          const before = yield* fs.readFileString(fleet.ledger)
+          const queueBefore = yield* fs.readFileString(fleet.queue)
+          const worker = human('lead', { scope: { thread: '9f1c2d3e' }, correlationId: 'test' })
+          const dropped = yield* kernel.invoke(landingDrop, { bookmark: stale }).pipe(withInvocation(worker))
+          assert.ok(!dropped.some(entry => entry.bookmark === stale))
+          const after = yield* fs.readFileString(fleet.ledger)
+          // Append-only: the queue file is untouched, the refusal it already wrote is still there, and one record follows.
+          assert.strictEqual(yield* fs.readFileString(fleet.queue), queueBefore)
+          assert.isTrue(after.startsWith(before))
+          assert.match(after.slice(before.length), /^60\t\S+ \S+\tl-r124-stale-1\tcancelled\tdiscarded by=thread-9f1c2d3e\n$/u)
+          assert.isFalse(yield* fs.exists(noteFile))
+          // The reader `landq.sh` runs (`makeLandingLedger`) reads every line of it, damaged none, and still answers.
+          const shell = yield* makeLandingLedger({ directory: path.dirname(fleet.ledger) })
+          const rows = yield* shell.rows
+          assert.strictEqual(rows.length, after.trimEnd().split('\n').length)
+          assert.deepStrictEqual(LandingQueueFiles.parseLedgerReport(after).damaged, [])
+          assert.strictEqual((yield* shell.latest).findLast(row => row.branch === stale)?.state, 'cancelled')
+          const ended = yield* shell.wait(60, { timeoutSeconds: 1, pollMillis: 1 })
+          assert.strictEqual(ended._tag, 'Ended')
+          assert.strictEqual(ended._tag === 'Ended' ? ended.row.state : '', 'cancelled')
+          assert.strictEqual((yield* shell.cancel(stale, 'lead'))._tag, 'NotQueued')
+          // History is kept in the other direction too: the discarded line queues again under its own owner.
+          const requeued = yield* kernel.invoke(landingRequeue, { bookmark: stale }).pipe(withInvocation(worker))
+          const line = requeued.find(entry => entry.bookmark === stale)
+          assert.deepStrictEqual([line?.status, line?.by], ['queued', 'thread-b8f7186b'])
+          assert.match(
+            (yield* fs.readFileString(fleet.ledger)).trimEnd().split('\n').at(-1) ?? '',
+            /^61\t\S+ \S+\tl-r124-stale-1\tqueued\tby=thread-b8f7186b$/u,
+          )
+          assert.include(after, '60\t2026-12-21 08:04:00\tl-r124-stale-1\trefused')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a line gating its gate cannot be discarded: the refusal says when, and the ledger is left alone',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          yield* fs.writeFileString(
+            fleet.ledger,
+            [
+              ledger.trimEnd(),
+              '70\t2026-12-21 09:00:00\tl-r124-gating\tqueued\tby=thread-b8f7186b',
+              '70\t2026-12-21 09:01:00\tl-r124-gating\trunning\tbatch of 1 on builder-1 (lane 1) mode=selected',
+              '',
+            ].join('\n'),
+          )
+          const before = yield* fs.readFileString(fleet.ledger)
+          const error = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-gating' }).pipe(withInvocation(alice)))
+          assert.strictEqual(error._tag, 'LandingNotFound')
+          assert.include(error.message, 'running its gate')
+          assert.include(error.hint, 'Discard it once it settles')
+          // Already discarded: the answer names the way back rather than repeating the queue's "not in the queue".
+          yield* fs.writeFileString(fleet.ledger, `${before}70\t2026-12-21 09:05:00\tl-r124-gating\tcancelled\tdiscarded by=thread-9f1c2d3e\n`)
+          const twice = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-gating' }).pipe(withInvocation(alice)))
+          assert.strictEqual(twice._tag, 'LandingNotFound')
+          assert.include(twice.message, 'already discarded')
+          assert.include(twice.hint, 'landing.requeue')
         }),
       ),
     20_000,

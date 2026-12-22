@@ -15,6 +15,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { threadsSearch } from '@notrecode/threads/contracts'
@@ -88,14 +89,16 @@ export const LandingFleetMessage = UiSchema.TaggedEnum({
   LogFailed: { bookmark: Schema.String, message: Schema.String },
   OpenedOwner: { by: Schema.String, intent: Schema.optionalKey(LinkIntentSchema) },
   Requeue: { bookmark: Schema.String },
+  /** A refused line let go of: `landing.drop` records it as discarded, and the notice offers the way back. */
+  Discard: { bookmark: Schema.String },
   AskedDrop: { bookmark: Schema.String },
   ConfirmedDrop: { bookmark: Schema.String },
   KeptLine: {},
   RetryThread: { id: Schema.String },
   /** A plugin's entry on the owner thread (`MenuItem` on `thread.row`, "Open changes in viewer"): the page runs its command. */
   PickedEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
-  /** A write answered: the panel reads the queue again and says what changed. */
-  Acted: { notice: Schema.String },
+  /** A write answered: the panel reads the queue again and says what changed; `undo` is the line its Undo queues again. */
+  Acted: { notice: Schema.String, undo: Schema.optionalKey(Schema.String) },
   ActFailed: { message: Schema.String },
 })
 type Msg = typeof LandingFleetMessage.Type
@@ -471,6 +474,20 @@ const styles = {
   }),
   /** The row's writes: quiet text buttons after the facts, never above the verdict. */
   actions: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, paddingInlineStart: '24px', paneNarrow: { paddingInlineStart: 0 } }),
+  /**
+   * Discard and the toast's Undo: a full 44 px target on a phone, where a refusal's action row is the whole reach area
+   * (WCAG 2.5.8 asks 24, the owner's phone rule 44), without growing the pointer's dense row.
+   */
+  actionTap: css.class({
+    phone: { minHeight: '44px', minWidth: '44px' },
+    touch: { minHeight: '44px', minWidth: '44px' },
+  }),
+  /** What Discard does, in the one line the row says beside it: an action that changes a verdict says so. */
+  actionHint: css.class({ flex: '1 1 100%', minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
+  /** The seq of the newer attempt that replaced this refusal: the one fact that moves the row out of Needs attention. */
+  replaced: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  /** The notice and its Undo, on one line: the toast's own shape, inside the panel that raised it. */
+  noticeRow: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }),
   again: css.class({ fontSize: 'xs', color: 'danger-ink', fontWeight: 'medium', whiteSpace: 'nowrap' }),
   history: css.class({
     display: 'flex',
@@ -535,6 +552,8 @@ interface Attempt {
   readonly lane: number | null
   readonly lander: string | null
   readonly detail: string | null
+  /** The ledger seq that attempt settled under, what "replaced by <seq>" names; null on a line the ledger never numbered. */
+  readonly seq: number | null
 }
 
 type Section = 'now' | 'next' | 'attention' | 'recent'
@@ -555,6 +574,8 @@ interface Line {
   readonly current: Attempt
   /** A refused line whose work main@origin holds under other commits: it reads as landed, not as needing attention. */
   readonly onMain: boolean
+  /** The seq of the newer attempt that made this refusal no work of anybody's, when one did (`replacedBy` below). */
+  readonly replacedBy: number | null
 }
 
 /** The fields the failing-check line needs. */
@@ -568,9 +589,19 @@ interface CheckedRow {
 
 const openStates = new Set<LandingStatus>(['running', 'queued', 'held'])
 
+/**
+ * A line a person let go of: `landing.drop` on a refusal appends one `cancelled` record naming who, so the word on screen
+ * is the person's own ("Discarded"), never the queue's `cancel` ("Dropped").
+ */
+const discardedOf = (detail: string | null): boolean => detail !== null && detail.startsWith('discarded by=')
+
+const discardedLine = (line: Line): boolean => line.state === 'cancelled' && discardedOf(line.current.detail)
+
 const sectionOf = (line: Line): Section => {
   if (line.state === 'running') return 'now'
   if (line.state === 'queued' || line.state === 'held') return 'next'
+  // A newer attempt of the same work already answers a refusal: nobody has to fix the old one.
+  if (line.replacedBy !== null) return 'recent'
   if (line.state === 'refused' || line.state === 'host-failed') return 'attention'
   return 'recent'
 }
@@ -580,6 +611,8 @@ const sectionTitles = { now: 'Landing now', next: 'Next', attention: 'Needs atte
 /** The one word the right-hand column says for a line. */
 const verdictOf = (line: Line, place: number): string => {
   if (line.onMain) return 'On main'
+  if (line.replacedBy !== null) return 'Replaced'
+  if (discardedLine(line)) return 'Discarded'
   switch (line.state) {
     case 'running':
       return 'Landing'
@@ -659,6 +692,9 @@ const stateWords = {
   'host-failed': 'machine failed',
   cancelled: 'dropped',
 } satisfies Record<LandingStatus, string>
+
+/** The word one attempt's own detail gives it (a discarded line is not the queue's `cancelled`). */
+const attemptWord = (attempt: Attempt): string => (attempt.state === 'cancelled' && discardedOf(attempt.detail) ? 'discarded' : stateWords[attempt.state])
 
 const clipAssertion = (text: string): string => {
   const line = text.split(' > ').at(-1) ?? text
@@ -796,6 +832,7 @@ const queueAttempt = (entry: LandingQueueEntry): Attempt => ({
   lane: entry.lane,
   lander: entry.lander,
   detail: entry.detail,
+  seq: entry.seq,
 })
 
 const historyAttempt = (row: LandingHistoryRow): Attempt => ({
@@ -810,6 +847,7 @@ const historyAttempt = (row: LandingHistoryRow): Attempt => ({
   lane: row.lane,
   lander: row.lander,
   detail: row.detail,
+  seq: row.n,
 })
 
 /** How many attempt marks a row keeps: the newest ones, enough to see a loop without crowding a 320 px row. */
@@ -826,10 +864,56 @@ const branchAttempts = (attempts: ReadonlyArray<Attempt>): ReadonlyArray<Attempt
 }
 
 /** A refused line main@origin already holds reads as landed, so it leaves Needs attention. */
-const settledLine = (line: Omit<Line, 'onMain'>, landed: ReadonlySet<string>): Line =>
+const settledLine = (line: Omit<Line, 'onMain' | 'replacedBy'>, landed: ReadonlySet<string>): Line =>
   line.bookmark !== null && landed.has(line.bookmark) && (line.state === 'refused' || line.state === 'host-failed')
-    ? { ...line, state: 'pushed', onMain: true }
-    : { ...line, onMain: false }
+    ? { ...line, state: 'pushed', onMain: true, replacedBy: null }
+    : { ...line, onMain: false, replacedBy: null }
+
+/**
+ * The work a bookmark belongs to: itself, or the bookmark it counts up from. `l-x-1` and `l-x-2` are two attempts of
+ * `l-x`, and a retry of `l-x` itself is pushed as `l-x-2`. The ledger and `land-queue.txt` carry a bookmark, a seq and
+ * an owner and never a change id, so this is the rule that applies: the bookmark without its trailing `-<n>`, with the
+ * newer attempt carrying the higher seq.
+ *
+ * It can be wrong (two different works may share a stem: `fix-1` and `fix-2` need not be one thing), so it answers only
+ * when the data is unambiguous: exactly one refusal sits under the stem — two of them cannot say which one a newer line
+ * retried, so both stay — and a line under it is queued, held, running or pushed at a higher seq.
+ */
+const stemOf = (bookmark: string): string => /^(.+)-\d+$/u.exec(bookmark)?.[1] ?? bookmark
+
+/** A state that is a newer attempt of its stem: waiting, gating or landed, never a verdict on its own work. */
+const newerAttempt = new Set<LandingStatus>(['queued', 'held', 'running', 'pushed'])
+
+/** Which refusals a newer attempt of the same stem replaced, by row key, with the seq that replaced them. */
+const replacementsOf = (lines: ReadonlyArray<Line>): ReadonlyMap<string, number> => {
+  const waiting = new Map<string, Array<Line>>()
+  for (const line of lines) {
+    if (line.state !== 'refused' || line.bookmark === null) continue
+    waiting.set(stemOf(line.bookmark), [...(waiting.get(stemOf(line.bookmark)) ?? []), line])
+  }
+  const replied = new Map<string, number>()
+  for (const [stem, refusals] of waiting) {
+    const refused = refusals[0]
+    // Two refusals under one stem: two works could share it, and nothing says which one a newer line retried.
+    if (refusals.length > 1 || refused === undefined || refused.current.seq === null) continue
+    const seq = refused.current.seq
+    const newer = lines
+      .filter(line => line.key !== refused.key && line.bookmark !== null && stemOf(line.bookmark) === stem && newerAttempt.has(line.state))
+      .flatMap(line => (line.current.seq !== null && line.current.seq > seq ? [line.current.seq] : []))
+      .toSorted((left, right) => left - right)
+    const next = newer[0]
+    if (next !== undefined) replied.set(refused.key, next)
+  }
+
+  return replied
+}
+
+/** Every line with the newer attempt that replaced it, if any: the refused ones leave Needs attention on their own. */
+const withReplacements = (lines: ReadonlyArray<Line>): ReadonlyArray<Line> => {
+  const replaced = replacementsOf(lines)
+
+  return lines.map(line => (replaced.has(line.key) ? { ...line, replacedBy: replaced.get(line.key) ?? null } : line))
+}
 
 /** The fleet's lines: each bookmark once, its settled verdicts (oldest first) then its open entry, if any. */
 const fleetLines = (input: {
@@ -847,7 +931,7 @@ const fleetLines = (input: {
     // A file line the ledger already settled is that verdict, already in the history; a line it never saw waits.
     const attempts = branchAttempts(open ? [...past, queueAttempt(entry)] : past.length === 0 ? [queueAttempt(entry)] : past)
     const current = attempts.at(-1) ?? queueAttempt(entry)
-    const line: Omit<Line, 'onMain'> = {
+    const line: Omit<Line, 'onMain' | 'replacedBy'> = {
       key: `fleet:${entry.bookmark}`,
       source: 'fleet',
       name: entry.bookmark,
@@ -866,7 +950,7 @@ const fleetLines = (input: {
     const attempts = branchAttempts(rows.map(historyAttempt))
     const current = attempts.at(-1)
     if (current === undefined) continue
-    const line: Omit<Line, 'onMain'> = {
+    const line: Omit<Line, 'onMain' | 'replacedBy'> = {
       key: `fleet:${bookmark}`,
       source: 'fleet',
       name: bookmark,
@@ -881,7 +965,7 @@ const fleetLines = (input: {
     lines.set(bookmark, settledLine(line, landed))
   }
 
-  return [...lines.values()]
+  return withReplacements([...lines.values()])
 }
 
 const threadState = (entry: IntegrationEntry): LandingStatus => {
@@ -923,6 +1007,7 @@ const threadLine = (entry: IntegrationEntry, owners: Readonly<Record<string, typ
     lane: null,
     lander: null,
     detail: entry.status === 'conflicted' ? `CONFLICTS ${entry.conflicts.join(' ')}` : entry.note,
+    seq: null,
   }
   const owner = owners[entry.thread]
 
@@ -938,6 +1023,7 @@ const threadLine = (entry: IntegrationEntry, owners: Readonly<Record<string, typ
     attempts: [current],
     current,
     onMain: false,
+    replacedBy: null,
   }
 }
 
@@ -947,6 +1033,7 @@ const sectionsOf = (model: Model): ReadonlyArray<readonly [Section, ReadonlyArra
     .filter(entry => entry.status === 'queued')
     .toSorted((left, right) => (left.order ?? left.enqueuedAt) - (right.order ?? right.enqueuedAt))
   const threads = (model.threads ?? []).map(entry => threadLine(entry, model.owners, entry.status === 'queued' ? waiting.indexOf(entry) + 1 : null))
+  // Only a fleet line can be replaced: a thread entry is its own queue's line, and the ledger never numbers it.
   const lines = [...fleetLines({ entries: model.entries ?? [], history: model.history ?? [], landed: model.landed }), ...threads]
   const newest = (left: Line, right: Line) => (right.current.atMs ?? 0) - (left.current.atMs ?? 0)
   const of = (section: Section) => lines.filter(line => sectionOf(line) === section)
@@ -994,7 +1081,7 @@ const logPanel = (h: Html.H<Msg>, input: { readonly bookmark: string; readonly l
 const attemptText = (attempt: Attempt, index: number, now: number): string =>
   [
     `#${String(index + 1)}`,
-    stateWords[attempt.state],
+    attemptWord(attempt),
     attempt.state === 'refused' ? (attempt.gate ?? attempt.reds[0] ?? '') : '',
     attempt.state === 'host-failed' ? (attempt.detail ?? '') : '',
     attempt.gateMillis === null ? '' : TextKit.duration({ millis: attempt.gateMillis }),
@@ -1091,6 +1178,9 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
           ),
   ].filter(fact => fact !== null)
   const requeue = line.source === 'fleet' && (line.state === 'refused' || line.state === 'host-failed' || line.state === 'cancelled')
+  // A refusal nobody will fix is let go of rather than cancelled: the ledger keeps its verdicts and records who discarded it.
+  // A replaced one already left Needs attention, so it offers nothing to discard.
+  const discard = line.source === 'fleet' && line.bookmark !== null && line.state === 'refused' && line.replacedBy === null
   const drop = line.source === 'fleet' && (line.state === 'queued' || line.state === 'held')
   const retry = line.source === 'thread' && (line.state === 'refused' || line.state === 'cancelled')
   const log = line.bookmark !== null && line.state === 'refused'
@@ -1172,6 +1262,11 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
                   .class(styles.again)
                   .attr('data-fleet-repeat', String(repeat))
                   .children(`Same failure as attempt ${String(repeat)}`),
+              line.replacedBy !== null &&
+                h.span
+                  .class(styles.replaced)
+                  .attr('data-fleet-replaced', String(line.replacedBy))
+                  .children(`replaced by ${String(line.replacedBy)}`),
               logOpen &&
                 line.bookmark !== null &&
                 logPanel(h, { bookmark: line.bookmark, log: model.logs[line.bookmark], error: model.logErrors[line.bookmark] ?? '' }),
@@ -1191,7 +1286,7 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
                     ),
                 ),
               ),
-          (requeue || drop || retry || log || entries.length > 0) &&
+          (requeue || discard || drop || retry || log || entries.length > 0) &&
             h.div
               .class(styles.actions)
               .attr('data-fleet-actions', '')
@@ -1204,6 +1299,13 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
                     .class(buttonClasses.ghostXs)
                     .children(logOpen ? 'Hide log' : 'Log'),
                 requeue && line.bookmark !== null && action('requeue', 'Requeue', LandingFleetMessage.Requeue({ bookmark: line.bookmark })),
+                discard &&
+                  line.bookmark !== null &&
+                  Button(h, { props: { type: 'button', disabled: busy }, onPress: LandingFleetMessage.Discard({ bookmark: line.bookmark }) })
+                    .attr('data-fleet-action', 'discard')
+                    .attr('data-tip', 'Discard: it leaves Needs attention, and Requeue queues it again')
+                    .class(classes(buttonClasses.ghostXs, styles.actionTap))
+                    .children('Discard'),
                 drop && line.bookmark !== null && action('drop', 'Drop', LandingFleetMessage.AskedDrop({ bookmark: line.bookmark })),
                 retry && line.entry !== null && action('retry', 'Retry', LandingFleetMessage.RetryThread({ id: line.entry })),
                 ...entries.map(entry =>
@@ -1213,6 +1315,8 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
                     .class(buttonClasses.ghostXs)
                     .children(entry.label),
                 ),
+                discard &&
+                  h.span.class(styles.actionHint).attr('data-fleet-discard-hint', '').children('Discard leaves Needs attention; Requeue queues it again.'),
               ),
         ),
     )
@@ -1241,6 +1345,8 @@ const Model = Schema.Struct({
   owners: Owners,
   error: Schema.String,
   notice: Schema.String,
+  /** The line the notice's Undo puts back in the queue (`''` when the notice offers none). */
+  undo: Schema.String,
   /** The line a write is in flight for; `''` when none. */
   busy: Schema.String,
   setup: Schema.NullOr(Schema.Struct({ queue: Schema.String, ledger: Schema.String })),
@@ -1433,6 +1539,30 @@ export class RequeueFleetLine extends Command.Service<RequeueFleetLine>()('landi
   )
 }
 
+/**
+ * `landing.drop` on a refused line: one `cancelled` record naming who let it go, so the row leaves Needs attention with
+ * its verdicts kept. Nothing is lost — Requeue (here, the toast's Undo, or the row's own button) queues it again.
+ */
+export class DiscardFleetLine extends Command.Service<DiscardFleetLine>()('landing-fleet/Discard', {
+  args: { bookmark: Schema.String },
+  success: LandingFleetMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ bookmark }: { readonly bookmark: string }) =>
+          client.invoke(landingDrop, { bookmark }).pipe(
+            Effect.tap(() => Effect.sync(() => toasts.show({ message: `Discarded ${bookmark}: it is out of Needs attention.` }))),
+            Effect.match({
+              onSuccess: () => LandingFleetMessage.Acted({ notice: `Discarded ${bookmark}: it is out of Needs attention.`, undo: bookmark }),
+              onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
+            }),
+          ),
+    ),
+  )
+}
+
 /** Dropping a waiting line is the person's decision, asked in the page dialog. */
 export class AskDropFleetLine extends Command.Service<AskDropFleetLine>()('landing-fleet/AskDrop', {
   args: { bookmark: Schema.String },
@@ -1530,6 +1660,7 @@ export const LandingFleetNoDeps = Def.make({
       owners: {},
       error: '',
       notice: '',
+      undo: '',
       busy: '',
       setup: null,
       setupError: '',
@@ -1581,6 +1712,8 @@ export const LandingFleetNoDeps = Def.make({
         entries: null,
         history: null,
         error: '',
+        notice: '',
+        undo: '',
         setup: { queue, ledger },
         setupError: '',
         saving: false,
@@ -1635,14 +1768,18 @@ export const LandingFleetNoDeps = Def.make({
       return $.emit(IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: owner.id, title: owner.title } }, intent ?? 'current')))
     },
     PickedEntry: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
-    Requeue: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ busy: `fleet:${bookmark}`, notice: '' }).run(RequeueFleetLine.make({ bookmark }))),
+    Requeue: ($, { bookmark }) =>
+      $.model.busy !== '' ? $ : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(RequeueFleetLine.make({ bookmark })),
+    Discard: ($, { bookmark }) =>
+      $.model.busy !== '' ? $ : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(DiscardFleetLine.make({ bookmark })),
     AskedDrop: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ notice: '' }).run(AskDropFleetLine.make({ bookmark }))),
     ConfirmedDrop: ($, { bookmark }) => $.evolve({ busy: `fleet:${bookmark}` }).run(DropFleetLine.make({ bookmark })),
     KeptLine: $ => $,
     RetryThread: ($, { id }) => ($.model.busy !== '' ? $ : $.evolve({ busy: `thread:${id}`, notice: '' }).run(RetryThreadLine.make({ id }))),
-    Acted: ($, { notice }) => $.evolve({ notice, error: '', busy: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
-    ActFailed: ($, { message }) => $.evolve({ busy: '', notice: message }),
-    Refresh: $ => $.evolve({ error: '', setupError: '', copied: '', notice: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
+    Acted: ($, { notice, undo }) =>
+      $.evolve({ notice, undo: undo ?? '', error: '', busy: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
+    ActFailed: ($, { message }) => $.evolve({ busy: '', notice: message, undo: '' }),
+    Refresh: $ => $.evolve({ error: '', setupError: '', copied: '', notice: '', undo: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all' })),
   },
   view: (h, model) => {
     const entries = model.entries
@@ -1749,7 +1886,21 @@ export const LandingFleetNoDeps = Def.make({
               ),
             ),
           ),
-        model.notice === '' ? [] : h.p.attr('data-fleet-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
+        model.notice === ''
+          ? []
+          : h.div
+              .class(styles.noticeRow)
+              .attr('data-fleet-notice-row', '')
+              .children(
+                h.p.attr('data-fleet-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
+                // The toast's Undo, where this panel can offer one: the write is one more ledger record, so requeueing is
+                // the whole undo, and a person who reads past it still has the row's own Requeue.
+                model.undo !== '' &&
+                  Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: LandingFleetMessage.Requeue({ bookmark: model.undo }) })
+                    .attr('data-fleet-undo', '')
+                    .class(classes(buttonClasses.ghostXs, styles.actionTap))
+                    .children('Undo'),
+              ),
         setup !== null
           ? setupForm
           : model.error === ''
@@ -1794,6 +1945,7 @@ export const LandingFleet = LandingFleetNoDeps.pipe(
       CopyFleetCommand.layer,
       LoadFleetLog.layer,
       RequeueFleetLine.layer,
+      DiscardFleetLine.layer,
       AskDropFleetLine.layer.pipe(Layer.provide(PageDialog.layer)),
       DropFleetLine.layer,
       RetryThreadLine.layer,

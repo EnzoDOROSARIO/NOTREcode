@@ -50,6 +50,7 @@ export interface LandingLedger<E> {
   readonly note: (input: { readonly seq: number; readonly branch: string; readonly detail: string }) => Effect.Effect<void, E>
   readonly enqueue: (branch: string, by: string) => Effect.Effect<EnqueueResult, E | LandingQueueBusy>
   readonly cancel: (key: string, by: string) => Effect.Effect<CancelResult, E | LandingQueueBusy>
+  readonly discard: (input: { readonly seq: number; readonly branch: string; readonly by: string }) => Effect.Effect<LedgerRow, E>
   readonly wait: (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) => Effect.Effect<WaitResult, E>
   readonly withSeqLock: <A, E2, R>(effect: Effect.Effect<A, E2, R>) => Effect.Effect<A, E2 | LandingQueueBusy, R>
 }
@@ -220,6 +221,19 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     return { _tag: 'Cancelled', row } satisfies CancelResult
   })
 
+  /**
+   * A refused line nobody is going to fix, let go of (2026-12-22): one more `cancelled` record naming who discarded it,
+   * never a rewritten or deleted line, so the refusal it already wrote stays readable and `cancel`'s own state (a state
+   * every reader of the ledger knows) is the one the shell and `wait` see. Its refusal note goes: `landq.sh refused`
+   * lists the lines still waiting for a fix, and this one is not.
+   */
+  const discard = Effect.fn('landing ledger discard')(function* (input: { readonly seq: number; readonly branch: string; readonly by: string }) {
+    const row = yield* append(input.seq, input.branch, 'cancelled', `discarded by=${input.by}`)
+    yield* clearRefused(input.branch)
+
+    return row
+  })
+
   /** Block until the entry is pushed, refused or cancelled (the shell's `wait_for`, 15 s polls, 4 h by default). */
   const wait = Effect.fn('landing ledger wait')(function* (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) {
     const timeout = options?.timeoutSeconds ?? 14_400
@@ -238,5 +252,5 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     return yield* loop()
   })
 
-  return { file, rows, latest, append, note, enqueue, cancel, wait, withSeqLock } satisfies LandingLedger<PlatformError.PlatformError>
+  return { file, rows, latest, append, note, enqueue, cancel, discard, wait, withSeqLock } satisfies LandingLedger<PlatformError.PlatformError>
 })

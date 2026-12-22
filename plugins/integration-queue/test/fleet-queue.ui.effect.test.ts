@@ -10,6 +10,7 @@ import {
   AskDropFleetLine,
   CopyFleetCommand,
   CopyFleetSha,
+  DiscardFleetLine,
   DropFleetLine,
   LandingFleetMessage,
   LandingFleetNoDeps,
@@ -529,6 +530,95 @@ describe('Fleet landing queue panel', () => {
       s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('On main')
       s.expect(Locator.attr('data-fleet-check', 'l-r124-delta')).toBeAbsent()
       s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue'))).toBeAbsent()
+    }),
+  )
+
+  // 2026-12-22 (owner: "should these be landed or not? cause if not we should discard them or somth"): a refused
+  // attempt a newer line replaced is not work waiting for a person, so it leaves Needs attention by itself.
+  it.effect('scene: a newer attempt under the same stem replaces a refusal, which leaves Needs attention naming its seq', () =>
+    Effect.gen(function* () {
+      const newer = entry({ position: 1, id: '', bookmark: 'l-r124-delta-2', status: 'queued', seq: 12 })
+      const s = yield* opened([newer], [historyRefused])
+      s.expect(Locator.attr('data-fleet-group', 'attention')).toBeAbsent()
+      s.expect(Locator.attr('data-fleet-group', 'recent')).toHaveText('Recent1')
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Replaced')
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-replaced'))).toHaveText('replaced by 12')
+      // The newer attempt itself is still the queued line, untouched.
+      s.expect(Locator.inside(row('l-r124-delta-2'), Locator.attr('data-fleet-verdict'))).toHaveText('#1')
+      // A refusal no newer line answers stays exactly where it was.
+      const answered = yield* opened([], [historyRefused])
+      answered.expect(Locator.attr('data-fleet-group', 'attention')).toHaveText('Needs attention1')
+      answered.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
+      answered.expect(Locator.attr('data-fleet-replaced')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: two works sharing one stem keep both refusals, because the ledger cannot say which one was retried', () =>
+    Effect.gen(function* () {
+      const earlier = { ...historyRefused, n: 3, at: '2026-12-08 22:00:00', bookmark: 'report-1' }
+      const later = { ...historyRefused, n: 4, at: '2026-12-08 22:10:00', bookmark: 'report-2' }
+      const retried = entry({ position: 1, id: '', bookmark: 'report-3', status: 'queued', seq: 5 })
+      const s = yield* opened([retried], [earlier, later])
+      s.expect(Locator.attr('data-fleet-group', 'attention')).toHaveText('Needs attention2')
+      s.expect(Locator.attr('data-fleet-replaced')).toBeAbsent()
+      s.expect(Locator.inside(row('report-1'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
+      s.expect(Locator.inside(row('report-2'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
+    }),
+  )
+
+  it.effect('scene: Discard sits on a refusal with one line saying what it does, and its toast undoes it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([], [historyRefused])
+      s.expect(Locator.attr('data-fleet-discard-hint')).toHaveText('Discard leaves Needs attention; Requeue queues it again.')
+      s.expect(Locator.attr('data-fleet-action', 'discard')).toHaveText('Discard')
+      s.expect(Locator.attr('data-fleet-action', 'discard')).toHaveAttribute('type', 'button')
+      s.click(Locator.attr('data-fleet-action', 'discard'))
+        .expectExact(DiscardFleetLine.make({ bookmark: 'l-r124-delta' }))
+        .resolve(DiscardFleetLine, LandingFleetMessage.Acted({ notice: 'Discarded l-r124-delta: it is out of Needs attention.', undo: 'l-r124-delta' }))
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [], history: [], threads: null, now }))
+      // The row is gone from the queue and the notice keeps the way back.
+      s.expect(row('l-r124-delta')).toBeAbsent()
+      s.expect(Locator.attr('data-fleet-notice')).toHaveText('Discarded l-r124-delta: it is out of Needs attention.')
+      s.expect(Locator.attr('data-fleet-undo')).toHaveText('Undo')
+      s.click(Locator.attr('data-fleet-undo')).expectExact(RequeueFleetLine.make({ bookmark: 'l-r124-delta' }))
+      s.resolve(RequeueFleetLine, LandingFleetMessage.Acted({ notice: 'Queued again: l-r124-delta waits at the back of the line.' }))
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [], history: [], threads: null, now }))
+      // A queued line has Drop, not Discard: nothing of it was refused.
+      const waiting = yield* opened([alpha])
+      waiting.expect(Locator.attr('data-fleet-action', 'discard')).toBeAbsent()
+      waiting.expect(Locator.attr('data-fleet-action', 'drop')).toHaveText('Drop')
+    }),
+  )
+
+  it.effect('scene: a discarded line reads Discarded under Recent, keeps its refusal in the history and can be requeued', () =>
+    Effect.gen(function* () {
+      const discarded: LandingHistoryRow = {
+        n: 10,
+        at: '2026-12-08 23:00:00',
+        bookmark: 'l-r124-delta',
+        verdict: 'cancelled',
+        lane: 2,
+        lander: 'builder-1',
+        gateSeconds: null,
+        gateText: null,
+        gate: null,
+        sha: null,
+        firstRed: null,
+        reds: [],
+        by: null,
+        detail: 'discarded by=thread-9f1c2d3e',
+      }
+      // The panel reads the verdicts newest first, as `landing.history` answers them.
+      const s = yield* opened([], [discarded, historyRefused])
+      s.expect(Locator.attr('data-fleet-group', 'attention')).toBeAbsent()
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Discarded')
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'discard'))).toBeAbsent()
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue'))).toHaveText('Requeue')
+      s.click(Locator.attr('data-fleet-attempts', '2'))
+        .expect(Locator.attr('data-fleet-history-row'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-fleet-history', 'fleet:l-r124-delta'))
+        .toHaveText(/#1 · refused[\s\S]*#2 · discarded/u)
     }),
   )
 

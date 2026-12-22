@@ -3,19 +3,25 @@
 The `integration-queue-fleet` panel (`plugins/integration-queue/src/ui/landing-fleet.ts`) drawn from one scratch
 `notre serve --port 0` instance, with a fixture copy of the fleet's two files — never the live `land-queue.txt`/`ledger.tsv`.
 
-| File                                   | Viewport | Pixels   | Scheme | Fixture                                            | Path to the panel                                            | `--expect`     |
-| -------------------------------------- | -------- | -------- | ------ | -------------------------------------------------- | ------------------------------------------------------------ | -------------- |
-| `landing-fleet-queue-1280.png`         | desktop  | 1280×800 | light  | `plugins/integration-queue/test/fixtures/fleet/*`  | `/?view=integration-queue-fleet` (the panel's own URL state) | `l-r124-alpha` |
-| `landing-fleet-queue-390.png`          | phone    | 390×844  | light  | same                                               | same                                                         | same           |
-| `landing-fleet-queue-refused-1280.png` | desktop  | 1280×800 | light  | same, scrolled to the verdicts, one refusal opened | same                                                         | same           |
-| `landing-fleet-queue-refused-390.png`  | phone    | 390×844  | light  | same                                               | same                                                         | same           |
+| File                                     | Viewport | Pixels   | Scheme | Fixture                                                              | Path to the panel                                            | `--expect`               |
+| ---------------------------------------- | -------- | -------- | ------ | -------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------ |
+| `landing-fleet-queue-1280.png`           | desktop  | 1280×800 | light  | `plugins/integration-queue/test/fixtures/fleet/*`                    | `/?view=integration-queue-fleet` (the panel's own URL state) | `l-r124-alpha`           |
+| `landing-fleet-queue-390.png`            | phone    | 390×844  | light  | same                                                                 | same                                                         | same                     |
+| `landing-fleet-queue-refused-1280.png`   | desktop  | 1280×800 | light  | same, scrolled to the verdicts, one refusal opened                   | same                                                         | same                     |
+| `landing-fleet-queue-refused-390.png`    | phone    | 390×844  | light  | same                                                                 | same                                                         | same                     |
+| `landing-fleet-queue-replaced-1280.png`  | desktop  | 1280×800 | light  | same, plus `60 … l-r124-epsilon-2 queued by=lead` in the ledger copy | same                                                         | `replaced by 60`         |
+| `landing-fleet-queue-replaced-390.png`   | phone    | 390×844  | light  | same                                                                 | same                                                         | same                     |
+| `landing-fleet-queue-discarded-1280.png` | desktop  | 1280×800 | light  | the first fixture row, after `--click Discard` on `l-r124-delta`     | same                                                         | `Discarded l-r124-delta` |
 
-| File                                   | sha256                                                             |
-| -------------------------------------- | ------------------------------------------------------------------ |
-| `landing-fleet-queue-1280.png`         | `60fd0aa9fc661235bf25cb90c5a4bb8e97d6c3957575ef25ce5af196180555e9` |
-| `landing-fleet-queue-390.png`          | `8c1f6dfa2ace1c775ec2f9aa9adfa3bc7fdb6995a7d624876499e1ef3afba71c` |
-| `landing-fleet-queue-refused-1280.png` | `ef521ba4d17b4259e6d420d4cb8d40c6573ca19887768d30f83234ff855cb4ac` |
-| `landing-fleet-queue-refused-390.png`  | `47dd77ec9bcfd4c4e8f09570b377cb1e3e5268230796f4dd66fae029ff8936ee` |
+| File                                     | sha256                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------ |
+| `landing-fleet-queue-1280.png`           | `df60bb248e6a948ee54d16e7706de675fba569944061ebc5ed0a2d4f16614d4c` |
+| `landing-fleet-queue-390.png`            | `7f1f6d21accb81f5d57fe7f195736a0e5dbe2261c64212f9db6837acfe6d8b2c` |
+| `landing-fleet-queue-refused-1280.png`   | `cab4aeb6f97c729435ea750d49ec85dc30024936fa0364df96ea4d8aeafb6e7d` |
+| `landing-fleet-queue-refused-390.png`    | `d76ec1d73a1f1eb1265d48d0ea7355f5f7f148bcd453eff9cc23b1d0ed595e89` |
+| `landing-fleet-queue-replaced-1280.png`  | `40ce624f413136381af9400ee49533d0fe4417dc83fd5d737ac88a583ff2463d` |
+| `landing-fleet-queue-replaced-390.png`   | `0a8d10e3c71c0d16cf45e9227286eead26b780dc67837c234130c7a71388cd33` |
+| `landing-fleet-queue-discarded-1280.png` | `6c39e8bbf05b275550200997e1e2802769acbcc0a43ea9c34c303e9753d7dd43` |
 
 Instance: `node verification/src/scratch/main.ts up --evidence …`, then
 `notre plugins enable integration-queue`, then
@@ -60,3 +66,25 @@ GitHub's. It is kept for the council to compare layout and density side by side.
 
 Not captured here: the dark cells and the 1280-wide hover/pressed state; the phone pair shows the same rows, so a dark
 pass can come from the same fixture.
+
+## A refusal a newer attempt replaced, and one a person discarded
+
+Two rows left Needs attention on their own (2026-12-22), each on both widths:
+
+- `replaced` — the fixture copy plus one line the ledger alone holds,
+  `60<TAB>2026-12-21 09:00:00<TAB>l-r124-epsilon-2<TAB>queued<TAB>by=lead`. `l-r124-epsilon` counts up into
+  `l-r124-epsilon-2` at a higher seq, so its refusal is no work of anybody's: Needs attention holds only
+  `l-r124-delta`, Next gains `#21 l-r124-epsilon-2`, and the refusal sits under Recent reading `Replaced` with
+  `replaced by 60`. The pair is shot with `--select '[data-fleet-row="l-r124-epsilon"]'` only to scroll the row into the
+  frame; the panel's own state is the same URL.
+- `discarded` — the untouched fixture, `--click Discard` on `l-r124-delta`. The page's toast says
+  `Discarded l-r124-delta: it is out of Needs attention.`, the panel's notice keeps the same words beside its `Undo`, and
+  the row moves to Recent. One record is appended to the ledger copy, (`cancelled`, `discarded by=notrecode`); the
+  refusal keeps its line.
+
+Measured on the same instance at 390 px (Playwright, one page, `?view=integration-queue-fleet`), with the Discard button
+of `l-r124-delta`: the button's box is 52.9 × 44 px, it takes focus, Enter runs it, its notice reads
+`Discarded l-r124-delta: it is out of Needs attention.`, the notice's `Undo` is 44 × 44 px, and
+`document.documentElement.scrollWidth` stays 390. The undo sits in the panel's notice at the top of the panel while the
+page keeps one toast (message and Dismiss only, for every plugin), so a person who scrolled far down reaches it by
+scrolling up or from the same row's `Requeue` under Recent.
