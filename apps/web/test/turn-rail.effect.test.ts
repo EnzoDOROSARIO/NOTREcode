@@ -4,7 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { TurnSummary } from '@notrecode/threads/contracts'
-import { PlaceCard, railCountsOf, railMarksOf, TurnRail, WatchTurns } from '@notrecode/threads/web/turn-rail-component'
+import { railCountsOf, railMarksOf } from '@notrecode/threads/web/rail-marks'
+import { PlaceCard, TurnRail, WatchTurns } from '@notrecode/threads/web/turn-rail-component'
 import { RailTurns } from '@notrecode/threads/web/rail-buckets'
 
 /**

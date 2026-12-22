@@ -277,6 +277,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "host queue": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "host targets": {
       "spawns": 0,
       "bytes": 0
@@ -646,6 +650,10 @@
       "bytes": 0
     },
     "threads subscriptions": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads turns": {
       "spawns": 0,
       "bytes": 0
     },

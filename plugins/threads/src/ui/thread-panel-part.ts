@@ -2,7 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema, type View } from '@e
 import type { Html } from '@effect/ui/html'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
-import { railCountsOf, railMarksOf, type RailMark } from './turn-rail-component.ts'
+import { railCountsOf, railMarksOf, type RailMark } from './rail-marks.ts'
 import type { TurnSummary } from '@notrecode/threads/contracts'
 import { RailTurns } from './rail-buckets.ts'
 import { Clock, Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'

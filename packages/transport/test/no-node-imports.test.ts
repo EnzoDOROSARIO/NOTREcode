@@ -198,6 +198,10 @@ const processReaders = [
   // `node tooling/land-queue/deploy-lander.ts` is the queue consumer's lander deploy, run by path: its argv names the mode,
   // its temporary file is named by its pid, and it sets its exit code for the consumer that waits on it.
   'tooling/land-queue/deploy-lander.ts',
+  // The heavy-work queue is asked before a check starts, by a plain script: it reads and sets the slot token in its own
+  // environment, which the children it starts inherit, and leaves with the queue's exit code when it gets no slot.
+  'tooling/heavy-queue/admit.ts',
+  'tooling/typecheck/main.ts',
   // The x64 fallback check hands `node -p process.arch` to the x64 child it spawns: the arch it prints is the child's,
   // and this source reads no `process` global of its own.
   'verification/src/checks/assist-x64.ts',
@@ -233,6 +237,8 @@ const processReaders = [
   'verification/bench/interactive-under-load/main.ts',
   // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.
   'verification/bench/thread-open/open.ts',
+  // The rail bench takes its thread size from `argv`; the store it measures runs in memory through Effect services.
+  'verification/bench/rail-turns/turns.ts',
   // The theme frames bench takes its URL, window and profile from `argv` and asks the GPU on the host's platform; it only
   // drives Playwright and reads a Chromium trace.
   'verification/bench/theme-frames/frames.ts',

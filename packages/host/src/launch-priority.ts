@@ -57,6 +57,7 @@ const chosen = (priority: number | null | undefined): number | null => (priority
 class LaunchMissing extends Schema.TaggedError<LaunchMissing>()('LaunchMissing', {
   program: Schema.String,
   message: Schema.String,
+  hint: Schema.String,
 }) {}
 
 /**
@@ -105,7 +106,11 @@ const launch = Effect.fn('launch priority command')(function* (input: {
   // `nice` would start and then exit 127: the caller's own "could not start" never happens, and the person reads a
   // number instead of the next step. Look the program up first, so a niced launch fails where an unniced one does.
   if (!(yield* finds({ program: input.binary, searchPath: yield* searchPathOf(input.options) })))
-    return yield* new LaunchMissing({ program: input.binary, message: 'it is not installed, or not on this PATH' })
+    return yield* new LaunchMissing({
+      program: input.binary,
+      message: 'it is not installed, or not on this PATH',
+      hint: `Install ${input.binary}, or add its folder to PATH.`,
+    })
   const [command, args] = niced(priority, input.binary, input.args)
 
   return ChildProcess.make(command, [...args], input.options)
