@@ -349,7 +349,7 @@ planned() { # planned <filter>... → $G/cache-plan.json, and the files with no 
   local plan misses
   # A gated tree older than the plan itself would run the filters as an ordinary vitest call: ask only a tree that has it.
   grep -q 'missFiles' tooling/cache/cache.ts 2>/dev/null || { printf '%s\n' "$@"; return 0; }
-  plan=$($CACHE vitest --project unit --trust signed --plan "$@" 2>"$G/cache-plan.err") || plan=""
+  plan=$(LAND_TEST_RECORD=${RECORD:-} $CACHE vitest --project unit --trust signed --plan "$@" 2>"$G/cache-plan.err") || plan=""
   misses=$(node -e 'try{const l=process.argv[1].trim().split("\n").pop();console.log(JSON.parse(l).missFiles.join("\n"))}catch{process.exit(1)}' "$plan" 2>/dev/null) || { printf '%s\n' "$@"; return 0; }
   printf '%s\n' "$plan" >"$G/cache-plan.json"
   [ -z "$misses" ] || printf '%s\n' "$misses"
@@ -398,17 +398,20 @@ served() { # served <count>: every file a plan asked for has a pass; the gate pa
 # test files run first and always to completion; LAND_GATE_DEADLINE cuts only the rest of the selection (`untested N`).
 # Before, the deadline ended the whole test step: a batch of 6 landed on cachyos at load ~30 with zero tests run and turned
 # main red on apps/cli/test/core-commands.test.ts, which a 2-min gate had caught a minute earlier.
+tree_guards() { # tree_guards <file>...: main-check's list, and the files among these the gated tree's own list names
+  cat "$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null
+  [ -f plugins/project-checks/src/tree-guards.ts ] \
+    && node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null
+}
 floor_split() { # floor_split <file>... → $G/floor.files (the floor among them) and $G/extra.files (the rest), one per line
-  local guards
-  guards=$(cat "$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null)
-  [ -f plugins/project-checks/src/tree-guards.ts ] && guards="$guards
-$(node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null)"
-  lander floor-split "$G" "$guards" "$(echo $TESTS)" "$@"
+  lander floor-split "$G" "$(tree_guards "$@")" "$(echo $TESTS)" "$@"
   red_first
 }
-# red_first (2026-12-23): the LAND_RED_FIRST_FILES (24, 0 is off) files most likely red run in front of the floor, scored
-# from the line's paths and the reds of the gates kept under LANDER_GATE_LOGS. Replayed over 59 red gates (calculated):
-# first red at p50 2 s instead of 77 s, and 7 reds instead of 15 past the 300 s deadline that hands the rest to main-check.
+# red_first (2026-12-23): the LAND_RED_FIRST_FILES (24, 0 is off) files most likely red join the floor, right after what
+# floor_early already started and beside the other hosts' shards, scored from the line's paths and the reds of the gates
+# kept under LANDER_GATE_LOGS. Replayed over 59 red gates with these files ahead of the whole floor (calculated, before
+# floor_early): first red at p50 2 s instead of 77 s, and 7 reds instead of 15 past the 300 s deadline that hands the rest
+# to main-check.
 # A tree whose lander has no `red-first` keeps today's order.
 red_first() {
   unset LAND_RED_FIRST
@@ -434,13 +437,55 @@ unit_run() { # unit_run <name> <file>...: the signed per-file cache, then its fa
   [ -z "${failed// /}" ] && failed=$*
   timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" $failed >"$G/$n.log" 2>&1
 }
-# floor_first <runner>...: runs the floor with `<runner> floor <files>`, never deadline-cut → $G/tests.floor.rc; the files
-# it ran count in $G/tests.ran, and $G/tests.extra.start is the point from which the deadline may end the step.
+# phase <name>: when each part of the unit step began → $G/phases.tsv (`<epoch> <name>`), kept with the gate's logs. The
+# floor's Vitest output sits in floor.cache.json, so no log said when the first test ran (2026-12-23).
+phase() { printf '%s\t%s\n' "$(date +%s)" "$1" >>"$G/phases.tsv"; }
+# floor_early: starts the floor beside the selection instead of after it. The tree guards and the line's own test files are
+# known before anything is selected, yet they waited for the selection and the cache plan (69 and 74 s in the two gates
+# timed on 2026-12-23), and the rest waited for them. The files → $G/floor.early, their answer → $G/floor.early.rc. What
+# it leaves out (a file red_first adds or over FILE_MAX, a host with no tree guard list, a re-gate, LAND_FLOOR_EARLY=0)
+# floor_first still runs, uncut.
+floor_early() {
+  local known guards files; FLOOR_PID=""
+  rm -f "$G/floor.early.rc" "$G/floor.done" "$G/tests.floor.rc" "$G/tests.extra.start" "$G/tests.ran" "$G/floor.late.log"
+  : >"$G/floor.early"; : >"$G/floor.log"
+  [ "${LAND_FLOOR_EARLY:-1}" = 1 ] && [ "${REGATE_MODE:-full}" = full ] || return 0
+  known=$(git ls-files '*.test.ts' | grep -v '\.system\.test\.ts$')
+  guards=$(tree_guards $known | grep -Fx -f <(printf '%s\n' "$known"))
+  [ -n "$guards" ] || return 0
+  files=$({ printf '%s\n' "$guards"; printf '%s\n' $TESTS | grep -Fx -f <(printf '%s\n' "$known"); } | sort -u)
+  if [ "$TEST_BUDGET" != off ]; then
+    mkdir -p "$G/early"; files=$(lander budget-slow "$LANDER_TEST_MAP/results.json" "$FILE_MAX" "$G/early" $files) || files=""
+  fi
+  [ -n "$files" ] || return 0
+  printf '%s\n' $files >"$G/floor.early"
+  phase floor
+  ( unit_run floor $files; echo $? >"$G/floor.early.rc"; phase floor-end ) &
+  FLOOR_PID=$!
+}
+# floor_wait → the early floor's answer; 0 when none started, 1 when it left no answer.
+floor_wait() { [ -n "${FLOOR_PID:-}" ] || return 0; wait "$FLOOR_PID"; return "$(cat "$G/floor.early.rc" 2>/dev/null || echo 1)"; }
+floor_count() { cat "$G/floor.early" "$G/floor.files" 2>/dev/null | sort -u | grep -c .; }
+floor_late() { grep -vFx -f "$G/floor.early" "$G/floor.files" 2>/dev/null; } # the floor files the early floor does not hold
+# floor_first <runner>...: ends the floor, never deadline-cut → $G/tests.floor.rc: waits for the early floor, then runs with
+# `<runner> <name> <files>` what it did not hold; the files count in $G/tests.ran, and $G/tests.extra.start is the point
+# from which the deadline may end the step.
 floor_first() {
-  local rc=0 n; n=$(grep -c . "$G/floor.files" 2>/dev/null); : >"$G/floor.log"
-  [ "${n:-0}" -gt 0 ] && { "$@" floor $(cat "$G/floor.files"); rc=$?; }
-  echo "$rc" >"$G/tests.floor.rc"; echo "${n:-0}" >"$G/tests.ran"
+  local rc late lrc=0
+  floor_wait; rc=$?; late=$(floor_late)
+  if [ -n "$late" ]; then
+    phase floor-late
+    "$@" floor.late $late; lrc=$?; cat "$G/floor.late.log" >>"$G/floor.log" 2>/dev/null; [ "$rc" = 0 ] && rc=$lrc
+  fi
+  echo "$rc" >"$G/tests.floor.rc"; floor_count >"$G/tests.ran"
   [ "$rc" = 0 ] && : >"$G/tests.extra.start"
+  return "$rc"
+}
+# floor_alone: the step's answer when the selection leaves nothing else to run: the early floor's, its log in front.
+floor_alone() {
+  local rc n; floor_wait; rc=$?; n=$(grep -c . "$G/floor.early")
+  cat "$G/floor.log" "$G/tests.log" >"$G/tests.log.all"; mv "$G/tests.log.all" "$G/tests.log"
+  [ "$n" -gt "$(cat "$G/tests.ran" 2>/dev/null || echo 0)" ] && echo "$n" >"$G/tests.ran"
   return "$rc"
 }
 # extra_done <rc>: the floor's log goes in front of the rest's, so triage and the known-reds read both.
@@ -458,6 +503,7 @@ floor_then_rest() {
   local floor rc
   floor_first "$1"; floor=$?
   [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
+  phase rest
   "$1" tests $(cat "$G/extra.files"); extra_done $?; rc=$?
   [ "$rc" != 0 ] && return "$rc"
   return "$floor"
@@ -467,12 +513,26 @@ plain_run() { # plain_run <name> <file>...: one unsharded vitest run, bounded by
   timeout "$RUNTO" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" "$@" >"$G/$n.log" 2>&1
 }
 
+# record_copy: the record the selection and the cache plan read, in a folder no Vitest run writes: the early floor runs
+# beside them and writes node_modules/.vitest when it ends. Vitest merges and renames there, but a merge whose read failed
+# leaves the floor's files alone: every other file would count as unrecorded and spend the budget.
+# Under node_modules, so it is no file of the line and the next gate replaces it.
+RECORD=""
+record_copy() {
+  RECORD=node_modules/.land-record; rm -rf "$RECORD"; mkdir -p "$RECORD"
+  cp -R node_modules/.vitest/vitest "$RECORD/" 2>/dev/null
+  cp node_modules/.vitest/reads.json node_modules/.vitest/coverage.json "$RECORD/" 2>/dev/null
+  return 0
+}
+
 unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   local sel files
   date +%s >"$G/tests.start"
   mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
   rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
   rm -rf node_modules/.vitest/coverage node_modules/.vitest/coverage.json; [ -f "$COVERAGE" ] && cp "$COVERAGE" node_modules/.vitest/coverage.json
+  record_copy
+  : >"$G/phases.tsv"; phase start; floor_early
   local budget=()
   # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
   [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \
@@ -484,33 +544,42 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   [ ${#budget[@]} -gt 0 ] && grep -q -- "'--hosts'" tooling/test-select/main.ts 2>/dev/null && [ -f "${LANDER_SHARD_HOSTS:-}" ] \
     && budget+=(--hosts "$LANDER_SHARD_HOSTS" --wall "${LAND_TEST_WALL:-600}")
   local selbase=$BASE; [ "${REGATE_MODE:-full}" != full ] && [ -n "${REGATE_BASE:-}" ] && selbase=$REGATE_BASE
-  sel=$(node tooling/test-select/main.ts --base "$selbase" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
+  sel=$(LAND_TEST_RECORD=$RECORD node tooling/test-select/main.ts --base "$selbase" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
-  echo "$sel" >"$G/select.json"
+  echo "$sel" >"$G/select.json"; phase selected
   local regate=(${PRIOR_RED:-})
   # A tree without checks.select's tree guards (main before they landed) takes the copy main-check keeps beside the map;
   # the unit files the line's previous refusal saw fail run whatever the fix selects. lander-main writes select.note.
   if files=$(lander select-files "$G" "$FILE_MAX" "$LANDER_TEST_MAP/tree-guards.txt" ${regate[@]+"${regate[@]}"}); then
     files=$(echo $files)
     SELECTNOTE=$(cat "$G/select.note")
-    [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; : >"$G/selected.files"; return 0; }
+    [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; : >"$G/selected.files"; floor_alone; return; }
     # Ask the cache before sizing anything: only what moved decides the budget, and an all-served selection runs nothing.
-    local misses; misses=$(planned $files | tr '\n' ' '); misses=$(echo $misses)
+    local misses; misses=$(planned $files | tr '\n' ' '); misses=$(echo $misses); phase planned
     if [ -z "${misses// /}" ]; then
       SELECTNOTE="$SELECTNOTE; every file served from the result cache"; echo "$SELECTNOTE" >"$G/select.note"
-      served "$(echo $files | wc -w | tr -d ' ')"; return 0
+      served "$(echo $files | wc -w | tr -d ' ')"; floor_alone; return
     fi
     [ "$(echo $misses | wc -w | tr -d ' ')" != "$(echo $files | wc -w | tr -d ' ')" ] && SELECTNOTE="$SELECTNOTE; $(echo $files | wc -w | tr -d ' ') selected, $(echo $misses | wc -w | tr -d ' ') need a run"
     local work; work=$(lander shard-work "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $misses)
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
       floor_split $misses
-      local floor; floor_first unit_run; floor=$?
-      [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
+      [ -s "$G/extra.files" ] || { local only; floor_first unit_run; only=$?; cp "$G/floor.log" "$G/tests.log"; return "$only"; }
+      # The other hosts take the rest while the floor still runs here; this host's own shard waits until the whole floor
+      # answered (SHARD_LOCAL_AFTER), so it never holds two test runs. No early floor, or a gated tree whose shard-unit.ts
+      # cannot wait, keeps the order floor, then rest.
+      local floor="" shard after="" rc; shard=$(helper shard-unit.ts tooling/land-shard)
+      [ -n "$FLOOR_PID" ] && grep -q SHARD_LOCAL_AFTER "$shard" && after=$G/floor.done
+      [ -n "$after" ] || { floor_first unit_run; floor=$?; }
       # Sharded over the fleet within the one gate budget: there is no longer budget to switch to (owner, 2026-12-17);
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
-      local rc; SHARD_FILES="$G/extra.files" node "$(helper shard-unit.ts tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
+      phase shards
+      SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" node "$shard" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
+      local shards=$!
+      [ -z "$after" ] || { floor_first unit_run; floor=$?; : >"$after"; }
+      wait "$shards"; rc=$?; phase shards-end
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
       SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
       [ "$rc" = 75 ] && echo "selected unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
@@ -548,7 +617,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   fi
   if [ -z "${misses// /}" ] && [ -s "$G/cache-plan.json" ]; then
     SELECTNOTE="bounded: every file served from the result cache (selection refused: $reason)"; echo "$SELECTNOTE" >"$G/select.note"
-    served; return 0
+    served; floor_alone; return
   fi
   local fullnote=""; [ -n "$misses" ] && fullnote="; cache serves $(lander cache-hits "$G/cache-plan.json") file(s)"
   # A cache that cannot plan (no `--plan` in the gated tree, no cache env on this host) leaves `misses` empty without
@@ -1315,7 +1384,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing system.deferred reds.main main-record.txt tests.host shards.out red-first.err floor.cache.err'
+GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing system.deferred reds.main main-record.txt tests.host shards.out red-first.err floor.cache.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

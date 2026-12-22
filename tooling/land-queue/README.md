@@ -426,6 +426,18 @@ one touched `plugins/` or `apps/`, so all six steps still ran; lint dropped 2-4 
 read 2-39 files instead of the tree. The static steps run beside the tests (134-283 s) at nice 10, so the gain is lander
 CPU for the unit shard, not gate wall time.
 
+## The first tests start before the selection answers
+
+The floor (the tree guards and the test files the line changed) needs no selection, so `unit_tests` starts it at once and
+selects and plans beside it; the other hosts' shards start as soon as the plan is known, and this host's own shard waits
+for the floor (`SHARD_LOCAL_AFTER`). A file the early floor could not know (over `--max-file`, or a likely red one
+`red_first` adds) runs right after it, uncut and beside those shards; one it already ran does not run twice. The deadline may end the rest only after the floor passed and the selection answered. In two gates
+read by their file times (2026-12-23) the floor had waited 69 s (m1) and 74 s (cachyos). `LAND_FLOOR_EARLY=0` restores the
+old order. `phases.tsv` in the gate's kept logs has one `<epoch>\t<phase>` row per phase: start, floor, floor-end,
+selected, planned, floor-late, shards, shards-end, rest. The selection and the cache plan read a copy of the record
+(`node_modules/.land-record`, named by `LAND_TEST_RECORD`), because the floor writes Vitest's own beside them. `test/floor-early-stub.sh [<land-git.sh>]` proves the order and
+that a red in any part refuses.
+
 ## The system step fits its wall and stops at its deadline
 
 `tooling/land-queue/system-plan.ts` picks the system files a gate runs. The always files (the CLI bundle smoke) and the

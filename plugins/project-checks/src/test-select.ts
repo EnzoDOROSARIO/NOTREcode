@@ -1,5 +1,5 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { Array, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
+import { Array, Config, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
 import type { EntityTable, FileCoverage } from './function-carry.ts'
@@ -39,6 +39,18 @@ export { type Selection, TestSelectFailed, type TestSelection }
 /** The cache directory `vitest.config.ts` pins, and the record inside it: `<cacheDir>/vitest/<hash>/dependencies.json`. */
 const cacheDir = 'node_modules/.vitest'
 const recordFile = 'dependencies.json'
+
+/**
+ * Where a checkout's record is read: `cacheDir`, or `LAND_TEST_RECORD` (relative to the checkout), a copy no Vitest run
+ * writes. The lander names one, because its first tests run while the selection and the cache plan still read. Not a
+ * `NOTRECODE_` name: those are part of every cached result's key, and the plan would then miss what the run stored.
+ */
+const recordDirectory = Effect.fn('test-select record directory')(function* (cwd: string) {
+  const path = yield* Path.Path
+  const named = yield* Effect.orElseSucceed(Config.NonEmptyString('LAND_TEST_RECORD'), () => cacheDir)
+
+  return path.join(cwd, named)
+})
 
 /** The Vitest entry point this asks for the unit project's files, inside the checkout the record belongs to. */
 const vitestBin = 'node_modules/vitest/vitest.mjs'
@@ -162,9 +174,9 @@ export const traceOf = Effect.fn('test-select traces')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const decode = Schema.decodeUnknownOption(Schema.fromJsonString(TraceFile))
-  const merged = yield* Effect.option(fs.readFileString(path.join(cwd, cacheDir, traceFile)))
+  const merged = yield* Effect.option(fs.readFileString(path.join(yield* recordDirectory(cwd), traceFile)))
   if (Option.isSome(merged)) return Option.map(decode(merged.value), decoded => new Map(Object.entries(decoded.files)))
-  const folder = path.join(cwd, cacheDir, traceFolder)
+  const folder = path.join(yield* recordDirectory(cwd), traceFolder)
   const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
   const own = Schema.decodeUnknownOption(Schema.fromJsonString(TracedFile))
   const texts = yield* Effect.forEach(entries, entry => Effect.option(fs.readFileString(path.join(folder, entry))), { concurrency: 32 })
@@ -221,10 +233,10 @@ const unfoldCoverage = (merged: typeof CoverageFile.Type): Option.Option<Readonl
 const coverageOf = Effect.fn('test-select coverage')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const merged = yield* Effect.option(fs.readFileString(path.join(cwd, cacheDir, coverageFile)))
+  const merged = yield* Effect.option(fs.readFileString(path.join(yield* recordDirectory(cwd), coverageFile)))
   const decodedMerged = Option.flatMap(Option.flatMap(merged, Schema.decodeUnknownOption(Schema.fromJsonString(CoverageFile))), unfoldCoverage)
   if (Option.isSome(decodedMerged)) return decodedMerged
-  const folder = path.join(cwd, cacheDir, coverageFolder)
+  const folder = path.join(yield* recordDirectory(cwd), coverageFolder)
   const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
   const own = Schema.decodeUnknownOption(Schema.fromJsonString(CoveredFile))
   const texts = yield* Effect.forEach(entries, entry => Effect.option(fs.readFileString(path.join(folder, entry))), { concurrency: 32 })
@@ -744,7 +756,14 @@ const folders = (input: {
     for (let folder = folderOf(path); !known.has(folder); folder = folderOf(folder)) known.add(folder)
   }
   const prefix = `${input.root.replace(/\/+$/u, '')}/`
-  for (const loaded of input.records.files.values()) for (const module of loaded) if (module.startsWith(prefix)) add(module.slice(prefix.length))
+  const seen = new Set<string>()
+  for (const loaded of input.records.files.values()) {
+    for (const module of loaded) {
+      if (seen.has(module)) continue
+      seen.add(module)
+      if (module.startsWith(prefix)) add(module.slice(prefix.length))
+    }
+  }
   for (const file of input.universe) add(file)
   for (const change of input.changes) if (change.status !== 'A') add(change.path)
   return known
@@ -794,7 +813,7 @@ const completeRecord = (record: ProjectRecord): boolean => {
 const recordedFiles = Effect.fn('recorded files')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = path.join(cwd, cacheDir, 'vitest')
+  const directory = path.join(yield* recordDirectory(cwd), 'vitest')
   const entries = yield* Effect.option(fs.readDirectory(directory))
   if (Option.isNone(entries)) return Option.none<RecordedFiles>()
   // One record file per run this cache directory has seen: read them all, then fold the ones that decode.
@@ -854,7 +873,16 @@ export const recordOf = Effect.fn('test-select record')(function* (cwd: string) 
   const recorded = yield* recordedFiles(cwd)
 
   if (Option.isNone(recorded)) return Option.none<CheckoutClosure>()
-  const relative = (file: string) => path.relative(cwd, file).split(path.sep).join('/')
+  // The files share most of their modules: each path is made relative once, not once per test file that imports it.
+  const known = new Map<string, string>()
+  const relative = (file: string) => {
+    const seen = known.get(file)
+    if (seen !== undefined) return seen
+    const made = path.relative(cwd, file).split(path.sep).join('/')
+    known.set(file, made)
+
+    return made
+  }
   const files = new Map<string, ReadonlyArray<string>>()
   for (const [file, modules] of recorded.value.files) files.set(file, [...modules].map(relative).sort())
   return Option.some<CheckoutClosure>({ files, inputs: [...recorded.value.inputs].map(relative).sort() })
@@ -936,23 +964,29 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   const readers = new Map<string, Set<string>>()
   if (input.marks.every(entry => Array.isReadonlyArrayEmpty(entry.marks))) return readers
   const sources = new Set<string>()
+  const loadedModules = new Set<string>()
   for (const [file, loaded] of input.records) {
     sources.add(absolute(input.root, file))
-    for (const module of loaded) if (ownModule(input.root, module)) sources.add(module)
+    for (const module of loaded) loadedModules.add(module)
   }
+  for (const module of loadedModules) if (ownModule(input.root, module)) sources.add(module)
   // Per source, the changed paths one of whose marks it carries.
   const marked = new Map<string, ReadonlyArray<string>>()
+  const markedBy = (text: string) =>
+    input.traced && !untraced.test(text)
+      ? []
+      : input.marks.filter(entry => entry.marks.some(mark => mark.every(pattern => pattern.test(text)))).map(entry => entry.path)
+  // The text with its comments is asked first, and only a source it marks is parsed to ask its code: parsing every loaded
+  // module took 14.8 of the selection's 26.7 s on cachyos (2026-12-23).
   yield* Effect.forEach(
     [...sources],
     source =>
-      Effect.map(
-        Effect.flatMap(input.text(source), text => codeOf({ path: source, text })),
-        text => {
-          if (input.traced && !untraced.test(text)) return
-          const paths = input.marks.filter(entry => entry.marks.some(mark => mark.every(pattern => pattern.test(text)))).map(entry => entry.path)
-          if (Array.isReadonlyArrayNonEmpty(paths)) marked.set(source, paths)
-        },
-      ),
+      Effect.gen(function* () {
+        const text = yield* input.text(source)
+        if (Array.isReadonlyArrayEmpty(markedBy(text))) return
+        const paths = markedBy(yield* codeOf({ path: source, text }))
+        if (Array.isReadonlyArrayNonEmpty(paths)) marked.set(source, paths)
+      }),
     { concurrency: 32, discard: true },
   )
 

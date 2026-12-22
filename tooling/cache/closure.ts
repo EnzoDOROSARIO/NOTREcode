@@ -61,14 +61,30 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
  */
 export const listingOf = (tree: Tree) => {
   const seen = new Map<string, Effect.Effect<string>>()
+  // Sorted once, so a folder's names are one run of it: a scan of the whole tree per listed folder took 3.4 s of a plan.
+  let sorted: ReadonlyArray<string> | undefined
+  const startOf = (paths: ReadonlyArray<string>, prefix: string) => {
+    let low = 0
+    let high = paths.length
+    while (low < high) {
+      const middle = (low + high) >>> 1
+      if ((paths[middle] ?? '') < prefix) low = middle + 1
+      else high = middle
+    }
+
+    return low
+  }
+
   return (folder: string): Effect.Effect<string> => {
     const known = seen.get(folder)
     if (known !== undefined) return known
     // The trace names the checkout root `.`, and every tracked path is under it.
     const prefix = folder === '.' ? '' : `${folder}/`
-    const names = [...tree.keys()].filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length))
+    sorted ??= [...tree.keys()].sort()
+    const names: Array<string> = []
+    for (let at = startOf(sorted, prefix); sorted[at]?.startsWith(prefix) === true; at++) names.push((sorted[at] ?? '').slice(prefix.length))
     // Provided here so a listing is a plain `Effect<string>`: every caller already runs inside its own layers.
-    const value = digest([`listing ${folder}`, ...names.sort()]).pipe(Effect.provide(Digest.layerWebCrypto))
+    const value = digest([`listing ${folder}`, ...names]).pipe(Effect.provide(Digest.layerWebCrypto))
     seen.set(folder, value)
     return value
   }

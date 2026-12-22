@@ -18,6 +18,9 @@ import { mergeRecordCaches } from './shard-record.ts'
  * run its own cannot be overtaken by a host whose PATH puts another one first (`tooling/land-shard/test/shard-unit.test.ts`
  * runs a fake one).
  *
+ * `SHARD_LOCAL_AFTER` names a file: the local host claims its first chunk once it exists (the gate's floor still runs
+ * there), the other hosts start at once.
+ *
  * One shared work queue: the plan packs files longest first into chunks; a host claims its share of the next round
  * under one `mkdir` lock, runs every claimed chunk in one Vitest invocation, measures what it actually did and claims
  * its share of the next round. A host whose batch leaves no Vitest summary stops claiming and the end pass retries
@@ -243,6 +246,8 @@ const program = Effect.gen(function* () {
   ]
 
   const localMaxWorkers = yield* envString('SHARD_LOCAL_MAX_WORKERS')
+  // The gate's floor runs on this host beside the shards: the local shard claims its first chunk once this file exists.
+  const localAfter = yield* envString('SHARD_LOCAL_AFTER')
 
   const landingHere = Effect.gen(function* () {
     const pid = Number((yield* readText(path.join(landLock, 'pid'))).trim())
@@ -306,24 +311,31 @@ const program = Effect.gen(function* () {
   const reserve: Array<{ readonly name: string; readonly workers: number; readonly maxWorkers: number; readonly landing: boolean }> = []
   let skipNote = ''
 
-  for (const line of hostsText.split('\n')) {
-    const fields = line.trim().split(/\s+/u).filter(Boolean)
-    if (fields.length === 0) continue
-    const name = fields[0] ?? ''
-    if (name.startsWith('#')) continue
-    const target = fields[1] ?? ''
-    const port = fields[2] ?? ''
-    const cores = fields[3] ?? ''
-    const maxw = fields[4] ?? ''
-    const speed = fields[5] ?? ''
-    if (matches(excludePattern, name)) {
+  // The list and every probe start together: a host that is off holds its probe for the whole ConnectTimeout, and one
+  // after the other the gate waited for each of them before it listed a file.
+  const listFile = path.join(out, 'list.json')
+  const listing = yield* Effect.forkChild(
+    Runner.capture({ command: pnpm, args: ['exec', 'vitest', 'list', '--filesOnly', '--project', 'unit', `--json=${listFile}`], cwd: tree }),
+  )
+  const entries = hostsText.split('\n').flatMap(line => {
+    const [name = '', target = '', port = '', cores = '', maxw = '', speed = ''] = line.trim().split(/\s+/u)
+
+    return name === '' || name.startsWith('#') ? [] : [{ name, target, port, cores, maxw, speed, excluded: matches(excludePattern, name) }]
+  })
+  const probes = yield* Effect.forEach(
+    entries,
+    entry => (entry.excluded ? Effect.succeed({ workers: 0, why: 'excluded' }) : probeHost(entry, entry.cores, entry.maxw)),
+    { concurrency: 'unbounded' },
+  )
+  for (const [at, { name, target, port, cores, maxw, speed, excluded }] of entries.entries()) {
+    const probed = probes[at]
+    if (excluded || probed === undefined) {
       skipNote += ` ${name} excluded;`
       continue
     }
     targets[name] = target
     ports[name] = port
     speeds[name] = speed
-    const probed = yield* probeHost({ name, target, port, speed }, cores, maxw)
     if (probed.workers === 0 && record && probed.why === 'landing' && matches(reservePattern, name)) {
       skipNote += ` ${name} reserve (landing);`
       reserve.push({ name, workers: 0, maxWorkers: Number(maxw), landing: true })
@@ -396,12 +408,7 @@ const program = Effect.gen(function* () {
     return yield* new ToolExit({ code: 75 })
   }
 
-  const listFile = path.join(out, 'list.json')
-  const listResult = yield* Runner.capture({
-    command: pnpm,
-    args: ['exec', 'vitest', 'list', '--filesOnly', '--project', 'unit', `--json=${listFile}`],
-    cwd: tree,
-  })
+  const listResult = yield* Fiber.join(listing)
   yield* writeText(path.join(out, 'list.err'), listResult.stderr)
   if (listResult.code !== 0) {
     yield* writeText(path.join(out, 'shards.note'), `vitest list failed: ${lastLine(listResult.stderr)}\n`)
@@ -603,8 +610,17 @@ const program = Effect.gen(function* () {
       return { claimed: claimedMs > 0, listFile: listPath, chunks: claimed, ms: claimedMs }
     })
 
+  const waitForAny = (files: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      while (true) {
+        for (const file of files) if (yield* exists(file)) return
+        yield* Effect.sleep('100 millis')
+      }
+    })
+
   const runHostQueue = (h: string, w: number, log: string) =>
     Effect.gen(function* () {
+      if (targets[h] === 'local' && localAfter !== '') yield* waitForAny([localAfter])
       const started = yield* nowSeconds
       yield* writeText(log, '')
       if (!(yield* shipAndInstall(h, log))) {
@@ -739,14 +755,6 @@ const program = Effect.gen(function* () {
       yield* writeText(`${log}.secs`, `${String(installed - started)} ${String(finished - installed)}\n`)
       yield* makeDir(`${log}.cache`)
       yield* writeText(`${log}.cache/speed`, `${speeds[h] ?? ''}\n`)
-    })
-
-  const waitForAny = (files: ReadonlyArray<string>) =>
-    Effect.gen(function* () {
-      while (true) {
-        for (const file of files) if (yield* exists(file)) return
-        yield* Effect.sleep('100 millis')
-      }
     })
 
   const joinFibers = (fibers: ReadonlyArray<Fiber.Fiber<void, never>>) =>

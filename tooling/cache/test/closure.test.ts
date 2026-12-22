@@ -221,6 +221,21 @@ describe('per-file test keys', () => {
   )
 })
 
+describe('a folder listing', () => {
+  it.effect('names every file under the folder and no file beside it, whatever order the tree came in', () =>
+    Effect.gen(function* () {
+      const inside = ['data/z.txt', 'data/deep/er/a.txt', 'data/a.txt']
+      // `data-x` and `data.txt` sort before `data/`, `data0` right after it: a run that starts or ends one name off takes one.
+      const beside = ['data-x/a.txt', 'data.txt', 'data0/a.txt', 'dat/a.txt', 'other/data/a.txt']
+      const of = (files: ReadonlyArray<string>) => listingOf(new Map(files.map(file => [file, 'hash'])))('data')
+      const listed = yield* of(inside)
+      assert.strictEqual(yield* of([...beside, ...inside].reverse()), listed, 'a file beside the folder is not listed')
+      for (const file of inside)
+        assert.notStrictEqual(yield* of([...beside, ...inside.filter(other => other !== file)]), listed, `${file} is listed`)
+    }),
+  )
+})
+
 describe('per-unit typecheck keys', () => {
   it.effect(
     'skip a package whose sources and dependencies did not move, and rerun the tooling that imports what changed',
