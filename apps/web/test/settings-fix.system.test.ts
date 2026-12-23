@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
+import { fill, platform, pressKey, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Dogfood 2026-12-05 web #2 and #3 on the real app, with no model at all (a live install with no account): the model
@@ -17,7 +19,7 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const openedAccounts = (page: Page) =>
   Effect.promise(() => page.waitForURL(/settings=plugin%3Aai-accounts\.accounts/, { timeout: 45_000 })).pipe(
-    Effect.andThen(waitStep({ page, step: 'Settings opens', locator: page.locator('#settings-title') })),
+    Effect.andThen(waitStep({ page, step: 'Accounts opens', locator: page.locator('#accounts') })),
   )
 
 describe('web: a dead end with no model names the Settings section that fixes it', () => {
@@ -28,7 +30,7 @@ describe('web: a dead end with no model names the Settings section that fixes it
         Effect.gen(function* () {
           // No model at all: the scripted model is off, and openSession keeps the machine's signed-in CLIs and provider
           // keys out of reach, or ai-accounts adopts them while the test runs and the send no longer fails.
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['unused'] }]), { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['unused'] }]), { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* Effect.promise(() => page.locator('#model-chip').click())
@@ -36,11 +38,14 @@ describe('web: a dead end with no model names the Settings section that fixes it
             yield* paths.shoot(page, `settings-fix/picker-${viewport.name}.png`)
             yield* Effect.promise(() => page.locator('#picker-fix').click())
             yield* openedAccounts(page)
-            yield* Effect.promise(() => page.keyboard.press('Escape'))
-            yield* waitStep({ page, step: 'Settings closes', locator: page.locator('#settings-title'), state: 'hidden' })
+            // Settings is a dialog on a wide screen, which Escape closes, and a page of its own on a phone, which Back leaves.
+            yield* viewport.touch === true ? Effect.promise(() => page.goBack()) : pressKey(page, 'Escape')
+            yield* waitStep({ page, step: 'Settings closes', locator: page.locator('#accounts'), state: 'hidden' })
+            // The picker is where it was left, over the message box: Escape closes it.
+            yield* pressKey(page, 'Escape')
+            yield* waitStep({ page, step: 'the picker closes', locator: page.locator('#picker-empty'), state: 'hidden' })
 
-            yield* Effect.promise(() => page.locator('#message-draft').click())
-            yield* Effect.promise(() => page.keyboard.type('hello'))
+            yield* fill(page, '#message-draft', 'hello')
             yield* Effect.promise(() => page.getByRole('button', { name: 'Send', exact: true }).click())
             yield* seeAttached(page, '[role="alert"][id$="thread-error"]')
             yield* waitStep({ page, step: 'the fix beside the failed send', locator: page.locator('[data-part="settings-fix"]') })
@@ -51,8 +56,7 @@ describe('web: a dead end with no model names the Settings section that fixes it
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports that each open the picker and send once.
-      120_000,
+      liveTimeout,
     )
   })
 })

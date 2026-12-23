@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openMenu, openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openMenu, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * r85 forms, item 5: a settings section ends with an `Open …` row for a view its plugin declares, read from the
@@ -31,16 +33,16 @@ describe('a settings section opens a view its plugin declares', () => {
       'the row names its plugin’s view, and pressing it opens that view',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', {
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', {
             env: { NOTRECODE_WEB_SETTINGS_OPENS_IN: 'tab', NOTRECODE_WEB_ENABLE: 'plugin-manager' },
           })
           const page = yield* open(desktop)
           yield* openSettings(page, desktop)
           // The shell's Plugins section is the plugin manager's page: its views are what the row offers.
-          yield* seeVisible(page, section('plugins'), 30_000)
-          yield* Effect.promise(() => page.locator(section('plugins')).click())
+          yield* seeVisible(page, section('plugin:plugins'), 30_000)
+          yield* Effect.promise(() => page.locator(section('plugin:plugins')).click())
           // A phone draws the section under its list, aria-hidden until pushed, so the panel is only attached there.
-          yield* seeAttached(page, `${panel} [data-settings-section-panel="plugins"]`)
+          yield* seeAttached(page, `${panel} [data-settings-section-panel="plugin:plugins"]`)
           // Packs is the plugin manager's first view that opens alone (a plugin's page needs a plugin to show).
           yield* seeAttached(page, `${openRow}[data-settings-open="packs"][aria-disabled="false"]`)
           yield* Effect.promise(() => page.locator(`${openRow}[data-settings-open="packs"]`).click())
@@ -50,24 +52,24 @@ describe('a settings section opens a view its plugin declares', () => {
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      120_000,
+      liveTimeout,
     )
 
     it.effect(
       'a phone offers the same row, saying it opens on a wider screen',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_SETTINGS_OPENS_IN: 'tab', NOTRECODE_WEB_ENABLE: 'plugin-manager' } })
+          const { open, pageErrors } = yield* openLiveSession('[]', { env: { NOTRECODE_WEB_SETTINGS_OPENS_IN: 'tab', NOTRECODE_WEB_ENABLE: 'plugin-manager' } })
           const page = yield* open(phone)
           yield* openSettings(page, phone)
           // A phone shows the list alone: one section is picked from it, which pushes that section's panel over it.
-          yield* Effect.promise(() => page.locator(`[data-settings-section="plugins"]`).first().click())
-          yield* seeVisible(page, `${panel} [data-settings-section-panel="plugins"]`, 15_000)
+          yield* Effect.promise(() => page.locator(`[data-settings-section="plugin:plugins"]`).first().click())
+          yield* seeVisible(page, `${panel} [data-settings-section-panel="plugin:plugins"]`, 15_000)
           yield* seeAttached(page, `${openRow}[data-settings-open="packs"][aria-disabled="true"][disabled]`)
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      120_000,
+      liveTimeout,
     )
   })
 })

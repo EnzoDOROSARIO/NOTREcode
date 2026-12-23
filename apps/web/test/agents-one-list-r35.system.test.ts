@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Owner round 35 (images 13–15): the composer's `@` offered agents the Agents panel did not show (the CLI agents), with
@@ -37,7 +39,7 @@ describe('web: one list of agents (r35)', () => {
       'the @agent: list and the Agents panel list the same agents, each with its own icon, and presets wear distinct icons',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* Effect.promise(() => page.locator('#message-draft').click())
@@ -50,8 +52,8 @@ describe('web: one list of agents (r35)', () => {
 
             yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
             yield* Effect.promise(() => page.locator('[data-agent-option="reviewer"]').waitFor({ timeout: 20_000 }))
-            // Each role profile wears its own glyph; a profile with none keeps the robot.
-            const icons = (yield* attributes(page, '[data-agent-option] [data-agent-icon]', 'data-icon')).filter(icon => icon !== 'bot')
+            // Each role profile wears its own glyph; a profile with none wears its name's first letter.
+            const icons = (yield* attributes(page, '[data-agent-option] [data-agent-glyph]', 'data-agent-glyph')).filter(icon => icon !== 'letter')
             assert.isAbove(icons.length, 1)
             assert.strictEqual(new Set(icons).size, icons.length, `each role profile wears its own glyph: ${icons.join(', ')}`)
             yield* paths.shoot(page, `agents/r35-${viewport.name}-02-tools.png`)
@@ -72,8 +74,7 @@ describe('web: one list of agents (r35)', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports.
-      150_000,
+      liveTimeout,
     )
   })
 })

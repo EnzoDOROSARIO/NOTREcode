@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, paletteRow, platform, runPageCommand, seeAttached, type Viewport } from '@notrecode/web-testing'
+import { fill, paletteRow, platform, runPageCommand, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The Memory and Skills islands keep nothing shareable to themselves: the search over the notes, the search over the
@@ -85,7 +87,7 @@ describe('the Memory and Skills islands put their search and their open item in 
       'a reload lands on the Memory search, the Skills search and the open skill, and Back/Forward walk them',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, home } = yield* openSession(script)
+          const { open, pageErrors, home } = yield* openLiveSession(script)
           // Two real skill folders, so a search has something to hide: one name and description say `alpha`, the other
           // `beta`, and nothing else is installed in this scratch home.
           yield* writeSkill({ home, name: 'alpha-writer', description: 'How to write the alpha notes.', body: 'Write the alpha notes first.' })
@@ -132,8 +134,8 @@ describe('the Memory and Skills islands put their search and their open item in 
           yield* paletteRow({ page, query: 'Skills', value: 'action:panel.open:skills' })
           yield* seeAttached(page, '#skills-panel')
           yield* seeAttached(page, '[data-skill-list]')
-          yield* drawnAs(page, '[data-skill]', 2)
-          assert.strictEqual(yield* drawn(page, '[data-skill]'), 2, 'both installed skill folders are listed')
+          yield* drawnAs(page, '[data-skill="alpha-writer"]', 1)
+          yield* drawnAs(page, '[data-skill="beta-reader"]', 1)
           yield* fill(page, '#skills-search', 'alpha')
           yield* wrote(page, 'skills', 'q', 'alpha')
           assert.strictEqual(yield* param(page, 'skills', 'q'), 'alpha', 'the Skills search is in the address bar')
@@ -158,11 +160,8 @@ describe('the Memory and Skills islands put their search and their open item in 
           yield* reload(page)
           yield* reopenedPanel(page, '#skills-panel')
           yield* seeAttached(page, '[data-skill-detail="alpha-writer"]')
-          assert.include(
-            yield* Effect.promise(() => page.locator('[data-skill-detail="alpha-writer"]').innerText()),
-            'Write the alpha notes first.',
-            'the reload read that skill again',
-          )
+          // The reload reads that skill again: its instructions arrive after the panel.
+          yield* seeText(page, '[data-skill-detail="alpha-writer"]', 'Write the alpha notes first.')
 
           // Back closes the open skill and keeps the search; Forward opens it again.
           yield* Effect.promise(() => page.goBack())
@@ -176,9 +175,7 @@ describe('the Memory and Skills islands put their search and their open item in 
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors: each island reads and writes its own place')
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, saves and searches a real note, writes two real skill
-      // folders and walks the history six times; measured 24 s, warm.
-      180_000,
+      liveTimeout,
     )
   })
 })

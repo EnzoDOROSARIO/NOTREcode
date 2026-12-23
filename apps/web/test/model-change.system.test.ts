@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, openSettings, platform, press, pressKey, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { fill, openSettings, platform, press, pressKey, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The model a thread runs on, and the swap that changed it, on the real app at 1280 and 390 px (owner ask, 2026-11-29
@@ -64,7 +66,7 @@ const configureFailover = (page: Page) =>
  * A timeline notice row carrying `text`, waited on with its own bound: the row is one `<p>` in the timeline with no id of
  * its own, so a missing one names the whole transcript instead of hanging until the test's deadline.
  */
-const seeNotice = (page: Page, text: string) =>
+const seeNotice = (page: Page, text: string | RegExp) =>
   Effect.promise(() =>
     page
       .locator('#messages', { hasText: text })
@@ -81,7 +83,8 @@ const seeNotice = (page: Page, text: string) =>
       ),
   )
 
-const modelNotice = 'Model scripted/default'
+/** A thread's first answer says once which machine and which model handled it. */
+const firstAnswer = /Answered on .+ · scripted\/default/u
 const failoverNotice = 'Model scripted/default → scripted/alt (failover: scripted/default failed: rate-limited)'
 
 describe('web: a thread shows the model it runs on and the failover that changed it', () => {
@@ -90,7 +93,7 @@ describe('web: a thread shows the model it runs on and the failover that changed
       'names the model in the header chip, then draws the failover as a timeline notice at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openLiveSession(script)
           // The fallback chain is written once, on the desktop page, before any turn: a write swaps a generation, which
           // restarts the scripted provider, so the scripted turns are only spent once the configuration has settled.
           const first = yield* open(desktop)
@@ -98,14 +101,16 @@ describe('web: a thread shows the model it runs on and the failover that changed
 
           for (const viewport of viewports) {
             const page = viewport === desktop ? first : yield* open(viewport)
+            // A phone's chip has room for the words that tell two models apart, not for the provider.
+            const chipName = viewport === desktop ? 'scripted/default' : 'default'
             const shoot = (name: string) => paths.shoot(page, `model-change-${viewport.name}-${name}.png`)
 
             // The first answer records its model: the chip names it, and the timeline says which model answered.
             yield* fill(page, '#message-draft', `Say hi (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'The primary answered.')
-            yield* seeText(page, '#model-chip', 'scripted/default')
-            yield* seeNotice(page, modelNotice)
+            yield* seeText(page, '#model-chip', chipName)
+            yield* seeNotice(page, firstAnswer)
             yield* shoot('01-model')
 
             // The next call is rate-limited, so the chain answers on the fallback: the timeline says old → new and why.
@@ -115,15 +120,13 @@ describe('web: a thread shows the model it runs on and the failover that changed
             yield* seeNotice(page, failoverNotice)
             // The chip still names the model the thread asks for: the next turn tries it again, and the notice above is
             // what says another one answered this time.
-            yield* seeText(page, '#model-chip', 'scripted/default')
+            yield* seeText(page, '#model-chip', chipName)
             yield* shoot('02-failover')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process (runtime + SQLite + Vite), one Chromium and two generations built by the config writes, then two
-      // scripted turns per viewport; every wait is a DOM signal, so this deadline only bounds a hung run.
-      120_000,
+      liveTimeout,
     )
   })
 })
