@@ -39,4 +39,23 @@ describe('plugin history retention', () => {
       assert.isTrue((yield* history.refusals).get('installation/a.plugin.ts')?.has(Object.values(condemned.files)[0] ?? '') ?? false)
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
   )
+
+  it.live('two processes on one home commit at the same time, and neither takes the file the other is writing', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const options = { root: path.join(root, 'history'), sources: [{ name: 'installation', directory: path.join(root, 'plugins') }] }
+      // A server and a `notre plugins install` beside it: each has its own store and its own reload lock.
+      const stores = yield* Effect.all([makePluginHistory(options), makePluginHistory(options)])
+      const { manifest, files } = yield* stores[0].snapshot
+      yield* Effect.forEach(
+        Array.from({ length: 20 }),
+        () => Effect.forEach(stores, store => store.commit({ append: { manifest, files, status: 'good' } }), { concurrency: 'unbounded' }),
+        { discard: true },
+      )
+      assert.isNotEmpty(yield* stores[1].read)
+      assert.deepStrictEqual((yield* fs.readDirectory(options.root)).sort(), ['blobs', 'history.json'])
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))),
+  )
 })

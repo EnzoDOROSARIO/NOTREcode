@@ -108,10 +108,12 @@ export const makePluginHistory = Effect.fn('plugin history make')(function* (opt
     if (!(yield* fs.exists(historyPath))) return []
     return yield* Schema.decodeUnknownEffect(HistoryFile)(yield* fs.readFileString(historyPath))
   })
+  /** The temporary name is this write's own: a server and a CLI on one home both write here, and one renamed the other's away. */
   const write = (entries: ReadonlyArray<HistoryEntry>) =>
-    Effect.flatMap(Schema.encodeEffect(HistoryFile)(entries), json =>
-      Effect.andThen(fs.writeFileString(`${historyPath}.tmp`, json), fs.rename(`${historyPath}.tmp`, historyPath)),
-    )
+    Effect.flatMap(Schema.encodeEffect(HistoryFile)(entries), json => {
+      const temporary = `${historyPath}.${globalThis.crypto.randomUUID()}.tmp`
+      return Effect.andThen(fs.writeFileString(temporary, json), fs.rename(temporary, historyPath))
+    })
 
   /**
    * Content address of a set of plugins: their files' hashes, and each plugin's import-graph hash when the host follows
