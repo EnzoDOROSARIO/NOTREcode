@@ -251,7 +251,7 @@ const flakeThenRed = (options: IntegrationQueueOptions) =>
     return { flake, red, asked: yield* Ref.get(asked) }
   })
 
-describe.concurrent('the advice in a landing', () => {
+describe('the advice in a landing', () => {
   it.live(
     'off (the default) lands the flake and refuses the red as before, and asks no judge',
     () =>

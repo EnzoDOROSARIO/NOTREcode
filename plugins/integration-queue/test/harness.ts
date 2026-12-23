@@ -248,18 +248,20 @@ export const runSettled = (kernel: KernelShape, runId: string) =>
     Stream.runDrain,
   )
 
-const copyRepository = readyFolder(root =>
-  Effect.gen(function* () {
-    const command = yield* executable('jj')
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* jj(command, ['git', 'init'], root)
-    yield* withoutMaintenance(path.join(root, '.git', 'config'))
-    yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
-    yield* jj(command, ['describe', '-m', 'base'], root)
-    yield* jj(command, ['bookmark', 'create', 'main', '-r', '@'], root)
-    yield* jj(command, ['new'], root)
-  }),
+const copyRepository = readyFolder(
+  root =>
+    Effect.gen(function* () {
+      const command = yield* executable('jj')
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* jj(command, ['git', 'init'], root)
+      yield* withoutMaintenance(path.join(root, '.git', 'config'))
+      yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
+      yield* jj(command, ['describe', '-m', 'base'], root)
+      yield* jj(command, ['bookmark', 'create', 'main', '-r', '@'], root)
+      yield* jj(command, ['new'], root)
+    }),
+  { onFirstUse: true },
 )
 
 /** A project repository with a `main` bookmark and an empty working-copy change on top of it. */

@@ -15,29 +15,31 @@ const updateRef = Effect.fn('scratch repo ref')(function* (repo: string, ref: st
   yield* run('git', ['--git-dir', yield* run('jj', ['git', 'root'], repo), 'update-ref', ref, commit], repo)
 })
 
-const copyRepository = readyFolder(root =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const repo = path.join(root, 'repo')
-    const commitFile = Effect.fn('scratch repo commit')(function* (file: string, text: string, message: string) {
-      yield* fs.writeFileString(path.join(repo, file), text)
-      yield* run('jj', ['commit', '-m', message], repo)
+const copyRepository = readyFolder(
+  root =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repo = path.join(root, 'repo')
+      const commitFile = Effect.fn('scratch repo commit')(function* (file: string, text: string, message: string) {
+        yield* fs.writeFileString(path.join(repo, file), text)
+        yield* run('jj', ['commit', '-m', message], repo)
 
-      return yield* run('jj', ['log', '-r', '@-', '--no-graph', '-T', 'commit_id'], repo)
-    })
-    yield* fs.writeFileString(path.join(root, 'jj-config.toml'), '')
-    yield* fs.makeDirectory(repo)
-    yield* run('jj', ['git', 'init'], repo)
-    const base = yield* commitFile('a.txt', 'one\n', 'base')
-    const clean = yield* commitFile('b.txt', 'clean\n', 'clean line')
-    yield* run('jj', ['new', base], repo)
-    const main = yield* commitFile('a.txt', 'main\n', 'main moved')
-    yield* run('jj', ['new', base], repo)
-    const conflicting = yield* commitFile('a.txt', 'line\n', 'conflicting line')
-    yield* updateRef(repo, 'refs/remotes/origin/main', main)
-    yield* fs.writeFileString(path.join(root, 'lines.txt'), `${clean}\n${conflicting}`)
-  }),
+        return yield* run('jj', ['log', '-r', '@-', '--no-graph', '-T', 'commit_id'], repo)
+      })
+      yield* fs.writeFileString(path.join(root, 'jj-config.toml'), '')
+      yield* fs.makeDirectory(repo)
+      yield* run('jj', ['git', 'init'], repo)
+      const base = yield* commitFile('a.txt', 'one\n', 'base')
+      const clean = yield* commitFile('b.txt', 'clean\n', 'clean line')
+      yield* run('jj', ['new', base], repo)
+      const main = yield* commitFile('a.txt', 'main\n', 'main moved')
+      yield* run('jj', ['new', base], repo)
+      const conflicting = yield* commitFile('a.txt', 'line\n', 'conflicting line')
+      yield* updateRef(repo, 'refs/remotes/origin/main', main)
+      yield* fs.writeFileString(path.join(root, 'lines.txt'), `${clean}\n${conflicting}`)
+    }),
+  { onFirstUse: true },
 )
 
 /**

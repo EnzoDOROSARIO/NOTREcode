@@ -145,6 +145,18 @@ The build costs 19 to 38 s of CPU on Linux (measured, 4 builds, load 8 to 13), s
 starts in a run (calculated). One file alone costs more CPU than from source, but less wall time. A run that already
 holds a file on `cliBundle`, such as `bundle-pty`, pays no second build.
 
+### A test that runs git, or waits for time
+
+git ends a commit, a fetch or a push by starting `git maintenance`, which runs detached: it outlives the command, holds a lock file while
+the test reads or copies the repository, and writes into a folder the test is removing. A repository a test makes and
+git writes to sets `maintenance.auto=false`, and `receive.autogc=false` where it is pushed to (`withoutMaintenance`,
+`plugins/integration-queue/test/ready-folder.ts`).
+
+A test that waits for a poll, a retry or a lease runs on `IdleTime` (`packages/kernel/test/idle-time.ts`, imported as
+`@notrecode/kernel-test/idle-time`; name `@notrecode/kernel-test` in the test folder's own `package.json`): files and
+processes are real, and time jumps to the next sleep once nothing else can happen. Its limits are listed in the file. On
+that clock no case waits, so the cases of a file run one after the other, not with `describe.concurrent`.
+
 ### Where unit-test time goes
 
 About 60% of unit file-seconds boot the whole application in-process (often the real CLI entry `runCliIn`), about 20%

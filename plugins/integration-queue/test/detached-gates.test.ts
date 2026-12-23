@@ -47,7 +47,7 @@ const contract = (gates: DetachedGates, root: string) =>
 
 const scratch = Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-detached-gates-' }))
 
-describe.concurrent('detached gates', () => {
+describe('detached gates', () => {
   it.live("the lander's scripts keep the contract", () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

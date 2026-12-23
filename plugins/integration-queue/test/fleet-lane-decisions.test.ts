@@ -99,11 +99,19 @@ const fixture = Effect.gen(function* () {
       })
     })
   const events = (seq: number) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.seq === seq).map(row => `${row.state} ${row.detail}`))
+  /** A branch is moved and read as the file git keeps it in, renamed into place as git does: no process for either. */
+  const setBranch = (repo: string, ref: string, sha: string) =>
+    Effect.gen(function* () {
+      const next = path.join(repo, `${path.basename(ref)}.next`)
+      yield* fs.writeFileString(next, `${sha}\n`)
+      yield* fs.rename(next, path.join(repo, ref))
+    })
+  const main = Effect.map(fs.readFileString(path.join(origin, 'refs', 'heads', 'main')), text => text.trim())
   /** The lander's new commit on `parent`, where land-git leaves it: its `_lander` branch. */
   const commit = (parent: string, message: string) =>
     Effect.gen(function* () {
       const sha = yield* git(lander, ['commit-tree', '-p', parent, '-m', message, `${parent}^{tree}`])
-      yield* git(lander, ['update-ref', 'refs/heads/_lander', sha])
+      yield* setBranch(lander, '.git/refs/heads/_lander', sha)
 
       return sha
     })
@@ -130,6 +138,12 @@ const fixture = Effect.gen(function* () {
     spawner,
     ledger,
     commit,
+    main,
+    /** Another lane's push, straight into origin. */
+    pushOther: Effect.gen(function* () {
+      const before = yield* main
+      yield* setBranch(origin, 'refs/heads/main', yield* git(origin, ['commit-tree', '-p', before, '-m', 'other', `${before}^{tree}`]))
+    }),
     step,
     /** The lander reads origin's objects where they are, so a gate builds on origin's main without a fetch of its own. */
     repositories: Effect.gen(function* () {
@@ -201,7 +215,7 @@ const scripts = {
         const sha = yield* t.commit('main', first)
         yield* verdict.ready(gate, first, sha)
         for (let look = 0; look < 30; look++) {
-          if ((yield* t.git(t.origin, ['rev-parse', 'main'])) === sha) {
+          if ((yield* t.main) === sha) {
             yield* Deferred.succeed(options.early, undefined)
             break
           }
@@ -227,7 +241,7 @@ const platform = IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(platform))
 
-describe.concurrent('fleet lane decisions', () => {
+describe('fleet lane decisions', () => {
   it.live('delete_landed deletes a pushed line on origin and, with delete_landed_jj, forgets its local jj bookmarks', () =>
     live(
       Effect.gen(function* () {
@@ -277,9 +291,8 @@ describe.concurrent('fleet lane decisions', () => {
       live(
         Effect.gen(function* () {
           const t = yield* fixture
-          const { fs, path, root, git, origin, lander, lane, events } = t
+          const { fs, path, root, lander, lane, events } = t
           yield* t.repositories
-          yield* git(lander, ['push', '-q', 'origin', ...batch.branches.map(branch => `main:refs/heads/${branch}`)])
           yield* t.gate(gate =>
             Effect.gen(function* () {
               const [first = '', ...rest] = gate.branches
@@ -300,7 +313,9 @@ describe.concurrent('fleet lane decisions', () => {
               return 0
             }),
           )
-          const script = new URL('../../../tooling/land-queue/delete-landed.ts', import.meta.url).pathname
+          // The hook only says what it was asked: the case above runs the real one.
+          const script = path.join(root, 'delete-landed.sh')
+          yield* fs.writeFileString(script, 'echo "asked: $*"\n')
           const log = path.join(root, 'delete-landed.log')
           yield* (yield* lane({ deleteLanded: { script, repo: lander, log, jjRepo: '' } })).land(
             'selected',
@@ -312,8 +327,8 @@ describe.concurrent('fleet lane decisions', () => {
               (yield* events(9 + index)).at(-1) ?? '',
               batch.kept.includes(branch) ? /^queued requeued after a conflict with its batch peer/u : /^pushed /u,
             )
-          const heads = yield* git(origin, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
-          assert.deepStrictEqual(heads.split('\n').toSorted(), [...batch.kept, 'main'], yield* fs.readFileString(log))
+          const pushed = batch.branches.filter(branch => !batch.kept.includes(branch))
+          assert.deepStrictEqual((yield* fs.readFileString(log)).match(/asked: .*/gu), [`asked: origin ${pushed.join(' ')}`])
         }),
       ),
     )
@@ -396,7 +411,7 @@ describe.concurrent('fleet lane decisions', () => {
           }),
         )
         yield* (yield* t.lane()).land('selected', [{ seq: 15, branch: 'l-o' }])
-        const pushed = yield* t.git(t.origin, ['rev-parse', 'main'])
+        const pushed = yield* t.main
         assert.deepStrictEqual(yield* t.events(15), [`pushed (git batch of 1) ${pushed} gate 1m`])
       }),
     ),
@@ -591,7 +606,7 @@ describe.concurrent('fleet lane decisions', () => {
         assert.deepStrictEqual(rest, [], requeued)
         // git's own reason rides along, one line: `fetch-failed` alone hid why cachyos refused #2925's commit.
         assert.match(requeued, /^queued verified commit not pushed: fetch-failed \(git: [^\n]+\); re-gating$/u)
-        const pushed = yield* t.git(t.origin, ['rev-parse', 'main'])
+        const pushed = yield* t.main
         assert.deepStrictEqual(yield* t.events(14), [`pushed (git batch of 1) ${pushed} gate 1m`])
       }),
     ),
@@ -604,7 +619,7 @@ describe.concurrent('fleet lane decisions', () => {
           const t = yield* fixture
           const { git, origin, events } = t
           yield* t.repositories
-          const base = yield* git(origin, ['rev-parse', 'main'])
+          const base = yield* t.main
           const early = yield* Deferred.make<void>()
           yield* t.gate(scripts.split(t, { early, hold: Effect.void, secondRed: second === 'red' }))
           yield* (yield* t.lane()).land('selected', [
@@ -612,7 +627,7 @@ describe.concurrent('fleet lane decisions', () => {
             { seq: 16, branch: 'l-p' },
           ])
           assert.isTrue(yield* Deferred.isDone(early), 'the green half waited for the whole batch')
-          const main = yield* git(origin, ['rev-parse', 'main'])
+          const main = yield* t.main
           const first = second === 'red' ? main : yield* git(origin, ['rev-parse', 'main^'])
           assert.strictEqual(yield* git(origin, ['rev-parse', `${first}^`]), base)
           // Recorded once, when the batch ended.
@@ -641,12 +656,12 @@ describe.concurrent('fleet lane decisions', () => {
         yield* Deferred.await(early)
         const attach = yield* t.lock
         yield* Fiber.interrupt(first)
-        const half = yield* git(origin, ['rev-parse', 'main'])
+        const half = yield* t.main
         assert.deepStrictEqual(yield* events(17), [`running ${running}`], 'the ledger does not say it was pushed yet')
         yield* Deferred.succeed(release, undefined)
         yield* (yield* lane()).land('selected', lines, attach)
         assert.deepStrictEqual(yield* events(17), [`running ${running}`, `pushed (git batch of 1) ${half} gate 1m`])
-        const main = yield* git(origin, ['rev-parse', 'main'])
+        const main = yield* t.main
         assert.deepStrictEqual(yield* events(18), [`running ${running}`, `pushed (git batch of 1) ${main} gate 1m`])
         assert.strictEqual(yield* git(origin, ['log', '--format=%s', 'main']), 'l-r\nl-q\nbase')
       }),
@@ -663,20 +678,21 @@ describe.concurrent('fleet lane decisions', () => {
         yield* t.gate(gate =>
           Effect.gen(function* () {
             const [branch = ''] = gate.branches
-            const main = yield* git(origin, ['rev-parse', 'main'])
+            const main = yield* t.main
             const sha = yield* t.commit(main, branch)
-            yield* git(origin, ['update-ref', 'refs/heads/main', yield* git(origin, ['commit-tree', '-p', main, '-m', 'other', `${main}^{tree}`])])
+            yield* t.pushOther
             yield* verdict.ready(gate, branch, sha)
 
             return 0
           }),
         )
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- three landings of one line, one after the other
-        for (let round = 0; round < 3; round++) yield* (yield* lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
+        // Two landings: a second failure in a row is what refuses a line.
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- two landings of one line, one after the other
+        for (let round = 0; round < 2; round++) yield* (yield* lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
         const regated = 'running re-gating on new main (lane 1, the other lane pushed first)'
         const requeued = 'queued verified commit not pushed: main-moved; re-gating'
-        assert.deepStrictEqual(yield* events(6), [regated, requeued, regated, requeued, regated, requeued])
-        assert.strictEqual(yield* git(origin, ['log', '--format=%s', 'main']), [...Array.replicate('other', 6), 'base'].join('\n'))
+        assert.deepStrictEqual(yield* events(6), [regated, requeued, regated, requeued])
+        assert.strictEqual(yield* git(origin, ['log', '--format=%s', 'main']), [...Array.replicate('other', 4), 'base'].join('\n'))
       }),
     ),
   )
@@ -685,9 +701,9 @@ describe.concurrent('fleet lane decisions', () => {
     live(
       Effect.gen(function* () {
         const t = yield* fixture
-        const { git, origin, lane, events } = t
+        const { lane, events } = t
         yield* t.repositories
-        const before = yield* git(origin, ['rev-parse', 'main'])
+        const before = yield* t.main
         yield* t.gate(gate =>
           Effect.as(
             Effect.flatMap(t.commit('main', 'l-e'), sha => verdict.ready(gate, 'l-e', sha, { token: 'foreign' })),
@@ -700,7 +716,7 @@ describe.concurrent('fleet lane decisions', () => {
           'queued verified commit not pushed: token-mismatch; re-gating',
           'refused verified commit not pushed twice (token-mismatch)',
         ])
-        assert.strictEqual(yield* git(origin, ['rev-parse', 'main']), before)
+        assert.strictEqual(yield* t.main, before)
       }),
     ),
   )
@@ -709,13 +725,13 @@ describe.concurrent('fleet lane decisions', () => {
     live(
       Effect.gen(function* () {
         const t = yield* fixture
-        const { fs, path, queue, git, origin, lane, events, ledger } = t
+        const { fs, path, queue, lane, events, ledger } = t
         yield* t.repositories
         const started = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
         yield* t.gate(gate => Effect.andThen(Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(release)), scripts.green(t)(gate)))
         yield* ledger.append(1, 'l-a', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
-        const base = yield* git(origin, ['rev-parse', 'main'])
+        const base = yield* t.main
         const owner = path.join(queue, 'consumer.lock', 'owner')
         const first = yield* Effect.forkScoped((yield* lane()).land('selected', [{ seq: 1, branch: 'l-a' }]))
         yield* Deferred.await(started)
@@ -724,7 +740,7 @@ describe.concurrent('fleet lane decisions', () => {
         yield* fs.writeFileString(owner, '5151 host 0 notre serve\n')
         yield* Deferred.succeed(release, undefined)
         assert.isTrue(Option.isNone(yield* Fiber.join(first)))
-        assert.strictEqual(yield* git(origin, ['rev-parse', 'main']), base, 'the consumer that lost its lease pushed')
+        assert.strictEqual(yield* t.main, base, 'the consumer that lost its lease pushed')
         assert.deepStrictEqual(yield* events(1), ['running batch of 1 on host-a (lane 1) mode=selected'])
         assert.isTrue(yield* fs.exists(path.join(queue, 'push.lane1.lock')), 'it released a push lock that is no longer its own')
         const fresh = yield* lane()
@@ -732,7 +748,7 @@ describe.concurrent('fleet lane decisions', () => {
         // The new owner (here the same pid again, so the fixture's pusher is its) re-attaches and lands it once.
         yield* fs.writeFileString(owner, `${consumer} host 0 run\n`)
         yield* fresh.land('selected', [{ seq: 1, branch: 'l-a' }], attach)
-        const pushed = yield* git(origin, ['rev-parse', 'main'])
+        const pushed = yield* t.main
         assert.notStrictEqual(pushed, base)
         assert.deepStrictEqual(yield* events(1), ['running batch of 1 on host-a (lane 1) mode=selected', `pushed (git batch of 1) ${pushed} gate 1m`])
       }),
@@ -743,7 +759,7 @@ describe.concurrent('fleet lane decisions', () => {
     live(
       Effect.gen(function* () {
         const t = yield* fixture
-        const { fs, path, root, queue, gates, git, origin, lander, lane, events, ledger, detached } = t
+        const { fs, path, root, queue, gates, git, lander, lane, events, ledger, detached } = t
         yield* t.repositories
         yield* t.gate(scripts.green(t))
         yield* ledger.append(2, 'l-b', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
@@ -754,13 +770,13 @@ describe.concurrent('fleet lane decisions', () => {
         assert.strictEqual(yield* detached.launch(base, `LANDQ_TOKEN=${token} gate l-b `, path.join(root, 'out')), 0)
         assert.strictEqual(yield* detached.follow(base, path.join(root, 'out')), 0)
         yield* git(lander, ['push', '-q', 'origin', '_lander:main'])
-        const pushed = yield* git(origin, ['rev-parse', 'main'])
+        const pushed = yield* t.main
         const fresh = yield* lane()
         assert.strictEqual(yield* fresh.probe(token), 'ended')
         yield* fresh.land('selected', [{ seq: 2, branch: 'l-b' }], Option.some({ token, startedAt: 100 }))
         const once = ['running batch of 1 on host-a (lane 1) mode=selected', `pushed (git batch of 1) ${pushed} gate 1m`]
         assert.deepStrictEqual(yield* events(2), once)
-        assert.strictEqual(yield* git(origin, ['rev-parse', 'main']), pushed)
+        assert.strictEqual(yield* t.main, pushed)
         // Restarted again before its files were cleared: the lines are recorded, so nothing is recorded twice.
         yield* fs.writeFileString(path.join(queue, 'push.lane1.lock'), `${token}\thost-a\tl-b \t100\t9999\n`)
         yield* (yield* lane()).land('selected', [{ seq: 2, branch: 'l-b' }], Option.some({ token, startedAt: 100 }))

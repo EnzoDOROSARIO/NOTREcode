@@ -204,8 +204,8 @@ const messagesOf = (posted: ReadonlyArray<{ readonly thread: string; readonly te
 /** Real files, git and jj; the ledger's settle timer and its one-second debounce take the time they need, not real time. */
 const waiting = IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))
 
-/** The cases share nothing: each has its own directory, origin, database and ledger. */
-describe.concurrent('a thread of the fleet repo lands through the fleet (R5a)', () => {
+/** The cases share nothing: each has its own directory, origin, database and ledger. They compute rather than wait, so they run one by one. */
+describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
   it.live(
     '(a, g) hands over the tip staged at enqueue and settles each verdict: pushed, refused, cancelled; a host failure is no verdict',
     () =>

@@ -1,4 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { beforeAll } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 
@@ -16,7 +17,9 @@ export const withoutMaintenance = Effect.fn('repository without maintenance')(fu
 
 /**
  * A folder of real repositories made once per test file, by git and jj, and written out for each case: making one costs a
- * process per step, a copy none. A test file calls this once, at its top.
+ * process per step, a copy none. A test file calls this once, at its top: the folder is made before its first case, within
+ * a limit of its own, so no case pays for it. A helper that many files import passes `onFirstUse`, and the first case that
+ * asks waits for it: some of those files never ask.
  * `make` calls `withoutMaintenance` on each repository git writes to, so nothing still changes the folder when it is read.
  * What git recorded as an absolute path into the folder names the copy in a copy, so no case reads or writes the original.
  *
@@ -25,6 +28,7 @@ export const withoutMaintenance = Effect.fn('repository without maintenance')(fu
  */
 export const readyFolder = <E>(
   make: (root: string) => Effect.Effect<unknown, E, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>,
+  options: { readonly onFirstUse?: boolean } = {},
 ) => {
   const build = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -57,7 +61,10 @@ export const readyFolder = <E>(
   // the time limits of the processes started here, and a case that ends early must not end the build for the others.
   let building: ReturnType<typeof start> | undefined
   const start = () => Effect.runPromise(build)
-  const made = Effect.promise(() => (building ??= start()))
+  const ready = () => (building ??= start())
+  const made = Effect.promise(ready)
+  // A dozen process starts, 0.3 s each on a loaded laptop.
+  if (options.onFirstUse !== true) beforeAll(async () => void (await ready()), 60_000)
 
   /** Writes the folder's entries into `directory`, a case's own folder. */
   return Effect.fn('ready folder copy')(function* (directory: string) {

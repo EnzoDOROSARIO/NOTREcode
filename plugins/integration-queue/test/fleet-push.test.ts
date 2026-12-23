@@ -85,7 +85,7 @@ const fixture = Effect.gen(function* () {
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))))
 
-describe.concurrent('fleet push', () => {
+describe('fleet push', () => {
   it('reads the LANDED commits and token and promotes only the pushed READY verdicts', () => {
     const output =
       'LANDED t1 aaa\nLANDED t1 bbb\nLANDED t1 aaa\nVERDICT agent-imp-x READY (git batch of 1) aaa gate 1m\nVERDICT agent-imp-y READY (git batch of 1) bbb gate 1m'
@@ -149,11 +149,9 @@ describe.concurrent('fleet push', () => {
         const result = yield* pusher.verify(`LANDED ${token} ${sha}`, token, lander)
         assert.deepStrictEqual([result.code, result.why, result.pushed], [1, Option.some('main-moved'), []])
         assert.strictEqual(yield* originMain, moved)
-        const failed = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}`, token, lander)
-        assert.deepStrictEqual([failed.code, failed.why], [1, Option.some('fetch-failed')])
-        // A bisected batch: the first half's commit fails, the second half's pushes; the batch still names the failure.
+        // A bisected batch: the first commit fails, the second pushes, the third is behind main; the batch names the first failure.
         const next = yield* verified('e.txt')
-        const half = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}\nLANDED ${token} ${next}`, token, lander)
+        const half = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}\nLANDED ${token} ${next}\nLANDED ${token} ${sha}`, token, lander)
         assert.deepStrictEqual([half.code, half.why, half.pushed], [1, Option.some('fetch-failed'), [next]])
       }),
     ),
