@@ -26,6 +26,12 @@ describe('the full system run guard', () => {
     assert.isUndefined(FullRunGuard.refusalOf({ argv: argv('--project', 'unit'), ci: false, fleet: false }))
     assert.isUndefined(FullRunGuard.refusalOf({ argv: argv('--project', 'system'), ci: true, fleet: true }))
   })
+
+  it('lets knip read the config, whose own flags name no file', () => {
+    const knip = ['node', '/repo/node_modules/knip/bin/knip.js', '--reporter', 'json', '--no-progress']
+    assert.isUndefined(FullRunGuard.refusalOf({ argv: knip, ci: false, fleet: true }))
+  })
+
   it('refuses every unit test where checks go to the fleet, also when a flag swallowed the file', () => {
     const file = 'plugins/a/test/b.test.ts'
     const beside = (...args: ReadonlyArray<string>) => FullRunGuard.refusalOf({ argv: argv('--project', 'unit', ...args), ci: false, fleet: true })

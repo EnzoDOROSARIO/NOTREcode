@@ -1,6 +1,7 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write packages-no-plugin",
   "offenders": [
+    "packages/cli-testing → @notrecode/processes",
     "packages/conformance → @notrecode/artifacts",
     "packages/conformance → @notrecode/events-bus",
     "packages/fanout → @notrecode/runs",

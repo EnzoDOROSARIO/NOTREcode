@@ -35,9 +35,12 @@ interface GuardInput {
   readonly fleet: boolean
 }
 
+/** knip loads `vitest.config.ts` to learn its entry files and runs no test: a refusal there reads as unused files. */
+const onlyReadsConfig = (argv: ReadonlyArray<string>) => /[\\/]knip[\\/]/u.test(argv[1] ?? '')
+
 /** Why this command line is refused, or `undefined` when it may run. */
 const refusalOf = (input: GuardInput): string | undefined => {
-  if (input.ci) return undefined
+  if (input.ci || onlyReadsConfig(input.argv)) return undefined
   const shape = shapeOf(input.argv)
   if (shape.filters.length > 0 || shape.sharded) return undefined
   if (shape.projects.length > 0 && !shape.projects.includes('system')) {

@@ -156,7 +156,7 @@
         {
           "kind": "system",
           "file": "apps/cli/test/web-requests.system.test.ts",
-          "test": "a browser asks the running `notre serve`; another CLI process lists it and runs `notre approve <match code>`; the browser gets a session"
+          "test": "a browser asks the running `notre serve`; another CLI process runs `notre approve <match code>`; the browser gets a session"
         },
         {
           "kind": "system",
