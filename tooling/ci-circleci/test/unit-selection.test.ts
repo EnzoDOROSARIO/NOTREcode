@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { afterAll, assert, beforeAll, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Console, Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { expect } from 'vitest'
+import { select } from '@notrecode/project-checks/test-select'
+import { runProgram } from '../../vitest/run-program.ts'
 
 /**
  * `.github/scripts/unit-shard.sh` decides what one CI `unit` shard runs. On `main` the job handed `--changed <base>` to
@@ -135,6 +137,51 @@ const execOk = (input: { readonly dir: string; readonly command: string; readonl
     return result
   })
 
+/** Another checkout of `from` as it stands, with its links kept as links: the one a second CI job would have. */
+const checkoutCopy = Effect.fnUntraced(function* (from: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const holder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-shard-copy-' })
+  const dir = path.join(holder, 'checkout')
+  yield* execOk({ dir: from, command: 'cp', args: ['-RP', from, dir] })
+  yield* fs.makeDirectory(homeOf(dir))
+  yield* fs.makeDirectory(tmpOf(dir))
+
+  return dir
+})
+
+/**
+ * One job per shard, side by side and in `--shard` order, each in its own checkout as the three CI jobs are: a shard
+ * writes its records into the checkout it runs in, so two of them never share one.
+ */
+const eachShard = <A, E, R>(from: string, job: (shardNumber: number, dir: string) => Effect.Effect<A, E, R>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const copies = yield* Effect.all([checkoutCopy(from), checkoutCopy(from)], { concurrency: 'unbounded' })
+
+      return yield* Effect.forEach([from, ...copies], (dir, index) => job(index + 1, dir), { concurrency: 'unbounded' })
+    }),
+  )
+
+/** The script's own `stage`: what a shard that ran in `dir` publishes for the next change. */
+const stage = (input: { readonly shardNumber: number; readonly dir: string; readonly sha: string; readonly out: string }) =>
+  execOk({
+    dir: input.dir,
+    command: 'bash',
+    args: [
+      script,
+      'stage',
+      '--root',
+      input.dir,
+      '--shard',
+      String(input.shardNumber),
+      '--sha',
+      input.sha,
+      '--out',
+      `${input.out}/shard-${String(input.shardNumber)}`,
+    ],
+  })
+
 /** One scratch repository, its three real shard records, and the baseline the script publishes from them. */
 const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -167,15 +214,12 @@ const build = Effect.gen(function* () {
   const head = (yield* execOk({ dir, command: 'git', args: ['rev-parse', 'HEAD'] })).stdout.trim()
 
   // Three real sharded runs, one record each, published by the script's own `stage`: the baseline CI would restore.
-  for (const shard of [1, 2, 3]) {
-    yield* Effect.ignore(fs.remove(path.join(modules, '.vitest'), { recursive: true, force: true }))
-    yield* execOk({ dir, command: 'node', args: ['--run', 'test:unit', '--', `--shard=${String(shard)}/3`] })
-    yield* execOk({
-      dir,
-      command: 'bash',
-      args: [script, 'stage', '--root', dir, '--shard', String(shard), '--sha', head, '--out', `${baseline}/shard-${String(shard)}`],
-    })
-  }
+  yield* eachShard(dir, (shardNumber, checkout) =>
+    Effect.andThen(
+      execOk({ dir: checkout, command: 'node', args: ['--run', 'test:unit', '--', `--shard=${String(shardNumber)}/3`] }),
+      stage({ shardNumber, dir: checkout, sha: head, out: baseline }),
+    ),
+  )
   yield* Effect.ignore(fs.remove(path.join(modules, '.vitest'), { recursive: true, force: true }))
 
   return { dir, head, baseline, path, fs }
@@ -237,53 +281,33 @@ const named = (shardNumber: number, dir = fixture.dir) =>
     return arguments_.filter(argument => !argument.startsWith('--'))
   })
 
-/** What an unsharded selection names for the same change, from the fixture's own selector. */
+/** What an unsharded selection names for the same change: the landed selector the fixture's `select.ts` runs, asked in this process. */
 const selection = () =>
   Effect.gen(function* () {
-    const result = yield* execOk({ dir: fixture.dir, command: 'node', args: ['--run', 'test:select', '--', '--json', '--base', fixture.head] })
+    const { dir, head } = fixture
+    const program = Effect.flatMap(select({ base: head, directory: dir }), answer => Console.log(JSON.stringify(answer.selection)))
+    const result = yield* runProgram(program, {
+      cwd: dir,
+      env: { PATH: process.env['PATH'], HOME: homeOf(dir), TMPDIR: tmpOf(dir), GIT_TERMINAL_PROMPT: '0' },
+      extendEnv: false,
+    })
+    assert.strictEqual(result.code, 0, result.stderr)
 
-    // SAFETY: the fixture selector prints `JSON.stringify` of the landed `Selection`, whose only tags are `Selected`
+    // SAFETY: the program above prints `JSON.stringify` of the landed `Selection`, whose only tags are `Selected`
     // and `Full`; the assertions below read `files` only after `_tag` says `Selected`.
     return JSON.parse(result.stdout.trim()) as { readonly _tag: string; readonly files?: ReadonlyArray<string> }
   })
 
-/** Another checkout of the fixture as it stands, with its links kept as links: the one a second CI job would have. */
-const checkoutCopy = Effect.gen(function* () {
-  const { fs, path } = fixture
-  const holder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-shard-copy-' })
-  const dir = path.join(holder, 'checkout')
-  yield* execOk({ dir: fixture.dir, command: 'cp', args: ['-RP', fixture.dir, dir] })
-  yield* fs.makeDirectory(homeOf(dir))
-  yield* fs.makeDirectory(tmpOf(dir))
+/** What each of the three shards named, in `--shard` order. */
+const threeShards = () =>
+  eachShard(fixture.dir, (shardNumber, dir) =>
+    Effect.gen(function* () {
+      const result = yield* shard(['--shard', String(shardNumber), '--base', fixture.head, '--baseline', fixture.baseline, '--unit', 'node recorder.ts'], dir)
+      assert.strictEqual(result.code, 0, `shard ${String(shardNumber)} must finish: ${result.stdout}${result.stderr}`)
 
-  return dir
-})
-
-/**
- * What each of the three shards named, in `--shard` order. They run together, each in its own checkout as the three CI
- * jobs do: a shard installs the restored records into the checkout it runs in, so two of them never share one.
- */
-const threeShards = Effect.scoped(
-  Effect.gen(function* () {
-    const copies = yield* Effect.all([checkoutCopy, checkoutCopy], { concurrency: 'unbounded' })
-
-    return yield* Effect.forEach(
-      [fixture.dir, ...copies],
-      (dir, index) =>
-        Effect.gen(function* () {
-          const shardNumber = index + 1
-          const result = yield* shard(
-            ['--shard', String(shardNumber), '--base', fixture.head, '--baseline', fixture.baseline, '--unit', 'node recorder.ts'],
-            dir,
-          )
-          assert.strictEqual(result.code, 0, `shard ${String(shardNumber)} must finish: ${result.stdout}${result.stderr}`)
-
-          return yield* named(shardNumber, dir)
-        }),
-      { concurrency: 'unbounded' },
-    )
-  }),
-)
+      return yield* named(shardNumber, dir)
+    }),
+  )
 
 describe('the unit shard selection', () => {
   it.live(
@@ -295,7 +319,7 @@ describe('the unit shard selection', () => {
         // case is about a changed test file being named once, not about what a comment reaches.
         const before = yield* fixture.fs.readFileString(fixture.path.join(fixture.dir, 'b.test.ts'))
         yield* edit('b.test.ts', before.replace('expect(other).toBeGreaterThan(0)', 'expect(other).toBeGreaterThan(1)'))
-        const lists = yield* threeShards
+        const lists = yield* threeShards()
         // Each shard names the edited file exactly once; `--shard` is what divides them between the three jobs.
         expect(lists).toStrictEqual([['b.test.ts'], ['b.test.ts'], ['b.test.ts']])
         for (const list of lists) expect(new Set(list).size, 'no shard names a file twice').toBe(list.length)
@@ -318,26 +342,13 @@ describe('the unit shard selection', () => {
         const published = yield* fixture.fs.makeTempDirectory({ prefix: 'notrecode-unit-shard-next-' })
         // A warm run: each shard restored the baseline, ran its share of the selection with the real runner, and
         // published what it holds.
-        for (const shardNumber of [1, 2, 3]) {
-          const ran = yield* shard(['--shard', String(shardNumber), '--base', fixture.head, '--baseline', fixture.baseline])
-          assert.strictEqual(ran.code, 0, ran.stdout)
-          yield* execOk({
-            dir: fixture.dir,
-            command: 'bash',
-            args: [
-              script,
-              'stage',
-              '--root',
-              fixture.dir,
-              '--shard',
-              String(shardNumber),
-              '--sha',
-              fixture.head,
-              '--out',
-              path.join(published, `shard-${String(shardNumber)}`),
-            ],
-          })
-        }
+        yield* eachShard(fixture.dir, (shardNumber, dir) =>
+          Effect.gen(function* () {
+            const ran = yield* shard(['--shard', String(shardNumber), '--base', fixture.head, '--baseline', fixture.baseline], dir)
+            assert.strictEqual(ran.code, 0, ran.stdout)
+            yield* stage({ shardNumber, dir, sha: fixture.head, out: published })
+          }),
+        )
         // The restored records are kept and the fresh one is added beside them under its own name: an unchanged test
         // keeps its dependencies, which a publish that overwrote the map would have dropped.
         // SAFETY: `stage` wrote this file one statement ago from its own manifest object, so `records` is the string
