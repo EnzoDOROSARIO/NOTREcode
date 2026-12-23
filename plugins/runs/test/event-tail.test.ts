@@ -23,8 +23,7 @@ const tailed = Effect.gen(function* () {
     ...journal,
     events: filter => Effect.suspend(() => (reads++, journal.events(filter))),
   }
-  const write = (runId: string, name: string) =>
-    journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey: name, status: 'started', error: null })
+  const write = (runId: string, name: string) => journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey: name, status: 'started', error: null })
   const names = (options: { readonly after: number; readonly runId?: string; readonly limit?: number }) =>
     Effect.map(tail.read(counted, { limit: 256, ...options }), page => ({
       names: page.rows.map(row => (row.body._tag === 'Activity' ? row.body.name : row.body._tag)),

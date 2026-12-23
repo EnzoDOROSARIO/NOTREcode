@@ -46,7 +46,7 @@ export const makeEventTail = () => {
     lock.withPermits(1)(
       Effect.gen(function* () {
         if (tail !== undefined && read === written) return tail
-        // Taken before the read: an event written during it makes the next watcher look again.
+        // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: an event written during the read makes the next watcher look again
         const upTo = written
         const next = yield* extended(journal)
         tail = next
@@ -71,8 +71,7 @@ export const makeEventTail = () => {
           next: rows.length === limit ? (rows.at(-1)?.seq ?? after) : Math.max(after, to, rows.at(-1)?.seq ?? after),
         })
         // Which runs are a thread's is in the database, so only a read that would find nothing is saved.
-        if (threadId !== undefined && runId === undefined)
-          return page(to <= after ? [] : yield* journal.threadEvents({ threadId, after, upto: to, limit }))
+        if (threadId !== undefined && runId === undefined) return page(to <= after ? [] : yield* journal.threadEvents({ threadId, after, upto: to, limit }))
         if (after < from) return page(yield* journal.events({ runId, after, limit }))
 
         return page(events.filter(event => event.seq > after && (runId === undefined || event.run_id === runId)).slice(0, limit))

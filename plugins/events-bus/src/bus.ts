@@ -362,6 +362,7 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
   const due = yield* Queue.sliding<void>(1)
   /** Writes and delivers everything waiting, oldest first. Uninterruptible: a value taken from `waiting` is delivered or reported. */
   const flush = Effect.suspend(() => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `waiting` is emptied on the next line
     const batch = waiting
     waiting = []
     if (batch.length === 0) return Effect.void

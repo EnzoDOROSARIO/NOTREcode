@@ -418,7 +418,9 @@ describe('events-bus', () => {
             ),
           wait: Effect.never,
         }
-        return { bus: yield* EventBuses.overTransport({ transport: counted, batchMs: options.batchMs }), writes }
+        const bus = yield* EventBuses.overTransport({ transport: counted, batchMs: options.batchMs })
+
+        return { bus, writes }
       })
     const upTo = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
 

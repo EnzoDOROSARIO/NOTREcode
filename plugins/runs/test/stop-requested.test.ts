@@ -108,7 +108,7 @@ describe('stopRequested', () => {
           const span = new Tracer.NativeSpan(options)
           const attribute = span.attribute.bind(span)
           span.attribute = (key, value) => {
-            if (key === 'db.query.text' && typeof value === 'string' && value.includes('FROM run_signals')) looks++
+            if (key === 'db.query.text' && String(value).includes('FROM run_signals')) looks++
             attribute(key, value)
           }
           return span
@@ -119,6 +119,7 @@ describe('stopRequested', () => {
       )
       yield* holdStarted(kernel, 'stoppable-quiet')
       yield* Effect.yieldNow
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `looks` counts on during the other run
       const before = looks
       assert.isAbove(before, 0)
       const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`)

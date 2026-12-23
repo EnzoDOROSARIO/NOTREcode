@@ -1,5 +1,5 @@
 import { type Migration, migrate } from '@notrecode/storage'
-import { Array as Arr, Clock, Effect, Layer, Schema } from 'effect'
+import { Array, Clock, Effect, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type BusRecord, type BusTransport, BusTransportFailure, EventBus, EventBuses, type InProcessOptions } from './bus.ts'
 
@@ -97,11 +97,11 @@ export const sqliteTransport = Effect.fn('sqlite transport')(function* (options:
     // One statement for all of them, so one commit: SQLite writes whole pages, and a commit per streamed chunk wrote
     // about 17 kB for 100 bytes of text (plugins/events-bus/README.md#design).
     append: records =>
-      Arr.isReadonlyArrayNonEmpty(records)
+      Array.isReadonlyArrayNonEmpty(records)
         ? Clock.currentTimeMillis.pipe(
             Effect.flatMap(
               at =>
-                sql`INSERT INTO bus_events ${sql.insert(Arr.map(records, record => ({ topic: record.topic, payload: record.payload, at })))} RETURNING offset`,
+                sql`INSERT INTO bus_events ${sql.insert(Array.map(records, record => ({ topic: record.topic, payload: record.payload, at })))} RETURNING offset`,
             ),
             Effect.flatMap(decodeAppended),
             Effect.flatMap(rows =>
