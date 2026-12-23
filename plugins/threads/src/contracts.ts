@@ -932,9 +932,9 @@ export const messagesWatch = defineOperation({
           'Open on the newest N messages instead of every message after `cursor`. The snapshot then carries `earlier`, the seq to page backwards from. Omit it for the whole history.',
       }),
     ),
-    view: Schema.optionalKey(Schema.Literals(['full', 'page'])).annotate({
+    view: Schema.optionalKey(Schema.Literals(['full', 'page', 'outline'])).annotate({
       description:
-        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. Default `full`.',
+        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — for a reader that only needs to know the thread changed. Default `full`.',
     }),
   }),
   output: MessagesEvent,

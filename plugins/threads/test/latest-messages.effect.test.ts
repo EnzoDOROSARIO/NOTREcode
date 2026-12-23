@@ -57,7 +57,7 @@ describe('a thread’s latest messages', () => {
     Effect.gen(function* () {
       const opened = yield* Ref.make<ReadonlyArray<string>>([])
       yield* latestMessages('t1').pipe(Stream.runDrain, Effect.provideService(KernelClient, recording({ opened, events: Stream.empty })))
-      assert.deepStrictEqual(yield* Ref.get(opened), ['messages.watch {"thread":"t1","tail":1,"view":"page"} {"replay":true}'])
+      assert.deepStrictEqual(yield* Ref.get(opened), ['messages.watch {"thread":"t1","tail":1,"view":"outline"} {"replay":true}'])
     }),
   )
 
@@ -82,13 +82,17 @@ describe('a thread’s latest messages', () => {
     }),
   )
 
-  it.live('carry a large tool result cut, and whole what their readers look at: who wrote it and a review card', () =>
+  it.live('carry no message body, and what their readers look at: who wrote it and that it holds a review card', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       // `reviewPartKind` of @notrecode/reviews: the card's reader finds the part by this kind.
       const card: MessagePart = { _tag: 'Extension', kind: 'review.card', data: { reviewId: 'r1', status: 'open', round: 1 } }
-      const parts: ReadonlyArray<MessagePart> = [{ _tag: 'ToolResult', callId: 'call-1', output: 'x'.repeat(24_000), isError: false }, card]
+      const parts: ReadonlyArray<MessagePart> = [
+        { _tag: 'Text', text: 'small words' },
+        { _tag: 'ToolResult', callId: 'call-1', output: 'x'.repeat(24_000), isError: false },
+        card,
+      ]
       const write = kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(agent))
       yield* write
 
@@ -111,11 +115,11 @@ describe('a thread’s latest messages', () => {
       )
       for (const { full, sent } of pairs) {
         assert.isAbove(bytesOf(full), 24_000)
-        assert.isBelow(bytesOf(sent), 3_000, 'the tool result is cut')
+        assert.isBelow(bytesOf(sent), 1_000, 'no body travels a second time')
         const message = messageOf(sent)
         assert.strictEqual(message?.id, messageOf(full)?.id)
         assert.strictEqual(message?.author.kind, 'agent')
-        assert.deepStrictEqual(message?.parts.at(-1), card)
+        assert.deepStrictEqual(message?.parts, [{ ...card, data: null }], 'the kind of the card, and no other part')
       }
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
