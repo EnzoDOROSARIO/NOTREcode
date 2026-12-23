@@ -4016,6 +4016,9 @@ importers:
 
   plugins/catch-up/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -4025,6 +4028,9 @@ importers:
       '@notrecode/catch-up':
         specifier: workspace:*
         version: link:..
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus

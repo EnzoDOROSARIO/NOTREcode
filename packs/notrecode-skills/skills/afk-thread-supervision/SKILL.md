@@ -81,7 +81,9 @@ and send its kickoff prompt with `notre threads send <id> -`. Do not create redu
 ## Each continuation and closeout
 
 At each continuation, reread the goal, refresh the thread and workspace inventory, collect relevant job results
-and update todos. `agent.children` with `live: true` (`notre agent children <thread> --live`) is that inventory for
+and update todos. Start with `catchUp.installation` (`notre catch-up installation`): one call that says what changed
+since your last one in the landing queue, main, the machines, account quota, your live subagents and the owner's asks,
+in one line when nothing did. Read a single source only for what it names. `agent.children` with `live: true` (`notre agent children <thread> --live`) is that inventory for
 subagents: who works, who waits and on what, the last step and the unread mail, the longest without a step first. Read
 it instead of querying the database, and look at what a child waits on before calling it stuck. Report completed revisions with their change ids and validation evidence, active or waiting
 threads, unanswered questions, queued landings and what remains unverified. If the round limit is reached while

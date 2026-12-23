@@ -40,6 +40,42 @@
           "phone": "plugins/catch-up/artifacts/phone-landed.png"
         }
       ]
+    },
+    {
+      "id": "regular-check",
+      "title": "One call says what changed in the installation since you last asked",
+      "summary": "catchUp.installation reads the landing queue and last landings, main's red or green, each machine's load and free disk, account quota, the thread's live subagents and the owner's asks nobody started, then lists only what changed since the caller's last check. One line when nothing changed; a source that does not answer is listed as unknown.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["catchUp.installation"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/catch-up/test/installation.test.ts",
+          "test": "lists everything once, then one line while nothing changed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/catch-up/test/installation.test.ts",
+          "test": "a source that fails is unknown, and what it said before is compared once it answers again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/catch-up/test/installation-cli.test.ts",
+          "test": "a fresh installation gets its first check, with this machine in it and no error"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/catch-up/artifacts/installation.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/catch-up/artifacts/installation.txt"]
+        }
+      }
     }
   ]
 }

@@ -8,6 +8,7 @@ import {
   landingHistory,
   landingLanders,
   landingLog,
+  landingMain,
   landingPushTurn,
   landingQueue,
   landingReorder,
@@ -164,6 +165,14 @@ const statsLines = {
   lines: ['{total} verdicts: {pushed} pushed, {refused} refused, {hostFailed} host-failed, {cancelled} cancelled[[\tmedian gate {medianGateText}]]'],
 } as const
 
+const mainLines = {
+  _tag: 'Text',
+  lines: [
+    'main {sha|head:12|default:-} is {status|map:red=red,green=green,unknown=not fully checked yet}[[\tchecked {checkedAt|ago}]]',
+    { each: 'reds', take: 20, lines: ['  {.|brief:160}'] },
+  ],
+} as const
+
 const waitLine = '{bookmark|default:-}\t{status}[[\tgate {verdict.gateText}]][[\t{verdict.firstRed|firstLine|brief:120}]]\texit {exitCode}'
 
 const refusedLines = {
@@ -197,6 +206,7 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingRequeue.id, cli: { positional: ['bookmark'] }, render: queueLines },
   { _tag: 'Tool', operation: landingLanders.id, render: landersLines },
   { _tag: 'Tool', operation: landingStats.id, render: statsLines },
+  { _tag: 'Tool', operation: landingMain.id, render: mainLines },
   { _tag: 'Tool', operation: landingWait.id, render: waitLines },
   { _tag: 'Tool', operation: landingRefused.id, render: refusedLines },
   { _tag: 'Tool', operation: landingUnlock.id, render: unlockLines },

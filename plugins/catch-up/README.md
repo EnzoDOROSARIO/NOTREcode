@@ -19,6 +19,13 @@ the thread still opens on its "Since you left" line, without the row.
    window is visible and focused, keeps what it drew while the server is away, and remembers × for that place on this
    device.
 
+3. `catchUp.installation { full?, threadId? }` (query; agent tool, MCP tool, `notre catch-up installation`): the regular
+   check of an installation in one call. It says what changed since the caller last asked: the landing queue and its last
+   landings, main (red, green or not fully checked), each machine's load and free disk, account quota, the thread's live
+   subagents, and the owner's asks nobody started or that wait for a decision. Levels decide a change, not raw numbers
+   (load `fine`/`busy`/`overloaded`, free disk under 50 GB `low`, quota under 20% `low`). A source that fails or takes over
+   1.5 s is listed as unknown. The last check is kept in memory: after a restart the first one lists everything.
+
 ## How it plugs in
 
 The reader's place is the threads plugin's (`threads.seen` / `threads.see`); the "Since you left" line is the timeline's
@@ -28,7 +35,7 @@ restart, a handoff), and only an absence of two minutes or more that no other ta
 (`plugins/threads/test/since-you-left-present.system.test.ts`). This plugin adds no table. Each panel's island watches only its own
 pane; the dock keeps one tab per thread (`instanceKey: 'threadId'`), so two panels never show the same thread.
 
-Proof: `test/fold.test.ts` (the recap fold), `test/recap.test.ts` (520 new messages, archived, purged, forked),
+Proof: `test/fold.test.ts` (the recap fold), `test/installation.test.ts` (the regular check: unchanged, changed, a source down), `test/installation-cli.test.ts` (its command, recorded in `artifacts/installation.txt`), `test/recap.test.ts` (520 new messages, archived, purged, forked),
 `test/bar.effect.test.ts` (reconnect, ×, floors), `plugins/catch-up/test/catch-up.system.test.ts` (three unseen turns, landing,
 Jump to latest, J) and `plugins/catch-up/test/catch-up-cases.system.test.ts` (nothing new, a reply read live, replies missed
 while hidden, 50 turns away, a phone with a long answer); screenshots in `apps/web/artifacts/poc-2026-12-05/catch-up/`.

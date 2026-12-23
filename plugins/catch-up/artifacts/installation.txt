@@ -1,0 +1,7 @@
+$ notre catch-up installation   # a fresh installation: the first check lists everything
+first check since the server started
+main      unknown: the fleet landing queue is not configured
+landing   unknown: the fleet landing queue is not configured
+
+now
+machines  <machine>: load <level> (<load> on <n> cores), free disk <level> (<n> GB)

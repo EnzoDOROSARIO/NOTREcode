@@ -8,7 +8,8 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { threadsSeen } from '@notrecode/threads/seen'
 import { Effect, Schema } from 'effect'
-import { CatchUpUnavailable, catchUpRecap, operations } from './contracts.ts'
+import { CatchUpUnavailable, catchUpInstallation, catchUpRecap, operations } from './contracts.ts'
+import { makeInstallationCheck } from './check.ts'
 import { foldRecap, TurnRow } from './fold.ts'
 import { catchUpBar } from './ui-metadata.ts'
 
@@ -41,6 +42,19 @@ const exposures = exposeTools({
         ],
       },
     },
+    {
+      _tag: 'Tool',
+      operation: catchUpInstallation.id,
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{state|map:first=first check since the server started,changed=changed,unchanged=nothing changed,incomplete=nothing changed in what could be read}[[ since the check {since|ago}]]',
+          { each: 'changes', lines: ['{source|pad:9} {text}[[  (was: {before})]]'] },
+          { each: 'unknown', lines: ['{source|pad:9} unknown: {reason}'] },
+          { when: '{now|count|unless:0}', lines: ['', 'now', { each: 'now', lines: ['{source|pad:9} {text}'] }] },
+        ],
+      },
+    },
   ],
 })
 
@@ -54,7 +68,8 @@ export const catchUpPlugin = () =>
     id: 'catch-up',
     version: '0.1.0',
     operations,
-    setup: Effect.succeed([
+    setup: Effect.map(makeInstallationCheck, check => [
+      contribute(catchUpInstallation).impl({ name: 'facts', strength: 'default', run: check }),
       contribute(catchUpRecap).impl({
         name: 'messages',
         strength: 'default',

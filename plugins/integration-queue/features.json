@@ -72,9 +72,9 @@
     {
       "id": "queue-control",
       "title": "Cancel, restart and watch the queue",
-      "summary": "integrations.cancel cancels a queued entry at once and a running one at its next step boundary, refusing a settled entry; a queued entry survives a restart and lands on the next boot; integrations.list and integrations.watch show each entry status, its check receipt and its note.",
+      "summary": "integrations.cancel cancels a queued entry at once and a running one at its next step boundary, refusing a settled entry; a queued entry survives a restart and lands on the next boot; integrations.list and integrations.watch show each entry status, its check receipt and its note; landing.main says whether the newest landed commit is red, green or unknown, from the queue's own record.",
       "surfaces": ["agent", "server", "cli"],
-      "operations": ["integrations.cancel", "integrations.watch", "integrations.list"],
+      "operations": ["integrations.cancel", "integrations.watch", "integrations.list", "landing.main"],
       "settings": ["integration-queue.paused"],
       "proof": [
         {
@@ -86,6 +86,11 @@
           "kind": "system",
           "file": "plugins/integration-queue/test/queue.system.test.ts",
           "test": "a queued entry survives a restart and lands on the next boot"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/fleet-read-ops.test.ts",
+          "test": "says red, green or unknown for the newest landed commit, from the queue’s own record of it"
         },
         {
           "kind": "cli",

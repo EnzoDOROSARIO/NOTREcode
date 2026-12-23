@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./fold": "./src/fold.ts",
+    "./installation": "./src/installation.ts",
     "./ui/bar": "./src/ui/bar.ts"
   },
   "dependencies": {

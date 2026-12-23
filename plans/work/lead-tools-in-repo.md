@@ -1,3 +1,10 @@
+---
+work: plan
+id: wsdtqs01
+workstream: rcjhw814
+short: Leadtools
+audience: internal
+---
 # Lead-tools: what should live in the repo
 
 Status: `OPEN` — S1 done; the repo's `land-line.sh` became `landq.sh stage`
@@ -43,6 +50,7 @@ names a machine or a personal path"), accounts from the installation's `ai-accou
 | `incidents/` | postmortems of stuck runs | `plans/17-verification-debt.md`, no incidents home | `docs/incidents/<date>-<slug>.md`, one template; `AGENTS.md` says where a postmortem goes |
 | `executors.txt`, `executor-common.txt` | thread ids of executor threads; brief header | `plugins/delegation`, `plugins/workstream`, skill `plan-and-delegate/references/executor-brief.md` | skill/brief template; the id list stays personal |
 | hand-written SQL over `runs`, `messages` and `agent_mail` | which subagents still run, what they wait on, who has unread mail | `agent.children` answered run states only | `DECIDED` 2026-12-23: `agent.children { live: true }`, with `agent-mail` adding the unread count from its own plugin; ordered by the longest without a step, no "stuck" threshold because a long wait can be normal |
+| the supervisor's repeated round of queue, history, `uptime`, `df`, accounts and children reads | what changed since the last round | one operation per source, none compares with the last read, and nothing exposed main's red record | `DECIDED` 2026-12-24: `catchUp.installation` in the catch-up plugin (it already owns "since I last looked") reads the existing operations by id and stores nothing; `landing.main` exposes the queue's own record. A change is a level, not a number, so load noise is not news; a source that is slow or down is unknown, never unchanged |
 
 Duplicates worth deleting before anything else: `classify.sh`/`resolve.sh`/`merge-tool.ts` (repo owns them),
 `stamps-*.py` (obsolete), `remote-test.sh` (repo owns it), and a dozen `.bak-*` of `land-line.sh`/`land-queue.txt`.
@@ -114,6 +122,13 @@ Durable, project-wide, no fleet specifics:
 Stays personal, deliberately: `briefs/` (accounts, seat quotas, this fleet's names, the lead's working rules), `queue.md`,
 `executors.txt`, `land.sh`, `mem-guard.sh`, `night-shutdown.sh`, `answers-*.md`. They are one person's operating state, not
 the product's behavior.
+
+## Left to do after the 2026-12-24 tools
+
+- [ ] Time `notre catch-up installation` on the live server, read only, once the line is live; over 2 s, make it faster, or it will not be used ^ccwrs6cf
+- [ ] On 2026-12-31 (three working days after 2026-12-24; later if the line lands later), count again per day, before and after: raw SQL reads and repeated status calls, and who still does them. Before, for the lead thread over 17–23 December: 1,267 shell calls that read the database (817 naming `runs`, 462 `messages`; one call can count in both). A tool nobody uses gets its cause found (its name, its description, not listed), never a second tool ^923pvr2h
+- [ ] Record the CLI output of `landing.main`, the only new read without a recording ^p00pydyc
+- [ ] `plugins/delegation/test/isolated-workspaces.test.ts` "a failed workspace names the workspace error" passes its 10 s limit on the fleet host emi, with this line (10.1 s) and without it (10.0 s): find what the first case of the file waits for ^dkwynz9r
 
 ## Open questions
 

@@ -11,6 +11,7 @@ import {
   type LandingFleet,
   type LandingHistoryRow,
   type LandingLander,
+  type LandingMain,
   LandingNotFound,
   type LandingStats,
   type LandingWait,
@@ -20,6 +21,7 @@ import {
   landingHistory,
   landingLanders,
   landingLog,
+  landingMain,
   landingQueue,
   landingRefused,
   landingReorder,
@@ -35,6 +37,7 @@ import {
   LandingQueueUnavailable,
   LandingWriteFailed,
 } from './contracts.ts'
+import { BaseStatusRules, makeBaseStatusStore } from './base-status.ts'
 import { configEnvironmentNames, QueueConfigRules } from './landing-config.ts'
 import { type FleetEvent, LandingQueueFiles } from './landing-fleet.ts'
 import type { LedgerMirror } from './landing-ledger-mirror.ts'
@@ -815,6 +818,27 @@ const statsNow = Effect.fn('fleet stats read')(function* (deps: LandingDeps, inp
   return answer
 })
 
+const mainNow = Effect.fn('fleet main read')(function* (deps: LandingDeps) {
+  const { fleet, config } = yield* queueConfigOf(deps)
+  const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+  const { rows } = LandingQueueFiles.historyRows({ events: LandingQueueFiles.parseLedger(ledger), limit: Number.MAX_SAFE_INTEGER })
+  const sha = rows.find(row => row.verdict === 'pushed' && row.sha !== null)?.sha ?? null
+  if (sha === null) return { sha, status: 'unknown', reds: [], checkedAt: null } satisfies LandingMain
+  const store = yield* makeBaseStatusStore({ directory: config.state }).pipe(
+    Effect.provideService(FileSystem.FileSystem, deps.fs),
+    Effect.provideService(Path.Path, deps.path),
+  )
+  const record = yield* store.read(sha)
+  const answer = BaseStatusRules.answer(record)
+
+  return {
+    sha,
+    status: answer === 'green' || answer === 'unknown' ? answer : 'red',
+    reds: Option.match(record, { onNone: () => [], onSome: found => [...found.reds, ...found.diagnostics] }),
+    checkedAt: Option.getOrNull(Option.map(record, found => found.at)),
+  } satisfies LandingMain
+})
+
 export const waitNow = Effect.fn('fleet wait read')(function* (
   deps: LandingDeps,
   input: { readonly seq?: number | undefined; readonly bookmark?: string | undefined },
@@ -920,6 +944,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     }),
     contribute(landingLanders).impl({ name: 'fleet-config', run: () => landersNow(deps) }),
     contribute(landingStats).impl({ name: 'fleet-ledger', run: input => statsNow(deps, input) }),
+    contribute(landingMain).impl({ name: 'base-status', run: () => mainNow(deps) }),
     contribute(landingWait).impl({ name: 'fleet-ledger', run: input => waitNow(deps, input) }),
     contribute(landingRefused).impl({ name: 'fleet-notes', run: () => refusedNow(deps) }),
     contribute(landingUnlock).impl({ name: 'fleet-lock', run: () => unlockNow(deps) }),

@@ -12,7 +12,7 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import { landingLanders, landingRefused, landingStats, landingUnlock, landingWait } from '../src/contracts.ts'
+import { landingLanders, landingMain, landingRefused, landingStats, landingUnlock, landingWait } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { landingExposureEntries } from '../src/landing-exposures.ts'
 import { output } from '../src/landing-host-steps.ts'
@@ -257,6 +257,37 @@ describe('landing.stats', () => {
   )
 })
 
+describe('landing.main', () => {
+  it.live(
+    'says red, green or unknown for the newest landed commit, from the queue’s own record of it',
+    () =>
+      withScratch(({ kernel, directory }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const state = path.join(directory, 'state')
+          yield* fs.writeFileString(path.join(directory, 'landq.conf'), confText.replace('state=/fleet/landq/state', `state=${state}`))
+          const main = kernel.invoke(landingMain, {}).pipe(withInvocation(alice))
+          assert.deepStrictEqual(yield* main, { sha: '3d9f1e0', status: 'unknown', reds: [], checkedAt: null })
+          const folder = path.join(state, 'base-status')
+          yield* fs.makeDirectory(folder, { recursive: true })
+          const record = (complete: boolean, reds: ReadonlyArray<string>) =>
+            fs.writeFileString(
+              path.join(folder, '3d9f1e0aaaa.json'),
+              JSON.stringify({ sha: '3d9f1e0aaaa', at: 5, source: 'gate', complete, checked: [], reds, diagnostics: [], inputs: {} }),
+            )
+          yield* record(false, [])
+          assert.strictEqual((yield* main).status, 'unknown', 'a gate that saw a few files says nothing of the rest')
+          yield* record(true, [])
+          assert.strictEqual((yield* main).status, 'green')
+          yield* record(false, ['a.test.ts > b'])
+          assert.deepStrictEqual(yield* main, { sha: '3d9f1e0', status: 'red', reds: ['a.test.ts > b'], checkedAt: 5 })
+        }),
+      ),
+    20_000,
+  )
+})
+
 describe('landing.wait', () => {
   it.live(
     'answers a settled verdict by seq or bookmark with the shell exit code, and pending while the line is open',
@@ -300,7 +331,7 @@ describe('landing.wait', () => {
 
 describe('landing read-op exposures', () => {
   it('exposes each new read as one Tool with a Text render', () => {
-    for (const id of [landingLanders.id, landingStats.id, landingWait.id]) {
+    for (const id of [landingLanders.id, landingStats.id, landingMain.id, landingWait.id]) {
       const entry = landingExposureEntries.find(exposure => exposure._tag === 'Tool' && exposure.operation === id)
       assert.isDefined(entry, id)
       assert.strictEqual(entry?._tag === 'Tool' ? entry.render?._tag : undefined, 'Text', id)

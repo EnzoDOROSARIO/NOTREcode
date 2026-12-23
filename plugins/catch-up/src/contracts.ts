@@ -56,4 +56,34 @@ export const catchUpRecap = defineOperation({
   error: CatchUpUnavailable,
 })
 
-export const operations = [catchUpRecap] as const
+const Lines = Schema.Struct({ source: Schema.String, text: Schema.String })
+
+export const InstallationCheck = Schema.Struct({
+  /** `first` has nothing to compare with; `unchanged` only when every source answered and none differs. */
+  state: Schema.Literals(['first', 'changed', 'unchanged', 'incomplete']),
+  /** When the caller last checked, in ms; null on the first check since the server started. */
+  since: Schema.NullOr(Schema.Number),
+  /** What differs from the last check, with what it said then. */
+  changes: Schema.Array(Schema.Struct({ ...Lines.fields, before: Schema.NullOr(Schema.String) })),
+  /** What could not be read now, and why: unknown, never unchanged. */
+  unknown: Schema.Array(Schema.Struct({ source: Schema.String, reason: Schema.String })),
+  /** Everything as it stands: on the first check and with `full`, else empty. */
+  now: Schema.Array(Lines),
+})
+export type InstallationCheck = typeof InstallationCheck.Type
+
+export const catchUpInstallation = defineOperation({
+  id: 'catchUp.installation',
+  kind: 'query',
+  description:
+    'The regular check in one call: what changed since the caller last asked, in the landing queue and its last landings, main (red or green), each machine’s load and free disk, account quota, the calling thread’s live subagents, and the owner’s asks nobody started or that wait for a decision. One line when nothing changed; what could not be read is listed as unknown. The first call, and `full: true`, list everything. Starts no check and no AI call. Read-only.',
+  input: Schema.Struct({
+    full: Schema.optionalKey(Schema.Boolean).annotate({ description: 'List everything as it stands, not only what changed.' }),
+    threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))).annotate({
+      description: 'The thread whose subagents to include; default the calling thread. Without one, no subagent is listed.',
+    }),
+  }),
+  output: InstallationCheck,
+})
+
+export const operations = [catchUpRecap, catchUpInstallation] as const

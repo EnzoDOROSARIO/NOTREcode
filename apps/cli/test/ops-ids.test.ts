@@ -261,6 +261,7 @@ landing.fleetSetup
 landing.history
 landing.landers
 landing.log
+landing.main
 landing.pushTurn
 landing.queue
 landing.refused

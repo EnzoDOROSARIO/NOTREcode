@@ -341,6 +341,19 @@ const LandingStats = Schema.Struct({
 })
 export type LandingStats = typeof LandingStats.Type
 
+/** Whether main is red, from the queue's own record of its newest landed commit. */
+const LandingMain = Schema.Struct({
+  /** The commit the newest landing pushed; null when the ledger holds no landing. */
+  sha: Schema.NullOr(Schema.String),
+  /** `green` only when every check ran on that commit; `unknown` while it has no whole check and nothing red was seen. */
+  status: Schema.Literals(['red', 'green', 'unknown']),
+  /** The failing tests and static findings recorded on it. */
+  reds: Schema.Array(Schema.String),
+  /** When the record was last written, in ms; null without one. */
+  checkedAt: Schema.NullOr(Schema.Number),
+})
+export type LandingMain = typeof LandingMain.Type
+
 /** What `landing.wait` answers: a settled verdict, or `pending` while the line has none. */
 const LandingWait = Schema.Struct({
   /** The settled verdict state, else `pending`. */
@@ -980,6 +993,16 @@ export const landingStats = defineOperation({
   error: LandingError,
 })
 
+export const landingMain = defineOperation({
+  id: 'landing.main',
+  kind: 'query',
+  description:
+    'Whether main is red: the newest landed commit, `red` with its failing tests and static findings, `green` when every check ran on it, or `unknown` while no whole check has. Reads the queue host’s own records; runs nothing. Read-only.',
+  input: Schema.Struct({}),
+  output: LandingMain,
+  error: LandingError,
+})
+
 export const landingWait = defineOperation({
   id: 'landing.wait',
   kind: 'query',
@@ -1051,6 +1074,7 @@ export const operations = [
   landingLog,
   landingLanders,
   landingStats,
+  landingMain,
   landingWait,
   landingRefused,
   landingUnlock,
