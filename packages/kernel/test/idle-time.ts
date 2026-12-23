@@ -11,7 +11,7 @@ const quietTurns = 2
  * clock do the same). The program keeps its real files, its real processes and its production intervals; a minute of
  * polling costs the work it does, not a minute.
  *
- * Its three limits:
+ * Its four limits:
  *
  * 1. A case that says "long before the next poll" asserts the `Clock` time that passed (`currentTimeMillis` before and
  *    after). An hour's poll takes no real time here, so the test's own time limit no longer catches a waiter that slept
@@ -20,6 +20,9 @@ const quietTurns = 2
  *    handle `open` gave). Time jumps past a wait on anything else, a socket or a foreign promise: give that a signal.
  * 3. A child process that ends only when it is killed keeps the clock still, so a timeout on it never comes: run that
  *    program in-process instead.
+ * 4. Time does not advance between two steps that wait for nothing, so two rows written one after the other carry the same
+ *    millisecond. An order by that time with a random id behind it is then a coin toss: a real fault, only rarer on the
+ *    live clock. Break the tie by creation order in the product, not in the test.
  */
 const make = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem
