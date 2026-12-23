@@ -69,7 +69,7 @@ describe('criterion 2: an agent runs end to end (loop, tools, compaction, JJ wor
         assert.strictEqual(context.memory?.notes, 1)
         assert.includeMembers(
           context.tools.map(tool => tool.name),
-          ['fs_read', 'fs_edit', 'memory_note', 'memory_search', 'workspaces_integrate'],
+          ['fs_read', 'fs_edit', 'memory_note', 'memory_search', 'landing_enqueue'],
         )
 
         // Compaction: three long user turns on one thread; the third crosses the threshold and summarizes the first.
