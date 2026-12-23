@@ -74,7 +74,14 @@ describe('model picker rows', () => {
       account: 'personal',
       accountName: 'Personal Codex',
     })
-    assert.strictEqual(Picker.choiceOf({ ...base, row: cliRow, account: undefined }).account, 'work')
+    assert.deepStrictEqual(
+      Picker.choiceOf({ ...base, row: cliRow, account: undefined }),
+      { agentId: 'codex', model: 'codex/gpt-6', account: '', accountName: '' },
+      'nobody chose an account, so the pick names none: the row only shows who likely pays',
+    )
+    const chosen = { ...base, row: cliRow, selectedAccount: 'personal' }
+    assert.strictEqual(Picker.choiceOf({ ...chosen, account: undefined }).account, 'personal', 'the account picked for the thread stays')
+    assert.strictEqual(Picker.choiceOf({ ...chosen, account: '' }).account, '', 'Any account takes it back out')
     assert.strictEqual(
       Picker.choiceOf({ ...base, row: cliRow, account: undefined, query: 'personal' }).account,
       'personal',
@@ -82,7 +89,7 @@ describe('model picker rows', () => {
     )
     assert.strictEqual(
       Picker.choiceOf({ ...base, row: cliRow, account: undefined, query: 'reserve' }).account,
-      'work',
+      '',
       'a searched spent account is never picked without its confirm',
     )
     assert.strictEqual(Picker.choiceOf({ ...base, row: scripted, account: undefined, currentAgent: 'codex' }).agentId, 'reviewer')

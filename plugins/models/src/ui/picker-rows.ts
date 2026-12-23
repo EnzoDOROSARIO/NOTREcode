@@ -215,17 +215,25 @@ export class Picker {
   }
 
   /**
-   * The account a pick of this row uses unless the person names one: the thread's own when this is its model, else the
-   * usable one with the most left (a measured reading before an unknown one), else none.
+   * The account a person chose for this row: one the search names, else the thread's own (`selected`) when it can pay for
+   * this row. None when nobody chose: a pick then saves only the model, and who pays is settled as each turn starts.
    */
-  static accountFor(row: PickerRow, selected: string, query = ''): PickerAccount | undefined {
+  static pickedAccount(row: PickerRow, selected: string, query = ''): PickerAccount | undefined {
     // A search that names a usable account ("personal") means that account: the row shows it and a pick runs on it. A
     // spent one still asks first, from its chip.
     const terms = query.toLowerCase().split(/\s+/u).filter(Boolean)
     const searched = row.accounts.find(account => usable(account) && terms.some(term => `${account.name} ${account.id}`.toLowerCase().includes(term)))
     if (searched !== undefined) return searched
-    const own = row.accounts.find(account => account.id === selected && pickable(account))
-    if (own !== undefined) return own
+    return row.accounts.find(account => account.id === selected && pickable(account))
+  }
+
+  /**
+   * The account that likely pays for this row: the one a person chose, else the usable one with the most left (a measured
+   * reading before an unknown one), else none. It is what a row shows, never what a pick saves.
+   */
+  static accountFor(row: PickerRow, selected: string, query = ''): PickerAccount | undefined {
+    const picked = Picker.pickedAccount(row, selected, query)
+    if (picked !== undefined) return picked
     return row.accounts.filter(usable).toSorted((left, right) => (right.left ?? -1) - (left.left ?? -1))[0]
   }
 
@@ -264,7 +272,8 @@ export class Picker {
 
   /**
    * What a pick means for the thread: a CLI's model runs on that CLI; a native model keeps the thread's native agent (a
-   * thread on a CLI moves to the installation's native one); the account is the one named, else `accountFor`'s.
+   * thread on a CLI moves to the installation's native one); the account is the one named, else the one the person chose
+   * before (`pickedAccount`), else none. An `account` of `''` is Any account: it takes the thread's choice back out.
    */
   static choiceOf(input: {
     readonly row: PickerRow
@@ -277,7 +286,7 @@ export class Picker {
     const onCli = input.agents.some(agent => agent.id === input.currentAgent && (agent.external === true || agent.harness != null))
     const native = input.agents.find(agent => agent.external !== true && agent.harness == null && agent.isDefault)?.id ?? ''
     const named = input.row.accounts.find(account => account.id === input.account && pickable(account))
-    const payer = named ?? Picker.accountFor(input.row, input.selectedAccount, input.query)
+    const payer = input.account === '' ? undefined : (named ?? Picker.pickedAccount(input.row, input.selectedAccount, input.query))
     return {
       agentId: input.row.agentId === '' ? (onCli ? native : input.currentAgent) : input.row.agentId,
       model: Picker.runnableId(input.row),

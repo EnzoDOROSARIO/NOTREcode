@@ -811,15 +811,18 @@ const selectedRow = (row: PickerRow, facts: PickerFacts) =>
 /** Whether a row is what threads with no pick start on (the installation's route). */
 const usedForNew = (row: PickerRow, startRoute: PickedRoute | null) => startRoute !== null && Picker.names(row, startRoute.model)
 
-/** The account a row names: one the search names, else the thread's own on its picked model, else the best usable one. */
-const payerOf = (row: PickerRow, facts: PickerFacts, query: string) => Picker.shownAccount(row, selectedRow(row, facts) ? facts.account : '', query)
+/** The account a row names: one the search names, else the one picked for the thread, else the best usable one. */
+const payerOf = (row: PickerRow, facts: PickerFacts, query: string) => Picker.shownAccount(row, facts.account, query)
 
-/** The route Use for new threads writes: the row's model, on the account and effort the details show. */
+/** The route Use for new threads writes: the row's model and effort, on an account only when the person picked one. */
 const startRouteOf = (row: PickerRow, model: PickerModel): PickedRoute | undefined => {
   const effort = selectedRow(row, model.facts) ? model.facts.effort : ''
-  const payer = payerOf(row, model.facts, model.query)
-  return Option.getOrUndefined(decodeRoute({ model: Picker.runnableId(row), account: payer?.id ?? null, effort: effort === '' ? null : effort }))
+  const picked = Picker.pickedAccount(row, model.facts.account, model.query)
+  return Option.getOrUndefined(decodeRoute({ model: Picker.runnableId(row), account: picked?.id ?? null, effort: effort === '' ? null : effort }))
 }
+
+/** The Any account chip's id: nobody chose who pays, so the agent's own accounts do, else the best usable one. */
+const anyAccount = ''
 
 /** What an account chip says about paying: percent left, "quota unknown" for a key, or why it cannot run now. */
 const chipQuota = (account: PickerAccount, confirming: boolean) => {
@@ -1087,6 +1090,7 @@ export const PickerNoDeps = PickerDef.make({
     // A touch screen fires mouseenter on the tapped row: only a real pointer moves the details pane.
     Hovered: ($, { key }) => (key === $.model.active || touchScreen() ? $ : $.evolve({ confirmSpent: '', reveal: '', active: key })),
     PickedAccount: ($, { key, account }) => {
+      if (account === anyAccount) return $.evolve({ confirmSpent: '' }).run(RanPick.make({ key, effort: null, account }))
       const payer = listed($.model)
         .rows.find(row => row.key === key)
         ?.accounts.find(each => each.id === account)
@@ -1262,7 +1266,7 @@ export const PickerNoDeps = PickerDef.make({
             ),
         ]
       const chain = model.chains.find(each => each[0] === shown.model)?.slice(1) ?? []
-      const shownPayer = payerOf(shown, model.facts, model.query)
+      const pickedAccount = Picker.pickedAccount(shown, model.facts.account, model.query)
       // Fallbacks are the models plugin's: a CLI agent's model never goes through `models.fallbacks`.
       const native = shown.provider !== ''
       return [
@@ -1306,13 +1310,23 @@ export const PickerNoDeps = PickerDef.make({
                   .attr('role', 'radiogroup')
                   .attr('aria-label', 'Account')
                   .children(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('role', 'radio')
+                      .attr('data-account', anyAccount)
+                      .attr('aria-checked', String(pickedAccount === undefined))
+                      .attr('data-tip', "The agent's own accounts when it names some, else the one with the most left")
+                      .class(styles.chip)
+                      .disabled(!shown.available)
+                      .on('click', PickerMessage.PickedAccount({ key: shown.key, account: anyAccount }))
+                      .children(h.span.class(styles.chipName).children('Any account')),
                     ...shown.accounts.map(account =>
                       h.button
                         .key(account.id)
                         .attr('type', 'button')
                         .attr('role', 'radio')
                         .attr('data-account', account.id)
-                        .attr('aria-checked', String(account.id === shownPayer?.id))
+                        .attr('aria-checked', String(account.id === pickedAccount?.id))
                         .attr('data-spent', account.unavailable === 'Spent' ? '' : undefined)
                         .attr('data-confirm', model.confirmSpent === account.id ? '' : undefined)
                         .attr('data-tip', account.reset === null ? account.name : `${account.name} · resets ${resetTime.format(account.reset)}`)

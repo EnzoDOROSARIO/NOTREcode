@@ -330,6 +330,41 @@ describe('the models picker', () => {
     }),
   )
 
+  // A pick that named no account used to save the one with the most left, which then held the thread to that account and
+  // past the accounts its agent may use.
+  it.effect('picking a model saves only the model, not the account its row shows', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ catalog: { ...baseCatalog, agents: [agent('default'), both], accounts: [claudeWork, reserve] } })
+      const row = 'choice:claude:claude-opus-5-5'
+      const inRow = (part: string) => Locator.inside(Locator.attr('data-value', row), Locator.attr('data-part', part))
+      s.expect(inRow('row-account')).toHaveText('Claude Work')
+      s.click(Locator.attr('data-value', row)).resolve(RanPick, PickerMessage.Ran({ key: row, effort: null, account: null }))
+      const kept = { agent: 'claude', model: 'claude/claude-opus-5-5', account: '', accountName: '', effort: '' }
+      s.expectExact(SaveThreadRoute.make({ thread: 't1', route: { model: 'claude/claude-opus-5-5', account: null, effort: null }, applied: kept, close: true }))
+        .resolve(SaveThreadRoute, PickerMessage.SavedThreadRoute({ applied: kept, close: true, error: '' }))
+        .emitted(applied(kept))
+        .resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
+  it.effect('the account chips mark Any account until a person picks one, and picking Any account saves no account', () =>
+    Effect.gen(function* () {
+      const catalog = { ...baseCatalog, agents: [agent('default'), both], accounts: [claudeWork, reserve] }
+      const facts = { threadId: '', agent: 'claude', model: 'claude/claude-opus-5-5' }
+      const none = yield* opened({ catalog, facts })
+      none.expect(Locator.attr('data-account', '')).toHaveText('Any account')
+      none.expect(Locator.attr('data-account', '')).toHaveAttribute('aria-checked', 'true')
+      none.expect(Locator.attr('data-account', 'claude-work')).toHaveAttribute('aria-checked', 'false')
+      const picked = yield* opened({ catalog, facts: { ...facts, account: 'claude-work', accountName: 'Claude Work' } })
+      picked.expect(Locator.attr('data-account', '')).toHaveAttribute('aria-checked', 'false')
+      picked
+        .click(Locator.attr('data-account', ''))
+        .resolve(RanPick, PickerMessage.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: '' }))
+        .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5' }))
+        .resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
   it.effect('a native model’s fallback chain is written through models.fallbacks.set; an effort keeps the picker open', () =>
     Effect.gen(function* () {
       const s = yield* opened({ facts: { threadId: '' } })
@@ -376,14 +411,14 @@ describe('the models picker', () => {
     }),
   )
 
-  it.effect('Use for new threads makes the shown model, account and effort what threads with no pick start on, in one press', () =>
+  it.effect('Use for new threads makes the shown model and effort what threads with no pick start on, in one press', () =>
     Effect.gen(function* () {
       const opus: PickerAgent = { ...claude, modelChoices: [{ id: 'claude-opus-5-5', accounts: ['claude-work'], available: true, efforts: claudeEfforts }] }
       const s = yield* opened({ catalog: { ...baseCatalog, agents: [agent('default'), opus], accounts: [claudeWork] } })
       s.keydown(Locator.attr('id', 'picker-search'), 'ArrowUp')
       s.expect(Locator.attr('id', 'picker-start')).toHaveText('Use for new threads')
       s.click(Locator.attr('id', 'picker-start'))
-      const route = { model: 'claude/claude-opus-5-5', account: 'claude-work', effort: null }
+      const route = { model: 'claude/claude-opus-5-5', account: null, effort: null }
       // No page command carries it: the setting's own change tells the page what new threads start on (`config.changes`),
       // and the model this browser kept for its new threads gives way to it (`NewThreadRouteForgotten`, the card's own).
       s.expectExact(SaveStartRoute.make({ route }))
