@@ -241,6 +241,7 @@ const topDuel = {
   winRateLow: 0.61,
   winRateHigh: 1,
   summary: 'release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 100 % of 6 judged pairs [61 %, 100 %].',
+  profileKept: 'every side on codex-main · gpt-6.3 also reads the AGENTS.md of the Codex profile',
   contest,
 }
 const contestRows = contest.duels.map(duel => ({
@@ -258,7 +259,7 @@ const contested = [
   { operation: 'skillbench.match', reply: { ok: true as const, output: topDuel } },
   { operation: 'skillbench.leaderboard', reply: leaderboard },
   { operation: 'evals.routes', reply: routes },
-  { operation: 'skillbench.estimate', reply: estimate },
+  { operation: 'skillbench.estimate', reply: { ...estimate, output: { ...estimate.output, leftOut: ['notes-loads'], profileKept: topDuel.profileKept } } },
 ]
 
 export default defineScenes({

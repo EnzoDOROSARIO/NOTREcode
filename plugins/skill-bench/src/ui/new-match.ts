@@ -13,9 +13,9 @@ const Via = Schema.Literals(['subscription', 'api'])
 
 export const MatchRoute = Schema.Struct({
   via: Via,
-  /** A subscription account of `evals.accounts`; empty on the API route. */
+  /** A subscription account listed in `evals.accounts`; empty on the API route. */
   account: Schema.String,
-  /** The CLI's model on a subscription (empty: the CLI's own default), the API model otherwise. */
+  /** The CLI's model on a subscription, the API model otherwise; empty until picked. */
   model: Schema.String,
 })
 export type MatchRoute = typeof MatchRoute.Type
@@ -126,7 +126,7 @@ export class NewMatch {
   }
 
   /**
-   * The route a picker's pick names, or why it cannot play: an account evals can sign in runs its CLI on the
+   * The route a picker's pick names, or why it cannot play: an account listed for evals runs its CLI on the
    * subscription, any other pick is an API model the installation's keys pay for. A judge needs a claude or codex
    * account, or an API model.
    */
@@ -138,16 +138,16 @@ export class NewMatch {
       if (judging && !account.judges) return `${account.id} runs ${account.agent}, which cannot judge: pick a claude or codex account, or an API model.`
       return { via: 'subscription', account: account.id, model: bare(account.agent) }
     }
-    // A CLI's model on an account evals cannot sign in (another machine's, or turned off) has no API route to fall to.
+    // A CLI's model on an account evals may not use (not listed, another machine's, or turned off) has no API route to fall to.
     if (cliAgents.has(pick.agent) || routes.accounts.some(each => each.agent === pick.agent))
-      return `${pick.accountName || pick.account || pick.agent} is not a local account evals can sign in: pick one of ${routes.accounts.map(each => each.id).join(', ') || 'your accounts'}, or an API model.`
+      return `${pick.accountName || pick.account || pick.agent} is not an account evals may use: add its id to \`evals.accounts\` in Settings, or pick ${[...routes.accounts.map(each => each.id), 'an API model'].join(', ')}.`
     return { via: 'api', account: '', model: pick.model }
   }
 
   /** Whether a kept route still exists here: its account is still in evals.accounts (and can judge), its API model still has a key. */
   static readonly stillThere = (route: MatchRoute, routes: EvalRoutes, judging: boolean) =>
     route.via === 'subscription'
-      ? routes.accounts.some(each => each.id === route.account && (!judging || each.judges)) && (!judging || route.model !== '')
+      ? routes.accounts.some(each => each.id === route.account && (!judging || each.judges)) && route.model !== ''
       : routes.models.some(each => each.id === route.model && each.available && each.price !== null)
 
   /**
@@ -222,6 +222,7 @@ export class NewMatch {
     for (const [index, agent] of form.agents.entries()) {
       const who = several(form.agents, index, 'the agent')
       if (agent.via === 'subscription' && agent.account === '') return `Pick the subscription account ${who} runs on.`
+      if (agent.via === 'subscription' && agent.model === '') return `Pick the model ${who} runs on ${agent.account}.`
       if (agent.via === 'api' && agent.model === '') return `Pick the API model ${who} runs on.`
     }
     if (form.judged)
@@ -241,7 +242,7 @@ export class NewMatch {
 
     const agentOf = (route: MatchRoute) => ({
       ...(route.via === 'subscription' ? { account: route.account } : {}),
-      ...(route.model === '' ? {} : { model: route.model }),
+      model: route.model,
     })
     const judgeOf = (route: MatchRoute) =>
       route.via === 'subscription'
@@ -256,8 +257,8 @@ export class NewMatch {
       ...(more.length === 0 ? {} : { more }),
       repeats: form.repeats,
       ...(form.parallel && NewMatch.lanes(form) > 1 ? { parallel: true } : {}),
-      // The CLI agents read their own skills folder, not notrecode's: on a subscription the skill opens the prompt, and
-      // every agent of a match gets it the same way so the sides compare.
+      // A turn on an account starts without installed skills: the skill opens the prompt there, and every agent of a match
+      // gets it the same way so the sides compare.
       mode: form.agents.some(route => route.via === 'subscription') ? 'inline' : 'installed',
       budgetMicros: onApi ? cap : quotaBudgetMicros,
       ...(form.agents.length === 1 && agent !== undefined ? agentOf(agent) : { agents: form.agents.map(agentOf) }),

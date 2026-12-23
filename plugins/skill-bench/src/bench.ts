@@ -11,6 +11,7 @@ import {
 } from '@notrecode/evals/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsList } from '@notrecode/models/contracts'
+import { keptUnderIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import { skillsGet } from '@notrecode/skills/contracts'
 import { Clock, Effect, Fiber, type FileSystem, Option, type Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -75,10 +76,6 @@ type Judge = NonNullable<Plan['judge']>
 const judgeLabel = (judge: { readonly model: string; readonly account?: string | undefined }) =>
   judge.account === undefined ? judge.model : `${judge.model} on ${judge.account}`
 
-/**
- * A council's pick of a pair: the side more than half the judges that answered picked, else a tie. One judge decides
- * alone, as before; three split one each, or two ties against one side, call it a tie.
- */
 type AgentRoute = NonNullable<Plan['agents']>[number]
 
 /**
@@ -103,6 +100,10 @@ const agentsOf = (match: Match) => match.agents?.map(each => each.label) ?? [mat
 /** The judge that also grades rubric scorers: the plan's one judge, or its council's first. */
 const chairOf = (plan: Plan) => plan.judges?.[0] ?? plan.judge
 
+/**
+ * A council's pick of a pair: the side more than half the judges that answered picked, else a tie. One judge decides
+ * alone; three split one each, or two ties against one side, call it a tie.
+ */
 const majorityOf = (picks: ReadonlyArray<'a' | 'b' | 'tie' | null>) => {
   const cast = picks.filter(pick => pick !== null)
   if (cast.length === 0) return null
@@ -119,6 +120,9 @@ const shouldLoad = (task: EvalTask, seat: string) => {
   const scorer = task.scorers.find(each => each.type === 'skill-loaded' && each.name === seat)
   return scorer === undefined || scorer.type !== 'skill-loaded' ? null : scorer.not !== true
 }
+
+/** The agents whose turns run on a subscription account's CLI, which reads its own skills folder only. */
+const accountAgents = new Set(['claude-code', 'codex', 'opencode'])
 
 const fromEval = (error: { readonly _tag: string; readonly message: string; readonly hint?: string | undefined }) =>
   error._tag === 'EvalRefused'
@@ -279,9 +283,9 @@ export const makeBench = (services: BenchServices) => {
       const missing = (input.tasks ?? []).filter(id => !listed.tasks.some(entry => entry.task.id === id))
       if (missing.length > 0)
         return yield* new SkillBenchRefused({ message: `no eval task is called ${missing.join(', ')}`, hint: '`notre evals tasks` lists them.' })
-      const chosen =
+      const wanted =
         input.tasks === undefined ? entries.map(entry => entry.task) : input.tasks.flatMap(id => listed.tasks.filter(e => e.task.id === id)).map(e => e.task)
-      if (chosen.length === 0)
+      if (wanted.length === 0)
         return yield* new SkillBenchRefused({
           message: `no eval task names the skill ${[...names].join(' or ')}`,
           hint: `Draft some for review: \`notre skill-bench draft --source '{"skill":"${seat}"}' …\`, or pass \`tasks\`.`,
@@ -322,7 +326,17 @@ export const makeBench = (services: BenchServices) => {
         label: labels[index] ?? '',
         config: (side: EntrantKey) => (routes.length === 1 ? side : `${side}-${index + 1}`),
       }))
-      const mode = input.mode ?? 'installed'
+      // A turn on an account finds no installed skill (its CLI starts without any), so there the skill opens the prompt.
+      const onAccount = routes.some(route => route.account !== undefined || (input.dry !== true && route.agent !== undefined && accountAgents.has(route.agent)))
+      const mode = input.mode ?? (onAccount ? 'inline' : 'installed')
+      // Inlined, nothing has to load the skill, so a trigger case measures nothing and would only pull the score down.
+      const leftOut = mode === 'inline' ? wanted.filter(isTrigger).map(task => task.id) : []
+      if (leftOut.length > 0 && (input.tasks !== undefined || leftOut.length === wanted.length))
+        return yield* new SkillBenchRefused({
+          message: `${leftOut.join(', ')} only ${leftOut.length === 1 ? 'asks' : 'ask'} whether the skill loads, which an inlined skill always does`,
+          hint: 'Play tasks that grade the work, or play trigger cases with mode `installed` on an API model.',
+        })
+      const chosen = wanted.filter(task => !leftOut.includes(task.id))
       const configOf = ({ key, player }: Entrant, agent: (typeof lineup)[number]): EvalConfig => ({
         label: agent.config(key),
         ...agent.route,
@@ -345,23 +359,20 @@ export const makeBench = (services: BenchServices) => {
       const judged = chosen.filter(task => !isTrigger(task))
       const comparisons = judges.length === 0 ? 0 : judged.length * repeats * 2 * lineup.length * duels.length
       const priceOf = yield* listedPrices
-      // Accounts a judge names must be ones evals can sign in as a judge: a typo refuses here, not mid-match.
-      const accountRoutes = yield* kernel.invoke(evalsRoutes, {}).pipe(Effect.option)
-      const judging = (account: string) =>
-        Option.match(accountRoutes, { onNone: () => true, onSome: read => read.accounts.some(each => each.id === account && each.judges) })
       // A subscription judge bills no tokens: priced at zero, as evals prices it.
       const seats = judges.map(judge => ({
         judge,
         price: judge.account !== undefined ? { inputPerMillion: 0, outputPerMillion: 0 } : (judge.price ?? priceOf(judge.model)),
       }))
-      const refusals = [...estimate.refusals]
+      // The eval checks its own judge (the chair). The rest of a council goes through the same check, one estimate each: listed
+      // for evals, a plan with room, no extra usage. Priced at zero here, since the pairwise budget is held below.
+      const council = yield* Effect.forEach(judges.slice(1), judge =>
+        kernel.invoke(evalsEstimate, { ...evalPlan, judge: { ...judge, price: { inputPerMillion: 0, outputPerMillion: 0 } } }).pipe(Effect.mapError(fromEval)),
+      )
+      const refusals = [...new Set([...estimate.refusals, ...council.flatMap(each => each.refusals)])]
       for (const seat of seats) {
         const label = judgeLabel(seat.judge)
         const perCall = seat.price === null ? 0 : pairwiseGuessMicros(seat.price)
-        if (seat.judge.account !== undefined && !judging(seat.judge.account))
-          refusals.push(
-            `the judge account ${seat.judge.account} is not a claude or codex account of evals.accounts or AI accounts: \`notre evals routes\` lists the ones that can judge`,
-          )
         if (seat.price === null && comparisons > 0)
           refusals.push(`the judge ${label} has no known price, so its pairwise budget cannot be held: give the judge a \`price\``)
         if (comparisons > 0 && perCall * comparisons > seat.judge.budgetMicros)
@@ -371,7 +382,20 @@ export const makeBench = (services: BenchServices) => {
       }
       const pairwiseMicros = seats.reduce((total, seat) => total + (seat.price === null ? 0 : pairwiseGuessMicros(seat.price) * comparisons), 0)
 
+      // What a CLI still reads from its account's profile, said before the match and on its result. Every side plays on the
+      // same agents, so each side of a pair has the same profile.
+      const { accounts } = yield* kernel.invoke(evalsRoutes, {}).pipe(Effect.mapError(fromEval))
+      const keptBy = (route: { readonly account?: string | undefined; readonly agent?: string | undefined }) =>
+        Option.fromNullishOr(keptUnderIsolation(route.agent ?? accounts.find(each => each.id === route.account)?.agent ?? ''))
+      const contestantKept = input.dry === true ? [] : lineup.flatMap(agent => Option.toArray(keptBy(agent.route)).map(kept => ({ label: agent.label, kept })))
+      const judgeKept = judges.flatMap(judge => Option.toArray(keptBy({ account: judge.account })).map(kept => ({ label: judgeLabel(judge), kept })))
+      const profileKept = [
+        ...contestantKept.map(({ label, kept }) => `every side on ${label} also reads ${kept}`),
+        ...judgeKept.map(({ label, kept }) => `the judge ${label} also reads ${kept}`),
+      ].join('; ')
+
       return {
+        profileKept: profileKept === '' ? {} : { profileKept },
         entrants,
         duels,
         seat,
@@ -388,6 +412,8 @@ export const makeBench = (services: BenchServices) => {
           evalMicros: estimate.totalMicros,
           pairwiseMicros,
           totalMicros: estimate.totalMicros + pairwiseMicros,
+          ...(leftOut.length === 0 ? {} : { leftOut }),
+          ...(profileKept === '' ? {} : { profileKept }),
           refusals,
         },
       }
@@ -673,6 +699,7 @@ export const makeBench = (services: BenchServices) => {
         evalId: ran.evalId,
         dry: input.dry === true,
         mode: prepared.mode,
+        ...prepared.profileKept,
         model: input.agents === undefined ? (input.model ?? null) : null,
         ...(input.account === undefined ? {} : { account: input.account }),
         ...(prepared.lineup.length < 2

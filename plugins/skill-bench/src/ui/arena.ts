@@ -1336,7 +1336,6 @@ const tieStripes = 'repeating-linear-gradient(135deg, var(--notre-color-bg-muted
 const formLetter = { win: 'W', loss: 'L', open: '–' } as const
 const formOf = { win: styles.formWin, loss: styles.formLoss, open: styles.formOpen } as const
 
-/** The judge's pick for every round as a row of tiles, with the tally over them. */
 /** How a council voted on a pair, judge by judge, as the `Every round` fold and the tile tips read it. */
 const votesText = (pair: MatchValue['pairs'][number]) =>
   (pair.votes ?? []).map(vote => `${vote.judge}: ${vote.pick === null ? 'no vote' : vote.pick === 'tie' ? 'tie' : vote.pick.toUpperCase()}`).join(' · ')
@@ -2055,6 +2054,7 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
         ),
       match.pairs.length === 0 ? [] : roundTiles(h, model, match),
       lockBar(h, model, match),
+      match.profileKept === undefined ? [] : h.div.attr('data-arena-profile', '').class(styles.facts).children(`Not a bare setting: ${match.profileKept}.`),
       h.div.class(styles.folds).children(
         (match.agents ?? []).length < 2
           ? []
@@ -2235,7 +2235,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
     ...(vias.has('subscription')
       ? [
           role === 'agent'
-            ? 'A subscription spends the account’s quota through its own CLI, no per-token charge. The skill is inlined: a CLI reads its own skills folder.'
+            ? 'A subscription spends the account’s quota, no per-token charge. The skill is inlined, and each run is one agent turn in an empty folder.'
             : 'A subscription spends the account’s quota, no per-token charge.',
         ]
       : []),
@@ -2508,6 +2508,15 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
             .children(
               h.span.class(styles.quoteLine).children(quoteText(estimate)),
               h.span.attr('data-arena-quote-routes', '').class(styles.formNote).children(routesText(form)),
+              estimate.leftOut === undefined
+                ? []
+                : h.span
+                    .attr('data-arena-left-out', '')
+                    .class(styles.formNote)
+                    .children(`Left out, since an inlined skill always loads: ${estimate.leftOut.join(', ')}.`),
+              estimate.profileKept === undefined
+                ? []
+                : h.span.attr('data-arena-profile', '').class(styles.formNote).children(`Not a bare setting: ${estimate.profileKept}.`),
               blocked
                 ? h.ul.class(styles.refusals).children(...estimate.refusals.map(refusal => h.li.key(refusal).children(refusal)))
                 : [
@@ -2543,13 +2552,21 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
       form.error === '' ? [] : PanelParts.error(h, { message: form.error, id: 'arena-form-error' }),
       // The one refusal a person cannot fix in this form: the skill has no tasks yet. One model call drafts them.
       form.error.includes('no eval task names')
-        ? h.button
-            .attr('type', 'button')
-            .attr('data-arena-draft', '')
-            .attr('disabled', form.phase !== 'idle' ? '' : undefined)
-            .class(`${buttonClasses.secondary} ${styles.formAction}`)
-            .on('click', ArenaMessage.AskedDraft())
-            .children(form.phase === 'drafting' ? 'Drafting tasks…' : 'Draft tasks with the judge (one model call)')
+        ? [
+            h.p
+              .attr('data-arena-draft-sends', '')
+              .class(styles.formNote)
+              .children(
+                `Drafting sends side A’s skill files, and nothing from your threads or projects, to ${form.judges[0] === undefined ? 'the judge' : routeLabel(form.judges[0])}.`,
+              ),
+            h.button
+              .attr('type', 'button')
+              .attr('data-arena-draft', '')
+              .attr('disabled', form.phase !== 'idle' ? '' : undefined)
+              .class(`${buttonClasses.secondary} ${styles.formAction}`)
+              .on('click', ArenaMessage.AskedDraft())
+              .children(form.phase === 'drafting' ? 'Drafting tasks…' : 'Draft tasks with the judge (one model call)'),
+          ]
         : [],
       form.note === '' ? [] : h.p.attr('role', 'status').attr('data-arena-drafted', '').class(styles.formNote).children(form.note),
     )

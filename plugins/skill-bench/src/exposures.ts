@@ -20,6 +20,7 @@ const matchLines = [
   },
   { each: 'contest.duels', lines: ['duel {id}\t{a} vs {b}\tdelta {scoreDelta|fixed:2}\t{verdict|map:a=first wins,b=second wins,unclear=unclear}'] },
   'verdict {verdict|map:a=A wins,b=B wins,unclear=unclear}: {summary}',
+  '[[profile: {profileKept}]]',
   'A {a.player}\tscore {a.score|fixed:2}\t{a.passed}/{a.runs} passed\tloaded {a.loaded}/{a.runs}\t{a.costMicros} µ$\t{a.inputTokens} in\t{a.outputTokens} out\t{a.millis} ms',
   'B {b.player}\tscore {b.score|fixed:2}\t{b.passed}/{b.runs} passed\tloaded {b.loaded}/{b.runs}\t{b.costMicros} µ$\t{b.inputTokens} in\t{b.outputTokens} out\t{b.millis} ms',
   'score delta {scoreDelta|fixed:2} [{scoreDeltaLow|fixed:2}, {scoreDeltaHigh|fixed:2}]\twin rate {winRate|fixed:2}{winRate|missing:—}[[ [{winRateLow|fixed:2}, {winRateHigh|fixed:2}] ]]\tjudge {judgeCostMicros} µ$',
@@ -76,6 +77,8 @@ export const exposures = whenLoaded(
           lines: [
             'tasks {tasks|join}',
             '{runs} runs\t{duels} {duels|map:1=duel,*=duels}\teval {evalMicros} µ$\tpairwise {pairwiseMicros} µ$\ttotal {totalMicros} µ$',
+            '[[left out, an inlined skill always loads: {leftOut|join}]]',
+            '[[profile: {profileKept}]]',
             { each: 'refusals', lines: ['refused: {.}'] },
           ],
         },

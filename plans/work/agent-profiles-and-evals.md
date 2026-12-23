@@ -168,7 +168,7 @@ in agent mode already. `PREFERRED` needs a vendor-supported model-only mode or a
 
 | Item | Status | Why |
 | ---- | ------ | --- |
-| Real-model runs: give each scratch home the accounts its configuration needs (per-account profile copies, never the live profile) | DONE (2026-12-05) | `evals.accounts`: each run copies the CLI's own credential file into a private profile, registers it under the same id, writes a rotated copy back, and drops it with the scratch home. First real eval below (§11). |
+| Real-model runs: give each scratch home the accounts its configuration needs (per-account profile copies, never the live profile) | DONE (2026-12-05) | Replaced 2026-12-23: no login is copied any more, a run on a listed account is an ordinary agent turn (§14, Accounts). First real eval below (§11). |
 | A template's brief and preset reach a CLI-backed agent | OPEN (gap) | `agent-runtimes` gives an external agent no notrecode system prompt and no tools (`infoOf`: `systemPrompt: ''`, `tools: []`), so on a subscription route a role is only its model. Fix: pass the brief as the CLI's system or appended prompt, and map the preset to the CLI's allowed-tools flags where it has them (Claude Code `--append-system-prompt`, `--allowedTools`). Evals put the brief in the prompt until then. |
 | DeepSeek 4.1 Flash configurations in the real eval | DONE (2026-12-05) | The OpenCode credential files on the Mac (`~/.local/share/opencode`, `bb-ai-accounts/opencode/*`) are stale copies the gateway refuses; DSH's working Go keys live in DSH's own account store. Run from the DSH accounts import (`accounts.importFrom { source: 'dsh' }`, not landed then): `evals.accounts` registers `opencode-go-alex` in each run by its `secret:` reference, resolved read-only at call time (§11). |
 | Estimates for CLI-backed agents | OPEN | Task token guesses (15–20k in) fit the native loop; a Codex CLI turn read 17–88k (mostly cached), so the uncached API-equivalent upper bound was 2.5× the estimate. A budget does not stop a CLI turn either (no `models.invoke` call). Next: an overhead per agent in the estimate, and the cached tokens in each row. |
@@ -529,8 +529,8 @@ The owner asked to bench several skills that do the same job at the same time.
 | Each duel is stored as an ordinary match that carries the same ranking | DECIDED | The match card, the list and the Elo board read a contest without a special case. |
 | Rank by share of points over all duels, then by mean score; name a winner only when it beat every other player beyond chance | DECIDED | A leader with one undecided duel is a leader, not a winner, and the summary names the open duel. |
 | At most eight seats (players times agents) | DECIDED | The limit `evals.run` puts on the configurations of one run. |
-| Runs take turns unless `parallel` is set; then one lane per login plays at the same time (owner, 2026-12-22) | DECIDED | Two CLI turns on one login can race its token refresh and sign it out, so a lane is keyed by the credential file, not the account id. Off by default: runs that share the machine have less comparable times. |
-| A run without an account joins the lanes of every `evals.accounts` login, since it signs them all in | DECIDED | It could otherwise use a login another lane is playing on. |
+| Runs take turns unless `parallel` is set; then one lane per login plays at the same time (owner, 2026-12-22) | DECIDED | Two CLI turns on one login can race its token refresh and sign it out, so a lane is keyed by the login (the profile folder), not the account id. Off by default: runs that share the machine have less comparable times. |
+| Runs without an account share one lane | DECIDED | Each has a scratch home that signs in no subscription, so none can meet a login another lane plays on. |
 | The judge answers one call at a time, and never on a login a run is using | DECIDED | Its budget stays exact, each run is charged only its own calls, and the wait is left out of the run's time. |
 
 ### The live board across processes (owner, 2026-12-22)
@@ -542,6 +542,21 @@ The owner asked that a match started by the CLI shows live in the Skill arena.
 | The process that plays a match says each step on the event bus (`skill-bench.live`); every process's `skillbench.live` follows it | DECIDED | One path for a match of the server and of a shell. No new table: the finished match is stored already. |
 | Not `cli.server`, which would send the call to the running server | REJECTED | A match lasts twenty minutes or more, past the HTTP client's five-minute header timeout, and a server restart would end it. |
 | A match in play repeats its board every 5 s; after 30 s of silence it shows as failed | DECIDED | A server started mid-match catches up, and a killed command never leaves a board on "playing". A board that speaks again comes back. |
+
+### Accounts, guards and who starts a match (owner, 2026-12-23)
+
+The owner asked for a rework before the merge: only listed accounts, the judge on the normal agent path, no login file
+copied, moved or linked.
+
+| Item | Status | Why |
+| --- | --- | --- |
+| `evals.accounts` is a list of account ids; any other account is refused with the command that lists it | DECIDED (owner) | Nobody else's plan is spent by a form that offers every account. |
+| A contestant, a judge and a draft on an account are each one `agent.run` turn, on a throwaway thread and folder | DECIDED (owner) | The lease, the plan guard and the mid-turn stop of every agent turn then apply, and the CLI signs in from its own profile: nothing is copied. |
+| An account that may bill extra usage, or whose plan is used up, is refused before the start | DECIDED (owner) | A match never spends paid extra usage. |
+| Only a person starts a match, a draft or `evals.ask`; an agent, an automation or a trigger is refused, a dry run too | DECIDED | It spends tokens. |
+| A contestant's text reaches the judge as marked data, and the judge has no tools and an empty folder | DECIDED | A contestant could otherwise write the verdict. |
+| The profile's own skills and instructions are kept out with the CLI's own switches; Codex still reads its profile's `AGENTS.md`, so the result page and the command output say so | DECIDED (orchestrator; the owner may veto) | Both sides play the same account, so the file is the same for both. |
+| `installed` mode and trigger cases are left out on an account | DEFERRED | It needs the skill placed in the CLI's own profile, or a per-turn skill folder. |
 
 ### Open
 

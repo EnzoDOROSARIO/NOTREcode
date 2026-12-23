@@ -5655,6 +5655,9 @@ importers:
       '@effect/ui-kit':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1))(effect@4.2.1)
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
       '@notrecode/ai-accounts':
         specifier: workspace:*
         version: link:../ai-accounts
@@ -5667,12 +5670,18 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -5689,12 +5698,21 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@notrecode/ai-accounts':
+        specifier: workspace:*
+        version: link:../../ai-accounts
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
@@ -5713,9 +5731,18 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
@@ -9488,18 +9515,30 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@notrecode/ai-accounts':
+        specifier: workspace:*
+        version: link:../../ai-accounts
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
       '@notrecode/evals':
         specifier: workspace:*
         version: link:../../evals
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host

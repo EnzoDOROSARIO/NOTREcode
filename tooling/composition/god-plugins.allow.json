@@ -545,6 +545,12 @@
       "verdict": "keep",
       "concerns": ["share links"],
       "reason": "One link from creation to expiry: the store, the redacted page it serves and the HTTP mount that serves it. The page is a pure function of the thread and the mount is a few lines, so neither has a second implementation waiting."
+    },
+    {
+      "plugin": "plugins/skill-bench",
+      "verdict": "keep",
+      "concerns": ["match and its statistics", "skill lint and task drafts"],
+      "reason": "It has no runner, judge route or account of its own: a match is one plan for `evals.run` and its judge calls are `evals.ask`. What stays is the match (pairing, intervals, ranking, one table) and the two steps before it. About half of the source is the arena panel, which draws that one stored record."
     }
   ]
 }

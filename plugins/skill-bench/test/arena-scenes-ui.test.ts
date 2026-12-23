@@ -60,6 +60,14 @@ describe('the Skill arena from its scenes', () => {
     }),
   )
 
+  it.effect('contest: what both sides read from the profile is said on the open card, not inside a fold', () =>
+    Effect.gen(function* () {
+      const play = yield* arenaOn('skill-bench-contest')
+      yield* play.expect(Locator.attr('data-arena-profile')).toHaveText(/also reads the AGENTS.md of the Codex profile/)
+      yield* play.expect(Locator.inside(Locator.attr('data-arena-fold'), Locator.attr('data-arena-profile'))).toBeAbsent()
+    }),
+  )
+
   it.effect('empty: the panel names the button and the commands that play a match', () =>
     Effect.gen(function* () {
       const play = yield* arenaOn('skill-bench-empty')

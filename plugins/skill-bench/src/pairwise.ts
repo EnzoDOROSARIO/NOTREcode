@@ -1,5 +1,5 @@
-import { evalsAsk, type Submission } from '@notrecode/evals/contracts'
-import { type Effect as EffectType, Effect, Option, Ref, Schema } from 'effect'
+import { type evalsAsk, type Submission, untrusted, untrustedRule } from '@notrecode/evals/contracts'
+import { Effect, Option, Ref, Schema } from 'effect'
 
 /**
  * A blind pairwise judge: one model turn reads the task and two anonymous submissions, labelled only by the order they
@@ -12,6 +12,7 @@ const system = [
   'When the task lists what it requires, those requirements are part of what it asked, even where the prompt is silent.',
   'Decide which better does what the task asked: correct, complete, and nothing it did not ask for. Length is not quality.',
   'If neither is clearly better, answer a tie.',
+  untrustedRule,
   'Answer with one JSON object and nothing else: {"winner": "1" | "2" | "tie", "reason": "<one or two sentences>"}',
 ].join('\n')
 
@@ -48,15 +49,13 @@ export interface PairwisePick {
   readonly reason: string
 }
 
+/** One `evals.ask` turn: what the match passes in, so the judge is the same one the eval's rubric uses. */
+export type Ask = (request: typeof evalsAsk.input.Type) => Effect.Effect<{ readonly text: string; readonly costMicros: number }, { readonly message: string }>
+
 /**
  * A judge bound to one model (on a subscription account when one is named) and one budget for a whole match: a call whose
- * guess would pass what is left does not run. Each call is an `evals.ask` turn, the same judge the eval's rubric uses.
+ * guess would pass what is left does not run.
  */
-/** One `evals.ask` turn: what the match passes in, so the judge is the same one the eval's rubric uses. */
-export type Ask = (
-  request: typeof evalsAsk.input.Type,
-) => EffectType.Effect<{ readonly text: string; readonly costMicros: number }, { readonly message: string }>
-
 export const makePairwise = (input: {
   readonly ask: Ask
   readonly model: string
@@ -77,8 +76,8 @@ export const makePairwise = (input: {
         const content = [
           `## The task both agents were given\n${request.prompt}`,
           ...(request.requires === null ? [] : [`## What the task requires\n${request.requires}`]),
-          `## Submission 1\n${shown(request.first)}`,
-          `## Submission 2\n${shown(request.second)}`,
+          `## Submission 1\n${yield* untrusted(shown(request.first))}`,
+          `## Submission 2\n${yield* untrusted(shown(request.second))}`,
         ].join('\n\n')
         const before = yield* Ref.get(spent)
         if (before + guessOf(content, input.price) > input.budgetMicros)

@@ -86,7 +86,7 @@ export const skillbenchDraft = defineOperation({
   id: 'skillbench.draft',
   kind: 'mutation',
   description:
-    'Drafts eval tasks for one skill with one model call (an API model, or a subscription account): tasks the skill should help with, each graded by a judge rubric, and trigger cases the skill should and should not be loaded for. Writes them as `skill-<name>-<id>.eval.json` task files for a person to read and edit before a paid run; never overwrites a file. Spends one model call: runs only when the user asked.',
+    'Drafts eval tasks for one skill with one model call (an API model, or a subscription account): tasks the skill should help with, each graded by a judge rubric, and trigger cases the skill should and should not be loaded for. Writes them as `skill-<name>-<id>.eval.json` task files for a person to read and edit before a paid run; never overwrites a file. Only the skill’s own files are sent, to that model or account. Spends one model call: only a person may start it, never an agent, a trigger or a plan.',
   input: Schema.Struct({
     source: SkillSource,
     model: Schema.NonEmptyString.annotate({ description: 'The model that drafts (`notre models list`).' }),
@@ -95,7 +95,7 @@ export const skillbenchDraft = defineOperation({
     account: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          'A `claude` or `codex` account of `evals.accounts` or AI accounts: the draft runs as one turn of that CLI on the subscription, `model` being its model. No price needed, and the budget holds nothing.',
+          'A `claude` or `codex` account listed in `evals.accounts`: the draft is one agent turn on it, with no tools, `model` being its CLI’s model. No price needed, and the budget holds nothing.',
       }),
     ),
     tasks: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).annotate({ description: 'Tasks to draft. Default 3.' })),
@@ -132,7 +132,7 @@ const Judge = Schema.Struct({
   account: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'A `claude` or `codex` account of `evals.accounts` or AI accounts: the judge runs as that CLI on the subscription, with `model` as its model. No price needed.',
+        'A `claude` or `codex` account listed in `evals.accounts`: each judge call is one agent turn on it, with no tools, `model` being its CLI’s model. No price needed.',
     }),
   ),
 })
@@ -145,7 +145,7 @@ const AgentRoute = Schema.Struct({
   preset: Schema.optionalKey(Schema.NonEmptyString),
   agent: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The agent it runs with; omitted: the default agent, or the account’s CLI.' })),
   price: Schema.optionalKey(Price),
-  account: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'A `claude`, `codex` or `opencode` account of `evals.accounts` or AI accounts.' })),
+  account: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'A `claude`, `codex` or `opencode` account listed in `evals.accounts`.' })),
 })
 
 const Plan = {
@@ -165,7 +165,7 @@ const Plan = {
   mode: Schema.optionalKey(
     Schema.Literals(['inline', 'installed']).annotate({
       description:
-        '`installed` (default): each run’s home holds the skill and the agent must load it by its description, so trigger cases count. `inline`: its instructions open the prompt.',
+        '`installed` (default on an API model): each run’s home holds the skill and the agent must load it by its description, so trigger cases count. `inline` (default, and the only mode, on an account): its instructions open the prompt, and trigger cases are left out.',
     }),
   ),
   model: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The model both sides run on (`notre models list`).' })),
@@ -175,7 +175,7 @@ const Plan = {
   account: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'A `claude`, `codex` or `opencode` account of `evals.accounts` or AI accounts: both sides run that CLI on the subscription, `model` being its model. No price needed; the CLI reads its own skills folder, so use mode `inline`.',
+        'A `claude`, `codex` or `opencode` account listed in `evals.accounts`: each run is one agent turn on it, `model` being its CLI’s model. No price needed; the skill is inlined.',
     }),
   ),
   agents: Schema.optionalKey(
@@ -221,6 +221,10 @@ export const MatchEstimate = Schema.Struct({
   /** Two judge calls per pair of runs, one in each order. */
   pairwiseMicros: Count,
   totalMicros: Count,
+  /** Tasks left out because an inlined skill makes them pointless: they only ask whether the skill loads. */
+  leftOut: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** What a CLI still reads from its account’s profile, on every side alike. */
+  profileKept: Schema.optionalKey(Schema.String),
   refusals: Schema.Array(Schema.String),
 })
 
@@ -341,6 +345,8 @@ export const Match = Schema.Struct({
   evalId: Schema.String,
   dry: Schema.Boolean,
   mode: Schema.Literals(['inline', 'installed']),
+  /** What a CLI still read from its account’s profile, on every side alike: the comparison holds, the setting is not bare. */
+  profileKept: Schema.optionalKey(Schema.String),
   model: Schema.NullOr(Schema.String),
   /** The subscription account both sides ran on, when they did: their cost is quota, not dollars. */
   account: Schema.optionalKey(Schema.String),
@@ -387,7 +393,7 @@ export const skillbenchRun = defineOperation({
   id: 'skillbench.run',
   kind: 'mutation',
   description:
-    'Plays a skill match: skill A against B (another skill, another version of it, or no skill) on the same tasks, each run isolated through evals.run; then a judge compares each pair blind, in both orders. Stores and returns the score delta with a confidence interval, the win rate, trigger recall, cost and a verdict. With `more`, three to six skills play the same tasks in one contest: every duel is stored as a match, and the duel of the top two is returned with the ranking. Refused above `acceptTotalMicros` (see skillbench.estimate). Spends model tokens unless dry: runs only when the user asked.',
+    'Plays a skill match: skill A against B (another skill, another version of it, or no skill) on the same tasks, each run isolated through evals.run; then a judge compares each pair blind, in both orders. Stores and returns the score delta with a confidence interval, the win rate, trigger recall, cost and a verdict. With `more`, three to six skills play the same tasks in one contest: every duel is stored as a match, and the duel of the top two is returned with the ranking. Refused above `acceptTotalMicros` (see skillbench.estimate). Spends model tokens unless dry: only a person may start it, never an agent, a trigger or a plan.',
   input: Schema.Struct({ ...Plan, acceptTotalMicros: Count.annotate({ description: 'The estimated total the user accepted (skillbench.estimate).' }) }),
   output: Match,
   error: Schema.Union([SkillBenchRefused, SkillBenchFailure]),

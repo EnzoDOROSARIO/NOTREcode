@@ -1,5 +1,6 @@
 import { EventBus } from '@notrecode/events-bus/bus'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { callerIsPerson } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
@@ -23,6 +24,15 @@ import { makeLiveBoard } from './live.ts'
 import { makeStore, migrations } from './store.ts'
 import { arenaPanel } from './ui-metadata.ts'
 
+/** A match and a draft spend tokens: a person starts them, never an agent, a trigger or a plan acting for someone. */
+const personOnly = (command: string) => ({
+  name: 'person-only',
+  guard: () =>
+    Effect.map(callerIsPerson, person =>
+      person ? Verdict.allow : Verdict.deny(`only a person may start this, since it spends tokens: ask the user to run \`notre skill-bench ${command}\``),
+    ),
+})
+
 /**
  * Skill bench: is a skill any good, and is it better than another? A free lint, drafted tasks for review, and matches
  * played through evals.run with a blind pairwise judge, stored and ranked (plans/work/agent-profiles-and-evals.md §14).
@@ -43,8 +53,10 @@ export const skillBenchPlugin = () =>
 
       return [
         contribute(skillbenchLint).impl({ name: 'builtin', strength: 'default', run: bench.lint }),
+        contribute(skillbenchDraft).admit(personOnly('draft')),
         contribute(skillbenchDraft).impl({ name: 'model', strength: 'default', run: draft }),
         contribute(skillbenchEstimate).impl({ name: 'evals', strength: 'default', run: bench.estimate }),
+        contribute(skillbenchRun).admit(personOnly('run')),
         contribute(skillbenchRun).impl({ name: 'evals', strength: 'default', run: bench.run }),
         contribute(skillbenchMatches).impl({ name: 'sqlite', strength: 'default', run: bench.matches }),
         contribute(skillbenchMatch).impl({ name: 'sqlite', strength: 'default', run: bench.match }),

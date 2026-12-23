@@ -7,12 +7,12 @@ const filled = {
   ...NewMatch.closed,
   open: true,
   a: 'release-notes',
-  agents: [{ via: 'subscription' as const, account: 'claude-main', model: '' }],
+  agents: [{ via: 'subscription' as const, account: 'claude-main', model: 'claude-sonnet-5-5' }],
   judges: [{ via: 'subscription' as const, account: 'claude-main', model: 'claude-sonnet-5-5' }],
 }
 
 describe('NewMatch.plan', () => {
-  it('runs a subscription agent inline on its account, leaving the model to its CLI when none is picked', () => {
+  it('runs a subscription agent inline on its account, with the model picked for its CLI', () => {
     expect(NewMatch.plan(filled)).toEqual({
       a: { skill: 'release-notes' },
       b: 'none',
@@ -20,6 +20,7 @@ describe('NewMatch.plan', () => {
       mode: 'inline',
       budgetMicros: 1_000_000,
       account: 'claude-main',
+      model: 'claude-sonnet-5-5',
       judge: { model: 'claude-sonnet-5-5', account: 'claude-main', budgetMicros: 1_000_000 },
     })
   })
@@ -43,7 +44,7 @@ describe('NewMatch.plan', () => {
   })
 
   it('plays accounts in parallel only when asked and when two of them play, and the browser keeps the choice', () => {
-    const second = { via: 'subscription' as const, account: 'codex-main', model: '' }
+    const second = { via: 'subscription' as const, account: 'codex-main', model: 'gpt-6' }
     const two = { ...filled, agents: [...filled.agents, second], parallel: true }
     expect(NewMatch.plan(two)).toMatchObject({ parallel: true })
     expect(NewMatch.plan({ ...two, parallel: false })).not.toHaveProperty('parallel')
@@ -57,7 +58,7 @@ describe('NewMatch.plan', () => {
     expect(plan).toMatchObject({ b: 'none', more: [{ dir: '/skills/notes-v2' }, { skill: 'changelog' }] })
     expect(NewMatch.plan({ ...filled, more: ['changelog', ' '] })).toMatch(/Name side D/)
     expect(NewMatch.plan({ ...filled, more: ['none'] })).toMatch(/Two sides are the same/)
-    const agents = ['one', 'two', 'three'].map(account => ({ via: 'subscription' as const, account, model: '' }))
+    const agents = ['one', 'two', 'three'].map(account => ({ via: 'subscription' as const, account, model: 'm' }))
     expect(NewMatch.plan({ ...filled, more: ['changelog'], agents })).toMatch(/3 skills on 3 agents is 9 seats/)
   })
 
@@ -65,6 +66,9 @@ describe('NewMatch.plan', () => {
     expect(NewMatch.plan({ ...filled, a: ' ' })).toMatch(/side A/)
     expect(NewMatch.plan({ ...filled, a: 'none' })).toMatch(/side A/)
     expect(NewMatch.plan({ ...filled, agents: [{ via: 'subscription', account: '', model: '' }] })).toMatch(/subscription account the agent/)
+    expect(NewMatch.plan({ ...filled, agents: [{ via: 'subscription', account: 'claude-main', model: '' }] })).toMatch(
+      /the model the agent runs on claude-main/,
+    )
     expect(NewMatch.plan({ ...filled, agents: [{ via: 'api', account: '', model: '' }] })).toMatch(/API model the agent/)
     expect(NewMatch.plan({ ...filled, judges: [{ via: 'subscription', account: 'claude-main', model: '' }] })).toMatch(/judge’s subscription/)
     expect(NewMatch.plan({ ...filled, judges: [{ via: 'api', account: '', model: '' }] })).toMatch(/judge’s API model/)
@@ -87,7 +91,7 @@ describe('NewMatch.plan', () => {
       repeats: 3,
       mode: 'inline',
       budgetMicros: 250_000,
-      agents: [{ account: 'claude-main' }, { model: 'openrouter/flash' }],
+      agents: [{ account: 'claude-main', model: 'claude-sonnet-5-5' }, { model: 'openrouter/flash' }],
       judges: [
         { model: 'claude-sonnet-5-5', account: 'claude-main', budgetMicros: 1_000_000 },
         { model: 'gpt-6', account: 'codex-main', budgetMicros: 1_000_000 },
@@ -117,7 +121,7 @@ describe('NewMatch.plan', () => {
       models: [],
     }
     const kept = {
-      agents: [{ via: 'subscription' as const, account: 'codex-main', model: '' }],
+      agents: [{ via: 'subscription' as const, account: 'codex-main', model: 'gpt-6' }],
       judged: true,
       judges: [{ via: 'subscription' as const, account: 'claude-main', model: 'claude-sonnet-5-5' }],
     }
@@ -170,12 +174,12 @@ describe('NewMatch and the composer’s model picker', () => {
     expect(NewMatch.fromPick(pick({ model: 'openrouter/flash' }), routes, true)).toEqual({ via: 'api', account: '', model: 'openrouter/flash' })
   })
 
-  it('refuses a judge that cannot judge and a CLI account evals cannot sign in, instead of paying for an API model', () => {
+  it('refuses a judge that cannot judge and a CLI account not listed for evals, instead of paying for an API model', () => {
     expect(NewMatch.fromPick(pick({ agent: 'opencode', model: 'opencode/go/flash', account: 'go-plan' }), routes, true)).toMatch(
       /go-plan runs opencode, which cannot judge/,
     )
     expect(NewMatch.fromPick(pick({ agent: 'codex', model: 'codex/gpt-6', account: 'codex-remote' }), routes, false)).toMatch(
-      /codex-remote is not a local account evals can sign in: pick one of claude-main, go-plan, or an API model/,
+      /codex-remote is not an account evals may use: add its id to `evals\.accounts` in Settings, or pick claude-main, go-plan, an API model/,
     )
   })
 })

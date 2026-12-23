@@ -4,7 +4,7 @@
     {
       "id": "match",
       "title": "Play a skill against no skill or against another skill, and say whether the difference is real",
-      "summary": "skillbench.estimate shows a match's tasks, runs, eval cost and pairwise judge cost before anything starts; skillbench.run plays both sides through evals.run (each run isolated and budgeted, both sides installed under one seat name so routing reads only the description and the judge stays blind), judges each pair of runs twice with the order swapped (a judge that picks by position makes the pair a tie), and stores the match: per-side score, passes, cost, tokens, time and loads, trigger recall and specificity, the paired score difference with a seeded bootstrap interval, A's win rate with a Wilson interval, and a verdict a, b or unclear. skillbench.matches, skillbench.match and skillbench.leaderboard (Elo per skill version) read them back; the Skill arena panel draws them, and its New match form starts one: the agent and the judge each on a subscription account (then a model its CLI takes) or a priced API model, with the estimate accepted before Play.",
+      "summary": "skillbench.estimate shows a match's tasks, runs, eval cost and pairwise judge cost before anything starts; skillbench.run plays both sides through evals.run (each run isolated and budgeted, both sides installed under one seat name so routing reads only the description and the judge stays blind), judges each pair of runs twice with the order swapped (a judge that picks by position makes the pair a tie), and stores the match: per-side score, passes, cost, tokens, time and loads, trigger recall and specificity, the paired score difference with a seeded bootstrap interval, A's win rate with a Wilson interval, and a verdict a, b or unclear. skillbench.matches, skillbench.match and skillbench.leaderboard (Elo per skill version) read them back; the Skill arena panel draws them, and its New match form starts one: the agent and the judge each on a subscription account listed in evals.accounts (then a model its CLI takes) or a priced API model, with the estimate accepted before Play. Only a person starts a match: an agent, an automation or a trigger is refused.",
       "surfaces": ["cli", "agent", "mcp", "web"],
       "evidence": {
         "web": {
@@ -26,6 +26,21 @@
           "kind": "system",
           "file": "plugins/skill-bench/test/skill-bench.system.test.ts",
           "test": "plays a dry match of a skill folder against no skill and two versions against each other, judges each pair in both orders, and ranks them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skill-bench/test/start.test.ts",
+          "test": "is for a person only: an agent, a trigger or a call made for the owner is refused, also for a dry run and a draft"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skill-bench/test/start.test.ts",
+          "test": "is refused when the plan of a contestant or of any judge is used up, or the account is not listed, and nothing starts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skill-bench/test/pairwise.test.ts",
+          "test": "shows each submission as marked data: a contestant can neither close its block nor speak as the judge’s instructions"
         },
         {
           "kind": "unit",
@@ -103,7 +118,7 @@
     {
       "id": "lint-and-draft",
       "title": "Lint a skill for free, and draft its eval tasks for a person to review",
-      "summary": "skillbench.lint checks a skill folder without a model: front matter, name, description length and wording, body size in tokens and lines, and files it names that do not exist, scored out of 100. skillbench.draft makes one budgeted model call that proposes judged tasks and trigger cases (should load, should stay out) and writes each as an .eval.json file a person reads and edits before a paid match; it never overwrites a file.",
+      "summary": "skillbench.lint checks a skill folder without a model: front matter, name, description length and wording, body size in tokens and lines, and files it names that do not exist, scored out of 100. skillbench.draft, which only a person may start, makes one budgeted model call, on an account listed in evals.accounts, that proposes judged tasks and trigger cases (should load, should stay out) and writes each as an .eval.json file a person reads and edits before a paid match; it never overwrites a file.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["skillbench.lint", "skillbench.draft"],
       "settings": [],
@@ -112,6 +127,11 @@
           "kind": "unit",
           "file": "plugins/skill-bench/test/lint.test.ts",
           "test": "passes a skill with a routing description, a body and every file it names"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skill-bench/test/start.test.ts",
+          "test": "drafts tasks through the eval judge’s own route, so an account nobody listed never reads the skill"
         },
         {
           "kind": "system",

@@ -1,13 +1,13 @@
 import { evalsAsk, EvalTask } from '@notrecode/evals/contracts'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
-import { modelsInvoke, modelsList } from '@notrecode/models/contracts'
-import { Effect, type FileSystem, Option, type Path, Schema, Stream } from 'effect'
+import { modelsList } from '@notrecode/models/contracts'
+import { Effect, type FileSystem, Option, type Path, Schema } from 'effect'
 import { SkillBenchFailure, SkillBenchRefused, type skillbenchDraft, type SkillSource } from './contracts.ts'
 
 /**
  * Drafting eval tasks from a skill: one model call reads SKILL.md and proposes work the skill should help with (each
- * graded by a judge rubric) and requests it should and should not be loaded for. The call runs on a priced API model, or
- * as one turn of a claude or codex subscription account (`evals.ask`, the judge's own route). The tasks are written as
+ * graded by a judge rubric) and requests it should and should not be loaded for. The call is `evals.ask`, the judge's own
+ * route, so only an account listed for evals or a priced API model reads the skill's files. The tasks are written as
  * files for a person to read and edit before anything paid runs; a draft never overwrites a file.
  */
 const system = [
@@ -65,8 +65,9 @@ const idOf = (skill: string, raw: string) => {
   return `${head}-${tail}`.replace(/-$/, '')
 }
 
-/** The draft call on a priced API model, refused when its guess passes the budget. */
-const draftOnApi = Effect.fn('skillbench draft on api')(function* (kernel: KernelShape, input: typeof skillbenchDraft.input.Type, content: string) {
+/** Refuses a draft on an API model whose guess passes the budget; a subscription spends quota, so there is no price to hold. */
+const holdBudget = Effect.fn('skillbench draft budget')(function* (kernel: KernelShape, input: typeof skillbenchDraft.input.Type, content: string) {
+  if (input.account !== undefined) return
   const listed = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
   const price = input.price ?? listed.find(model => model.id === input.model)?.price ?? null
   if (price === null)
@@ -80,30 +81,7 @@ const draftOnApi = Effect.fn('skillbench draft on api')(function* (kernel: Kerne
       message: `the draft call is estimated at ${guess} µ$, over its budget of ${input.budgetMicros} µ$`,
       hint: `Raise budgetMicros to ${guess}, or draft fewer tasks.`,
     })
-
-  const parts = yield* kernel
-    .stream(modelsInvoke, { model: input.model, system, messages: [{ role: 'user', content }], maxOutputTokens, reasoningEffort: 'low' })
-    .pipe(
-      Stream.runCollect,
-      Effect.mapError(error => new SkillBenchFailure({ message: `the model ${input.model} failed: ${error.message}`, hint: 'Retry, or pick another model.' })),
-    )
-  const finish = parts.find(part => part._tag === 'Finish')
-
-  return { text: parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join(''), costMicros: finish?.costMicros ?? 0 }
 })
-
-/** The draft call as one turn of a subscription account's CLI: it spends quota, so there is no price to hold. */
-const draftOnAccount = (kernel: KernelShape, model: string, account: string, content: string) =>
-  kernel.invoke(evalsAsk, { judge: { model, account }, system, content }).pipe(
-    Effect.map(answered => ({ text: answered.text, costMicros: answered.costMicros })),
-    Effect.mapError(
-      error =>
-        new SkillBenchFailure({
-          message: `the draft on ${account} failed: ${error.message}`,
-          hint: 'Check the account is a claude or codex account of evals.accounts or AI accounts (`notre evals routes`), then retry.',
-        }),
-    ),
-  )
 
 export const makeDraft = (services: {
   readonly fs: FileSystem.FileSystem
@@ -136,8 +114,18 @@ export const makeDraft = (services: {
       .join('\n\n')
       .slice(0, 60_000)
     const content = `Skill name: ${skill.name}\nWrite ${taskCount} tasks and ${triggerCount} triggers of each kind (load true, load false).\n\n${skillText}`
-    const answered =
-      input.account === undefined ? yield* draftOnApi(kernel, input, content) : yield* draftOnAccount(kernel, input.model, input.account, content)
+    yield* holdBudget(kernel, input, content)
+    const judge = input.account === undefined ? { model: input.model } : { model: input.model, account: input.account }
+    const answered = yield* kernel.invoke(evalsAsk, { judge, system, content, maxOutputTokens }).pipe(
+      Effect.mapError(error =>
+        error._tag === 'EvalRefused'
+          ? new SkillBenchRefused({ message: error.message, hint: error.hint })
+          : new SkillBenchFailure({
+              message: `the draft on ${input.account ?? input.model} failed: ${error.message}`,
+              hint: 'Retry, or pick another judge.',
+            }),
+      ),
+    )
     const answer = answered.text
     const drafted = readDraft(answer)
     if (Option.isNone(drafted))

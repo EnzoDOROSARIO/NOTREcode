@@ -18,7 +18,7 @@ export const skillBenchBuiltin = {
     capabilities: {
       operations: ['skillbench.*'],
       access: {
-        operations: ['runtime.info', 'skills.get', 'models.list', 'models.invoke', 'evals.tasks', 'evals.estimate', 'evals.run'],
+        operations: ['runtime.info', 'skills.get', 'models.list', 'evals.tasks', 'evals.routes', 'evals.estimate', 'evals.run', 'evals.progress', 'evals.ask'],
       },
     },
   },
