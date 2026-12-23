@@ -108,6 +108,11 @@
           "kind": "unit",
           "file": "plugins/usage/test/usage-import.test.ts",
           "test": "maps a DSH usage database into entries with their project, purpose, outcome and list-price cost, once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-thread.test.ts",
+          "test": "lists each account, model and effort a thread ran on, the newest first, with its span, calls and turns"
         }
       ]
     },

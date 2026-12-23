@@ -605,11 +605,6 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/usage/test/usage-thread.test.ts",
-          "test": "lists each account, model and effort a thread ran on, the newest first, with its span, calls and turns"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/ai-accounts/test/route-chip.effect.test.ts",
           "test": "names the account, the model and the effort the thread runs on"
         },

@@ -470,6 +470,26 @@
           "kind": "unit",
           "file": "plugins/members/test/annotations.test.ts",
           "test": "the card offers Send to people only to whoever cannot send to the agent; a viewer is refused it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "a commenter’s drafts on file lines go out as people discussions anchored on path:line, never as a message to the agent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "a guest commenter’s passage goes out on its message; a line it may not read stays a draft"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "two presses of Send to people at once post each draft once"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/line-comments-people.system.test.ts",
+          "test": "Lee comments on a diff line and sends it to people at 1280; Sam reads it under the code at 390, and no message reaches the agent"
         }
       ]
     },

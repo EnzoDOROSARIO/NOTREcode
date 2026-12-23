@@ -76,6 +76,11 @@
         {
           "kind": "cli",
           "recording": "plugins/presence/evidence/notre-presence-list.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/watching.effect.test.ts",
+          "test": "names its identity, and a subagent wears its lead’s letter and tone with \"via\" in its name"
         }
       ],
       "evidence": {
@@ -130,7 +135,7 @@
     {
       "id": "runs-and-subscribers",
       "title": "Agent runs and terminal subscribers count as watchers",
-      "summary": "Every run of the thread in running, waiting or waiting-for-approval state is listed as an `agent` watcher with its run id, read from runs.list without a write, and deduplicated against the agent's own heartbeat. Open messages.watch subscribers of this process are merged in by source, so a terminal reader shows once, with attended or unattended.",
+      "summary": "Every run of the thread in running, waiting or waiting-for-approval state is listed as an `agent` watcher with its run id, read from runs.list without a write, and deduplicated against the agent's own heartbeat. Open messages.watch subscribers of this process are merged in by source, so a terminal reader shows once, with attended or unattended. An agent watcher carries the name, glyph, tone and identity of its participant profile, and a subagent wears its parent's face and says via whom.",
       "surfaces": ["agent"],
       "operations": ["presence.list", "presence.get"],
       "settings": ["presence.includeRuns"],
@@ -149,6 +154,21 @@
           "kind": "unit",
           "file": "plugins/presence/test/presence.test.ts",
           "test": "asks for subscribers only when the threads plugin is loaded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agent-identity.test.ts",
+          "test": "reads the agent’s name, glyph, tone and identity from its participant profile, the face rows and chips read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agent-identity.test.ts",
+          "test": "without a participants plugin, the directory still names it and no identity is invented"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agent-identity.test.ts",
+          "test": "a subagent run wears its parent’s face and says via whom; a child running as its parent is just its parent"
         }
       ]
     },
@@ -234,6 +254,11 @@
           "kind": "screenshot",
           "desktop": "plugins/presence/artifacts/rows-desktop-01-mate-here.webp",
           "phone": "plugins/presence/artifacts/rows-phone-01-mate-here.webp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/row-avatars.effect.test.ts",
+          "test": "wears its lead’s face and reads \"<name> via <lead>\""
         }
       ]
     },

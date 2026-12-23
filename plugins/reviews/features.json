@@ -106,7 +106,7 @@
     {
       "id": "line-comments",
       "title": "Comment on a diff line and send it with your next message",
-      "summary": "reviews.comment anchors a comment at `path:line` and refuses a line the diff does not show, with a hint naming the form. A comment rides the next message a person sends to the thread, so a reviewer can queue notes while the agent is paused and send them in one turn.",
+      "summary": "reviews.comment anchors a comment at `path:line` and refuses a line the diff does not show, with a hint naming the form. A comment rides the next message a person sends to the thread, so a reviewer can queue notes while the agent is paused and send them in one turn. A discussion among people reads under its file with its author and line, and says Outdated once the line changed.",
       "surfaces": ["web", "agent"],
       "operations": ["reviews.comment"],
       "proof": [
@@ -139,6 +139,11 @@
           "kind": "screenshot",
           "desktop": "plugins/reviews/artifacts/desktop-review-02-comment.png",
           "phone": "plugins/reviews/artifacts/phone-review-02-comment.png"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "a discussion reads under its file with its author and line, Outdated once the line changed, its line marked"
         }
       ],
       "evidence": {

@@ -4,7 +4,7 @@
     {
       "id": "conversation",
       "title": "Every conversation is a thread",
-      "summary": "threads.create, rename, get, list and watch: a thread is created by the calling participant, listed one keyset page at a time (archived left out unless asked, narrowed by startedBy to the threads given people or agents started, `@me` read as the caller, the same rule threads.counts and threads.search take, over an index of the creator), shown with its fork and import provenance, and watched as a snapshot then upserts and removals. On a shared installation the list's View menu filters by Started by (Me first, then the others, several at once), its counts and search following the pick, and sorts or groups by who started each thread; a thread our own person started on a peer reads as Me once the page knows its installation's did.",
+      "summary": "threads.create, rename, get, list and watch: a thread is created by the calling participant, listed one keyset page at a time (archived left out unless asked, narrowed by startedBy to the threads given people or agents started, `@me` read as the caller, the same rule threads.counts and threads.search take, over an index of the creator), shown with its fork and import provenance, and watched as a snapshot then upserts and removals. On a shared installation the list's View menu filters by Started by (Me first, then the others, several at once), its counts and search following the pick, and sorts or groups by who started each thread; a thread our own person started on a peer reads as Me once the page knows its installation's did. A row an agent started wears that agent's square face.",
       "surfaces": ["web", "agent"],
       "operations": ["threads.create", "threads.get", "threads.list", "threads.rename", "threads.watch"],
       "settings": ["threads.autoArchive"],
@@ -128,6 +128,11 @@
           "kind": "unit",
           "file": "plugins/threads/test/thread-list.effect.test.ts",
           "test": "scene: a thread the reader started on a peer reads as theirs once the page knows its own did: Me heads it, Started by offers no stranger"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: a row an agent started wears its square face, glyph on its tone, instead of the maker mark; Who started it off brings the mark back"
         }
       ]
     },
@@ -595,7 +600,7 @@
     {
       "id": "timeline-groups",
       "title": "The timeline folds a turn’s tool calls, thoughts and reports into quiet rows",
-      "summary": "The thread timeline groups a turn’s settled tool calls and the thoughts between them into one row keyed by its first call, keeps a call waiting on a person out of the group, and draws a subagents’ report as one line that stands for its message.",
+      "summary": "The thread timeline groups a turn’s settled tool calls and the thoughts between them into one row keyed by its first call, keeps a call waiting on a person out of the group, and draws a subagents’ report as one line that stands for its message. A message an agent wrote draws the agent’s glyph on its tone in a square tile; a person keeps the round initial.",
       "surfaces": [],
       "operations": [],
       "proof": [
@@ -638,6 +643,16 @@
           "kind": "unit",
           "file": "plugins/threads/test/timeline.test.ts",
           "test": "takes the thoughts before and between its calls into the group, in order, and leaves a trailing thought its row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-view-part.test.ts",
+          "test": "an agent author keeps its identity, glyph and tone, and an older server’s profile still names it (M33)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.effect.test.ts",
+          "test": "an agent author draws its glyph on its tone in a square tile; a person keeps the round initial"
         }
       ]
     }

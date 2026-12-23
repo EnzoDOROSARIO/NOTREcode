@@ -28,7 +28,7 @@
     {
       "id": "offer-and-join",
       "title": "Mint an offer, join it, and keep the credential as a reference",
-      "summary": "pairing.offer mints an offer with one method: its presentable value (a link, a code), its expiry and the carriers a joiner may race. pairing.accept joins an offer minted elsewhere and answers the installation, device id, SAS, path and a `secret:` reference for the credential, never the credential itself. A method-scoped operation routes to the impl named for its method.",
+      "summary": "pairing.offer mints an offer with one method: its presentable value (a link, a code), its expiry and the carriers a joiner may race. pairing.accept joins an offer minted elsewhere and answers the installation, device id, SAS, path and a `secret:` reference for the credential, never the credential itself. A method-scoped operation routes to the impl named for its method. `notre join <link>` accepts a team invite too: a solo home gets sharing, federation and the Team plugin turned on, and a code without its link says to paste the whole link.",
       "surfaces": ["agent"],
       "operations": ["pairing.offer", "pairing.accept"],
       "proof": [
@@ -41,6 +41,16 @@
           "kind": "unit",
           "file": "plugins/pairing/test/pairing-methods.test.ts",
           "test": "pairs a link through pairing.accept, follows it with pairing.watch and lists the device it became"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pairing/test/join-team-link.test.ts",
+          "test": "a solo home without the team plugin turns sharing, federation and the team plugin on, then joins and picks the team"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pairing/test/join-team-link.test.ts",
+          "test": "a bare invite code says to paste the whole link, and reaches neither the team nor the relay"
         }
       ]
     },

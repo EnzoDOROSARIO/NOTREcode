@@ -40,6 +40,20 @@
       ]
     },
     {
+      "id": "slot-items",
+      "title": "A slot shows only the items that apply",
+      "summary": "A slot item that names operations in unlessServed stands aside while one of them is served, and its code is never loaded.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/ui-slots.test.ts",
+          "test": "leaves out an item while an operation in its unlessServed is served, without loading its body"
+        }
+      ]
+    },
+    {
       "id": "panel-bodies",
       "title": "A panel body opens another panel in its own place",
       "summary": "A panel body asks the dock for another panel and it opens in that body’s place, as a new tab’s launcher does when it hands over to the view picked.",

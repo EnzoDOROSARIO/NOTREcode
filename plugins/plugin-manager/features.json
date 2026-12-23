@@ -880,11 +880,6 @@
           "kind": "unit",
           "file": "apps/cli/test/status.test.ts",
           "test": "opens with the verdict and the one command a fresh installation needs, then one aligned key block per section"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/ui-slots.test.ts",
-          "test": "leaves out an item while an operation in its unlessServed is served, without loading its body"
         }
       ]
     },
@@ -930,18 +925,8 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/pairing/test/join-team-link.test.ts",
-          "test": "a solo home without the team plugin turns sharing, federation and the team plugin on, then joins and picks the team"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/plugin-manager/test/join-team-ui.effect.test.ts",
           "test": "a bare invite code says to paste the whole link, since it does not say where the owner answers, and calls nothing"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/pairing/test/join-team-link.test.ts",
-          "test": "a bare invite code says to paste the whole link, and reaches neither the team nor the relay"
         },
         {
           "kind": "screenshot",

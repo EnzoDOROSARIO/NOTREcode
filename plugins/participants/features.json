@@ -54,48 +54,8 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/threads/test/thread-view-part.test.ts",
-          "test": "an agent author keeps its identity, glyph and tone, and an older server’s profile still names it (M33)"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/timeline.effect.test.ts",
-          "test": "an agent author draws its glyph on its tone in a square tile; a person keeps the round initial"
-        },
-        {
-          "kind": "scene",
-          "file": "plugins/threads/test/thread-list.effect.test.ts",
-          "test": "scene: a row an agent started wears its square face, glyph on its tone, instead of the maker mark; Who started it off brings the mark back"
-        },
-        {
-          "kind": "unit",
           "file": "apps/web/test/mention-chips.effect.test.ts",
           "test": "the composer and a sent message draw the agent’s glyph before `@Name`, keep its tone, and an agent with none its name alone"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/presence/test/agent-identity.test.ts",
-          "test": "reads the agent’s name, glyph, tone and identity from its participant profile, the face rows and chips read"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/presence/test/agent-identity.test.ts",
-          "test": "without a participants plugin, the directory still names it and no identity is invented"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/presence/test/agent-identity.test.ts",
-          "test": "a subagent run wears its parent’s face and says via whom; a child running as its parent is just its parent"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/presence/test/watching.effect.test.ts",
-          "test": "names its identity, and a subagent wears its lead’s letter and tone with \"via\" in its name"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/presence/test/row-avatars.effect.test.ts",
-          "test": "wears its lead’s face and reads \"<name> via <lead>\""
         }
       ]
     },
