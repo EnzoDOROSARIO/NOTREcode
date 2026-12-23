@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { holdDurations } from '../hold-durations.ts'
 import { mergeRecord, mergeResults } from '../merge-record.ts'
 
 /**
@@ -84,5 +85,58 @@ describe('merge-record --newer, a fresh map over the lander map', () => {
       only: ['unit:landed.test.ts'],
     })
     expect(merged.projects['unit']?.files).toStrictEqual({ 'a.test.ts': { duration: 100 }, 'landed.test.ts': { duration: 40 } })
+  })
+})
+
+/** 2026-12-23: a full run beside other jobs recorded every file about 2.6 times too long, and each gate ran a third fewer files. */
+describe('holdDurations, the durations of a full run on a busy host', () => {
+  type Files = Parameters<typeof holdDurations>[0]['old']['projects'][string]['files']
+  const results = (files: Files) => ({ projects: { unit: { files } } })
+  const hold = (fresh: Files, old: Files) => {
+    const held = holdDurations({ fresh: results(fresh), old: results(old) })
+    return { files: held.results.projects['unit']?.files, line: held.line }
+  }
+
+  it('holds every file of a run 2.6 times too long to 1.25 times its old time, and says the host was overloaded', () => {
+    const held = hold(
+      { 'a.test.ts': { duration: 26_000 }, 'b.test.ts': { duration: 5200 } },
+      { 'a.test.ts': { duration: 10_000 }, 'b.test.ts': { duration: 2000 } },
+    )
+    expect(held.files).toStrictEqual({ 'a.test.ts': { duration: 12_500 }, 'b.test.ts': { duration: 2500 } })
+    expect(held.line).toBe(
+      'durations of the files known before: 12 s before, 31 s measured, 15 s kept, 2 file(s) held back; the host was overloaded, so these times are not the tests getting slower',
+    )
+  })
+
+  it('prices a single file that became five times slower right after eight full runs, and calls no host overloaded', () => {
+    const steady = { 'same.test.ts': { duration: 90_000 } }
+    let recorded: Files = { ...steady, 'slower.test.ts': { duration: 1000 } }
+    const seen: Array<number | undefined> = []
+    for (let run = 0; run < 8; run += 1) {
+      const held = hold({ ...steady, 'slower.test.ts': { duration: 5000 } }, recorded)
+      expect(held.line).not.toContain('overloaded')
+      recorded = held.files ?? {}
+      seen.push(recorded['slower.test.ts']?.duration)
+    }
+    expect(seen[0]).toBe(1250)
+    expect(seen[6]).toBeLessThan(5000)
+    expect(seen[7]).toBe(5000)
+  })
+
+  it('takes a shorter time at once, and the time of a file it did not know', () => {
+    const held = hold({ 'a.test.ts': { duration: 400 }, 'new.test.ts': { duration: 9000 } }, { 'a.test.ts': { duration: 1000 } })
+    expect(held.files).toStrictEqual({ 'a.test.ts': { duration: 400 }, 'new.test.ts': { duration: 9000 } })
+  })
+
+  it('takes the failed flag from the fresh run only, and a failed run never lowers a time', () => {
+    const held = hold(
+      { 'fixed.test.ts': { duration: 900 }, 'red.test.ts': { duration: 3, failed: true } },
+      { 'fixed.test.ts': { duration: 1000, failed: true }, 'red.test.ts': { duration: 8000 } },
+    )
+    expect(held.files).toStrictEqual({ 'fixed.test.ts': { duration: 900 }, 'red.test.ts': { duration: 8000, failed: true } })
+  })
+
+  it('lets a file recorded at 0 ms grow', () => {
+    expect(hold({ 'a.test.ts': { duration: 60 } }, { 'a.test.ts': { duration: 0 } }).files).toStrictEqual({ 'a.test.ts': { duration: 60 } })
   })
 })

@@ -565,6 +565,8 @@ const program = Effect.gen(function* () {
         yield* Console.log(`main-check ${sha.slice(0, 12)}: test map NOT installed on ${lander}`)
         continue
       }
+      for (const line of installed.stdout.split('\n').filter(text => text.startsWith('durations ')))
+        yield* Console.log(`main-check ${sha.slice(0, 12)}: ${line}`)
 
       const reds = yield* parseReds
       const redsFile = path.join(outDir, `reds-${sha}.txt`)
