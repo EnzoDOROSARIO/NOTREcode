@@ -316,7 +316,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
           server: { host: '127.0.0.1', port, tokens: [{ token: 'secret:FLEET', participant: { id: 'owner', kind: 'human' } }] },
           plugins: { builtin: { fleet: { enabled: true, config: { listen: { host: '0.0.0.0', port: 0 }, leaseTtlMs: 4_000, heartbeatMs: 250 } } } },
         })
-        const served = yield* serve(cli, home)
+        const served = yield* serve(cli, home, secret)
         const enrolled = yield* notreOk(cli, home, ['fleet', 'enroll', '--remote-url', served.url], secret)
         const join = joinCommandOf(enrolled.stdout)
         // A worker dials out, so the join line names the address the coordinator bound: a wildcard here is the one to replace.
@@ -331,9 +331,11 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         )
         yield* source.waitFor(/^joined /)
 
-        yield* sshSucceeded(host, `mkdir -p ${remoteRoot}`, home.root, 'prepare the target directory')
+        // The whole build, not only `notre.mjs`: that file loads the entry and the chunks next to it. An earlier run's copy goes
+        // first, because `scp -r` into a directory that exists puts the build one level deeper.
+        yield* sshSucceeded(host, `rm -rf ${remoteRoot}/cli && mkdir -p ${remoteRoot}`, home.root, 'prepare the target directory')
         yield* succeeded(
-          yield* run('scp', ['-4', '-q', '-o', 'BatchMode=yes', cli, `${host.target}:${remoteRoot}/notre.mjs`], { cwd: home.root }),
+          yield* run('scp', ['-4', '-q', '-r', '-o', 'BatchMode=yes', path.dirname(cli), `${host.target}:${remoteRoot}/cli`], { cwd: home.root }),
           'copy the CLI bundle to the target',
         )
         const remote: LongRunning = yield* spawnLongRunning(
@@ -345,7 +347,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
             '-o',
             'ConnectTimeout=8',
             host.target,
-            `${settings.node} ${remoteRoot}/notre.mjs worker join ${joinUrl} --token ${join.token} --id ${targetId} --slots 1 --home ${remoteRoot}/home`,
+            `${settings.node} ${remoteRoot}/cli/notre.mjs worker join ${joinUrl} --token ${join.token} --id ${targetId} --slots 1 --home ${remoteRoot}/home`,
           ],
           { cwd: home.root },
         )
