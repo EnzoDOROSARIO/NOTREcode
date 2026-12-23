@@ -2,6 +2,7 @@ import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { Host, OwnEntry } from '@notrecode/host'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import type { OpenAsk } from './open-asks.ts'
 import {
   decodeKeeperFrame,
   decodeKeeperRecord,
@@ -73,6 +74,8 @@ const pruneEndLogs = Effect.fn('keeper end logs prune')(function* (options: { re
 interface KeeperControls {
   /** How many lines the CLI had printed when this server attached: a warm session's turn starts after them. */
   readonly printed: number
+  /** What the CLI waited on when this server attached: a turn that starts after those lines asks for them itself. */
+  readonly asks: ReadonlyArray<OpenAsk>
   readonly kill: Effect.Effect<void>
   readonly write: (text: string) => Effect.Effect<void>
   readonly endInput: Effect.Effect<void>
@@ -349,6 +352,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
           if (options.onConnected !== undefined)
             yield* options.onConnected({
               printed: w.printed,
+              asks: w.asks ?? [],
               kill: currentKill,
               write: text => Ref.get(writers).pipe(Effect.flatMap(current => current.write(text))),
               endInput: Ref.get(writers).pipe(Effect.flatMap(current => current.endInput)),

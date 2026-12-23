@@ -1,13 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
+import { processState } from '@notrecode/kernel/process-state'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schedule, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol } from '../src/index.ts'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { decodeKeeperEnd } from '../src/keeper/wire.ts'
-import { runExternalProcess } from '../src/process.ts'
+import { type PermissionRequest, runExternalProcess } from '../src/process.ts'
 import { keeperOf, scratch, type Scratch } from './harness.ts'
 
 /**
@@ -247,6 +248,162 @@ describe('a turn that carries several messages', () => {
       const result = yield* Fiber.join(drive).pipe(Effect.timeoutOption('15 seconds'))
       assert.isTrue(Option.isSome(result), `the permission request was never answered; the turn said ${JSON.stringify(yield* Ref.get(said))}`)
       assert.include((yield* Ref.get(said)).join('\n'), 'permission: allow')
+    }),
+  )
+})
+
+describe('a permission request the CLI printed before a turn joined it', () => {
+  // Incident 2026-12-23 20:46: a warm CLI began a turn of its own when a background job ended and asked for a command
+  // while no turn read it. The next turn skipped the request as a line of an earlier turn, so the CLI waited for its
+  // answer, the turn's message waited behind it, and the thread showed "running" for 25 minutes with nothing running.
+  /** `mode` is every turn's: a session is kept per thread and CLI arguments, so a turn in another mode starts its own CLI. */
+  const asksOnItsOwn = (name: string, mode: 'full-access' | 'ask' = 'full-access') =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const files = yield* filesOf(dirs)
+      const tasks = path.join(path.dirname(dirs.home), 'task-gate')
+      const claude = yield* shim(dirs, { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: tasks })
+      const threadId = threadIdOf(name)
+      const said = yield* Ref.make<ReadonlyArray<string>>([])
+      const drive = (options: {
+        readonly run: string
+        readonly text?: string
+        readonly wake?: { readonly keeperId: string; readonly after: number }
+        readonly askPermission?: (request: PermissionRequest) => Effect.Effect<boolean>
+        readonly askMissed?: (request: PermissionRequest) => Effect.Effect<boolean>
+      }) =>
+        runExternalProcess(spawner, {
+          binary: claude,
+          extraArgs: [],
+          cwd: dirs.workspace,
+          environment: {},
+          protocol: claudeCodeProtocol,
+          prompt: '',
+          sessionId: null,
+          model: null,
+          exportDir: null,
+          approvalMode: mode,
+          askQuestion: () => Effect.succeed([]),
+          ...(options.askPermission === undefined ? {} : { askPermission: options.askPermission }),
+          ...(options.askMissed === undefined ? {} : { askMissed: options.askMissed }),
+          register: () => undefined,
+          unregister: () => undefined,
+          onEvents: events => Ref.update(said, all => [...all, ...events.flatMap(event => (event._tag === 'Text' ? [event.text] : []))]),
+          keeper: {
+            home: dirs.workspace,
+            runId: `${name}-${options.run}`,
+            account: null,
+            cleanup: [],
+            attachTimeoutMs: 10_000,
+            authorize: Effect.void,
+            session: {
+              threadId,
+              messages: options.text === undefined ? [] : [{ uuid: `uuid-${options.run}`, text: options.text, images: [] }],
+              ...(options.wake === undefined ? {} : { wake: options.wake }),
+              idleMs: 600_000,
+              backgroundPinMs: 1_800_000,
+              unansweredMs: 900_000,
+              maxWarmIdle: 8,
+            },
+          },
+        })
+      const first = yield* drive({
+        run: 'first',
+        text: 'start a BACKGROUND task, WAKE-ASK',
+        ...(mode === 'ask' ? { askPermission: () => Effect.succeed(false) } : {}),
+      }).pipe(Effect.timeout('20 seconds'))
+      assert.strictEqual(first.exitCode, 0, first.signal ?? '')
+      const record = yield* sessionKeeper(dirs.workspace, threadId)
+      yield* Effect.addFinalizer(() =>
+        Effect.all([
+          host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore),
+          host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
+        ]),
+      )
+      const spooled = KeeperClient.readSpool({ home: dirs.workspace, runId: record.runId }).pipe(
+        Effect.map(Option.match({ onNone: () => [], onSome: spool => spool.lines })),
+      )
+      const printedByFirst = (yield* spooled).length
+      /** The background job ends, and the CLI's own turn asks. */
+      const jobEnds = fs.writeFileString(tasks, '').pipe(
+        Effect.andThen(
+          spooled.pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced('50 millis'),
+              until: lines => lines.some(line => line.text.includes('can_use_tool')),
+            }),
+          ),
+        ),
+        Effect.timeout('20 seconds'),
+      )
+      /** The next turn shows the request to the person, runs nothing until they decide, then goes on to its own message. */
+      const joins = (options: { readonly askPermission?: (request: PermissionRequest) => Effect.Effect<boolean> }) =>
+        Effect.gen(function* () {
+          const shown = yield* Deferred.make<PermissionRequest>()
+          const decided = yield* Deferred.make<boolean>()
+          const next = yield* Effect.forkChild(
+            drive({
+              run: 'next',
+              text: 'are you there',
+              ...options,
+              askMissed: request => Effect.andThen(Deferred.succeed(shown, request), Deferred.await(decided)),
+            }),
+          )
+          const card = yield* Deferred.await(shown).pipe(Effect.timeoutOption('15 seconds'))
+          assert.isTrue(Option.isSome(card), 'the request printed before the turn joined was never shown')
+          assert.deepStrictEqual(
+            Option.map(card, each => each.tool),
+            Option.some('Bash'),
+          )
+          assert.notInclude((yield* Ref.get(said)).join('\n'), 'wake permission', 'nothing answers for the person')
+          yield* Deferred.succeed(decided, true)
+          const result = yield* Fiber.join(next).pipe(Effect.timeoutOption('15 seconds'))
+          const heard = (yield* Ref.get(said)).join('\n')
+          assert.isTrue(Option.isSome(result), `the turn's own message was never read; the turns said ${heard}`)
+          assert.include(heard, 'wake permission: allow')
+          assert.include(heard, 'echo: are you there')
+          assert.lengthOf(yield* linesOf(files.spawns), 1, 'one claude ran the whole session')
+        })
+
+      return { record, printedByFirst, jobEnds, joins, drive }
+    })
+
+  live('is shown to the person by the next turn when no turn read it, on a full-access thread too', () =>
+    Effect.gen(function* () {
+      const session = yield* asksOnItsOwn('ask-between-turns')
+      yield* session.jobEnds
+      yield* session.joins({})
+    }),
+  )
+
+  live('is shown by the next turn of a server that never read the session', () =>
+    Effect.gen(function* () {
+      const session = yield* asksOnItsOwn('ask-new-server')
+      yield* session.jobEnds
+      processState({ key: '@notrecode/agent-runtimes/claude-session#lastReads', make: () => new Map<string, unknown>() }).delete(session.record.runId)
+      yield* session.joins({})
+    }),
+  )
+
+  live('is shown again by the next turn when the wake turn that asked the person was folded into it', () =>
+    Effect.gen(function* () {
+      const session = yield* asksOnItsOwn('ask-folded-wake', 'ask')
+      const asking = yield* Deferred.make<void>()
+      const wake = yield* Effect.forkChild(
+        session.drive({
+          run: 'wake',
+          wake: { keeperId: session.record.runId, after: session.printedByFirst },
+          askPermission: () => Effect.andThen(Deferred.succeed(asking, undefined), Effect.never),
+        }),
+      )
+      yield* session.jobEnds
+      yield* Deferred.await(asking).pipe(Effect.timeout('15 seconds'))
+      yield* session.joins({ askPermission: () => Effect.succeed(false) })
+      yield* Fiber.join(wake).pipe(Effect.timeout('10 seconds'))
     }),
   )
 })

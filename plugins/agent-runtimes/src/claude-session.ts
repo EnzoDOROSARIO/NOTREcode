@@ -301,6 +301,44 @@ const lastReads = processState({
   make: () => new Map<string, { readonly token: string; readonly seq: number }>(),
 })
 
+/** The requests of warm CLIs a turn of this process answers now, by session and request: how many turns hold one, and whether it was answered. */
+const heldAsks = processState({
+  key: '@notrecode/agent-runtimes/claude-session#heldAsks',
+  make: () => new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number; answered: boolean }>(),
+})
+
+/**
+ * Answers one request of a warm CLI once: two turns of a thread can find it open, and the person is asked by one of them.
+ * The other waits, and asks only when the first left without an answer (it was stopped, or a wake turn folded).
+ */
+const answerOnce = <A, E, R>(key: string, answer: Effect.Effect<A, E, R>): Effect.Effect<void, E, R> =>
+  Effect.suspend(() => {
+    const held = heldAsks.get(key) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0, answered: false }
+    held.users += 1
+    heldAsks.set(key, held)
+    const once = Effect.suspend(() =>
+      held.answered
+        ? Effect.void
+        : Effect.andThen(
+            answer,
+            Effect.sync(() => {
+              held.answered = true
+            }),
+          ),
+    )
+
+    return held.semaphore
+      .withPermits(1)(once)
+      .pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            held.users -= 1
+            if (held.users === 0) heldAsks.delete(key)
+          }),
+        ),
+      )
+  })
+
 /**
  * The default cap on idle warm sessions for a machine with `totalBytes` of memory: one per 2 GB, at least 1 and at most
  * 16. A warm claude holds about 250 MB (245–270 MB RSS on a Linux CI host, plans/work/claude-runtime.md §5); the earlier quarter
@@ -365,6 +403,7 @@ export const ClaudeSessions = {
     return known?.token === input.token ? known.seq : undefined
   },
   startLock,
+  answerOnce,
   keeperIdOf,
   keeperIdFor,
   idleCapFor,

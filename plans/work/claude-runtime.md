@@ -156,6 +156,15 @@ after the turn settled is journaled first. It then opens a **wake run** (`agent.
 thread shows "1 background task" while the pin holds; Stop on the thread interrupts it. ⚠ Unproven until the S0
 subscription capture shows a background Agent's late notification on a live process.
 
+### D5a A request printed while no turn listens (DECIDED, orchestrator, 2026-12-23)
+
+A warm CLI may ask for a permission in a turn of its own, with no notrecode turn reading it. It then reads nothing more,
+the next message included. The keeper keeps each open request with its line (`open-asks.ts`) and hands them to a turn that
+joins (`Welcome.asks`); that turn shows each one on its approval card. **A request found this way is never answered
+automatically**, on a full-access thread either: a person decides. A request a turn reads on its own lines keeps the
+thread's approval mode. Two turns that find the same request ask once; the second asks only if the first left without an
+answer. A keeper started before this change sends no `asks`, so its session gains this once it is restarted.
+
 ### D6 Turn-end delivery guarantee (DECIDED)
 
 A turn settles only after every assistant message of its correlated uuids is committed to the thread, acknowledged

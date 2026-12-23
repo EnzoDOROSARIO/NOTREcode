@@ -194,7 +194,7 @@ const program = Effect.gen(function* () {
         Effect.suspend(() => {
           lines.push(line)
           const seq = lines.length
-          return (spec.session === null ? Effect.void : countTurn(line)).pipe(
+          return (spec.session === null ? Effect.void : countTurn(line, seq)).pipe(
             Effect.andThen(appendSpool({ _tag: 'Line', seq, text: line })),
             Effect.andThen(SubscriptionRef.set(printed, seq)),
             Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
@@ -253,8 +253,8 @@ const program = Effect.gen(function* () {
   let answering = false
   const asks = makeOpenAsks()
   const tools = yield* makeToolGroups
-  const countTurn = (line: string) => {
-    asks.printed(line)
+  const countTurn = (line: string, seq: number) => {
+    asks.printed(line, seq)
     tools.printed(line)
     // A resumed CLI completes a message its session already held with no result (resume-same-uuid.ndjson, claude 2.1.332).
     const answered =
@@ -387,6 +387,7 @@ const program = Effect.gen(function* () {
           childPid: Option.isSome(before) ? ((yield* before.value)?.pid ?? null) : null,
           printed: lines.length,
           ...(late ? { leaving: true } : {}),
+          asks: asks.list(),
         })
         const listen = Effect.gen(function* () {
           while (true) {

@@ -28,7 +28,14 @@ import {
   Stream,
 } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
-import { type ExternalImage, type ExternalProtocol, type McpGatewayServer, PermissionAnswers } from '@notrecode/agent-runtime-contracts/protocol'
+import {
+  type ExternalImage,
+  type ExternalPermissionAsk,
+  type ExternalPermissionPrompt,
+  type ExternalProtocol,
+  type McpGatewayServer,
+  PermissionAnswers,
+} from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
@@ -36,6 +43,7 @@ import { SessionLines } from './session-lines.ts'
 import { ClaudeSessions } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
+import type { OpenAsk } from './keeper/open-asks.ts'
 import { terminalEvents } from './protocol-commandcode.ts'
 import { readableEvents } from './readable-events.ts'
 import { vcsStoreDirs } from './vcs-store.ts'
@@ -409,6 +417,11 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
    * Absent on a full-access thread, and for a CLI with no way to ask mid-turn.
    */
   readonly askPermission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
+  /**
+   * Asks the person about a call a warm CLI asked for before this turn joined it, and nobody answered: the same card, on
+   * a full-access thread too. Absent when no approval card can ask.
+   */
+  readonly askMissed?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
   /** The person answers the questions the CLI asks mid-turn (Codex's app-server, Claude's AskUserQuestion); absent when no questions plugin is loaded. */
   readonly askQuestion?:
     | ((questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) => Effect.Effect<ReadonlyArray<CliAnswer>>)
@@ -621,6 +634,51 @@ export const runExternalProcess = <E>(
       const sawResult = yield* Ref.make(false)
       /** Done once the CLI can no longer read its stdin: it exited, or its keeper's connection closed. */
       const cliGone = yield* Deferred.make<void>()
+      /** The warm session whose CLI asks, once this turn has its keeper: another turn of the thread may find the same request. */
+      let askSession: string | undefined
+      /** The requests this turn's own lines brought. */
+      const handledAsks = new Set<string>()
+      /**
+       * Answers one request of the CLI. `missed`: it was printed before this turn joined the session and no turn answered
+       * it. A person decides that one in every mode, full access included (orchestrator, 2026-12-23): what it was asked for
+       * may be long past, so it is shown and never allowed unasked.
+       */
+      const answerAsk = (prompt: ExternalPermissionPrompt, asked: ExternalPermissionAsk, missed = false) =>
+        Effect.gen(function* () {
+          const person = missed ? request.askMissed : ask
+          const cut = () =>
+            new ExternalAgentFailure({
+              message: `${deliveryUncertain}: the ${request.binary} that asked about ${asked.tool} ended before the answer reached it, so the turn was cut short`,
+              hint:
+                request.freshTurnHint ??
+                'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
+            })
+          // A question on the permission channel (Claude Code's AskUserQuestion) is a notrecode question, answered as
+          // the tool's own result: the request's permission reply carries the answers map. The questions are stored under
+          // the CLI's call id, so its timeline row finds them whether it was posted before or after this ask.
+          const questionAsk = prompt.question === undefined ? Option.none() : prompt.question(asked)
+          if (Option.isSome(questionAsk) && askQuestion !== undefined && prompt.answerQuestion !== undefined) {
+            const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions, asked.callId, Deferred.await(cliGone)))
+            if (yield* Deferred.isDone(cliGone)) return yield* cut()
+            yield* Queue.offer(answers, prompt.answerQuestion(asked, decided))
+            return
+          }
+          if (person === undefined) {
+            // Nobody puts this ask to a person, except the questions answered above. A full-access thread runs the
+            // call unasked (its CLI still asks for a command its own parser cannot analyse); every other mode, an
+            // unknown one included, refuses it and says who was not asked instead of claiming a person refused.
+            yield* Queue.offer(answers, prompt.answer(asked, PermissionAnswers.unasked(missed ? null : request.approvalMode)))
+            return
+          }
+          // The CLI waits on this answer: the person decides on the run's approval card. A keeper line is handled
+          // uninterruptibly, but this wait is on a person: a server handing over leaves it unacknowledged, and its
+          // successor asks on the same card.
+          const allowed = yield* Effect.interruptible(person({ callId: asked.callId, tool: asked.tool, input: asked.input, gone: Deferred.await(cliGone) }))
+          // The CLI died while it waited (its keeper was killed): nothing reads an answer, and a write to that
+          // connection never returns, so the turn ends here instead of driving a run nobody can finish.
+          if (yield* Deferred.isDone(cliGone)) return yield* cut()
+          yield* Queue.offer(answers, prompt.answer(asked, allowed ? { behavior: 'allow' } : { behavior: 'deny', message: PermissionAnswers.declinedByPerson }))
+        })
       /**
        * `backfill`: a warm session's line no turn read (printed between two of its turns): only what its subagents did is
        * applied, posted to their own threads as the turn reading it would have; the rest belonged to a turn already over.
@@ -640,44 +698,9 @@ export const runExternalProcess = <E>(
             if (Option.isSome(asked)) {
               // An ask an earlier server acknowledged was answered by it: the CLI does not wait on it twice.
               if (replay) return
-              const cut = () =>
-                new ExternalAgentFailure({
-                  message: `${deliveryUncertain}: the ${request.binary} that asked about ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
-                  hint:
-                    request.freshTurnHint ??
-                    'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
-                })
-              // A question on the permission channel (Claude Code's AskUserQuestion) is a notrecode question, answered as
-              // the tool's own result: the request's permission reply carries the answers map. The questions are stored under
-              // the CLI's call id, so its timeline row finds them whether it was posted before or after this ask.
-              const questionAsk = prompt.question === undefined ? Option.none() : prompt.question(asked.value)
-              if (Option.isSome(questionAsk) && askQuestion !== undefined && prompt.answerQuestion !== undefined) {
-                const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions, asked.value.callId, Deferred.await(cliGone)))
-                if (yield* Deferred.isDone(cliGone)) return yield* cut()
-                yield* Queue.offer(answers, prompt.answerQuestion(asked.value, decided))
-                return
-              }
-              if (ask === undefined) {
-                // Nobody puts this ask to a person, except the questions answered above. A full-access thread runs the
-                // call unasked (its CLI still asks for a command its own parser cannot analyse); every other mode, an
-                // unknown one included, refuses it and says who was not asked instead of claiming a person refused.
-                yield* Queue.offer(answers, prompt.answer(asked.value, PermissionAnswers.unasked(request.approvalMode)))
-                return
-              }
-              // The CLI waits on this answer: the person decides on the run's approval card. A keeper line is handled
-              // uninterruptibly, but this wait is on a person: a server handing over leaves it unacknowledged, and its
-              // successor asks on the same card.
-              const allowed = yield* Effect.interruptible(
-                ask({ callId: asked.value.callId, tool: asked.value.tool, input: asked.value.input, gone: Deferred.await(cliGone) }),
-              )
-              // The CLI died while it waited (its keeper was killed): nothing reads an answer, and a write to that
-              // connection never returns, so the turn ends here instead of driving a run nobody can finish.
-              if (yield* Deferred.isDone(cliGone)) return yield* cut()
-              yield* Queue.offer(
-                answers,
-                prompt.answer(asked.value, allowed ? { behavior: 'allow' } : { behavior: 'deny', message: PermissionAnswers.declinedByPerson }),
-              )
-              return
+              handledAsks.add(asked.value.id)
+              const answer = answerAsk(prompt, asked.value)
+              return yield* askSession === undefined ? answer : ClaudeSessions.answerOnce(`${askSession}:${asked.value.id}`, answer)
             }
             // Ending the answers closes a one-turn CLI's stdin. A warm session's stays open, and its turn may go on after a
             // result (its next message): an answer offered to an ended queue is dropped, and the CLI waits for it forever.
@@ -894,6 +917,7 @@ export const runExternalProcess = <E>(
           }
           const warm = replaced ? Option.none<KeeperRecord>() : found
           if (Option.isSome(warm)) printedBy = `${keeperId}:${warm.value.token}`
+          if (session !== undefined) askSession = Option.getOrUndefined(warm)?.token
           // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
           if (wake !== undefined && Option.isNone(warm))
             return { exitCode: null, signal: `${deliveryUncertain}: the warm session ended before its background work reported` }
@@ -1022,6 +1046,7 @@ export const runExternalProcess = <E>(
               account: keeper.account,
             }))
           printedBy = `${keeperId}:${record.token}`
+          if (session !== undefined) askSession = record.token
           // A turn on a session already running reads it from the last line a turn of this server read: what the session's
           // subagents printed in between reaches their threads (incident 2026-12-14, sub-thread 1ce3d28e).
           const unread =
@@ -1062,6 +1087,22 @@ export const runExternalProcess = <E>(
           // A new session's CLI gets this turn's lines with its launch: they start at line 0.
           if (session?.onStart !== undefined && resumedAt === undefined && wake === undefined && !reused)
             yield* session.onStart({ keeperId, after: 0, uuids: turnUuids, retry: recovering })
+          const after = wake?.after ?? resumedAt?.after ?? (reused ? (readThrough ?? unread ?? null) : 0)
+          /**
+           * The requests this turn's own lines will not bring: the CLI asked while no turn read it, or a wake turn that
+           * folded into this one had asked. Until each is answered the CLI reads nothing more, this turn's message included
+           * (run 3614fdc7, 2026-12-23: 25 minutes).
+           */
+          const missedAsks = (controls: { readonly printed: number; readonly asks: ReadonlyArray<OpenAsk> }) => {
+            if (prompt === undefined || wake !== undefined) return []
+            // Lines up to `printed` are only backfilled when they start at the last one read.
+            const readFrom = unread !== undefined ? controls.printed : (after ?? controls.printed)
+            return controls.asks
+              .filter(each => each.seq <= readFrom)
+              .flatMap(each => Option.toArray(prompt.request(each.text)))
+              .filter(asked => !handledAsks.has(asked.id))
+              .map(asked => ClaudeSessions.answerOnce(`${record.token}:${asked.id}`, answerAsk(prompt, asked, true)))
+          }
           const attached = KeeperClient.attach({
             record,
             authorize: keeper.authorize ?? Effect.void,
@@ -1070,7 +1111,7 @@ export const runExternalProcess = <E>(
             // that asks keeps its stdin open: each answer is written through the keeper, and the turn's end closes it.
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
             launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
-            after: wake?.after ?? resumedAt?.after ?? (reused ? (readThrough ?? unread ?? null) : 0),
+            after,
             // A wake turn only reads the session; it never takes write control from a live turn on the same keeper.
             control: wake === undefined,
             until: tracker?.observe,
@@ -1138,6 +1179,8 @@ export const runExternalProcess = <E>(
                   Effect.andThen(session === undefined ? controls.endInput : Effect.void),
                   Effect.forkScoped,
                 )
+                // Beside the turn's own lines: the person may take hours, and a CLI that dies meanwhile ends the turn itself.
+                yield* Effect.forEach(missedAsks(controls), each => Effect.ignore(each), { concurrency: 'unbounded', discard: true }).pipe(Effect.forkScoped)
               }),
             onAttached: attached =>
               Effect.gen(function* () {

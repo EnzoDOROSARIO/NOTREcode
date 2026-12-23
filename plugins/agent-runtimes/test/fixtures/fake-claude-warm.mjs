@@ -43,7 +43,8 @@
 //
 // A message containing ASKS sends a `can_use_tool` request before its result, as claude does for a command its own parser
 // cannot analyse, and prints nothing more until the `control_response` naming that request arrives. A message containing
-// WAKE-ASK does so in the CLI's own turn, once its background task (BACKGROUND) reported. A message containing QUESTIONS
+// WAKE-ASK does so in the CLI's own turn, once its background task (BACKGROUND) reported, and reads no message until that
+// turn ended. A message containing QUESTIONS
 // asks the person a question the same way (`AskUserQuestion` on the permission channel). A message containing EXITS ends
 // the process with code 0 in the middle of its turn, unless this process resumed a session.
 //
@@ -99,6 +100,8 @@ const read = new Set()
 const heldFile = process.env.FAKE_WARM_HELD
 const held = new Set(resumed >= 0 && heldFile !== undefined && existsSync(heldFile) ? readFileSync(heldFile, 'utf8').split('\n').filter(Boolean) : [])
 let running = null
+/** The CLI's own turn waits for a permission: a message read meanwhile stays queued behind it. */
+let ownAsk = false
 let stdinEnded = false
 
 /** The permission requests still waiting for an answer: the request id and what goes on once it arrives. */
@@ -128,7 +131,7 @@ const leaveIfDone = () => {
 }
 
 const next = async () => {
-  if (running !== null) return
+  if (running !== null || ownAsk) return
   const line = queue.shift()
   if (line === undefined) return leaveIfDone()
   const turn = { uuid: line.uuid, aborted: false }
@@ -241,6 +244,7 @@ const reportLater = async (task, asks) => {
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   await gated(process.env.FAKE_WARM_WORK_GATE)
   if (asks) {
+    ownAsk = true
     const behavior = await permission(task)
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `wake permission: ${behavior}` }] } })
   }
@@ -257,7 +261,9 @@ const reportLater = async (task, asks) => {
       ? {}
       : { model_usage_since_last_result: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } } }),
   })
-  leaveIfDone()
+  if (!asks) return leaveIfDone()
+  ownAsk = false
+  void next()
 }
 
 const interrupt = request => {

@@ -9,9 +9,12 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { Runtime } from '@notrecode/runtime'
-import { runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsStart } from '@notrecode/runs'
+import { runsApprove, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsRetry, runsStart } from '@notrecode/runs'
 import { RunStates, runsDrive } from '@notrecode/runs/contracts'
+import { inboxCounts, inboxList } from '@notrecode/inbox/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
+import { approvalsPlugin } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -938,6 +941,97 @@ describe('a wake run whose turn asks', () => {
             Option.getOrElse(text, () => ''),
             'wake permission: ',
           )
+        }),
+      )
+    }),
+  )
+})
+
+describe('a permission request no turn was there to answer', () => {
+  // Run 3614fdc7, 2026-12-23: a turn joined a session whose CLI had asked before it, and the thread waited 25 minutes.
+  live('waits for the person on the next turn of a full-access thread, then lets it go on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const refused = Deferred.makeUnsafe<void>()
+      const noWakes = definePlugin({
+        id: 'test-no-wakes',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsStart).admit({
+            name: 'no-wakes',
+            guard: input =>
+              Effect.sync(() => {
+                if (input.runId?.startsWith('wake-') !== true) return Verdict.allow
+                Deferred.doneUnsafe(refused, Effect.void)
+                return Verdict.deny('no wake run starts in this test')
+              }),
+          }),
+        ]),
+      })
+      yield* session(
+        {
+          ...dirs,
+          mode: 'claude',
+          keepers: true,
+          claudeBinary: claude,
+          runtimeOptions: { claudeSessions: true },
+          plugins: [approvalsPlugin({ defaultMode: 'full-access' }), noWakes],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fs = yield* FileSystem.FileSystem
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'asked between turns' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task, WAKE-ASK')).state, 'completed')
+          yield* fs.writeFileString(files.tasks, '')
+          assert.isTrue(Option.isSome(yield* Deferred.await(refused).pipe(Effect.timeoutOption('15 seconds'))), 'no wake run was started')
+          // The request is on the keeper's record of open ones before the next turn joins.
+          const printed = yield* Effect.gen(function* () {
+            // The refused wake keeps its own file beside the session's record.
+            const name = (yield* sessionsOf(dirs.home)).find(each => !each.endsWith('.wake.json'))
+            const spool = yield* KeeperClient.readSpool({ home: dirs.home, runId: (name ?? '').slice(0, -'.json'.length) })
+
+            return Option.isSome(spool) && spool.value.lines.some(line => line.text.includes('can_use_tool'))
+          }).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: asked => asked }), Effect.timeoutOption('15 seconds'))
+          assert.isTrue(Option.isSome(printed), 'the CLI never asked')
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'are you there' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          const waiting = yield* kernel.invoke(runsGet, { runId }).pipe(
+            Effect.option,
+            Effect.repeat({
+              schedule: Schedule.spaced('50 millis'),
+              until: run => Option.isSome(run) && run.value.state === 'waitingApproval',
+            }),
+            Effect.timeoutOption('10 seconds'),
+          )
+          assert.isTrue(Option.isSome(waiting), 'the person is never shown the request')
+          assert.notInclude(textOf(yield* messagesOf(thread.id)), 'echo: are you there')
+          // Nobody has to open the thread to learn of it: the inbox and the thread's place in the list say so.
+          const outside = Effect.gen(function* () {
+            const { items } = yield* kernel.invoke(inboxList, { thread: thread.id })
+            const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
+            const counts = yield* kernel.invoke(threadsCounts, {})
+
+            return {
+              inbox: items.filter(item => item.kind === 'needsApproval' && item.runId === runId).length,
+              inboxNeedsYou: (yield* kernel.invoke(inboxCounts, {})).needsYou,
+              waitsOnPerson: facts[0]?.state === 'waiting' && facts[0].waitingOn !== '',
+              attention: counts.attention,
+              section: counts.sections['needs-you'],
+            }
+          })
+          const asked = { inbox: 1, inboxNeedsYou: 1, waitsOnPerson: true, attention: 1, section: 1 }
+          const shown = yield* outside.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: seen => seen.inbox > 0, times: 100 }))
+          assert.deepStrictEqual(shown, asked, 'the request shows outside its thread')
+          yield* kernel.invoke(runsApprove, { runId })
+          const ended = yield* Fiber.join(drive).pipe(Effect.timeoutOption('15 seconds'))
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId })).state, 'completed', Option.isSome(ended) ? 'the turn ended' : 'the turn never ended')
+          assert.include(textOf(yield* messagesOf(thread.id)), 'echo: are you there')
+          const cleared = yield* outside.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: seen => seen.inbox === 0, times: 100 }))
+          assert.deepStrictEqual(cleared, { inbox: 0, inboxNeedsYou: 0, waitsOnPerson: false, attention: 0, section: 0 }, 'the answer clears both')
         }),
       )
     }),

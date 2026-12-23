@@ -112,7 +112,7 @@ export interface ExternalProtocolArgs {
 }
 
 /** One call a CLI asks permission for on its own stdin protocol: the request to answer, and the row's call. */
-interface ExternalPermissionAsk {
+export interface ExternalPermissionAsk {
   readonly id: string
   readonly callId: string
   readonly tool: string

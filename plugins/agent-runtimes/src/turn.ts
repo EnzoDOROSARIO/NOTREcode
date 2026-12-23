@@ -533,58 +533,59 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * waits for the answer, which is journaled under the call and its digest, so a replay of the same call never asks
      * twice. A cancel while it waits answers no.
      */
-    const askPermission =
-      fullAccess || !approvalsLoaded
-        ? undefined
-        : (request: PermissionRequest) =>
-            Effect.gen(function* () {
-              const asked = {
-                tool: request.tool,
-                input: request.input,
-                cwd: root.root,
-                agent: input.agent,
-                account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
-              }
-              const reason = askedReason({ agent: input.agent, request, root: root.root })
-              const rememberKey = [input.threadId, input.agent, request.tool, input.user.id].join('\u0000')
-              // "Allow for this thread" is a stored row: a server that took this thread over still honours it (R7).
-              if ((yield* deps.remembered.find(rememberKey)) !== undefined) return true
-              // The card points at the call's row (its command or diff), as the agent loop's own approvals do.
-              const announce = Effect.flatMap(Ref.get(step), current =>
-                deps.publish({
-                  _tag: 'ApprovalNeeded',
-                  runId,
-                  threadId: input.threadId,
-                  step: current + 1,
-                  callId: request.callId,
-                  reason,
-                }),
-              )
-              const decision = yield* Effect.andThen(
-                announce,
-                awaitApproval(reason, {
-                  key: `cli:${request.callId}:${approvalDigest(asked).slice(0, 12)}`,
-                  request: asked,
-                  live: true,
-                  // The CLI that asked died (its keeper was killed): the card is withdrawn instead of waiting for an answer that
-                  // can reach nobody, and the turn reports the cut.
-                  settledElsewhere:
-                    request.gone === undefined
-                      ? undefined
-                      : Effect.as(request.gone, {
-                          by: 'agent-runtimes',
-                          rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
-                        }),
-                }),
-              ).pipe(
-                Effect.provideService(RunScope, scope),
-                Effect.catch(() => Effect.succeed(undefined)),
-              )
-              if (decision?._tag !== 'Approved') return false
-              if (decision.remember === 'thread') yield* deps.remembered.keep(rememberKey, decision.by)
+    const askMissed = !approvalsLoaded
+      ? undefined
+      : (request: PermissionRequest) =>
+          Effect.gen(function* () {
+            const asked = {
+              tool: request.tool,
+              input: request.input,
+              cwd: root.root,
+              agent: input.agent,
+              account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
+            }
+            const reason = askedReason({ agent: input.agent, request, root: root.root })
+            const rememberKey = [input.threadId, input.agent, request.tool, input.user.id].join('\u0000')
+            // "Allow for this thread" is a stored row: a server that took this thread over still honours it (R7).
+            if ((yield* deps.remembered.find(rememberKey)) !== undefined) return true
+            // The card points at the call's row (its command or diff), as the agent loop's own approvals do.
+            const announce = Effect.flatMap(Ref.get(step), current =>
+              deps.publish({
+                _tag: 'ApprovalNeeded',
+                runId,
+                threadId: input.threadId,
+                step: current + 1,
+                callId: request.callId,
+                reason,
+              }),
+            )
+            const decision = yield* Effect.andThen(
+              announce,
+              awaitApproval(reason, {
+                key: `cli:${request.callId}:${approvalDigest(asked).slice(0, 12)}`,
+                request: asked,
+                live: true,
+                // The CLI that asked died (its keeper was killed): the card is withdrawn instead of waiting for an answer that
+                // can reach nobody, and the turn reports the cut.
+                settledElsewhere:
+                  request.gone === undefined
+                    ? undefined
+                    : Effect.as(request.gone, {
+                        by: 'agent-runtimes',
+                        rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
+                      }),
+              }),
+            ).pipe(
+              Effect.provideService(RunScope, scope),
+              Effect.catch(() => Effect.succeed(undefined)),
+            )
+            if (decision?._tag !== 'Approved') return false
+            if (decision.remember === 'thread') yield* deps.remembered.keep(rememberKey, decision.by)
 
-              return true
-            })
+            return true
+          })
+    /** A full-access thread lets a call run unasked; only a request no turn was there to answer still asks (`askMissed`). */
+    const askPermission = fullAccess ? undefined : askMissed
     /** Whether this CLI can ask that person mid-turn: a permission prompt, an app-server, or Codex's app-server under a mode that asks. */
     const asks =
       askPermission !== undefined &&
@@ -1705,6 +1706,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           approvalMode,
           // An ask the previous server left unanswered is asked here again, on the same card: the answer goes through the keeper.
           askPermission,
+          askMissed,
           askQuestion,
           freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
           register,
@@ -1778,6 +1780,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // The CLI may wait on a request it made before or during the restart, or make one in a turn of its own: without
             // these nobody answers it, and the turn waits until the watchdog stops it (2026-12-22, 59 minutes).
             askPermission,
+            askMissed,
             askQuestion,
             freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
             register,
@@ -2008,6 +2011,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // Only a local CLI is niced: a worker's turn runs on another machine (`LaunchPriority`).
               launchPriority: local ? deps.launchPriority : null,
               askPermission,
+              askMissed,
               askQuestion,
               editsAllowed: mode === 'auto-edit',
               freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),

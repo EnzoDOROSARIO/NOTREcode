@@ -138,6 +138,8 @@ export const KeeperFrame = Schema.Union([
     printed: Schema.Int,
     /** The session is closing: a turn that arrives now would write to a CLI that reads no more, so it starts another. */
     leaving: Schema.optionalKey(Schema.Boolean),
+    /** The permission requests and questions the CLI still waits on; absent from a keeper that started before they were told. */
+    asks: Schema.optionalKey(Schema.Array(Schema.Struct({ seq: Schema.Int, text: Schema.String }))),
   }),
   /** The answer to a `reap` whose session a turn or a working background task uses: it stays open. */
   Schema.TaggedStruct('Kept', {}),

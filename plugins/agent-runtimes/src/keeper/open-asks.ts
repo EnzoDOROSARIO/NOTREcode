@@ -2,8 +2,15 @@ import { Option, Schema } from 'effect'
 
 /**
  * What a warm session's CLI waits on: each `control_request` it printed that nobody answered yet. The keeper ends a CLI
- * left with one and with nobody attached (`unansweredMs`): its answer can only come from a server.
+ * left with one and with nobody attached (`unansweredMs`): its answer can only come from a server. A server that attaches
+ * is told the open ones (`Welcome.asks`): a turn reads the session from a later line, and would never see them.
  */
+
+/** One request the CLI waits on: the line it printed, and that line's number. */
+export interface OpenAsk {
+  readonly seq: number
+  readonly text: string
+}
 
 const Frame = Schema.Struct({
   type: Schema.Literals(['control_request', 'control_cancel_request', 'control_response', 'result']),
@@ -13,15 +20,15 @@ const Frame = Schema.Struct({
 const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Frame))
 
 export const makeOpenAsks = () => {
-  const open = new Set<string>()
+  const open = new Map<string, OpenAsk>()
 
   return {
     /** A line the CLI printed: it asks, takes an ask back, or ended the turn it asked in. */
-    printed: (line: string) => {
+    printed: (line: string, seq: number) => {
       const frame = Option.getOrUndefined(decodeFrame(line))
       if (frame?.type === 'result') open.clear()
       if (frame?.request_id === undefined) return
-      if (frame.type === 'control_request') open.add(frame.request_id)
+      if (frame.type === 'control_request') open.set(frame.request_id, { seq, text: line })
       if (frame.type === 'control_cancel_request') open.delete(frame.request_id)
     },
     /** What a server wrote to the CLI's stdin, one or more lines: an answer closes its ask. */
@@ -33,5 +40,7 @@ export const makeOpenAsks = () => {
       }
     },
     waiting: () => open.size > 0,
+    /** Every request still open, oldest first. */
+    list: (): ReadonlyArray<OpenAsk> => [...open.values()],
   }
 }
