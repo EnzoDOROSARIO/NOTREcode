@@ -88,6 +88,9 @@ const ImportRow = Schema.Struct({ thread: Schema.String })
 const ImportedKeyRow = Schema.Struct({ key: Schema.String })
 const MatchRow = Schema.Struct({ key: Schema.String, seq: Schema.Number, text: Schema.String, rank: Schema.Number })
 
+const StoredChunkRow = Schema.Struct({ role: Schema.String, text: Schema.String })
+
+const decodeStoredChunks = Schema.decodeUnknownEffect(Schema.Array(StoredChunkRow))
 const decodeSummaries = Schema.decodeUnknownEffect(Schema.Array(SummaryRow))
 const decodeFiles = Schema.decodeUnknownEffect(Schema.Array(FileRow))
 const decodeSources = Schema.decodeUnknownEffect(Schema.Array(SourceRow))
@@ -153,11 +156,29 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     return true
   }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
 
-  const removeKey = (key: string, fts: boolean) =>
+  /**
+   * The full-text table indexes words, not session keys: finding the rows of any key reads the text of every session, so
+   * all the keys go in one statement, never one each.
+   */
+  const removeKeys = (keys: ReadonlyArray<string>, fts: boolean) =>
     Effect.gen(function* () {
-      yield* sql`DELETE FROM sessions_chunks WHERE key = ${key}`
-      if (fts) yield* sql`DELETE FROM sessions_fts WHERE key = ${key}`
-      yield* sql`DELETE FROM sessions_index WHERE key = ${key}`
+      if (keys.length === 0) return
+      const chosen = sql`(SELECT value FROM json_each(${JSON.stringify(keys)}))`
+      yield* sql`DELETE FROM sessions_chunks WHERE key IN ${chosen}`
+      if (fts) yield* sql`DELETE FROM sessions_fts WHERE key IN ${chosen}`
+      yield* sql`DELETE FROM sessions_index WHERE key IN ${chosen}`
+    })
+
+  /**
+   * How many of a session's first messages the index already holds as they are, or undefined when what it holds is not
+   * the start of this session (a file rewritten in place, a cleared conversation).
+   */
+  const indexedStart = (key: string, messages: ReadonlyArray<{ readonly role: SessionRole; readonly text: string }>) =>
+    Effect.gen(function* () {
+      const stored = yield* Effect.flatMap(sql`SELECT role, text FROM sessions_chunks WHERE key = ${key} ORDER BY seq`, decodeStoredChunks)
+      const unchanged = stored.every((chunk, seq) => chunk.role === messages[seq]?.role && chunk.text === messages[seq]?.text)
+
+      return unchanged ? stored.length : undefined
     })
 
   return {
@@ -201,17 +222,31 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             sql`SELECT key, path, fingerprint FROM sessions_index WHERE path = ${session.path} OR key = ${session.key}`,
             decodeFiles,
           )
-          yield* Effect.forEach(previous, row => removeKey(row.key, fts), { discard: true })
+          const messages = session.messages.map(message => ({
+            role: message.role,
+            text: message.text.length <= maxChunkChars ? message.text : message.text.slice(0, maxChunkChars),
+          }))
+          // A session mostly grows: its earlier messages stay as they are and only the new ones are written.
+          const sameSession = previous.every(row => row.key === session.key)
+          const kept = sameSession ? yield* indexedStart(session.key, messages) : undefined
+          if (kept === undefined)
+            yield* removeKeys(
+              previous.map(row => row.key),
+              fts,
+            )
           yield* sql`INSERT INTO sessions_index (key, source, path, fingerprint, title, cwd, started_at, updated_at, messages, indexed_at)
             VALUES (${session.key}, ${session.source}, ${session.path}, ${session.fingerprint}, ${session.title}, ${session.cwd}, ${session.startedAt},
-              ${session.updatedAt}, ${session.messages.length}, ${at})`
+              ${session.updatedAt}, ${session.messages.length}, ${at})
+            ON CONFLICT (key) DO UPDATE SET source = excluded.source, path = excluded.path, fingerprint = excluded.fingerprint, title = excluded.title,
+              cwd = excluded.cwd, started_at = excluded.started_at, updated_at = excluded.updated_at, messages = excluded.messages,
+              indexed_at = excluded.indexed_at`
+          const from = kept ?? 0
           yield* Effect.forEach(
-            session.messages,
-            (message, seq) =>
+            messages.slice(from),
+            (message, index) =>
               Effect.gen(function* () {
-                const clipped = message.text.length <= maxChunkChars ? message.text : message.text.slice(0, maxChunkChars)
-                yield* sql`INSERT INTO sessions_chunks (key, seq, role, text) VALUES (${session.key}, ${seq}, ${message.role}, ${clipped})`
-                if (fts) yield* sql`INSERT INTO sessions_fts (key, seq, text) VALUES (${session.key}, ${seq}, ${clipped})`
+                yield* sql`INSERT INTO sessions_chunks (key, seq, role, text) VALUES (${session.key}, ${from + index}, ${message.role}, ${message.text})`
+                if (fts) yield* sql`INSERT INTO sessions_fts (key, seq, text) VALUES (${session.key}, ${from + index}, ${message.text})`
               }),
             { discard: true },
           )
@@ -248,7 +283,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           WHERE key = ${input.key}`),
       ),
 
-    remove: (keys: ReadonlyArray<string>, fts: boolean) => atomically(Effect.forEach(keys, key => removeKey(key, fts), { discard: true })),
+    remove: (keys: ReadonlyArray<string>, fts: boolean) => atomically(removeKeys(keys, fts)),
 
     /** Drops a source's rows, or everything: the next index pass reads the raw files again. */
     clear: (source: SessionSource | undefined, fts: boolean) =>
@@ -260,7 +295,10 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
               : sql`SELECT key, path, fingerprint FROM sessions_index WHERE source = ${source}`,
             decodeFiles,
           )
-          yield* Effect.forEach(keys, row => removeKey(row.key, fts), { discard: true })
+          yield* removeKeys(
+            keys.map(row => row.key),
+            fts,
+          )
         }),
       ),
 
