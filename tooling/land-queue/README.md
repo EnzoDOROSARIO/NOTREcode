@@ -165,16 +165,21 @@ flags, or from an explicit variable. A missing file or key is an error that name
    host.
    `--main-check tooling/land-queue/main-check.ts` also needs `--main-check-wt` and `--main-check-out` (a worktree
    and a run folder on the first host, which main-check owns), optional `--main-check-reserve <shard-hosts regex>`,
-   `--main-check-leads "<session> …"` and `--main-check-notify <log>`. After every push `landq.sh` starts it with
+   `--main-check-leads "<session> …"`, `--main-check-notify <log>` and `--main-check-total-minutes <n>` (90). After every push `landq.sh` starts it with
    `LANDQ_CONFIG`; it records the whole `unit` project on main and installs the first host's test map (`sha`,
    `dependencies.json`, `reads.json`, `results.json`) and known reds. A config it cannot use is named in
    `<fleet>/main-check.log` with the flag that fixes it, and every gate's verdict says `test map N commits behind main`
    once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
    A worktree that exists but is not a usable git checkout (the clone pruned its registration and left the directory: `fatal: gitfile does not point to a valid repository`) is removed and added again, never trusted, and the shard's previous `tests.log` is deleted first so a run that died before the shard can never install another run's record; the failure names the step that ended it (`rc=128 reason=…`) and the record stays as it was.
    It competes with nothing. Its shards start no new test file while a landing gate holds their host, and go on when the
-   gate ends. One main-check runs at a time: `<fleet>/main-check/.lock` and `<main_check_out>.lock` on the lander hold the
+   gate ends: a gate starts at once, and at most the files already running end beside it. So the lander joins a run it is
+   needed for even while it lands. One check has 90 minutes in all, the time under gates included. Past that it ends as
+   `CUT`: a `NOT RUN` line and `<fleet>/main-check/not-run-<sha>.txt` name the files that did not run, the reds of the
+   ones that did are rerun and told, and nothing is recorded, so no gate takes a file that did not run for a green one.
+   One main-check runs at a time: `<fleet>/main-check/.lock` and `<main_check_out>.lock` on the lander hold the
    runner's pid, and a dead one is cleared. A commit main has left by the time its tree is installed is skipped for the
-   newest one. The files of every red are
+   newest one. When a landing changed main-check itself, the running process ends after its commit and the consumer's next
+   start runs the new code. The files of every red are
    rerun once, alone, on the quieter host before a red is written or told. Red twice, or no host for it: a known red, and
    `MAIN-RED` when it is new. Red first and green alone: no red, but a `FLAKY` line in `<fleet>/main-check.log` with the
    seconds of both runs and how often `<fleet>/main-check/flaky.txt` has named that test, so a race that only shows under

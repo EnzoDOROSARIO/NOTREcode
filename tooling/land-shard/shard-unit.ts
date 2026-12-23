@@ -14,6 +14,7 @@ import { mergeRecordCaches } from './shard-record.ts'
  *   shards.note    one line: per host, workers, files, chunks, install and run seconds, the end times and their spread
  *   rc             0 green, 1 a test failed (every chunk complete), 75 a chunk never completed (host failure)
  *                  69 (--record) not started: a host's share at its workers and speed overruns SHARD_TIMEOUT
+ *                  77 (--record) ended at SHARD_TOTAL_TIMEOUT: tests.log holds what ran, not-run.txt names the other files
  *
  * `SHARD_PNPM` names the package manager the local host runs (a path; `pnpm` on PATH by default), so a caller that must
  * run its own cannot be overtaken by a host whose PATH puts another one first (`tooling/land-shard/test/shard-unit.test.ts`
@@ -32,7 +33,8 @@ import { mergeRecordCaches } from './shard-record.ts'
  *
  * A record run gives way to landing gates: while one holds a host's lock (`SHARD_LAND_LOCK`), the share there starts no
  * new test file and goes on when the gate ends (tooling/vitest/yield-to-gate.ts). That wait does not count against
- * SHARD_TIMEOUT (gate-clock.sh), and shards.note says it per host: `m1 2w 1800f i0s 17m02s (gates 4m10s)`. The split
+ * SHARD_TIMEOUT (gate-clock.sh), and shards.note says it per host: `m1 2w 1800f i0s 17m02s (gates 4m10s)`. It does count
+ * against SHARD_TOTAL_TIMEOUT (90 min for the whole run): a run still going then is ended and is no record. The split
  * reads each host's own times (`host-durations.json` beside SHARD_DURATIONS, written by every record run).
  *
  * Ported from `shard-unit.sh`: same config keys, host table, queue files, log/note formats and exit codes.
@@ -226,7 +228,7 @@ const program = Effect.gen(function* () {
   const excludePattern = compilePattern(yield* envString('SHARD_EXCLUDE'))
   const reservePattern = compilePattern(yield* envString('SHARD_RESERVE'))
   const promote = (yield* envString('SHARD_PROMOTE', '1')) === '1'
-  const freshMinutes = Number(yield* envString('SHARD_RECORD_FRESH_MINUTES', '60'))
+  const totalTimeout = Number(yield* envString('SHARD_TOTAL_TIMEOUT', '5400'))
   const landLock = yield* envString('SHARD_LAND_LOCK', '/tmp/land-git.lock')
   const hasTimeout = yield* Runner.detectTimeout
   const recordFlag = record ? '--experimental.recordDependencies' : ''
@@ -316,7 +318,8 @@ const program = Effect.gen(function* () {
   const workers: Record<string, number> = {}
   const active: Array<string> = []
   const skipped: Array<{ readonly name: string; readonly why: string; readonly maxWorkers: number; readonly cores: string }> = []
-  const reserve: Array<{ readonly name: string; readonly workers: number; readonly maxWorkers: number; readonly landing: boolean }> = []
+  const reserve: Array<{ readonly name: string; readonly workers: number; readonly maxWorkers: number; readonly landing: boolean; readonly spare: boolean }> =
+    []
   let skipNote = ''
 
   // The list and every probe start together: a host that is off holds its probe for the whole ConnectTimeout, and one
@@ -344,9 +347,10 @@ const program = Effect.gen(function* () {
     targets[name] = target
     ports[name] = port
     speeds[name] = speed
-    if (probed.workers === 0 && record && probed.why === 'landing' && matches(reservePattern, name)) {
-      skipNote += ` ${name} reserve (landing);`
-      reserve.push({ name, workers: 0, maxWorkers: Number(maxw), landing: true })
+    if (probed.workers === 0 && record && probed.why === 'landing') {
+      const spare = matches(reservePattern, name)
+      skipNote += ` ${name}${spare ? ' reserve' : ''} (landing);`
+      reserve.push({ name, workers: 0, maxWorkers: Number(maxw), landing: true, spare })
       continue
     }
     if (probed.workers === 0) {
@@ -356,14 +360,14 @@ const program = Effect.gen(function* () {
     }
     if (matches(reservePattern, name)) {
       skipNote += ` ${name} reserve;`
-      reserve.push({ name, workers: probed.workers, maxWorkers: Number(maxw), landing: false })
+      reserve.push({ name, workers: probed.workers, maxWorkers: Number(maxw), landing: false, spare: true })
       continue
     }
     workers[name] = probed.workers
     active.push(name)
   }
 
-  // A record run picks its reserve by the plan, after the list (below); it never takes a landing host back.
+  // A record run picks its reserve by the plan, after the list (below); a host that lands joins there too.
   let capacity = active.reduce((sum, h) => sum + (workers[h] ?? 0), 0)
   if (!record && capacity < minCapacity) {
     for (const entry of reserve) {
@@ -685,12 +689,19 @@ const program = Effect.gen(function* () {
       const started = yield* nowSeconds
       let installed = started
       let rc = 0
+      // What is left of the whole run's limit when the tests start; a clock given 0 would have none.
+      const totalLeft = Effect.map(nowSeconds, now => Math.max(1, totalTimeout - (now - start)))
       if (targets[h] === 'local') {
         yield* removePath(path.join(tree, readsDirectory))
         yield* removePath(path.join(tree, coverageDirectory))
         const files = (yield* readText(listPath)).split(/\s+/u).filter(Boolean)
         // A Mac without coreutils never had a limit here (runner.ts); it keeps none.
-        const [command = '', ...clock] = GateClock.argv({ script: GateClock.localScript, lock: landLock, seconds: hasTimeout ? timeoutSeconds : 0 })
+        const [command = '', ...clock] = GateClock.argv({
+          script: GateClock.localScript,
+          lock: landLock,
+          seconds: hasTimeout ? timeoutSeconds : 0,
+          total: yield* totalLeft,
+        })
         rc = yield* Runner.toFile({
           command,
           args: [
@@ -717,6 +728,7 @@ const program = Effect.gen(function* () {
           installed = yield* nowSeconds
         } else {
           installed = yield* nowSeconds
+          const clock = GateClock.argv({ script: GateClock.treeScript, lock: landLock, seconds: timeoutSeconds, total: yield* totalLeft })
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
           const script = Runner.withClient(
             `${rpath}; cd ${remoteDir} && rm -rf ${readsDirectory} ${coverageDirectory} && NOTRECODE_TRACE_READS=${trace} NOTRECODE_TRACE_COVERAGE=${coverage} ${Object.entries(
@@ -728,7 +740,7 @@ const program = Effect.gen(function* () {
               .map(([name, value]) => `${name}=${value} `)
               .join(
                 '',
-              )}${GateClock.argv({ script: GateClock.treeScript, lock: landLock, seconds: timeoutSeconds }).join(' ')} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} ${coverageFlags.join(' ')} $(cat ${remoteList})`,
+              )}${clock.join(' ')} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} ${coverageFlags.join(' ')} $(cat ${remoteList})`,
           )
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
           if (record) {
@@ -794,16 +806,13 @@ const program = Effect.gen(function* () {
       return yield* new ToolExit({ code: 75 })
     }
     const fits = (plan: StaticPlan) => plan.hosts.length > 0 && ShardPlan.unfit({ plan, timeoutSeconds }).length === 0
-    // A fresh record waits for idle hosts; past `SHARD_RECORD_FRESH_MINUTES` main has gone too long without one, so the
-    // reserve joins even while it lands, at 2 workers, or at its most when 2 cannot finish inside SHARD_TIMEOUT.
-    const fresh = recordAge !== undefined && recordAge < freshMinutes * 60
-    const age = recordAge === undefined ? 'record age unknown, taken as old' : `record ${String(Math.floor(recordAge / 60))}m old`
+    const age = recordAge === undefined ? 'record age unknown' : `record ${String(Math.floor(recordAge / 60))}m old`
     let planned = base.value
     let ruleNote = ` ${age}: reserve not needed;`
     if (!fits(planned)) {
-      const tried = ShardPlan.reserveSteps({ reserve, fresh }).find(step => {
-        workers[step.name] = step.workers
-        const plan = planFor([...active, step.name])
+      const tried = ShardPlan.reserveSteps({ reserve }).find(step => {
+        for (const host of step) workers[host.name] = host.workers
+        const plan = planFor([...active, ...step.map(host => host.name)])
         if (Option.isNone(plan) || !fits(plan.value)) return false
         planned = plan.value
         return true
@@ -811,15 +820,14 @@ const program = Effect.gen(function* () {
       if (tried === undefined) {
         const overrun = ShardPlan.unfit({ plan: base.value, timeoutSeconds })
         const shares = overrun.map(host => `${host.name} ${String(workers[host.name] ?? 0)}w ~${secs(host.seconds)}`).join(', ')
-        const why = overrun.length === 0 ? 'no host free of a landing' : `${shares} over SHARD_TIMEOUT ${secs(timeoutSeconds)}`
-        const kept = fresh ? ', landing hosts kept out' : ''
-        yield* writeText(path.join(out, 'shards.note'), `not started: ${age}${kept}; ${why};${skipNote}\n`)
+        const why = overrun.length === 0 ? 'no host that answered can finish in time' : `${shares} over SHARD_TIMEOUT ${secs(timeoutSeconds)}`
+        yield* writeText(path.join(out, 'shards.note'), `not started: ${age}; ${why};${skipNote}\n`)
         yield* writeText(path.join(out, 'rc'), '69\n')
 
         return yield* new ToolExit({ code: 69 })
       }
-      active.push(tried.name)
-      ruleNote = ` ${age}: ${tried.name} taken${tried.landing ? ' while landing' : ''}, ${String(tried.workers)}w;`
+      active.push(...tried.map(host => host.name))
+      ruleNote = ` ${age}: ${tried.map(host => `${host.name} taken${host.landing ? ' while landing' : ''}, ${String(host.workers)}w`).join(', ')};`
     }
     skipNote += ruleNote
     yield* writeText(path.join(out, 'hosts.active'), hostLines(active))
@@ -849,6 +857,7 @@ const program = Effect.gen(function* () {
     let maxEnd = 0
     let minEnd = 99999
     const finals: Array<string> = []
+    let totalReached = false
     for (const h of running) {
       const log = path.join(out, `${h}.log`)
       const secsParts = (yield* readText(`${log}.secs`)).trim().split(/\s+/u)
@@ -869,6 +878,11 @@ const program = Effect.gen(function* () {
         if (other !== h && ShardPlan.complete({ log: yield* readText(path.join(out, `${other}.log`)), expected: counts[other] ?? 0 })) complete.push(other)
       }
       const firstRc = (yield* readText(`${log}.rc`)).trim()
+      if ((yield* nowSeconds) - start >= totalTimeout || GateClock.totalReached(yield* readText(log))) {
+        totalReached = true
+        finals.push(log)
+        continue
+      }
       const retry = ShardPlan.retryHost({ host: h, firstRc, complete })
       if (Option.isNone(retry)) {
         note += ` NO RETRY ${h} (first rc ${firstRc}: the same list on the same host only times out again);`
@@ -881,7 +895,9 @@ const program = Effect.gen(function* () {
       const retrySecs = (yield* readText(path.join(out, `${h}-retry.log.secs`))).trim().split(/\s+/u)
       const retryRun = Number(retrySecs[1] ?? '0') || 0
       note += ` RETRY ${h} on ${alt} (first rc ${firstRc}); ${secs(retryRun)};`
-      finals.push(path.join(out, `${h}-retry.log`))
+      const retryLog = path.join(out, `${h}-retry.log`)
+      if (GateClock.totalReached(yield* readText(retryLog))) totalReached = true
+      finals.push(retryLog)
     }
     let tests = ''
     for (const log of finals) tests += `=== shard ${path.basename(log, '.log')}\n${yield* readText(log)}`
@@ -895,9 +911,21 @@ const program = Effect.gen(function* () {
       }
       if ((yield* readText(`${log}.rc`)).trim() !== '0') rc = 1
     }
-    const noteLine = `sharded ${secs((yield* nowSeconds) - start)}:${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}`.replace(/;$/u, '')
+    let cut = ''
+    if (rc === 75 && totalReached) {
+      const planned = (yield* Effect.forEach(running, h => readText(path.join(queue, `record-${h}.files`)))).flatMap(text => text.split('\n').filter(Boolean))
+      const reader = path.resolve(import.meta.dirname, '..', '..', 'plugins', 'integration-queue', 'src', 'lander-main.ts')
+      // An answer that fails names nothing: every file then counts as not run, never as green.
+      const ended = yield* Runner.capture({ command: 'node', args: [reader, 'ended-files', path.join(out, 'tests.log')] })
+      const ran = new Set(ended.stdout.split('\n'))
+      const notRun = planned.filter(file => !ran.has(file)).sort()
+      yield* writeText(path.join(out, 'not-run.txt'), notRun.map(file => `${file}\n`).join(''))
+      cut = ` TOTAL LIMIT ${secs(totalTimeout)} reached: ${String(planned.length - notRun.length)} of ${String(planned.length)} files ran;`
+      rc = 77
+    }
+    const noteLine = `sharded ${secs((yield* nowSeconds) - start)}:${cut}${note}${skipNote} ends${ends} spread ${secs(maxEnd - minEnd)}`.replace(/;$/u, '')
     yield* writeText(path.join(out, 'shards.note'), `${noteLine}\n`)
-    if (record && rc !== 75) {
+    if (rc !== 75 && rc !== 77) {
       yield* mergeRecordCaches({ out, directories: finals.map(log => `${log}.cache`), previous: hostDurations })
     }
     yield* writeText(path.join(out, 'rc'), `${String(rc)}\n`)

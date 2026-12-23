@@ -73,21 +73,27 @@ describe('shard plan fit', () => {
 })
 
 describe('shard reserve steps', () => {
-  const reserve = [
-    { name: 'm1', maxWorkers: 4, landing: true },
-    { name: 'spare', maxWorkers: 1, landing: false },
-  ]
+  const m1 = { name: 'm1', maxWorkers: 4, landing: true, spare: true }
+  const cachyos = { name: 'cachyos', maxWorkers: 3, landing: true, spare: false }
 
-  it('keeps a landing reserve out while the record is fresh', () => {
-    assert.deepStrictEqual(ShardPlan.reserveSteps({ reserve, fresh: true }), [{ name: 'spare', workers: 1, landing: false }])
+  it('a landing host joins at 2 workers, then at its most, and the reserve joins last beside it', () => {
+    assert.deepStrictEqual(ShardPlan.reserveSteps({ reserve: [m1, cachyos] }), [
+      [{ name: 'cachyos', workers: 2, landing: true }],
+      [{ name: 'cachyos', workers: 3, landing: true }],
+      [
+        { name: 'cachyos', workers: 3, landing: true },
+        { name: 'm1', workers: 2, landing: true },
+      ],
+      [
+        { name: 'cachyos', workers: 3, landing: true },
+        { name: 'm1', workers: 4, landing: true },
+      ],
+    ])
   })
 
-  it('tries each reserve at 2 workers, then at its most, once the record is old', () => {
-    assert.deepStrictEqual(ShardPlan.reserveSteps({ reserve, fresh: false }), [
-      { name: 'm1', workers: 2, landing: true },
-      { name: 'm1', workers: 4, landing: true },
-      { name: 'spare', workers: 1, landing: false },
-    ])
+  it('a one-worker host has one step, and a host with none has no step', () => {
+    const one = { name: 'one', maxWorkers: 1, landing: false, spare: true }
+    assert.deepStrictEqual(ShardPlan.reserveSteps({ reserve: [{ ...m1, maxWorkers: 0 }, one] }), [[{ name: 'one', workers: 1, landing: false }]])
   })
 })
 

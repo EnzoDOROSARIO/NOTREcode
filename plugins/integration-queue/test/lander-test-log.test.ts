@@ -162,6 +162,19 @@ describe('the lander reads a vitest log', () => {
     assert.deepStrictEqual(LanderTestLog.finishedRedIds(gateLog), LanderTestLog.failingIds(gateLog))
   })
 
+  it('names every file a cut run finished, a skipped and a red one too, and none it only started', () => {
+    const log = [
+      ' ✓ |unit| plugins/a/test/a.test.ts (3 tests) 40ms',
+      ' ↓ |unit| plugins/b/test/b.test.ts (2 tests | 2 skipped)',
+      ' ❯ |unit| plugins/c/test/c.test.ts (2 tests | 1 failed) 90ms',
+      '   × adds 12ms',
+      'stdout | plugins/d/test/d.test.ts > still runs',
+      'gate-clock: total limit of 5400s reached',
+      'gate-clock: ran 1300s, waited 4100s for gates',
+    ].join('\n')
+    assert.deepStrictEqual(LanderTestLog.endedFiles(log), ['plugins/a/test/a.test.ts', 'plugins/b/test/b.test.ts', 'plugins/c/test/c.test.ts'])
+  })
+
   it('is complete only once vitest printed its Test Files summary', () => {
     assert.isTrue(LanderTestLog.complete(gateLog))
     assert.isFalse(LanderTestLog.complete(gateLog.replace(/.*Test Files.*\n/u, '')))

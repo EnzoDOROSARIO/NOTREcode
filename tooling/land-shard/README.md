@@ -67,6 +67,11 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    The split gives out the longest files first, each priced by the host that would run it: its own recorded time there
    (`host-durations.json`, written by every record run and kept beside the test map), else its time on another host by the
    median ratio of the files both ran (20 at least), else the reference duration by the table's speed.
+   A host that lands is no reason to wait: when the free hosts cannot finish inside `SHARD_TIMEOUT`, those that land join
+   at once, then the reserve (`SHARD_RESERVE`), each at 2 workers, then at its most. The gate never waits for them: it
+   takes its lock, the test files already running end beside it, and no other one starts. `SHARD_TOTAL_TIMEOUT` (90 min)
+   ends the whole run, the time under gates included: rc 77, `tests.log` holds what ran, `not-run.txt` names every other
+   file, and there is no record to install.
    A split whose host share, from the recorded durations at that host's workers and speed, overruns `SHARD_TIMEOUT` is
    not started (rc 69; main-check leaves the sha for its next tick), and a share that timed out (rc 124) is retried only
    on a host that completed its own, never again on itself.
@@ -103,8 +108,8 @@ the previous version beside it as `<script>.bak-shard`.
 |                 | batch …`with the`Budget-Raise:` trailers.                                                                              |
 | `main-check.ts` | Runs on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.ts --record` instead of on cachyos      |
 |                 | alone; keeps the merged map and copies the merged durations to `~/fleet/test-map/results.json` for the next plan.      |
-|                 | It passes its last complete record's age (`--record-age`): under `SHARD_RECORD_FRESH_MINUTES` (60 min) no landing      |
-|                 | host joins; older or unknown, the reserve joins even while it lands. An INCOMPLETE run installs nothing and pauses     |
+|                 | It passes its last complete record's age (`--record-age`) for the note, and the seconds left of its own total limit    |
+|                 | (`SHARD_TOTAL_TIMEOUT`). An INCOMPLETE run, or one that limit cut, installs nothing and pauses                         |
 |                 | new runs for `MAIN_CHECK_INCOMPLETE_PAUSE_MINUTES` (30 min), whatever the sha; `MAIN_CHECK_IGNORE_PAUSE=1` runs now.   |
 |                 | One at a time, for main's newest commit only, and a new time-limit red is rerun alone first                            |
 |                 | ([land-queue](../land-queue/README.md)).                                                                               |

@@ -29,7 +29,8 @@ import { ShardPlan } from './shard-plan.ts'
  * `--main <tree> <out-log> <file>...` is main-check's one rerun of the unit files with a red: one try
  * (`RERUN_TRIES`), on the quietest host, this one included. A host with no landing gate goes before one with a gate, then
  * the lower load1 / cores. It uses the folder of main's own shards (`shard-main-check`), Vitest without its shortcuts as
- * they do, and gives way to a gate like them (gate-clock.sh): a gate that starts meanwhile holds the next file.
+ * they do, and gives way to a gate like them (gate-clock.sh): a gate that starts meanwhile holds the next file. All its
+ * tries together end after `RERUN_TOTAL_TIMEOUT` seconds (1800), the wait for gates included.
  *
  * Prints one line, `RERAN <host>[,<host>]` (`RERAN none (<why>)` when no host completed a run). Exit 0: every file passed
  * on some try; 1: a test failed on every try; 75: no host completed a run (`<out-log>` then names no test, so the caller
@@ -133,6 +134,7 @@ const program = Effect.gen(function* () {
   const shardsUntil = (yield* Clock.currentTimeMillis) + Number(yield* envString('RERUN_SHARDS_WAIT', '120')) * 1000
   const triesLimit = Number(yield* envString('RERUN_TRIES', main ? '1' : '2'))
   const timeoutSeconds = Number(yield* envString('RERUN_TIMEOUT', '900'))
+  const totalUntil = (yield* Clock.currentTimeMillis) + Number(yield* envString('RERUN_TOTAL_TIMEOUT', '1800')) * 1000
   const hasTimeout = yield* Runner.detectTimeout
   const landLock = yield* envString('SHARD_LAND_LOCK', '/tmp/land-git.lock')
   const tree = yield* fs
@@ -247,8 +249,8 @@ const program = Effect.gen(function* () {
     })
 
   const mainEnv = { NOTRECODE_TEST_DATABASE_COPY: '0', VITEST_FS_MODULE_CACHE: 'false', ...GateClock.yieldEnv(landLock) }
-  const mainVitest = (script: string) => [
-    ...GateClock.argv({ script, lock: landLock, seconds: timeoutSeconds }),
+  const mainVitest = (script: string, total: number) => [
+    ...GateClock.argv({ script, lock: landLock, seconds: timeoutSeconds, total }),
     'pnpm',
     'exec',
     'vitest',
@@ -257,21 +259,22 @@ const program = Effect.gen(function* () {
     'unit',
     '--maxWorkers=1',
   ]
-  const runMain = (host: Host, log: string, runFiles: ReadonlyArray<string>) => {
-    const [command = '', ...clocked] = mainVitest(GateClock.localScript)
-    if (host.target === 'local') return Runner.toFile({ command, args: [...clocked, ...runFiles], cwd: tree, env: mainEnv, file: log })
+  const runMain = Effect.fnUntraced(function* (host: Host, log: string, runFiles: ReadonlyArray<string>) {
+    const total = Math.max(1, Math.round((totalUntil - (yield* Clock.currentTimeMillis)) / 1000))
+    const [command = '', ...clocked] = mainVitest(GateClock.localScript, total)
+    if (host.target === 'local') return yield* Runner.toFile({ command, args: [...clocked, ...runFiles], cwd: tree, env: mainEnv, file: log })
     const env = Object.entries(mainEnv).map(([name, value]) => `${name}=${value}`)
 
-    return Runner.toFile({
+    return yield* Runner.toFile({
       command: 'ssh',
       args: rsshArgs(
         host.target,
         host.port,
-        Runner.withClient(`${rpath}; cd ${dir} && ${[...env, ...mainVitest(GateClock.treeScript), ...runFiles].join(' ')}`),
+        Runner.withClient(`${rpath}; cd ${dir} && ${[...env, ...mainVitest(GateClock.treeScript, total), ...runFiles].join(' ')}`),
       ),
       file: log,
     })
-  }
+  })
 
   const runOn = (host: Host, log: string, runFiles: ReadonlyArray<string>) =>
     main

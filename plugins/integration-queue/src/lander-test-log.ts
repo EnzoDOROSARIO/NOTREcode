@@ -148,6 +148,8 @@ export const LanderTestLog = {
   finishedRedIds,
   testTimes,
   cutSummary,
+  /** Every file whose line the report shows, a wholly skipped one too: what a run that was cut did finish. */
+  endedFiles: (log: string) => sortedUnique(reportedFiles(log).map(file => file.id)),
   ranFiles: (log: string) => sortedUnique(plainLines(log).flatMap(line => ranFile.exec(line)?.[1] ?? [])),
   complete: (log: string) => plainLines(log).some(line => /^ +Test Files /u.test(line)),
 }

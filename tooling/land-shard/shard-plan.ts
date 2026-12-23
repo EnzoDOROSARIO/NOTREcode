@@ -230,20 +230,24 @@ const unfit = (input: { readonly plan: StaticPlan; readonly timeoutSeconds: numb
   input.plan.hosts.filter(host => host.seconds > input.timeoutSeconds).map(host => ({ name: host.name, seconds: host.seconds }))
 
 /**
- * The reserve shares a record run tries, in order, when the hosts that answered cannot finish inside the timeout: none
- * that lands while the record is fresh; each at 2 workers, then at its most.
+ * The hosts a record run adds, step by step, when the ones that answered cannot finish inside the timeout: those that
+ * land now, then the reserve; each at 2 workers, then at its most, beside the ones before it. A host that lands joins at
+ * once: its share starts no file while a gate runs, so the gate never waits for it.
  */
 const reserveSteps = (input: {
-  readonly reserve: ReadonlyArray<{ readonly name: string; readonly maxWorkers: number; readonly landing: boolean }>
-  readonly fresh: boolean
-}) =>
-  input.reserve
-    .filter(entry => !(input.fresh && entry.landing))
-    .flatMap(entry =>
-      [...new Set([Math.min(2, entry.maxWorkers), entry.maxWorkers])]
-        .filter(workers => workers > 0)
-        .map(workers => ({ name: entry.name, workers, landing: entry.landing })),
-    )
+  readonly reserve: ReadonlyArray<{ readonly name: string; readonly maxWorkers: number; readonly landing: boolean; readonly spare: boolean }>
+}) => {
+  const taken: Array<{ readonly name: string; readonly workers: number; readonly landing: boolean }> = []
+
+  return [...input.reserve]
+    .sort((left, right) => Number(left.spare) - Number(right.spare))
+    .flatMap(({ name, maxWorkers, landing }) => {
+      const before = [...taken]
+      if (maxWorkers > 0) taken.push({ name, workers: maxWorkers, landing })
+
+      return [...new Set([Math.min(2, maxWorkers), maxWorkers])].filter(workers => workers > 0).map(workers => [...before, { name, workers, landing }])
+    })
+}
 
 /**
  * Where an incomplete static share runs again: the first host that completed its own, else the same host, except that

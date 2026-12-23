@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# gate-clock.sh --seconds <n, 0: no limit> [--lock <dir>] -- <command>...: `timeout` for a run that gives way to landing
+# gate-clock.sh --seconds <n, 0: no limit> [--total <n, 0: no limit>] [--lock <dir>] -- <command>...: `timeout` for a run that gives way to landing
 # gates (tooling/vitest/yield-to-gate.ts). The seconds a gate holds <lock> are counted apart and never against the limit:
-# a run that waited 13 minutes for a gate is not a run that hangs. Past the limit the command and its children end, and
-# the exit is 124. Its last line says both times: `gate-clock: ran 812s, waited 240s for gates`.
+# a run that waited 13 minutes for a gate is not a run that hangs. `--total` counts them: past it the run is out of date,
+# whoever it waited for. Past either limit the command and its children end, and the exit is 124. Its last line says both
+# times: `gate-clock: ran 812s, waited 240s for gates`; the total's own line stands before it.
 set -u
-seconds=0 lock=/tmp/land-git.lock
+seconds=0 total=0 lock=/tmp/land-git.lock
 while [ $# -gt 0 ]; do
   case $1 in
     --seconds) seconds=$2; shift 2 ;;
+    --total) total=$2; shift 2 ;;
     --lock) lock=$2; shift 2 ;;
     --) shift; break ;;
     *) break ;;
   esac
 done
-[ $# -gt 0 ] || { echo "usage: gate-clock.sh --seconds <n> [--lock <dir>] -- <command>..." >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: gate-clock.sh --seconds <n> [--total <n>] [--lock <dir>] -- <command>..." >&2; exit 2; }
 
 held() { kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; }
 alive() { kill -0 -- "-$child" 2>/dev/null; }
@@ -24,7 +26,7 @@ stop() { # the command's whole process group: TERM, then KILL for what is left a
   kill -KILL -- "-$child" 2>/dev/null
 }
 
-ended="" ran=0 waited=0
+ended="" reached="" ran=0 waited=0
 set -m
 "$@" </dev/null &
 child=$!
@@ -39,9 +41,11 @@ while kill -0 "$child" 2>/dev/null; do
   if held; then waited=$((waited + now - at)); else ran=$((ran + now - at)); fi
   at=$now
   [ "$seconds" -gt 0 ] && [ "$ran" -ge "$seconds" ] && kill -0 "$child" 2>/dev/null && ended=124
+  [ "$total" -gt 0 ] && [ $((ran + waited)) -ge "$total" ] && kill -0 "$child" 2>/dev/null && ended=124 reached=1
   [ -z "$ended" ] || { stop; break; }
 done
 wait "$child" 2>/dev/null
 code=$?
+[ -z "$reached" ] || echo "gate-clock: total limit of ${total}s reached"
 echo "gate-clock: ran ${ran}s, waited ${waited}s for gates"
 exit "${ended:-$code}"

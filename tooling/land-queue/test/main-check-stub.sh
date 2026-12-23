@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
-# main-check-stub.sh <main-check entry>: main-check takes every location from landq.conf and says, in the log, why it
+# main-check-stub.sh <main-check entry> [part]: main-check takes every location from landq.conf and says, in the log, why it
 # cannot refresh the test map (2026-12-13: its git dir was a deleted thread folder, every run exited with git's own
 # error and the map froze for five days). A fake ssh/scp stand in for the lander; nothing leaves this folder.
-# main-check.system.test.ts drives it against the TypeScript tool through a small `node main-check.ts` entry.
+# main-check.system.test.ts drives it against the TypeScript tool through a small `node main-check.ts` entry, one test per
+# part. A part builds its own scratch origin and lander, so parts run side by side; with no part named, all run in turn.
 set -u
 MC=${1:?pass the main-check entry}
+PARTS="config lander base-status turns reruns limit new-code"
+PART=${2:-}
+if [ -z "$PART" ]; then rc=0; for p in $PARTS; do echo "# $p"; bash "$0" "$MC" "$p" || rc=1; done; exit $rc; fi
+case " $PARTS " in *" $PART "*) ;; *) echo "no part $PART; the parts: $PARTS" >&2; exit 64 ;; esac
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); if [ "${STUB_DEBUG:-0}" != 1 ] && [ -s "$T/out3" ]; then printf '%s\n' "--- out3 (tail)"; tail -n 12 "$T/out3"; fi; fi; }
+finish() {
+  [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
+  echo "pass=$pass fail=$fail"
+  [ "$fail" = 0 ] && [ "$pass" -gt 0 ]; exit
+}
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare "$T/origin.git"
 git init -q -b main "$T/src"
@@ -58,6 +68,9 @@ fs.writeFileSync(out + '/host-durations.json', '{"projects":{}}')
 fs.writeFileSync(out + '/shards.note', 'shard 1 done\n')
 fs.writeFileSync(out + '/dependencies.json', '{}')
 fs.writeFileSync(out + '/results.json', '{}')
+fs.writeFileSync(out + '/total-limit', process.env.SHARD_TOTAL_TIMEOUT ?? '')
+// STUB_NOT_RUN=<files>: what a run that its total limit ended (FAKE_SHARD_RC=77) names.
+if (process.env.STUB_NOT_RUN) fs.writeFileSync(out + '/not-run.txt', process.env.STUB_NOT_RUN.split(' ').join('\n') + '\n')
 if (process.env.FAKE_SHARD_SECONDS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SHARD_SECONDS) * 1000)
 process.exitCode = Number(process.env.FAKE_SHARD_RC ?? 0)
 JS
@@ -83,6 +96,7 @@ conf() { node "$SETUPDIR/setup-lander.ts" --queue --config "$T/landq.conf" --fle
   --checkout "$T/fleet" --main-check "$MC" --host "lander1,ssh=lander-alias,config=/l/lander.conf" "${@:2}" >/dev/null; }
 run() { (cd "$T/fleet" && PATH="$T/bin:$PATH" LANDQ_CONFIG=${1-$T/landq.conf} bash "$MC" >"$T/out" 2>&1; echo $? >"$T/rc"); }
 
+if [ "$PART" = config ]; then
 run ""
 check "no landq.conf: exit 78 naming setup-lander" '[ "$(cat "$T/rc")" = 78 ] && grep -q "setup-lander.ts --queue" "$T/out"'
 conf "$T/gone-thread-folder" --main-check-wt /l/wt --main-check-out /l/out
@@ -138,6 +152,9 @@ check "a missing main-system/reds.txt is a loud warning naming the run that writ
 mkdir -p "$T/fleet/main-system"; : >"$T/fleet/main-system/reds.txt"
 rm -f "$T/out"; (cd "$T/fleet" && PATH="$T/bin2:$PATH" LANDQ_CONFIG="$T/landq2.conf" bash "$MC" >"$T/out" 2>&1; echo $? >"$T/rc")
 check "a baseline that exists (even with no reds) says nothing" '! grep -q "no main-system/reds.txt" "$T/out"'
+finish
+fi
+
 # --- A lander that runs what main-check sends, for real: a local clone, its own lander.conf, one worktree, and the fake
 # ssh executes the script with this machine's shell. 2026-12-14: main-check's worktree lost its registration in the
 # clone (its .git gitfile named a worktree the clone no longer had), every run died at git checkout, and the shards'
@@ -183,7 +200,7 @@ cat >"$L/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
   tooling/land-shard/shard-unit.ts) git rev-parse HEAD >.git-head; exec $REAL_NODE "\$@" ;;
-  plugins/integration-queue/src/lander-main.ts) case "\$2" in failing-ids | test-times) shift; exec $REAL_NODE "$SETUPDIR/../../plugins/integration-queue/src/lander-main.ts" "\$@" ;; esac ;;
+  plugins/integration-queue/src/lander-main.ts) case "\$2" in failing-ids | finished-red-ids | test-times) shift; exec $REAL_NODE "$SETUPDIR/../../plugins/integration-queue/src/lander-main.ts" "\$@" ;; esac ;;
   -e | tooling/land-shard/rerun-alone.ts | tooling/land-queue/static-steps.ts) exec $REAL_NODE "\$@" ;;
   tooling/land-queue/static-diff-main.ts)
     step=""; prev=""
@@ -204,16 +221,20 @@ run3() { (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/$1" bash "$MC" 
 mkdir -p "$T/fleet3/main-system"
 : >"$T/fleet3/main-system/reds.txt"
 rm -f "$T/calls3"; run3 landq3.conf
+MCD=$T/fleet3/main-check MARK=$T/fleet3/main-check/incomplete
+static3() { (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" bash "$MC" --static-only >"$T/out3" 2>&1; echo $? >"$T/rc3"); }
+bash -c 'exit 0' & dead=$!; wait "$dead"
+export STUB_UNIT_RUNS=$T/unit-runs STUB_RERUNS=$T/reruns STUB_NOTIFY=$T/main-red.log STUB_KNOWN_REDS=$L/known-reds.txt
+reds() { # reds <file> <id>=<ms>...: a Vitest log with those failures, each in its file's report with its time
+  local file=$1; shift
+  { for r in "$@"; do case $r in *' > '*) printf ' ❯ |unit| %s (3 tests | 1 failed) 20000ms\n   × %s %sms\n' "${r%% > *}" "$(n=${r#* > }; echo "${n%=*}")" "${r##*=}" ;; esac; done
+    echo "⎯⎯⎯ Failed Tests $# ⎯⎯⎯"
+    for r in "$@"; do echo " FAIL  unit  ${r%=*}"; echo 'AssertionError: expected 1 to be 2'; echo; done
+    echo " Test Files  1 failed (1)"; echo "      Tests  $# failed ($#)"; } >"$file"
+}
+if [ "$PART" = lander ]; then
 check "a green run installs the map and a record for main's tip" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${MAIN:0:12}: 0 red" "$T/out3" && grep -q "^main $MAIN " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MAIN" ]'
 check "main-check runs no static step and writes no base-status record: that is landq.sh base-status's" '! grep -q "static-steps.ts" "$T/calls3" && [ ! -e "$L/base-status/$MAIN.json" ] && [ ! -e "$T/fleet3/main-check/base-status-$MAIN.json" ]'
-# --- base-status (owner, 2026-12-22): `landq.sh base-status` (main-check --static-only) runs the static steps alone on
-# main's tip and is the record's only writer; two starts take turns on main-check/.static-lock.
-MCD=$T/fleet3/main-check
-static3() { (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" bash "$MC" --static-only >"$T/out3" 2>&1; echo $? >"$T/rc3"); }
-rm -f "$T/calls3"; static3
-check "the static-only run stores main's static diagnostics beside the lander's known reds, step-annotated" '[ -s "$L/base-status/$MAIN.json" ] && grep -qF "lint\t<ws>/tooling/static-check.ts\t" "$L/base-status/$MAIN.json"'
-check "a red static step is its own answer: the record holds its finding" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "static: .*lint 1 " "$L/out-static/static.log" && [ -s "$MCD/static-$MAIN.diagnostics" ]'
-check "a queue host without a main checkout says the hold misses the sha's static diagnostics" 'grep -q "WARNING no checkout= in .* names a main checkout" "$T/out3"'
 # The clone prunes a worktree's registration but the working directory survives: every git command there now answers
 # `fatal: gitfile does not point to a valid repository`.
 rm -rf "$L/clone/.git/worktrees/mcwt"
@@ -229,7 +250,6 @@ check "a run that stalls before the shard is incomplete, naming pnpm install, an
 printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
 # 2026-12-22: an incomplete run fell through to the install whenever its log had a vitest summary, and last-sha is also
 # the "checked" mark, so without a pause every tick would start the same failing run (and take m1 from the landings).
-MARK=$T/fleet3/main-check/incomplete
 check "an incomplete run marks its sha and the time" 'grep -q "^$NEW [0-9][0-9]* *$" "$MARK"'
 advance paused; rm -f "$T/calls3"; run3 landq3.conf
 check "inside the pause a new sha starts nothing and says when the next try is" '! grep -q "main-check $NEW (attempt" "$T/out3" && grep -q "main-check ${NEW:0:12}: not started, paused after the incomplete run on ${PREV:0:12}; next try from " "$T/out3" && ! grep -q "^ssh " "$T/calls3"'
@@ -247,9 +267,16 @@ mkdir -p "$L/never"; : >"$L/never/keep"
 advance refuse; landerconf landq4.conf "$L/never"; run3 landq4.conf
 check "a main_check_wt that names the lander's own worktree is refused, and nothing is removed" 'grep -q "names the lander" "$T/out3" && [ -f "$L/never/keep" ]'
 check "a refusal before the shard never installs the previous run's tests.log as a record" '! grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && grep -q "^main $PREV " "$L/known-reds.txt"'
-# The refused run above left the incomplete run's pause; the cases below are fresh ticks.
-rm -f "$MARK"
 
+fi
+
+if [ "$PART" = base-status ]; then
+# --- base-status (owner, 2026-12-22): `landq.sh base-status` (main-check --static-only) runs the static steps alone on
+# main's tip and is the record's only writer; two starts take turns on main-check/.static-lock.
+rm -f "$T/calls3"; static3
+check "the static-only run stores main's static diagnostics beside the lander's known reds, step-annotated" '[ -s "$L/base-status/$MAIN.json" ] && grep -qF "lint\t<ws>/tooling/static-check.ts\t" "$L/base-status/$MAIN.json"'
+check "a red static step is its own answer: the record holds its finding" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "static: .*lint 1 " "$L/out-static/static.log" && [ -s "$MCD/static-$MAIN.diagnostics" ]'
+check "a queue host without a main checkout says the hold misses the sha's static diagnostics" 'grep -q "WARNING no checkout= in .* names a main checkout" "$T/out3"'
 advance outside; rm -f "$T/calls3"; static3
 check "a tip with no record: the static-only run writes its record in its own worktree, with no unit run" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "base-status $NEW (static steps only" "$T/out3" && [ -s "$MCD/base-status-$NEW.json" ] && [ -s "$L/base-status/$NEW.json" ] && grep -q "W=$L/mcwt-static" "$T/calls3" && ! grep -q shard-unit "$T/calls3"'
 check "the static-only run drops its lock" '[ ! -e "$MCD/.static-lock" ]'
@@ -258,7 +285,7 @@ check "a second start for the same tip runs nothing" 'grep -q "record is already
 advance locked; mkdir -p "$MCD/.static-lock"; echo $$ >"$MCD/.static-lock/pid"
 rm -f "$T/calls3"; static3
 check "a second static-only start while one runs (live lock): no second run" 'grep -q "another static-only run holds" "$T/out3" && [ ! -s "$T/calls3" ] && [ ! -e "$MCD/base-status-$NEW.json" ] && [ "$(cat "$MCD/.static-lock/pid")" = $$ ]'
-bash -c 'exit 0' & dead=$!; wait "$dead"; echo "$dead" >"$MCD/.static-lock/pid"
+echo "$dead" >"$MCD/.static-lock/pid"
 static3
 check "a lock whose holder is gone is cleared and the sha gets its record" '[ -s "$MCD/base-status-$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
 advance killed; export STUB_STATIC_INTERRUPT=1; static3; unset STUB_STATIC_INTERRUPT
@@ -286,7 +313,9 @@ static3
 check "main-check in its unit run on the tip: base-status writes the record before the units end" '[ -e "$T/hold.started" ] && kill -0 "$units" 2>/dev/null && [ -s "$MCD/base-status-$NEW.json" ] && [ -s "$L/base-status/$NEW.json" ]'
 : >"$T/hold.release"; wait "$units"
 check "the held unit run then ends on its own" 'grep -q "main-check ${NEW:0:12}: 0 red" "$T/out-units"'
+fi
 
+if [ "$PART" = turns ]; then
 # Main moves while attempt 1 runs (owner, 2026-12-22: 210baf0a stayed the last full unit result for three hours): the
 # retry checks the new tip, not the sha main has left.
 cat >"$L/bin/pnpm" <<EOF
@@ -301,8 +330,7 @@ check "a retry after main moved checks the new tip, not the old sha" 'grep -q "m
 printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
 
 # --- One main-check at a time, and never for a commit main has left (2026-12-23: its load beside the gates).
-export STUB_UNIT_RUNS=$T/unit-runs STUB_RERUNS=$T/reruns STUB_NOTIFY=$T/main-red.log
-rm -f "$T/moved"
+rm -f "$T/moved" "$STUB_UNIT_RUNS"
 cat >"$L/bin/pnpm" <<EOF
 #!/usr/bin/env bash
 [ -e "$T/moved" ] && exit 0
@@ -333,17 +361,11 @@ check "past the time: the newest main alone is checked" 'grep -q "the hold is ov
 sed -i.bak 's/^main_check_hold_until=.*/main_check_hold_until=tomorrow/' "$T/landq-held.conf"
 advance held4; rm -f "$STUB_UNIT_RUNS"; run3 landq-held.conf
 check "a value that is no time warns and holds nothing" 'grep -q "WARNING main-check: main_check_hold_until=.tomorrow. .* nothing is held" "$T/out3" && [ "$(cat "$STUB_UNIT_RUNS")" = "$NEW" ]'
+fi
 
-# --- The files of every red run once more, alone, before a red is written or told.
 echo "main_check_notify=$STUB_NOTIFY" >>"$T/landq3.conf"
-export STUB_KNOWN_REDS=$L/known-reds.txt
-reds() { # reds <file> <id>=<ms>...: a Vitest log with those failures, each in its file's report with its time
-  local file=$1; shift
-  { for r in "$@"; do case $r in *' > '*) printf ' ❯ |unit| %s (3 tests | 1 failed) 20000ms\n   × %s %sms\n' "${r%% > *}" "$(n=${r#* > }; echo "${n%=*}")" "${r##*=}" ;; esac; done
-    echo "⎯⎯⎯ Failed Tests $# ⎯⎯⎯"
-    for r in "$@"; do echo " FAIL  unit  ${r%=*}"; echo 'AssertionError: expected 1 to be 2'; echo; done
-    echo " Test Files  1 failed (1)"; echo "      Tests  $# failed ($#)"; } >"$file"
-}
+if [ "$PART" = reruns ]; then
+# --- The files of every red run once more, alone, before a red is written or told.
 FLAKY=$MCD/flaky.txt
 export STUB_UNIT_LOG=$T/unit.log FAKE_SHARD_RC=1 STUB_RERUN_LOG=$T/rerun.log STUB_RERUN_RC=0
 reds "$STUB_UNIT_LOG" 'x/a.test.ts > adds=12' 'x/b.test.ts > waits=10301'
@@ -363,7 +385,42 @@ check "no host could rerun them: every red stays and is told" 'grep -q "NOT RERU
 reds "$STUB_UNIT_LOG" 'x/a.test.ts > waits=10001' 'x/b.test.ts=1'; reds "$STUB_RERUN_LOG" 'x/a.test.ts=1' 'x/a.test.ts > other=1' 'x/b.test.ts > late=1'; export STUB_RERUN_RC=1
 advance suite; run3 landq3.conf
 check "a file that fails as a whole in either run clears no test in it, and what the rerun finds is told too" 'for id in "x/a.test.ts > waits" "x/a.test.ts > other" "x/b.test.ts" "x/b.test.ts > late"; do grep -q "MAIN-RED $id after ${NEW:0:12}" "$STUB_NOTIFY" || MISSING=$id; done; [ -z "${MISSING:-}" ]'
+fi
 
-[ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
-echo "pass=$pass fail=$fail"
-[ "$fail" = 0 ]
+if [ "$PART" = limit ]; then
+export STUB_UNIT_LOG=$T/unit.log STUB_RERUN_LOG=$T/rerun.log
+# --- One total limit for a check, the time it waits for gates included. A run it ends is reported and never a record.
+check "the whole check has 90 minutes unless landq.conf says otherwise" '[ "$(cat "$L/out/total-limit")" -le 5400 ] && [ "$(cat "$L/out/total-limit")" -ge 5340 ]'
+echo "main_check_total_minutes=20" >>"$T/landq3.conf"
+KEPT=$(cat "$MCD/last-sha"); GREEN=$(cat "$MCD/last-green"); cp "$L/known-reds.txt" "$T/known.before"; cp "$L/test-map/sha" "$T/map.before"
+printf ' ✓ |unit| x/b.test.ts (3 tests) 40ms\n ❯ |unit| x/a.test.ts (3 tests | 1 failed) 50ms\n   × cuts 12ms\ngate-clock: total limit of 1200s reached\n' >"$STUB_UNIT_LOG"
+reds "$STUB_RERUN_LOG" 'x/a.test.ts > cuts=12'; export STUB_RERUN_RC=1 FAKE_SHARD_RC=77 STUB_NOT_RUN="x/c.test.ts x/d.test.ts"
+advance cut; : >"$STUB_RERUNS"; run3 landq3.conf
+check "a cut run says so once, with the files that did not run, and is not tried again" 'grep -q "WARNING main-check ${NEW:0:12}: CUT at the total limit of 20 min, not a record: 1 red, 1 new, 0 of 1 red first and green alone among the files that ran" "$T/out3" && grep -q "main-check ${NEW:0:12}: NOT RUN, 2 file(s), so not green (all in .*not-run-$NEW.txt): x/c.test.ts x/d.test.ts$" "$T/out3" && [ "$(wc -l <"$MCD/not-run-$NEW.txt")" -eq 2 ] && ! grep -q "attempt 2\|INCOMPLETE\|: 0 red" "$T/out3"'
+check "the limit in landq.conf is the run's" '[ "$(cat "$L/out/total-limit")" -le 1200 ] && [ "$(cat "$L/out/total-limit")" -ge 1140 ]'
+check "nothing it left counts as green or as checked: known reds, map, last-sha and last-green kept, and the pause is on" 'cmp -s "$L/known-reds.txt" "$T/known.before" && cmp -s "$L/test-map/sha" "$T/map.before" && [ "$(cat "$MCD/last-sha")" = "$KEPT" ] && [ "$(cat "$MCD/last-green")" = "$GREEN" ] && [ ! -e "$MCD/reds-$NEW.txt" ] && grep -q "^$NEW " "$MARK"'
+check "a red among the files that ran is rerun and told" '[ "$(cat "$STUB_RERUNS")" = "--main x/a.test.ts" ] && grep -q "MAIN-RED x/a.test.ts > cuts after ${NEW:0:12}" "$STUB_NOTIFY"'
+rm -f "$MARK"; advance cut-again; run3 landq3.conf
+check "the next cut run does not tell it again" 'grep -q "${NEW:0:12}: CUT .* 1 red, 0 new" "$T/out3" && [ "$(grep -c "MAIN-RED x/a.test.ts > cuts" "$STUB_NOTIFY")" = 1 ]'
+rm -f "$MARK"; reds "$STUB_UNIT_LOG" 'x/a.test.ts > cuts=12'; export FAKE_SHARD_RC=1; unset STUB_NOT_RUN
+advance whole; run3 landq3.conf
+check "the first whole run after it is a record: the red is known, and still told once" 'grep -q "main-check ${NEW:0:12}: 1 red, 0 new" "$T/out3" && grep -qx "red x/a.test.ts > cuts" "$L/known-reds.txt" && [ "$(grep -c "MAIN-RED x/a.test.ts > cuts" "$STUB_NOTIFY")" = 1 ] && [ ! -e "$MCD/reds-told.txt" ] && [ "$(cat "$MCD/last-sha")" = "$NEW" ]'
+fi
+
+if [ "$PART" = new-code ]; then
+# --- A landing that changes main-check while it runs (2026-12-23: the process that checked 3b447b57 looped on with the
+# code from before the rerun and the even split had landed).
+mkdir -p "$T/tool/tooling/land-queue"; ln -s "$SETUPDIR/../../node_modules" "$T/tool/node_modules"
+cp "$SETUPDIR"/{main-check,conf,lead-notice,system-deferred}.ts "$T/tool/tooling/land-queue/"
+moving() { # moving <hold>: a main-check from the copy, held in its unit run; the next push leaves its mark meanwhile
+  rm -f "$1.started" "$1.release"
+  (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" STUB_UNIT_HOLD="$1" $REAL_NODE "$T/tool/tooling/land-queue/main-check.ts" >"$T/out3" 2>&1) & units=$!
+  for _ in $(seq 300); do [ -e "$1.started" ] && break; sleep 0.1; done
+  HELD=$NEW; advance "during $1"; : >"$MCD/.pending"
+}
+advance same; moving "$T/hold-a"; : >"$T/hold-a.release"; wait "$units"
+check "the same code: the loop takes the next commit" 'grep -q "main-check ${HELD:0:12}: 0 red" "$T/out3" && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3"'
+advance newer; moving "$T/hold-b"; echo "// landed" >>"$T/tool/tooling/land-queue/conf.ts"; : >"$T/hold-b.release"; wait "$units"
+check "changed code: the run it has ends with its record, the next commit waits for a new process" 'grep -q "main-check ${HELD:0:12}: 0 red" "$T/out3" && grep -q "a landing changed main-check itself" "$T/out3" && ! grep -q "main-check $NEW " "$T/out3" && [ -e "$MCD/.pending" ] && [ ! -e "$MCD/.lock" ]'
+fi
+finish

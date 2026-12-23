@@ -6,12 +6,12 @@ import { Runner } from '../runner.ts'
 
 /** `gate-clock.sh`: a run's limit counts the time it ran, not the time a landing gate held its host. */
 
-const clocked = Effect.fnUntraced(function* (input: { readonly script: string; readonly gate: boolean }) {
+const clocked = Effect.fnUntraced(function* (input: { readonly script: string; readonly gate: boolean; readonly total?: number }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const lock = yield* fs.makeTempDirectoryScoped()
   if (input.gate) yield* fs.writeFileString(path.join(lock, 'pid'), `${String(process.pid)}\n`)
-  const [command = '', ...args] = GateClock.argv({ script: GateClock.localScript, lock, seconds: 2 })
+  const [command = '', ...args] = GateClock.argv({ script: GateClock.localScript, lock, seconds: 2, total: input.total ?? 0 })
 
   return yield* Runner.capture({ command, args: [...args, 'bash', '-c', input.script] })
 }, Effect.scoped)
@@ -33,6 +33,16 @@ describe('gate-clock', () => {
       const ran = yield* clocked({ gate: true, script: 'sleep 4; exit 7' })
       assert.strictEqual(ran.code, 7, ran.stdout)
       assert.isAtLeast(GateClock.waited(ran.stdout), 3)
+      assert.isFalse(GateClock.totalReached(ran.stdout))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('the total limit counts the time under a gate: the command ends there, and the clock says which limit it was', () =>
+    Effect.gen(function* () {
+      const ran = yield* clocked({ gate: true, total: 3, script: 'echo started; sleep 60' })
+      assert.strictEqual(ran.code, 124, ran.stdout)
+      assert.isTrue(GateClock.totalReached(ran.stdout), ran.stdout)
+      assert.match(ran.stdout, /^started$/mu)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
