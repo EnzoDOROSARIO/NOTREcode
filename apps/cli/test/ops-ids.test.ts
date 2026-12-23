@@ -559,6 +559,7 @@ triggers.run
 triggers.source
 triggers.sources
 triggers.update
+triggers.watch
 triggers.webhook
 trust.grant
 trust.revoke
