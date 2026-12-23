@@ -290,6 +290,30 @@ const treeGraph = Effect.fn('fan-in graph')(function* (root: string, options: Gr
   return buildGraph({ files, packages, lazy: options.lazy })
 })
 
+/**
+ * Every module `entry` loads, itself included, over the same edges as the graph. Only the files it reaches are read, so
+ * one entry's closure does not parse the whole tree. Empty when the tree has no such file.
+ */
+const entryClosure = Effect.fn('fan-in entry closure')(function* (options: { readonly root: string; readonly entry: string }) {
+  const { root, entry } = options
+  const [paths, found] = yield* Effect.all([Effect.forEach(sourceRoots, directory => Tree.files({ root, directory, keep: isModule })), workspacePackages(root)])
+  const modules = new Set(paths.flat())
+  const packages = found.toSorted((left, right) => right.name.length - left.name.length)
+  const reached = new Set(modules.has(entry) ? [entry] : [])
+  let next: ReadonlyArray<string> = [...reached]
+  while (Array.isReadonlyArrayNonEmpty(next)) {
+    const before = reached.size
+    for (const file of yield* Tree.read({ root, paths: next }))
+      for (const specifier of ImportScan.edges(file, { lazy: true })) {
+        const target = resolveSpecifier({ from: file.path, specifier, modules, packages })
+        if (target !== undefined) reached.add(target)
+      }
+    next = [...reached].slice(before)
+  }
+
+  return [...reached]
+})
+
 /** The graph of a tree the shared pass already read (`tooling/tree-rules`). */
 const readingGraph = Effect.fn('fan-in reading graph')(function* (options: { readonly root: string; readonly tree: TreeReading }) {
   const found = options.tree.factsOf(edges)
@@ -301,6 +325,7 @@ const readingGraph = Effect.fn('fan-in reading graph')(function* (options: { rea
 export class FanInGraph {
   static readonly tree = treeGraph
   static readonly reading = readingGraph
+  static readonly closure = entryClosure
   static readonly build = buildGraph
   static readonly count = countFanIn
   static readonly chainTo = chainTo
