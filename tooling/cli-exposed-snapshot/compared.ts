@@ -7,9 +7,8 @@ import { Effect, Schema } from 'effect'
  * compared may lack something. `models.providers` did on 2026-12-23: it calls `models.list`, and without the accounts
  * plugin every provider that needs a key read as unavailable.
  *
- * The comparison ran on a scratch home with fixture accounts, a thread with its workspace, an indexed session, a question
- * and todos. A read that failed there, answered with nothing, stored something of its own or started again on every built-in
- * is left out.
+ * `node apps/cli/bench/compared-reads.ts` is that comparison (README.md says how to add a read). A read that fails there,
+ * answers with nothing, stores something of its own or starts again on every built-in is left out.
  *
  * The shipped table carries the result: an operation has `builtins` there only when it is listed here, and an installation's
  * own manifest narrows only what that table narrows (`apps/cli/src/exposed/manifest.ts`), so the CLI names no plugin operation.
@@ -38,6 +37,7 @@ export const comparedReads: ReadonlySet<string> = new Set([
   'delegation.threadSubagents',
   'fork.status',
   'fs.browseRoots',
+  'goals.list',
   'handoff.brief',
   'harness.grants',
   'harness.installPlan',
@@ -63,8 +63,10 @@ export const comparedReads: ReadonlySet<string> = new Set([
   'projects.list',
   'questions.list',
   'questions.pending',
+  'reviews.list',
   'reviews.threadDiff',
   'runs.kinds',
+  'runs.list',
   'runs.storage',
   'secrets.backends',
   'server.clients',
@@ -76,7 +78,6 @@ export const comparedReads: ReadonlySet<string> = new Set([
   'skills.history',
   'skills.list',
   'threads.archiveHolds',
-  'threads.counts',
   'threads.export',
   'threads.facts',
   'threads.get',
@@ -92,8 +93,10 @@ export const comparedReads: ReadonlySet<string> = new Set([
   'threads.turns',
   'toolchain.plan',
   'toolchain.requirements',
+  'triggers.list',
   'triggers.sources',
   'usage.dashboard',
+  'usage.report',
   'usage.requests',
   'usage.thread',
   'usage.threadTiming',

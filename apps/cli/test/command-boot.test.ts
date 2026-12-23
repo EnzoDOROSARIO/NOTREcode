@@ -29,7 +29,6 @@ describe('the boot set a hand-written command derives', () => {
           ['config', 'undo'],
         ])
           assert.isTrue(Option.isNone(yield* derived(command)), `notre ${command.join(' ')} is a write nobody compared: it boots every built-in`)
-        assert.isTrue(Option.isNone(yield* derived(['usage'])), 'the comparison had no usage to report, so notre usage boots every built-in')
         // `runtime.info` describes what booted, so a narrowed boot would print a different list: never narrow it.
         assert.isTrue(Option.isNone(yield* derived(['status'])), 'status reads the booted set')
         // A write whose plan reaches an entry nobody can bound (a keyed secret store), a row that names no operation, and
