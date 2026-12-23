@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { ConfigProvider, Effect, Option } from 'effect'
+import { ConfigProvider, Effect, Fiber, Option } from 'effect'
 import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite, workspaceReadRoots, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
 
@@ -254,6 +254,28 @@ describe('fs.glob and fs.grep', () => {
       assert.strictEqual((yield* kernel.invoke(fsGrep, { pattern: 'answer', path: 'src/util.ts' })).matches.length, 1)
       const invalid = yield* Effect.flip(kernel.invoke(fsGrep, { pattern: '(' }))
       assert.isTrue(invalid._tag === 'InvalidPattern' && invalid.hint.includes('escape'))
+    }),
+  )
+
+  it.live('a pattern that runs away is stopped at the time limit, and other calls are answered meanwhile', () =>
+    Effect.gen(function* () {
+      // `(a+)+$` tries 2^30 ways to match this line, seconds of work; in the server's own thread nothing could stop it.
+      const { kernel } = yield* workspace({ tools: { limits: { grepMs: 1_000 } }, files: { 'line.txt': `${'a'.repeat(30)}b\n` } })
+      const search = yield* Effect.forkChild(Effect.flip(kernel.invoke(fsGrep, { pattern: '(a+)+$' })))
+      const read = yield* kernel.invoke(fsRead, { path: 'line.txt' })
+      assert.include(read.content, 'aaa')
+      const stopped = yield* Fiber.join(search)
+      assert.strictEqual(stopped._tag, 'InvalidPattern')
+      assert.isTrue(stopped._tag === 'InvalidPattern' && stopped.message.includes('stopped after 1 s') && stopped.hint.includes('include'))
+    }),
+  )
+
+  it.live('a pattern answers the same in the child process as in the server', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ files })
+      const here = yield* kernel.invoke(fsGrep, { pattern: 'answer', limit: 2 })
+      assert.strictEqual(here.total, 3)
+      assert.deepStrictEqual(yield* kernel.invoke(fsGrep, { pattern: 'an(s)wer', limit: 2 }), here)
     }),
   )
 })

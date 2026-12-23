@@ -10,6 +10,7 @@
     "./context-env": "./src/context-env.ts",
     "./contracts": "./src/contracts.ts",
     "./fs": "./src/fs-plugin.ts",
+    "./grep-main": "./src/grep-main.ts",
     "./patch": "./src/patch.ts",
     "./reveal": "./src/reveal.ts",
     "./sandbox-settings": "./src/sandbox-settings.ts",
@@ -22,6 +23,7 @@
     "./spawn-guard": "./src/spawn-guard.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
@@ -39,6 +41,9 @@
   },
   "notrecode": {
     "id": "tools",
+    "entries": {
+      "grep": "./grep-main"
+    },
     "extends": [
       "./spawn-guard"
     ]

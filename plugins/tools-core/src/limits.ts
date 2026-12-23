@@ -10,6 +10,11 @@ export interface ToolLimits {
   readonly fileBytes: number
   /** fs.grep skips files larger than this. */
   readonly grepFileBytes: number
+  /**
+   * How long fs.grep lets a pattern with a repeat or a group search (`grep-child.ts`) before it is stopped: such a pattern
+   * can run for hours on one line.
+   */
+  readonly grepMs: number
   readonly globResults: number
   /** Files fs.glob, fs.grep and fs.mentions walk at most: past it the answer says it is cut instead of listing a whole home folder. */
   readonly walkFiles: number
@@ -32,6 +37,7 @@ export const defaultLimits: ToolLimits = {
   readBytes: 50 * 1024,
   fileBytes: 10 * 1024 * 1024,
   grepFileBytes: 1024 * 1024,
+  grepMs: 20_000,
   globResults: 100,
   walkFiles: 100_000,
   mentionResults: 50,
@@ -45,3 +51,10 @@ export const defaultLimits: ToolLimits = {
 
 /** NUL in the first 8 KiB: the heuristic git and ripgrep use. */
 export const isBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8192).includes(0)
+
+/** The lines of a text, `\n` or `\r\n` ended; a final line end starts no extra line. */
+export const splitLines = (text: string): Array<string> => {
+  const lines = text.split(/\r?\n/u)
+  if (lines.at(-1) === '') lines.pop()
+  return lines
+}

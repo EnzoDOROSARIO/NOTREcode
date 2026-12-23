@@ -9,4 +9,5 @@ export const contributedEntries = new Map<string, () => Promise<PluginEntryModul
   ['backup', () => import('@notrecode/backup/backup-main')],
   ['check-archive', () => import('@notrecode/backup/check-archive-main')],
   ['supervisor', () => import('@notrecode/processes/supervisor/daemon')],
+  ['grep', () => import('@notrecode/tools-core/grep-main')],
 ])

@@ -217,6 +217,8 @@ export const processReaders: ReadonlyArray<string> = [
   // bundle re-enters them as `notre __backup` / `notre __check-archive`.
   'plugins/backup/src/backup-main.ts',
   'plugins/backup/src/check-archive-main.ts',
+  // The search child of `fs.grep`, the same shape: it runs itself as `node grep-main.ts`, a bundle as `notre __grep`.
+  'plugins/tools-core/src/grep-main.ts',
   // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
   'plugins/codemode/src/sandbox-runner.ts',
   // The disk plugin reads the home it measures (`NOTRECODE_HOME`, then `HOME`) and the platform that says whether the volume

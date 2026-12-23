@@ -117,6 +117,17 @@ const startArchiveCheck = () =>
     }),
   })
 
+/** `notre __grep`: one `fs.grep` search the server can kill (`plugins/tools-core/src/grep-child.ts`), re-entered the same way. */
+const startGrep = () =>
+  startContributed({
+    name: 'grep',
+    run: 'runGrep',
+    lookup: entryNamed({
+      name: 'grep',
+      missing: 'this build ships no search child: no plugin declares the "grep" entry; enable tools (notre plugins enable tools)',
+    }),
+  })
+
 /** `notre __browser-sidecar <profile>`: one thread's browser (`plugins/agent-browser/src/supervisor.ts`), re-entered the same way. */
 const startBrowserSidecar = () =>
   startContributed({
@@ -217,6 +228,8 @@ const boot = () => {
   else if (args[0] === '__keeper') startKeeper().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__backup') startBackupChild().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__check-archive') startArchiveCheck().then(leaseDaemonBuild, bootFailed)
+  // It ends within seconds, so it leases no build.
+  else if (args[0] === '__grep') startGrep().catch(bootFailed)
   else if (args[0] === '__browser-sidecar') startBrowserSidecar().then(leaseDaemonBuild, bootFailed)
   else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)
 }

@@ -35,6 +35,7 @@ import {
 } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
+import { makeGrepChild } from './grep-child.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
 import { makeReadLedger } from './read-ledger.ts'
 import { makeReadReceiptStore } from './read-receipts-store.ts'
@@ -167,7 +168,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
               return env.HOME === undefined || env.HOME === '' ? '/' : env.HOME
             })
           : Effect.succeed(options.home)
-      const files = yield* fsContributions({ resolve, ledger, limits, home })
+      const files = yield* fsContributions({ resolve, ledger, limits, home, grepChild: yield* makeGrepChild() })
       const reveal = yield* revealFile({ resolve, localParticipant: options.localParticipant })
       const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
       const guard = yield* shellGuardContribution({ leaseMs: options.shellGuardLeaseMs })

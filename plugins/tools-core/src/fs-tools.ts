@@ -44,7 +44,9 @@ import {
 } from './contracts.ts'
 import { applyEdits, editHint } from './edits.ts'
 import { Fuzzy } from './fuzzy.ts'
-import { isBinary, type ToolLimits } from './limits.ts'
+import { type GrepChild } from './grep-child.ts'
+import { GrepSearch } from './grep-search.ts'
+import { isBinary, splitLines, type ToolLimits } from './limits.ts'
 import { applyChunks, parsePatch } from './patch.ts'
 import { contentHash, type ReadLedger } from './read-ledger.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
@@ -73,12 +75,6 @@ const imageTypes = new Map<string, typeof ImageMediaType.Type>([
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
-
-const splitLines = (text: string): Array<string> => {
-  const lines = text.split(/\r?\n/u)
-  if (lines.at(-1) === '') lines.pop()
-  return lines
-}
 
 /** A pattern without `/` matches a file name at any depth, as in .gitignore and most tool UIs. */
 const compileGlob = (pattern: string) => Glob.make(pattern.includes('/') ? pattern : `**/${pattern}`, { dot: true })
@@ -120,6 +116,11 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
    * entry, which has no machine of its own to open), `fs.open` and `fs.browseRoots` get no implementation here.
    */
   readonly home?: Effect.Effect<string>
+  /**
+   * Runs one search in a process of its own. Absent (a page, a host that starts no process), every pattern is searched
+   * here, and one that runs away holds this thread.
+   */
+  readonly grepChild?: GrepChild | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -739,8 +740,9 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     strength: 'default',
     run: input =>
       Effect.gen(function* () {
-        const regex = yield* Effect.try({
-          try: () => new RegExp(input.pattern, input.ignoreCase === true ? 'i' : ''),
+        const ignoreCase = input.ignoreCase === true
+        yield* Effect.try({
+          try: () => GrepSearch.compile({ pattern: input.pattern, ignoreCase }),
           catch: error =>
             new InvalidPattern({
               pattern: input.pattern,
@@ -753,34 +755,34 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
         const walked = scope.directory ? yield* walkIn(scope) : { files: [scope.target.relative], complete: true }
         const files = walked.files.filter(file => !scope.directory || include === undefined || Glob.match(include, relativeTo(scope.base, file)))
         const limit = input.limit ?? limits.grepMatches
-        const matches: Array<{ readonly path: string; readonly line: number; readonly text: string }> = []
-        let total = 0
-        /** Only the first `limit` matches are kept; the rest are counted, so a match-everything regex cannot fill the heap. */
-        const searchFile = (file: string) =>
-          Effect.gen(function* () {
-            const absolute = path.join(scope.target.root, file)
-            const info = yield* fs.stat(absolute)
-            if (info.type !== 'File' || Number(info.size) > limits.grepFileBytes) return []
-            const bytes = yield* fs.readFile(absolute)
-
-            if (isBinary(bytes)) return []
-            const found: Array<{ readonly path: string; readonly line: number; readonly text: string }> = []
-            splitLines(decoder.decode(bytes)).forEach((text, index) => {
-              if (!regex.test(text)) return
-              total++
-              if (found.length < limit)
-                found.push({ path: file, line: index + 1, text: text.length > limits.lineChars ? `${text.slice(0, limits.lineChars)}…` : text })
-            })
-            return found
-          }).pipe(
-            // A file deleted or made unreadable mid-walk is not a search failure: it simply has no matches.
-            Effect.catchTag('PlatformError', () => Effect.succeed([])),
-          )
-        // Files are searched 16 at a time, in path order, so the kept matches stay the first ones by path.
-        for (let start = 0; start < files.length; start += 16) {
-          const batch = yield* Effect.forEach(files.slice(start, start + 16), searchFile, { concurrency: 16 })
-          for (const found of batch) matches.push(...found.slice(0, limit - matches.length))
+        const request = {
+          root: scope.target.root,
+          files,
+          pattern: input.pattern,
+          ignoreCase,
+          limit,
+          lineChars: limits.lineChars,
+          fileBytes: limits.grepFileBytes,
         }
+        const { grepChild } = options
+        const { matches, total } =
+          grepChild === undefined || !GrepSearch.canRunAway(input.pattern)
+            ? yield* GrepSearch.run(request).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+            : yield* grepChild({ request, timeoutMs: limits.grepMs }).pipe(
+                Effect.mapError(stopped =>
+                  stopped.timedOut
+                    ? new InvalidPattern({
+                        pattern: input.pattern,
+                        message: `${stopped.message}: this pattern takes too long on these files`,
+                        hint: 'Search fewer files with path or include, or simplify the pattern: a repeat inside a repeated group, such as (a+)+, can take hours on one line; a+ finds the same lines.',
+                      })
+                    : new FsFailure({
+                        path: scope.target.relative,
+                        message: `the search process failed: ${stopped.message}`,
+                        hint: 'Run the search again. A pattern without repeats or groups (plain text) is searched without that process.',
+                      }),
+                ),
+              )
 
         return { matches, total, truncated: total > limit || !walked.complete }
       }),
