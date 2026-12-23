@@ -23,7 +23,7 @@ covers the packages the line can reach, as the landing gate's does.
 | `route.ts`             | the options (`unit --changed`, `--typecheck`, `--allow-local`), how many files one run takes, and what happens when no worker answers: refuses by default naming the workers tried; the local opt-in runs anything but `preflight` |
 | `changed.ts`           | the unit files a change needs, for `unit --changed` and the preflight: what `checks.select` picked, or the landing gate's cut when the record cannot answer                                                                        |
 | `worker.ts`            | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and which of them are paused; no machine is named in the repository                               |
-| `detached-main.ts`     | the client: the snapshot as one commit, submit, wait, stop, recordings brought back                                                                                                                                                |
+| `detached-main.ts`     | the client: the snapshot as one commit, submit, wait, log, stop, ls, recordings brought back                                                                                                                                       |
 | `detached.ts`          | the split of a run over the hosts, what a host answers, and the verdict                                                                                                                                                            |
 | `host.sh`              | what runs on a host: the queue, its lanes, the time limit and the kept results                                                                                                                                                     |
 | `detached-reporter.ts` | the line each finished file writes                                                                                                                                                                                                 |
@@ -44,6 +44,14 @@ system file that needs over 10 minutes ends `Incomplete`.
 `submit unit <files>` answers with an id in seconds and the run stays on the hosts; `wait <id>` collects it, now or
 later, from any workspace: exit 0 green, 1 red, 75 still running. `run` does both. An agent whose command is cut, or
 whose session ends, loses nothing. `submit typecheck` does the same for the whole repository's typecheck.
+
+Two reads answer what an agent otherwise opens an ssh session for:
+
+- `ls`: per host the load, cores, free memory, disk and room for workers; per run its state, owner, project, files finished,
+  reds, exit code and how long it has been in that state.
+- `log <id> [lines] [--grep <regex>]`: the last lines a run wrote (40, at most 2000), while it runs and after it ended,
+  green or red. The pattern is an extended regular expression and the host applies it, so only the matching lines travel. Exit 0 when a
+  host holds the run, 2 when none does, 75 when one did not answer.
 
 - **No service to install.** `host.sh` travels with each call. A run is a folder under
   `$XDG_CACHE_HOME/notrecode/test-remote/detached/runs`; one `drain` process per host starts runs while there are any, and

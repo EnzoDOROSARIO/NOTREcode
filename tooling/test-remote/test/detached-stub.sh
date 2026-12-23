@@ -45,6 +45,10 @@ if (process.argv[2] === 'list') {
 for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))) {
   const text = fs.readFileSync(file, 'utf8'), at = Date.now(), red = text.includes('RED')
   fs.appendFileSync(`${process.env.STUB}/ran`, `${file}\n`)
+  if (text.includes('SAYS')) {
+    console.log('\u001b[32mfirst line\u001b[39m\nsecond line')
+    fs.writeFileSync(`${process.env.STUB}/said`, '')
+  }
   if (text.includes('HOLD')) while (!fs.existsSync(`${process.env.STUB}/go`)) await new Promise(done => setTimeout(done, 20))
   if (text.includes('SILENT') && !fs.existsSync(`${process.env.STUB}/speak`)) continue
   if (text.includes('RECORD') && process.env.NOTRECODE_SCREENSHOTS === '1') {
@@ -81,6 +85,7 @@ remote() {
   read -r id code <&8 || { echo "detached-stub: no answer for $1" >&2; exec 8>&-; return 99; }
   exec 8>&-; mv "$T/answers/$id.err" "$T/err"
   [ "$1" = submit ] && cp "$T/err" "$T/err.submit"
+  [ "$1" = log ] && cp "$T/err" "$T/err.log"
   cat "$T/answers/$id.out"; return "$code"
 }
 ran() { grep -c "$1" "$T/ran" 2>/dev/null || true; }
@@ -113,6 +118,20 @@ check "a deleted file is refused, not green" '[ $rc != 0 ] && grep -q "no unit t
 out=$(remote run unit t/silent.test.ts t/two.test.ts); rc=$?
 check "exit code 0 without a word about a requested file is not green" '[ $rc = 1 ] && echo "$out" | grep -q "^Incomplete" && echo "$out" | grep -q "t/silent.test.ts"'
 check "a wait for an id nobody knows is an error" 'remote wait 0123456789abcdef 0; [ $? = 2 ]'
+fi
+
+if want log; then
+hosts a=a; echo '// HOLD SAYS' >t/hold.test.ts
+id=$(remote submit unit t/hold.test.ts t/two.test.ts); until_file "$T/said"
+out=$(remote log "$id"); rc=$?; listed=$(remote ls)
+check "a run still on its way shows what it wrote so far, without the reporter's own lines" '[ $rc = 0 ] && grep -q "running, last" "$T/err.log" && echo "$out" | grep -q "^second line" && ! echo "$out" | grep -q "@@notre-file"'
+check "ls says the load, the memory, the room, and how far each run is" 'echo "$listed" | grep -q "^machine: load.* MB of memory free, room for" && echo "$listed" | grep -q "^$id running .* unit [01]/2 files, 0 red, rc=, for "'
+touch "$T/go"; remote wait "$id" 20 >/dev/null; rm "$T/go"
+out=$(remote log "$id" 1); check "a green run keeps its log, and the count cuts it" '[ "$(echo "$out" | wc -l | tr -d " ")" = 1 ]'
+out=$(remote log "$id" --grep "^first (line|word)\$"); check "a pattern with spaces and shell signs arrives whole, and colours do not hide a line" '[ "$out" = "first line" ]'
+remote log "$id" --grep "(" >/dev/null; bad=$?; remote log "$id" --grep zebra >/dev/null; none=$?
+check "a broken pattern is refused, one nothing matches says so" '[ $bad = 2 ] && [ $none = 0 ] && grep -q "no line matches" "$T/err.log"'
+check "an id nobody knows names the command that lists them" 'remote log 0123456789abcdef >/dev/null; [ $? = 2 ] && grep -q -- "-- ls" "$T/err.log"'
 fi
 
 if want stop; then

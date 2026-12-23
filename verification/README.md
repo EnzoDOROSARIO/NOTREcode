@@ -53,7 +53,8 @@ touched tests and about a minute of the closest ones; the last lines name what w
 map can answer (a toolchain file, no host with a map), it runs the touched tests, every tree guard and the tests nearest the
 change, and counts the rest. `--typecheck` runs the whole-repository typecheck beside the tests. Unit files and the typecheck wait in a queue
 on the hosts and survive a cut command: run the same command again to join them
-([how](../tooling/test-remote/README.md#a-run-that-outlives-its-caller)).
+([how](../tooling/test-remote/README.md#a-run-that-outlives-its-caller)). `test:remote -- ls` shows each host's load, memory
+and runs, and `test:remote -- log <id> [lines] [--grep <regex>]` what a run wrote so far: neither needs ssh.
 A host paused on this installation's
 fleet (`notre fleet pause <host>`) takes no run until it is resumed or its pause ends: `"host": "<fleet host id>"`
 names it when the worker's `name` differs, and the run prints each worker it skipped. When no worker is configured, none answers

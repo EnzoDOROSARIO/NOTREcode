@@ -22,19 +22,23 @@ class NoHostTakesIt extends Schema.TaggedError<NoHostTakesIt>()('NoHostTakesIt',
   tried: Schema.Array(Schema.String),
 }) {}
 
-export const detachedVerbs: ReadonlyArray<string> = ['submit', 'run', 'wait', 'stop', 'ls']
+export const detachedVerbs: ReadonlyArray<string> = ['submit', 'run', 'wait', 'log', 'stop', 'ls']
 
 export const detachedUsage = [
   'Usage: node --run test:remote -- submit <unit|system|acceptance> [--fresh] <test files>   start a run, print its id',
   '       node --run test:remote -- submit typecheck [--fresh]   the whole repository',
   '       node --run test:remote -- run <the same words>         submit, then wait up to 240 s',
   '       node --run test:remote -- wait <id> [seconds]          0 green, 1 red, 75 still running',
+  '       node --run test:remote -- log <id> [lines] [--grep <regex>]   what it wrote so far, also while it runs or when green (40 lines)',
   '       node --run test:remote -- stop <id>',
-  '       node --run test:remote -- ls',
+  '       node --run test:remote -- ls                           per host: load, memory, disk, room, and each run with its progress',
   'The same files on the same tree run once: a second request gets the first answer. --fresh runs them again.',
 ].join('\n')
 
 const exitStillRunning = 75
+/** `log` answers short by default; the host cuts each line too. */
+const logLines = 40
+const maxLogLines = 2000
 /** How many runs of the nightly job wait on the hosts at once: enough to keep both busy, few enough to leave the queue to others. */
 const nightlyAtOnce = 4
 /** The queue is fair per owner, so the nightly run takes turns with every workspace. */
@@ -357,6 +361,48 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   })
 
   if (verb === 'wait') return (yield* collect(rest[0] ?? '', Number(rest[1] ?? env.waitSeconds))).code
+  if (verb === 'log') {
+    const [id = '', ...options] = rest
+    const grepAt = options.indexOf('--grep')
+    const pattern = grepAt === -1 ? undefined : options[grepAt + 1]
+    const [lines = String(logLines), ...extra] = grepAt === -1 ? options : options.toSpliced(grepAt, 2)
+    if (id === '' || extra.length > 0 || !/^[1-9]\d{0,3}$/u.test(lines) || Number(lines) > maxLogLines || (grepAt !== -1 && (pattern ?? '') === '')) {
+      yield* Console.error(`Usage: node --run test:remote -- log <id> [lines, at most ${String(maxLogLines)}] [--grep <regex>]`)
+      return 2
+    }
+    const answers = yield* everyWorker(parsed.workers, worker =>
+      call(worker, ['log', id, lines, pattern === undefined ? '-' : Base64Url.encode(pattern)]).pipe(
+        Effect.map(answer => ({ worker, answer: answer.trimEnd() })),
+      ),
+    )
+    let held = 0
+    for (const [at, outcome] of answers.entries()) {
+      if (outcome._tag === 'Failure') {
+        yield* Console.error(`[${parsed.workers[at]?.workerId ?? ''}] did not answer`)
+        continue
+      }
+      const { worker, answer } = outcome.success
+      if (answer === 'state bad-pattern') {
+        yield* Console.error(`--grep takes an extended regular expression (grep -E), which this is not: ${pattern ?? ''}`)
+        return 2
+      }
+      const report = parseReport(worker.workerId, answer)
+      if (report.state === 'unknown') continue
+      held += 1
+      const nothing = pattern === undefined ? 'nothing written yet' : 'no line matches'
+      yield* Console.error(`[${worker.workerId}] ${report.state}, ${report.log.length === 0 ? nothing : `last ${String(report.log.length)} lines`}`)
+      for (const line of report.log) yield* Console.log(line)
+    }
+    if (held > 0) return 0
+    const silent = answers.some(outcome => outcome._tag === 'Failure')
+    yield* Console.error(
+      silent
+        ? `Not every host answered, so whether ${id} exists is not known. Ask again.`
+        : `No host knows ${id}. The runs they hold: node --run test:remote -- ls`,
+    )
+
+    return silent ? exitStillRunning : 2
+  }
   if (verb === 'stop' || verb === 'ls') {
     const answers = yield* everyWorker(parsed.workers, worker =>
       call(worker, verb === 'ls' ? ['ls'] : ['stop', rest[0] ?? '']).pipe(Effect.map(answer => `${worker.workerId}:\n${answer}`)),

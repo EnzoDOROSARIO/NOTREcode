@@ -3,6 +3,7 @@
 #   status ID BASE                    what this host has: room, queue, whether ID exists, the newest commit it can diff from
 #   submit ID SHA BASE OWNER PROJECT WANT BYTES WHOLE ATTEMPT  a run; the file list and the git pack follow on fd 0
 #   wait ID SECONDS                   the run's state, and its results once it ended
+#   log ID LINES PATTERN              the last lines the run wrote so far, only those matching PATTERN (base64url, or -)
 #   recorded ID                       what a recording run rewrote in its checkout, as a git patch
 #   stop ID | drop ID ATTEMPT | ls | drain   ATTEMPT names one submission of ID, so a drop never hits a newer one
 # A run is a folder; nothing here is a service. `drain` is the one process that starts runs: every submit tries to start
@@ -363,6 +364,18 @@ report() { # ID
   return 0
 }
 
+# How long ago, in the one unit a reader needs.
+ago() { local s=$(( ($(now_ms) - $1) / 1000 )); if [[ $s -lt 120 ]]; then echo "${s}s"; elif [[ $s -lt 7200 ]]; then echo "$((s / 60))min"; else echo "$((s / 3600))h"; fi; }
+# One line for `ls`: what it runs, how far it is, and since when it has been in that state.
+summary() {
+  local id=$1 dir=$runs/$1 state since finished red
+  state=$(state_of "$id")
+  case $state in running) since=picked;; 'done') since=ended;; *) since=submitted;; esac
+  since=$(awk -v name="$since" '$1 == name {at=$2} END{print at}' "$dir/events")
+  finished=$(grep -a -c -E '^@@notre-file .*"state":"(passed|failed)"' "$dir/log"); red=$(grep -a -c '^@@notre-file .*"state":"failed"' "$dir/log")
+  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}"
+}
+
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
 case $verb in
   status)
@@ -415,6 +428,15 @@ case $verb in
     if [[ $(state_of "$1") = waiting ]]; then echo 143 >"$runs/$1/rc"; set_state "$1" done
     elif [[ $(state_of "$1") = running ]] && ps -o command= -p "$pid" | grep -q -- "_run $1 "; then pkill -TERM -P "$pid" perl; fi
     state_of "$1";;
+  log)
+    valid_id "$1"; dir=$runs/$1; [[ -d $dir ]] || { echo 'state unknown'; exit 0; }
+    [[ ${2:-} =~ ^[0-9]+$ ]] || { echo "bad line count" >&2; exit 2; }
+    pattern=.; [[ ${3:--} = - ]] || pattern=$(perl -MMIME::Base64 -e '(my $p = shift) =~ tr{-_}{+/}; print decode_base64($p)' -- "$3")
+    grep -E -e "$pattern" </dev/null >/dev/null 2>&1; [[ $? = 2 ]] && { echo 'state bad-pattern'; exit 0; }
+    echo "state $(state_of "$1")"; echo '@@log'
+    # Colours go first, so a pattern matches what a reader sees.
+    grep -a -v '@@notre-file' "$dir/log" | perl -pe 's/\e\[[0-9;]*[A-Za-z]//g' | grep -a -E -e "$pattern" | tail -n "$2" | cut -c1-400
+    exit 0;;
   recorded) valid_id "$1"; cat -- "$runs/$1/recorded";;
   drop)
     # A request that reached only some hosts must leave nothing to join. One already started is stopped by its own id.
@@ -425,7 +447,8 @@ case $verb in
     state_of "$1";;
   ls)
     read -r count size < <(packs); echo "repo.git: $size MB in $count packs; $(disk_mb) MB of disk free$(gate_runs && echo '; a landing gate runs here')"
-    for id in $(ids running) $(ids waiting) $(ids 'done' | tail -n 10); do echo "$id $(state_of "$id") $(cat "$runs/$id/owner") $(wc -l <"$runs/$id/files" | tr -d ' ') files rc=$(cat "$runs/$id/rc" 2>/dev/null)"; done;;
+    echo "machine: load$(uptime | sed 's/.*average[s]*://'), $(cores) cores, $(free_mb) MB of memory free, room for $(room) workers"
+    for id in $(ids running) $(ids waiting) $(ids 'done' | tail -n 10); do summary "$id"; done;;
   drain) drain;;
   _run) run_one "$@";;
   *) echo "unknown verb $verb" >&2; exit 2;;
