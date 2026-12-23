@@ -9,9 +9,10 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { workspacesGet } from '@notrecode/workspace/contracts'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { integrationsList, landingEnqueue, LandingRequest } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
-import { scratchJjRepo } from './scratch-jj-repo.ts'
+import { always, answeredPrograms, memoryHistory } from './answered-programs.ts'
 
 const alice = human('alice', { correlationId: 'test' })
 const revisionId = '0123456789ab'
@@ -131,19 +132,24 @@ describe('landing.enqueue sources', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-enqueue-revision-' })
-        const scratch = yield* scratchJjRepo
+        const history = yield* memoryHistory({ root: directory, origin: false })
+        const base = yield* history.commit({ files: { 'a.txt': 'one\n' }, message: 'base' })
+        yield* history.push('main', yield* history.commit({ parent: base, files: { 'a.txt': 'main\n' }, message: 'main moved' }))
+        // `bash` runs the script that names lines landed elsewhere: none here, and landed-elsewhere.test.ts runs it for real.
+        const clean = (yield* history.commit({ parent: base, files: { 'b.txt': 'clean\n' }, message: 'clean line' })).slice(0, 12)
         const fixtures = path.resolve(yield* path.fromFileUrl(new URL('.', import.meta.url)), 'fixtures/fleet')
         const queue = path.join(directory, 'land-queue.txt')
         const ledger = path.join(directory, 'ledger.tsv')
         yield* fs.copy(path.join(fixtures, 'land-queue.txt'), queue)
         yield* fs.copy(path.join(fixtures, 'ledger.tsv'), ledger)
-        const kernel = yield* makeKernel([runsPlugin(), integrationQueuePlugin({ paused: true, fleet: { queue, ledger, repo: scratch.repo } })]).pipe(
+        const kernel = yield* makeKernel([runsPlugin(), integrationQueuePlugin({ paused: true, fleet: { queue, ledger, repo: history.repo } })]).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, yield* answeredPrograms({ ...history.programs, bash: always({}) })),
           Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
         )
-        const bySource = yield* kernel.invoke(landingEnqueue, { source: 'revision', id: scratch.clean, bookmark: 'l-r121-source' }).pipe(withInvocation(alice))
+        const bySource = yield* kernel.invoke(landingEnqueue, { source: 'revision', id: clean, bookmark: 'l-r121-source' }).pipe(withInvocation(alice))
         assert.isNull(bySource.integration)
         assert.strictEqual(bySource.entries.at(-1)?.bookmark, 'l-r121-source')
-        const legacy = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r122-legacy' }).pipe(withInvocation(alice))
+        const legacy = yield* kernel.invoke(landingEnqueue, { id: clean, bookmark: 'l-r122-legacy' }).pipe(withInvocation(alice))
         assert.isNull(legacy.integration)
         assert.deepStrictEqual(
           legacy.entries.slice(-2).map(entry => entry.bookmark),

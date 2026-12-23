@@ -207,7 +207,10 @@ that clock no case waits, so the cases of a file run one after the other, not wi
 About 60% of unit file-seconds boot the whole application in-process (often the real CLI entry `runCliIn`), about 20%
 spawn child processes (jj, git, node scripts), and pure logic, bare kernels and local HTTP share the rest. Half of the
 time sits in the slowest 4% of files, mostly `apps/cli/test/*`. Mocks would not remove that cost: a boot is real code,
-a fixture cost. The owner's rule is no mocks; the fixes, in order, are:
+a fixture cost. The owner's rule is no mocks, with one exception (2026-12-23): a test of a decision may answer git, jj, the
+shell and Node from memory, through Effect's `ChildProcessSpawner`, when a contract test runs the same cases against the
+real programs and each program keeps a few tests that really start it
+(`plugins/integration-queue/test/answered-programs.ts`). The fixes, in order, are:
 
 1. One shared queue across hosts, longest files first, so the shard tail stops losing wall time to scheduling.
 2. Split every file over ~40 s by behaviour.

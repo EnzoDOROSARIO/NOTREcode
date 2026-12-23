@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
 import { BaseStatusRules, DeferredSystemRules, MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
 import { PostMergeRules } from '../src/post-merge.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
+import { type Answering, answeredPrograms } from './answered-programs.ts'
 
 /**
  * The thin launcher (integration-queue-step2): `landq.conf` decoded as setup-lander.ts writes it, the queue host's steps
@@ -261,24 +262,26 @@ describe('fleet launcher host steps', () => {
 })
 
 describe('fleet launcher drift check and probe', () => {
-  /** A drift check that ends only once the first lander's probe has answered: run one after the other, it gives up. */
-  const waitsForProbe = (probe: string) =>
-    [
-      "const fs = process.getBuiltinModule('fs')",
-      `const probe = ${JSON.stringify(probe)}`,
-      "const answer = () => { if (fs.existsSync(probe + '/m1')) { console.log('main abc'); console.log('ok m1'); process.exit(0) } }",
-      'fs.mkdirSync(probe, { recursive: true })',
-      'fs.watch(probe, answer)',
-      'answer()',
-      "setTimeout(() => { console.log('no probe while the drift check ran'); process.exit(1) }, 3000)",
-    ].join('\n')
-
   it.live('asks the first lander whether it can land while the drift check runs, and still refuses one that cannot', () =>
     run(
       Effect.gen(function* () {
         const { fs, path, fleet, config, ledger } = yield* scratch
         const deployLander = path.join(fleet, 'deploy-lander.mjs')
-        yield* fs.writeFileString(deployLander, waitsForProbe(path.join(config.directory, 'probe')))
+        yield* fs.writeFileString(deployLander, '')
+        const probed = yield* Deferred.make<void>()
+        // A drift check that ends only once the first lander is asked: run one after the other, it gives up.
+        const drift: Answering = () =>
+          Deferred.await(probed).pipe(
+            Effect.as({ stdout: 'main abc\nok m1\n' }),
+            Effect.timeoutOrElse({ duration: '3 seconds', orElse: () => Effect.succeed({ code: 1, stdout: 'no probe while the drift check ran\n' }) }),
+          )
+        const answered = yield* answeredPrograms({ node: drift }, ['ssh'])
+        const spawner = ChildProcessSpawner.make(command =>
+          Effect.andThen(
+            command._tag === 'StandardCommand' && command.command === 'ssh' ? Deferred.succeed(probed, undefined) : Effect.void,
+            answered.spawn(command),
+          ),
+        )
         // Port 1 of this machine refuses at once: a lander that does not answer, with no network.
         const m1 = { name: 'm1', ssh: 'ssh://127.0.0.1:1', config: '/m1/lander.conf', command: 'bash /m1/land-git.sh' }
         const steps = yield* makeLandingHostSteps({
@@ -286,7 +289,7 @@ describe('fleet launcher drift check and probe', () => {
           ledger,
           pid: '4242',
           hostname: 'queue-host',
-        })
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
         const chosen = yield* steps.ports.chooseFirst(7, 'l-x', Option.none(), [])
         const log = yield* fs.readFileString(path.join(fleet, 'land-queue.log')).pipe(Effect.orElseSucceed(() => ''))
         assert.notInclude(log, 'no probe while the drift check ran')
@@ -360,25 +363,28 @@ describe('fleet launcher notre versions', () => {
 })
 
 describe('fleet launcher lane-2 auto-deploy', () => {
-  // A stand-in for deploy-lander.ts: `--drift` compares each host's sha file to main's, a deploy writes main's sha to the
-  // hosts LANDER_DEPLOY_HOSTS names (or fails when `fail` exists) and records which hosts it was given.
-  const fakeDeploy = [
-    "import fs from 'node:fs'",
-    "import path from 'node:path'",
-    'const dir = path.dirname(process.argv[1])',
-    "const main = 'a'.repeat(64)",
-    "const hosts = (process.env.LANDER_DEPLOY_HOSTS ?? '').trim().split(' ').map(spec => spec.split(',')[0])",
-    "const shaOf = host => { const file = path.join(dir, `sha-${host}`); return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : 'b'.repeat(64) }",
-    "if (process.argv[2] === '--drift') {",
-    '  console.log(`main ${main}`)',
-    '  const ok = hosts.filter(host => shaOf(host) === main)',
-    '  for (const host of hosts) console.log(ok.includes(host) ? `ok ${host}` : `skip ${host}: land-git.sh ${shaOf(host).slice(0, 12)} != main ${main.slice(0, 12)}`)',
-    '  process.exit(ok.length > 0 ? 0 : 3)',
-    '}',
-    "fs.appendFileSync(path.join(dir, 'deploys'), `${(process.env.LANDER_DEPLOY_HOSTS ?? '').trim()}\\n`)",
-    "if (hosts.some(host => fs.existsSync(path.join(dir, `fail-${host}`)))) { console.error('deploy-lander: copy failed'); process.exit(1) }",
-    'for (const host of hosts) fs.writeFileSync(path.join(dir, `sha-${host}`), main)',
-  ].join('\n')
+  // Answers for deploy-lander.ts: `--drift` compares each host's sha file to main's, a deploy writes main's sha to the
+  // hosts LANDER_DEPLOY_HOSTS names (or fails when `fail-<host>` exists) and records which hosts it was given.
+  const deployLanderIn = (fs: FileSystem.FileSystem, path: Path.Path, dir: string): Answering =>
+    Effect.fnUntraced(function* ({ args, env }) {
+      const main = 'a'.repeat(64)
+      const given = (env['LANDER_DEPLOY_HOSTS'] ?? '').trim()
+      const hosts = given.split(' ').map(spec => spec.split(',')[0] ?? '')
+      if (args[1] === '--drift') {
+        const shas = yield* Effect.forEach(hosts, host => fs.readFileString(path.join(dir, `sha-${host}`)).pipe(Effect.orElseSucceed(() => 'b'.repeat(64))))
+        const lines = hosts.map((host, at) =>
+          shas[at] === main ? `ok ${host}` : `skip ${host}: land-git.sh ${(shas[at] ?? '').slice(0, 12)} != main ${main.slice(0, 12)}`,
+        )
+
+        return { code: shas.includes(main) ? 0 : 3, stdout: `${[`main ${main}`, ...lines].join('\n')}\n` }
+      }
+      yield* fs.writeFileString(path.join(dir, 'deploys'), `${given}\n`, { flag: 'a' })
+      const failing = yield* Effect.filter(hosts, host => fs.exists(path.join(dir, `fail-${host}`)))
+      if (failing.length > 0) return { code: 1, stderr: 'deploy-lander: copy failed\n' }
+      yield* Effect.forEach(hosts, host => fs.writeFileString(path.join(dir, `sha-${host}`), main), { discard: true })
+
+      return {}
+    }, Effect.orDie)
 
   const lane = (autoDeploy: boolean) =>
     Effect.gen(function* () {
@@ -386,7 +392,7 @@ describe('fleet launcher lane-2 auto-deploy', () => {
       const path = yield* Path.Path
       const fleet = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lane-deploy-' })
       const deployLander = path.join(fleet, 'deploy-lander.mjs')
-      yield* fs.writeFileString(deployLander, fakeDeploy)
+      yield* fs.writeFileString(deployLander, '')
       // `.invalid` never resolves: the busy check's ssh fails at once and reads as idle.
       const base = configOf(
         `fleet=${fleet}\nhost m1,ssh=m1.invalid,config=/m1/lander.conf,cmd=bash /m1/land-git.sh\nhost cachy,ssh=cachy.invalid,config=/c/lander.conf,cmd=bash /c/land-git.sh`,
@@ -399,7 +405,9 @@ describe('fleet launcher lane-2 auto-deploy', () => {
         yield* fs.writeFileString(path.join(config.directory, 'probe', `${host}.env`), `LANDER_CLONE=/clone/${host}\n`)
       }
       const ledger = yield* makeLandingLedger({ directory: config.directory })
-      const steps = yield* makeLandingHostSteps({ config, ledger, pid: '4242', hostname: 'queue-host' })
+      const steps = yield* makeLandingHostSteps({ config, ledger, pid: '4242', hostname: 'queue-host' }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, yield* answeredPrograms({ node: deployLanderIn(fs, path, fleet) }, ['ssh'])),
+      )
       const text = (name: string) => fs.readFileString(path.join(fleet, name)).pipe(Effect.orElseSucceed(() => ''))
 
       return { fs, path, fleet, ledger, steps, text }

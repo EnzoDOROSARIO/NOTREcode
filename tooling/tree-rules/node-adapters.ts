@@ -91,10 +91,6 @@ export const adapters: ReadonlyArray<string> = [
   // The stream-isolation turn writes `a.txt` and reads it back in its own copy of the snapshot, held open until the test
   // releases it: `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/stream-isolation.test.ts: require('fs",
-  // The lane-2 auto-deploy test's stand-in for deploy-lander.ts: the launcher runs it as `node <deployLander>`, so it is a
-  // Node script that keeps per-host sha files; `fs` and `path` are the child's imports, not this file's.
-  "plugins/integration-queue/test/fleet-launcher.test.ts: from 'node:fs",
-  "plugins/integration-queue/test/fleet-launcher.test.ts: from 'node:path",
   // The worker portal's dev server is a plain Node program the worker's supervisor runs, with no Effect runtime in its
   // process: `require('node:http')` is the child's import, not this file's.
   "plugins/portals/test/worker-portal.system.test.ts: require('node:http",

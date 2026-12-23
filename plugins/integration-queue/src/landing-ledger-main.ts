@@ -232,7 +232,7 @@ const enqueueBranches = Effect.fnUntraced(function* (input: {
   yield* startConsumer(input.config)
 })
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const conf = flag(args, 'conf')
   const [command, ...rest] = positional(args)
