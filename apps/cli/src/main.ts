@@ -39,7 +39,8 @@ type EntryLookup = (table: EntryTable) => () => Promise<EntryModule>
  * A hidden entry named by `notrecode.entries`, loaded from the generated table instead of by its package, so this entry
  * names no plugin and a build that ships a different set answers with a hint rather than an import it cannot resolve. A
  * bundle and a compiled binary re-enter themselves this way, because they hold no source file to spawn
- * (`notre __keeper`, `notre __backup`, `notre __check-archive`): `run` is the one function the entry exports.
+ * (`notre __keeper`, `notre __backup`, `notre __check-archive`, `notre __browser-sidecar`): `run` is the one function the
+ * entry exports.
  */
 const startContributed = (input: { readonly name: string; readonly run: string; readonly lookup: EntryLookup }) =>
   import('./contributed-entries.gen.ts')
@@ -115,6 +116,17 @@ const startArchiveCheck = () =>
     }),
   })
 
+/** `notre __browser-sidecar <profile>`: one thread's browser (`plugins/agent-browser/src/supervisor.ts`), re-entered the same way. */
+const startBrowserSidecar = () =>
+  startContributed({
+    name: 'browser-sidecar',
+    run: 'runSidecar',
+    lookup: entryNamed({
+      name: 'browser-sidecar',
+      missing: 'this build ships no browser: no plugin declares the "browser-sidecar" entry; enable agent-browser (notre plugins enable agent-browser)',
+    }),
+  })
+
 /** A daemon entry leases the build it started on, as `start.ts` does for every other command (`entry-lease.ts`). */
 const leaseDaemonBuild = () =>
   import('./entry-lease.ts').then(
@@ -141,9 +153,10 @@ claimProcessName()
  * The backup plugin's two children keep the argv they were started with: their server proves that a recorded pid is still
  * the live attempt by reading the command line `ps` prints (`plugins/backup/src/gate-backup.ts`), and a title rewrites
  * argv in place (`@notrecode/host/process-name`), which would hide `__backup` and make a running backup look dead — its
- * working copies reaped under it. Every other command is named as before.
+ * working copies reaped under it. The browser sidecar keeps its own too: the profile directory in it says which browser a
+ * process serves. Every other command is named as before.
  */
-const keepsArgv = args[0] === '__backup' || args[0] === '__check-archive'
+const keepsArgv = ['__backup', '__check-archive', '__browser-sidecar'].includes(args[0] ?? '')
 if (!keepsArgv) titleProcess(titleFromArgs(args), globalThis.process?.platform === 'darwin' ? { afterMs: 250 } : {})
 // The build `notre-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.NOTRECODE_LKG_ID ?? '') !== ''
@@ -195,12 +208,13 @@ const boot = () => {
   if (bareVersion) console.log(`notre ${versionLabel}`)
   // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
   // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
-  // name the plugin's manifest gives it (`startSupervisor`). The per-turn keeper and the backup plugin's two children are
-  // re-entered the same way, and each leases the build it started on: they outlive serve restarts and rebuilds.
+  // name the plugin's manifest gives it (`startSupervisor`). The per-turn keeper, the backup plugin's two children
+  // and the browser sidecar are re-entered the same way, and each leases the build it started on: they can outlive a rebuild.
   else if (args[0] === '__supervisor') startSupervisor().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__keeper') startKeeper().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__backup') startBackupChild().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__check-archive') startArchiveCheck().then(leaseDaemonBuild, bootFailed)
+  else if (args[0] === '__browser-sidecar') startBrowserSidecar().then(leaseDaemonBuild, bootFailed)
   else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)
 }
 

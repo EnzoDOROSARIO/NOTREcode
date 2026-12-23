@@ -35,6 +35,7 @@ catalog:
   yumcss: 0.2.3
   oxc-parser: 0.148.0
   '@playwright/test': 1.65.2
+  playwright-core: 1.65.2
   happy-dom: 21.0.4
   'rolldown': 1.5.1
   'ws': 8.23.0

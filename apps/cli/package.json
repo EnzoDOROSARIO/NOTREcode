@@ -15,6 +15,7 @@
     "@lydell/node-pty": "catalog:",
     "@notrecode/acp": "workspace:*",
     "@notrecode/activity": "workspace:*",
+    "@notrecode/agent-browser": "workspace:*",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/agents": "workspace:*",
@@ -81,7 +82,8 @@
     "@notrecode/whiteboard": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:",
-    "oxc-parser": "catalog:"
+    "oxc-parser": "catalog:",
+    "playwright-core": "catalog:"
   },
   "devDependencies": {
     "@notrecode/cli-testing": "workspace:*",

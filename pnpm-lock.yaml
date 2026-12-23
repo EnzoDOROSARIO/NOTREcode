@@ -255,6 +255,9 @@ catalogs:
     oxlint:
       specifier: 1.98.0
       version: 1.98.0
+    playwright-core:
+      specifier: 1.65.2
+      version: 1.65.2
     rolldown:
       specifier: 1.5.1
       version: 1.5.1
@@ -422,6 +425,9 @@ importers:
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../../plugins/activity
+      '@notrecode/agent-browser':
+        specifier: workspace:*
+        version: link:../../plugins/agent-browser
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
@@ -623,6 +629,9 @@ importers:
       oxc-parser:
         specifier: 'catalog:'
         version: 0.148.0
+      playwright-core:
+        specifier: 'catalog:'
+        version: 1.65.2
     devDependencies:
       '@notrecode/cli-testing':
         specifier: workspace:*
@@ -2292,12 +2301,12 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
-      '@playwright/test':
-        specifier: 'catalog:'
-        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      playwright-core:
+        specifier: 'catalog:'
+        version: 1.65.2
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -2305,6 +2314,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -2314,6 +2326,9 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       vite:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
