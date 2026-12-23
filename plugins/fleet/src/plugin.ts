@@ -305,7 +305,7 @@ const admissionError = (
   if (refusal._tag === 'draining')
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} is draining, so it takes no new work${suffix}`,
-      hint: 'Pick a worker that is not draining (`fleet.drainPlan` lists who is eligible), wait for the drain to finish, or omit workerId to pick another.',
+      hint: "Pick a worker that is not draining (`notre fleet hosts` shows each one's state), wait for the drain to finish, or omit workerId to pick another.",
     })
   if (refusal._tag === 'paused')
     return new PlacementFailed({
