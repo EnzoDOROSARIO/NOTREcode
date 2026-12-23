@@ -28,6 +28,7 @@ import { type IntegrationEntry, type IntegrationQueueOptions, integrationsWatch,
 import { integrationQueuePlugin } from '../src/index.ts'
 import { queueNotificationKinds } from '../src/notification.ts'
 import { makeEntryStore } from '../src/store.ts'
+import { readyFolder, withoutMaintenance } from './ready-folder.ts'
 
 /**
  * The jj-and-kernel fixture both integration-queue suites drive: a real project repository per test, a kernel with
@@ -35,7 +36,7 @@ import { makeEntryStore } from '../src/store.ts'
  */
 const installationRoot = '/notrecode-installation'
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
-const gitEnvironment = {
+export const gitEnvironment = {
   ...jjEnvironment,
   GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@notrecode.local',
@@ -247,11 +248,24 @@ export const runSettled = (kernel: KernelShape, runId: string) =>
     Stream.runDrain,
   )
 
+const copyRepository = readyFolder(root =>
+  Effect.gen(function* () {
+    const command = yield* executable('jj')
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* jj(command, ['git', 'init'], root)
+    yield* withoutMaintenance(path.join(root, '.git', 'config'))
+    yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
+    yield* jj(command, ['describe', '-m', 'base'], root)
+    yield* jj(command, ['bookmark', 'create', 'main', '-r', '@'], root)
+    yield* jj(command, ['new'], root)
+  }),
+)
+
 /** A project repository with a `main` bookmark and an empty working-copy change on top of it. */
 export const initRepo = Effect.gen(function* () {
   const command = yield* executable('jj')
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repo-' })
   // A thread workspace defaults to the sibling `<root>-threads`, and a bare `origin` a test adds sits at
   // `<root>-origin.git`: neither is under the scoped temporary directory, so each is removed here.
@@ -260,11 +274,7 @@ export const initRepo = Effect.gen(function* () {
       discard: true,
     }),
   )
-  yield* jj(command, ['git', 'init'], root)
-  yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
-  yield* jj(command, ['describe', '-m', 'base'], root)
-  yield* jj(command, ['bookmark', 'create', 'main', '-r', '@'], root)
-  yield* jj(command, ['new'], root)
+  yield* copyRepository(root)
 
   return { root, command }
 })
