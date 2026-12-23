@@ -53,7 +53,8 @@
     "./ui/reviews": "./src/ui/reviews.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./tui/questions": "./src/tui/questions.ts",
-    "./tui/context": "./src/tui/context.ts"
+    "./tui/context": "./src/tui/context.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

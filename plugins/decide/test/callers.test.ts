@@ -5,9 +5,9 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { DecisionCallers, decisionCallers } from '../../../packages/runtime-contracts/src/decision-advice.ts'
-import { Clock, Effect, Schema } from 'effect'
 import { decidePlugin, decideStats } from '../src/index.ts'
+import { DecisionCallers, decisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { Clock, Effect, Schema } from 'effect'
 
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
 

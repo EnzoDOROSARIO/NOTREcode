@@ -16,7 +16,8 @@
     "./cli/shell-hook": "./src/cli/shell-hook.ts",
     "./cli/output-cap": "./src/cli/output-cap.ts",
     "./shell-hook": "./src/shell-hook.ts",
-    "./http-mount": "./src/http-mount.ts"
+    "./http-mount": "./src/http-mount.ts",
+    "./protocol-commandcode": "./src/protocol-commandcode.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
