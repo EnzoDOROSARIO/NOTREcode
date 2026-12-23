@@ -57,7 +57,7 @@ describe('isConflicted', () => {
 })
 
 describe('the generated list', () => {
-  it('owns the lockfile, SDK registry, alias levels, plugin island, asked operations, command surface, exposed snapshot and TUI screen tables, reference pages, marketplace data and the research index', () => {
+  it('owns the lockfile, SDK registry, alias levels, plugin island, asked operations, command surface, exposed snapshot, TUI screen and test boot tables, reference pages, marketplace data and the research index', () => {
     assert.deepStrictEqual([...generatedPaths].sort(), [
       '.circleci/github-actions-ci.yml',
       'apps/cli/src/command-aliases.gen.ts',
@@ -83,6 +83,7 @@ describe('the generated list', () => {
       'docs/reference/operations.md',
       'packages/runtime/src/http-mounts.gen.ts',
       'packages/runtime/src/plugin-loaders.gen.ts',
+      'packages/runtime/src/test-boot-index.gen.json',
       'packages/sdk/src/generated/operations.ts',
       'plugins/plugin-manager/src/marketplace.gen.json',
       'plugins/ui-kit/src/kit-sources.gen.ts',
@@ -102,6 +103,7 @@ describe('the generated list', () => {
         'plugin-surfaces',
         'cli-exposed',
         'distribution-loaders',
+        'test-boot-index',
         'plugin-contracts',
         'marketplace',
         'research-index',
@@ -128,11 +130,21 @@ describe('the generated list', () => {
     // after a plugin added an operation, which is exactly the stale file this gate exists to catch.
     assert.deepStrictEqual(
       generated.filter(entry => entry.inputs.includes('plugins/*/src/**/*.ts')).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference', 'plugin-surfaces', 'cli-exposed', 'plugin-contracts'],
+      ['packages/sdk', 'docs/reference', 'plugin-surfaces', 'cli-exposed', 'test-boot-index', 'plugin-contracts'],
     )
     assert.deepStrictEqual(
       generated.filter(entry => entry.inputs.includes('plugins/*/package.json')).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference', 'cli-alias-levels', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'distribution-loaders', 'plugin-contracts'],
+      [
+        'packages/sdk',
+        'docs/reference',
+        'cli-alias-levels',
+        'plugin-islands',
+        'plugin-surfaces',
+        'cli-exposed',
+        'distribution-loaders',
+        'test-boot-index',
+        'plugin-contracts',
+      ],
     )
   })
 

@@ -254,9 +254,10 @@ const program = Effect.gen(function* () {
   const trace = record ? yield* envString('SHARD_TRACE', '1') : '0'
   const coverage = record ? yield* envString('SHARD_COVERAGE', '1') : '0'
   // main's own run takes no shortcut a gate takes, so a fault the shortcut hides turns red on main: it migrates every home
-  // instead of copying a migrated database (tooling/vitest/database-template.ts), and transforms every module instead of
+  // instead of copying a migrated database (tooling/vitest/database-template.ts), boots every built-in instead of those a
+  // test file is recorded to use (tooling/vitest/test-boot.ts), and transforms every module instead of
   // reading Vitest's module cache, whose key misses some inputs (https://github.com/vitest-dev/vitest/issues/11575).
-  const withoutShortcuts = record ? { NOTRECODE_TEST_DATABASE_COPY: '0', VITEST_FS_MODULE_CACHE: 'false' } : {}
+  const withoutShortcuts = record ? { NOTRECODE_TEST_DATABASE_COPY: '0', NOTRECODE_TEST_BOOT: 'full', VITEST_FS_MODULE_CACHE: 'false' } : {}
   const coverageFlags = coverage === '1' ? ['--isolate'] : []
   // What a host would be sent: the commit's tree, and every change and untracked file on top. '' when git cannot say.
   const treeId = Runner.capture({

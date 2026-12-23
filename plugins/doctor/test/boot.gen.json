@@ -1,0 +1,5 @@
+{
+  "test/doctor.test.ts": ["accounts.list","harness.versions","health.list","health.report","installation.doctor","integrations.watch","messages.send","models.list","models.recommend","runs.recover","runs.watch","threads.create","tools.exposed","workspaces.list"],
+  "test/toolchain-requirements.test.ts": ["toolchain.requirements"],
+  "test/toolchain-upgrade.test.ts": ["toolchain.plan","toolchain.upgrade"]
+}

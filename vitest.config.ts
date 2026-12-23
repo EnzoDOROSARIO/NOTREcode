@@ -141,6 +141,8 @@ export default defineConfig({
           ...shared,
           ...workers,
           name: 'unit',
+          // Only here: `node --run test:boot` records unit files, so a system proof boots what the product boots.
+          setupFiles: [...shared.setupFiles, './tooling/vitest/test-boot.ts'],
           globalSetup: [leakTeardown, './apps/web/test/production-build-global.ts'],
           include: [
             'packages/*/test/**/*.test.ts',

@@ -1,0 +1,3 @@
+{
+  "test/secrets-catalog.test.ts": ["accounts.list","harness.versions","health.list","installation.doctor","integrations.watch","models.list","models.recommend","runs.recover","runs.watch","secrets.backend.names","secrets.backends","secrets.list","secrets.lookup","secrets.references","secrets.reveal","secrets.set","secrets.used","tools.exposed","tools.list","ui.contributions","workspaces.list"]
+}

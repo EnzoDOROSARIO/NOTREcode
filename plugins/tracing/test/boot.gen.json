@@ -1,0 +1,3 @@
+{
+  "test/traces-cli.test.ts": ["decisions.recent","health.list","inbox.list","messages.list","runs.get","runs.inspect","runs.list","runs.timeline","threads.get","threads.model","traces.get","traces.list","usage.report"]
+}

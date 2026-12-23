@@ -14,6 +14,8 @@
     "apps/cli/src/exposed/builtin-placements.gen.ts",
     "verification/features/generated.json",
     "plugins/plugin-manager/src/marketplace.gen.json",
+    "packages/runtime/src/test-boot-index.gen.json",
+    "*/*/test/boot.gen.json",
     "apps/web/src/web/lent-members.gen.ts",
     "apps/web/src/web/plugin-web-api.gen.ts",
     "packages/sdk/src/generated/**",

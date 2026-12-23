@@ -1,0 +1,3 @@
+{
+  "test/builtin.test.ts": ["tools.exposed"]
+}

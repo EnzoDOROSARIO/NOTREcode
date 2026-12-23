@@ -1,0 +1,3 @@
+{
+  "test/builtin.test.ts": ["activity.list","activity.scan","health.list","tools.exposed"]
+}

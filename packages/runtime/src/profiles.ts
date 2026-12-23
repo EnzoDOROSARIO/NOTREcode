@@ -61,7 +61,7 @@ import {
   SubscriptionRef,
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { type BuiltinPlugin, distributionBuiltins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
+import { type BuiltinPlugin, distributionBuiltins, enabledBuiltinIds, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import { distributedBuiltinIds } from './distribution-entries.ts'
 import { resolveSharing, type SharingHold, sharingFromConfig, sharingHolds } from './sharing.ts'
 import { lastEntryPerId } from './surfaces.ts'
@@ -79,7 +79,9 @@ import {
   runtimePaths,
 } from './config.ts'
 import { makeLockAdmit } from './content-hash.ts'
+import { bootScope } from './boot-scope.ts'
 import { ConfigStores } from './config-store.ts'
+import { requiredPlugins } from './manifest.ts'
 import { installedNotificationKinds, KindDeclarations, notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
 import { Contributions, makeContributions } from '@notrecode/runtime-contracts/contributions'
@@ -392,7 +394,19 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
       // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
       // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.
-      const narrowing = load === 'off' && options.onlyBuiltins !== undefined ? { only: options.onlyBuiltins } : {}
+      const scoped =
+        load === 'off' && options.onlyBuiltins === undefined && bootScope.choose !== undefined
+          ? yield* bootScope.choose({
+              entries: catalog.map(entry => ({
+                id: entry.id,
+                distributed: distribution.some(own => own.id === entry.id && own.resolve === entry.resolve),
+                requires: requiredPlugins(entry.manifest ?? {}).map(required => required.id),
+              })),
+              enabled: enabledBuiltinIds({ builtins: catalog, config }),
+            })
+          : undefined
+      const only = scoped === undefined ? options.onlyBuiltins : scoped.only
+      const narrowing = load === 'off' && only !== undefined ? { only } : {}
       const builtins = yield* BootTrace.phase('plugin resolution', resolveBuiltins({ builtins: catalog, config, profile, ...narrowing }))
       // What the enabled entries serve to clients beyond `server.expose` (`BuiltinPlugin.exposes`: fleet's worker calls).
       const exposedBy = (ids: ReadonlyArray<string>) => {
@@ -644,6 +658,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         approvalIssuers,
         arrangers: contributionArrangers,
         onObserverFailure: reportObserverFailure,
+        ...(scoped === undefined ? {} : { watch: scoped.watch }),
       }).pipe(Layer.provideMerge(services))
 
       const boot = Effect.gen(function* () {

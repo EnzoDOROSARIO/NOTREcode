@@ -7,6 +7,7 @@ import { contractLoadersFile } from '../plugin-contracts/generate.ts'
 import {
   ciCircleciFile,
   cliExposedFile,
+  testBootIndexFile,
   cliPlacementsFile,
   docsReferenceFiles,
   marketplaceFile,
@@ -152,6 +153,14 @@ export const generated: ReadonlyArray<Generated> = [
     ],
     regenerate: root => ['node', 'tooling/composition/loaders.ts', root],
     verify: root => ['node', 'tooling/composition/loaders.ts', root, '--check'],
+  },
+  {
+    // Who takes part in each operation, read from one boot with every entry on: what a test's narrow boot resolves through.
+    name: 'test-boot-index',
+    paths: [testBootIndexFile],
+    inputs: [...registryInputs, 'tooling/test-boot/index-main.ts'],
+    regenerate: root => ['node', 'tooling/test-boot/index-main.ts', root],
+    verify: root => ['node', 'tooling/test-boot/index-main.ts', root, '--check'],
   },
   {
     // The contract table `notre ops` lists: one lazy row per plugin contract module, decided by the distribution manifest.

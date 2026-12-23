@@ -1,0 +1,3 @@
+{
+  "test/builtin.test.ts": ["artifacts.list","health.list","integrations.watch","leftovers.list","leftovers.scan","runs.list","runs.recover","runs.watch","ui.contributions","workspaces.list"]
+}

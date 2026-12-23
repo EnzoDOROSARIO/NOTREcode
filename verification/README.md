@@ -112,6 +112,22 @@ recognised by its path (`migratesItself` in that file), so name such a file afte
 `NOTRECODE_TEST_DATABASE_COPY=0` turns copies off for a whole run: use it when a boot fails only in a test.
 main-check's run after every push has them off, so a fault a copy would hide is red on main the same day.
 
+### A test boots only the plugins it uses
+
+A unit test's boot composes the package's own plugin, plus every plugin that defines, guards, changes or observes an
+operation the test file reaches (`packages/runtime/src/test-boot.ts`). Two generated files say which:
+
+- `<package>/test/boot.gen.json` holds the operations each test file reaches. `node --run test:boot -- plugins/<id>`
+  writes it. A package without one fails and names that command, unless `tooling/test-boot/whole-set.json` lists it with
+  its reason: a test about the whole set, or a package still waiting for its recording. The list can only shrink.
+- `packages/runtime/src/test-boot-index.gen.json` holds who takes part in each operation. `node --run regen` writes it,
+  so a guard you add to a recorded operation boots in those tests with no new recording.
+
+A test that reaches an operation with a participant left out fails, and the message names the operation, the plugin and
+the command that records it. What it cannot see is a left-out plugin that acts on its own, without taking part in a call
+the test makes: main-check's run after every push boots everything (`NOTRECODE_TEST_BOOT=full`), so that is red on main
+the same day. Set it yourself when a test fails only in a narrow boot.
+
 ### A web test opens a browser only for what a browser decides
 
 A web case about text, state, commands, addresses or keys opens `openLiveSession` (`apps/web/test/fixtures/live-app.ts`, or

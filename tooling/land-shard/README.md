@@ -80,8 +80,9 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    with them (`recorded speeds emi 3.88, cachyos 1.00`). Each shard also runs with `NOTRECODE_TRACE_READS=1` (off with
    `SHARD_TRACE=0`), and the per-file read traces it ships back are merged into `reads.json`, the trace
    [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
-   The run takes no shortcut a gate takes: each home migrates itself (`NOTRECODE_TEST_DATABASE_COPY=0`) and Vitest's module
-   cache is off (`VITEST_FS_MODULE_CACHE=false`), so a stale module that passed a gate turns red on main.
+   The run takes no shortcut a gate takes: each home migrates itself (`NOTRECODE_TEST_DATABASE_COPY=0`), each
+   boot composes every built-in (`NOTRECODE_TEST_BOOT=full`) and Vitest's module cache is off
+   (`VITEST_FS_MODULE_CACHE=false`), so what passed a gate only because of one of them turns red on main.
    It gives way to landing gates: while one holds a host's lock (`SHARD_LAND_LOCK`), the share there starts no new test
    file; the files already running end, and the share goes on after the gate
    ([yield-to-gate.ts](../vitest/yield-to-gate.ts), a Vitest setup file, so no test's own limit counts the wait).

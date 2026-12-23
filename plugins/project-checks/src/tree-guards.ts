@@ -45,6 +45,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/web/test/vite-optimize-deps.test.ts',
   'packages/kernel/test/hash.test.ts',
   'packages/runtime/test/builtin-imports.test.ts',
+  // The list of tests that boot every built-in only shrinks: a row is a path, so no import edge reaches this file.
+  'tooling/test-boot/test/whole-set.test.ts',
   // A kind a package declares but nothing registers is refused on every publish (2026-12-18: drop.received).
   'packages/runtime/test/notification-kinds-registered.test.ts',
   'packages/runtime/test/builtins.test.ts',

@@ -1,0 +1,4 @@
+{
+  "test/serve-token.test.ts": ["health.list","runs.recover","runs.watch","secrets.backends","secrets.set"],
+  "test/web-requests.test.ts": ["health.list","inbox.list","notify.resolve","runs.recover","runs.watch","secrets.backends","secrets.lookup","secrets.set","secrets.used","servers.add","web.accessRequests","web.approveAccess","web.login"]
+}

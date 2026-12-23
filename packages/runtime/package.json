@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./backup-contracts": "./src/backup-contracts.ts",
+    "./boot-scope": "./src/boot-scope.ts",
     "./builtin-kit": "./src/builtin-kit.ts",
     "./config": "./src/config.ts",
     "./config-file": "./src/config-file.ts",
@@ -24,6 +25,7 @@
     "./setting-kinds": "./src/setting-kinds.ts",
     "./trust": "./src/trust.ts",
     "./builtins": "./src/builtins.ts",
+    "./test-boot": "./src/test-boot.ts",
     "./testing": "./src/testing.ts",
     "./runtime-operations": "./src/runtime-plugin.ts"
   },

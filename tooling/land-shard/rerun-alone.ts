@@ -289,7 +289,7 @@ export const program = Effect.gen(function* () {
       return 75
     })
 
-  const mainEnv = { NOTRECODE_TEST_DATABASE_COPY: '0', VITEST_FS_MODULE_CACHE: 'false', ...GateClock.yieldEnv(landLock) }
+  const mainEnv = { NOTRECODE_TEST_DATABASE_COPY: '0', NOTRECODE_TEST_BOOT: 'full', VITEST_FS_MODULE_CACHE: 'false', ...GateClock.yieldEnv(landLock) }
   const mainVitest = (script: string, total: number, report: string) => [
     ...GateClock.argv({ script, lock: landLock, seconds: timeoutSeconds, total }),
     'pnpm',

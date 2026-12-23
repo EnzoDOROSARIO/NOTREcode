@@ -44,6 +44,8 @@
         "tooling/codemods/exposure-sdk.ts",
         // `node tooling/vitest/load-sensitive-main.ts <log>…` (verification/README.md) reads saved run logs.
         "tooling/vitest/load-sensitive-main.ts",
+        // `node --run regen` runs the generator `test-boot-index` by path (tooling/regen/generated.ts).
+        "tooling/test-boot/index-main.ts",
         // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1 (main-check's
         // recording run), a branch knip's vitest plugin does not follow.
         "tooling/vitest/trace-reads.ts",
