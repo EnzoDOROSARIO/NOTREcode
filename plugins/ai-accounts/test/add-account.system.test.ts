@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
+import { fixtureClis } from '@notrecode/cli-testing/fixture-clis'
 import type { Page } from '@playwright/test'
-import { Effect, Schema } from 'effect'
+import { Effect, FileSystem, Schema } from 'effect'
 import { notreCli, openSession, paletteRow, platform, pressKey, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 const artifacts = new URL('../artifacts', import.meta.url).pathname
@@ -46,7 +47,13 @@ describe("web: DSH's add-account flow", () => {
       'the panel lists only real accounts; Add account and the status bar + open the provider grid, then the connect form in both modes, and Cancel adds nothing',
       () =>
         Effect.gen(function* () {
-          const { open, home, invoke, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
+          // Verify asks the `claude` program for its login: a signed-out stand-in answers, whatever this machine has installed.
+          const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-add-account-' })
+          const clis = yield* fixtureClis({ root, home: root, profiles: {} })
+          const { open, home, invoke, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), {
+            artifacts,
+            env: { PATH: `${clis}:${process.env.PATH ?? ''}` },
+          })
           yield* invoke('accounts.add', { id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })
           // Internal, so not a page's to call: the one `notre` this file starts.
           yield* notreCli(home, [

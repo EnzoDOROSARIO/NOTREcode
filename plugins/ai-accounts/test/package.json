@@ -13,6 +13,7 @@
     "@notrecode/agent-runtime-contracts": "workspace:*",
     "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/drop": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/inbox": "workspace:*",
