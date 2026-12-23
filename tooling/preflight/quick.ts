@@ -62,9 +62,8 @@ const quickSteps = (input: {
     formatted.length === 0
       ? step('fmt')
       : [{ name: 'fmt', command: ['node_modules/.bin/oxfmt', '--check', '--no-error-on-unmatched-pattern', '--config', '.oxfmtrc.json', ...formatted] }]
-  // dependency-pins is a lint-all step the gate's plan does not list: it runs whenever lint does. `boundaries` is the
-  // vitest run of tooling/plugin-boundaries/test, whose rules the tree rules and the rule tests hold.
-  const lintNames = [...plan.lintSteps.filter(name => name !== 'boundaries'), 'dependency-pins']
+  // `boundaries` is the vitest run of tooling/plugin-boundaries/test, whose rules the tree rules and the rule tests hold.
+  const lintNames = plan.lintSteps.filter(name => name !== 'boundaries')
   const lint = reached('lint')
     ? LintAll.selectSteps({ names: lintNames, files: plan.oxlintFiles ?? [] }).map(each =>
         each.name === 'oxlint' ? { ...each, command: [...each.command, '--threads=4'] } : each,

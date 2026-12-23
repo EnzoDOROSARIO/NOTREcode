@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { LintAll } from '../../lint-all/main.ts'
 import { GateSteps } from '../gate-steps.ts'
 
 /**
@@ -50,10 +51,20 @@ describe('gate-steps', () => {
   it('a manifest runs every step over the whole tree', () => {
     const plan = GateSteps.plan({ changed: ['plugins/x/package.json'], deleted: [] })
     assert.deepStrictEqual(plan.steps, GateSteps.staticSteps)
-    assert.deepStrictEqual(plan.lintSteps, ['cycles', 'unused', 'boundaries', 'toolchain-pin'])
+    assert.deepStrictEqual(plan.lintSteps, ['cycles', 'unused', 'boundaries', 'toolchain-pin', 'dependency-pins'])
     const root = GateSteps.plan({ changed: ['pnpm-lock.yaml'], deleted: [] })
     assert.deepStrictEqual([root.steps, root.lintSteps, root.oxlintFiles, root.systemAlways], [GateSteps.staticSteps, GateSteps.lintSteps, undefined, true])
   })
+
+  it.effect('the planner and the shell fallback list every step the whole lint runs', () =>
+    Effect.gen(function* () {
+      const names = LintAll.steps.map(step => step.name)
+      assert.deepStrictEqual<ReadonlyArray<string>>(GateSteps.lintSteps, names)
+      const fs = yield* FileSystem.FileSystem
+      const script = yield* fs.readFileString(new URL('../land-git.sh', import.meta.url).pathname)
+      assert.strictEqual(/^GATE_ALL_LINT_STEPS=(.*)$/mu.exec(script)?.[1], names.join(','))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 
   it('a toolchain change that leaves oxlint as it was lints the changed files only', () => {
     const script = '--- a/package.json\n+++ b/package.json\n@@ -20,0 +21 @@\n+    "preflight:quick": "node tooling/preflight/quick.ts",\n'
@@ -99,7 +110,7 @@ describe('gate-steps', () => {
           assert.strictEqual(Number(code), 0, stderr)
           assert.strictEqual(
             stdout.trim(),
-            'typecheck lint fmt features|oxlint,unused,boundaries,plans|1|0|skipped regen,map: no path they read changed; oxlint on 1 changed file(s); lint skipped cycles,toolchain-pin,commands; system always files skipped: nothing the CLI bundle holds changed',
+            'typecheck lint fmt features|oxlint,unused,boundaries,plans|1|0|skipped regen,map: no path they read changed; oxlint on 1 changed file(s); lint skipped cycles,toolchain-pin,dependency-pins,commands; system always files skipped: nothing the CLI bundle holds changed',
           )
           assert.strictEqual(yield* fs.readFileString(`${dir}/ox`), 'plugins/x/test/a.test.ts\n')
         }),

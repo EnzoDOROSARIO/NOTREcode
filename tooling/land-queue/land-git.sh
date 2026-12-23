@@ -292,7 +292,7 @@ REGATE_DIR=${LAND_REGATE_DIR:-${LANDER_GATES%/}-regate}
 # used to fall back to the whole lint; now a regate takes only the planner's lint scope, and a failed planner lints the
 # changed code files with every whole-tree step. Only a toolchain root (or the oxlint config) lints everything, whichever
 # way the plan was made. LINT_SCOPE says which scope ran and why, for the gate note.
-GATE_ALL_LINT_STEPS=oxlint,cycles,unused,boundaries,toolchain-pin,plans,commands
+GATE_ALL_LINT_STEPS=oxlint,cycles,unused,boundaries,toolchain-pin,dependency-pins,plans,commands
 GATE_WHOLE_LINT='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version|tsconfig\.json|tsconfig\.base\.json|\.oxlintrc\.json|tooling/antislop/.*)$'
 plan_gate_steps() { # → GATE_STEPS GATE_LINT_STEPS GATE_LINT_SCOPED GATE_SYSTEM_ALWAYS GATE_STEPS_NOTE LINT_SCOPE; $G/oxlint.files
   GATE_STEPS="typecheck lint fmt regen map features"; GATE_LINT_STEPS=""; GATE_LINT_SCOPED=0; GATE_SYSTEM_ALWAYS=1; GATE_STEPS_NOTE=""

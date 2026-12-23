@@ -65,14 +65,14 @@ whole() { grep -qx "node --run lint" "$CALLS"; }
 line plugins/a/src/a.ts
 : >"$PLANNER"
 gate
-check "planner failed: the lint runs on the line's changed code files, every lint step" 'called "node tooling/lint-all/main.ts --steps oxlint,cycles,unused,boundaries,toolchain-pin,plans,commands" && called "files=plugins/a/src/a.ts " && ! whole'
+check "planner failed: the lint runs on the line's changed code files, every lint step" 'called "node tooling/lint-all/main.ts --steps oxlint,cycles,unused,boundaries,toolchain-pin,dependency-pins,plans,commands" && called "files=plugins/a/src/a.ts " && ! whole'
 check "planner failed: main's red elsewhere does not refuse the line" '[ "$(val RC)" = 0 ]'
 check "planner failed: the note names the scope and why" 'val GATETIME | grep -qF "lint scope: 1 changed file(s) (planner failed: planner: cannot read the graph)"'
 check "planner failed: its error is kept with the gate logs" 'grep -q "^GATE_KEEP_FILES=.*steps.err" "$LG"'
 
 line plans/p.md
 gate
-check "planner failed, no changed code file: no oxlint, never the whole tree" 'called "node tooling/lint-all/main.ts --steps cycles,unused,boundaries,toolchain-pin,plans,commands" && ! called "--steps oxlint" && ! whole && val GATETIME | grep -qF "lint scope: 0 changed file(s) (planner failed"'
+check "planner failed, no changed code file: no oxlint, never the whole tree" 'called "node tooling/lint-all/main.ts --steps cycles,unused,boundaries,toolchain-pin,dependency-pins,plans,commands" && ! called "--steps oxlint" && ! whole && val GATETIME | grep -qF "lint scope: 0 changed file(s) (planner failed"'
 
 line package.json plugins/a/src/a.ts
 gate

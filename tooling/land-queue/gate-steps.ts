@@ -14,8 +14,8 @@ import { selectLintable } from '../lint-changed/main.ts'
  * narrowing this misses is caught there.
  */
 
-/** The lint-all step names, in its order. */
-const lintSteps = ['oxlint', 'cycles', 'unused', 'boundaries', 'toolchain-pin', 'plans', 'commands'] as const
+/** The lint-all step names, in its order (gate-steps.test.ts holds this list and land-git.sh's to lint-all's own). */
+const lintSteps = ['oxlint', 'cycles', 'unused', 'boundaries', 'toolchain-pin', 'dependency-pins', 'plans', 'commands'] as const
 type LintStep = (typeof lintSteps)[number]
 
 const toolchain: ReadonlySet<string> = new Set([
@@ -67,6 +67,7 @@ const lintReaders = {
   boundaries: file =>
     manifest(file) || (under(file, 'plugins/', 'packages/', 'apps/') && codeExtension.test(file)) || under(file, 'tooling/plugin-boundaries/'),
   'toolchain-pin': file => manifest(file) || file === '.node-version' || under(file, 'tooling/toolchain-pin/'),
+  'dependency-pins': file => manifest(file) || file === 'pnpm-workspace.yaml' || under(file, 'tooling/dependency-pins/', 'tooling/workspace-cycles/'),
   plans: file => under(file, 'plans/', 'tooling/plans-check/') || rootMarkdown(file),
   commands: file => under(file, 'apps/cli/', 'tooling/cli-commands/'),
 } satisfies Record<Exclude<LintStep, 'oxlint'>, (file: string) => boolean>
