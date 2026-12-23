@@ -375,6 +375,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), look)))
       }
       const agents: Readonly<Record<string, CliKind>> = decoded.agents ?? defaultAgents
+      // One comparison for every open page; it stops with the last one.
+      const otherServerChanges = yield* Stream.share(store.otherServerChanges(decoded.followOtherServersMs ?? 5_000), { capacity: 'unbounded' })
       const remoteTurns = decoded.remoteTurns ?? false
 
       /**
@@ -1252,7 +1254,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmappedModels,
         unmappedCli,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
-        contribute(accountsWatch).impl({ name: 'pubsub', run: () => Stream.merge(Stream.fromPubSub(store.changes), workingChanges(store)) }),
+        contribute(accountsWatch).impl({
+          name: 'pubsub',
+          // Subscribed before the others start, so a write made while they do is not missed.
+          run: () =>
+            Stream.unwrap(
+              Effect.map(PubSub.subscribe(store.changes), changes =>
+                Stream.mergeAll([Stream.fromSubscription(changes), otherServerChanges, workingChanges(store)], { concurrency: 'unbounded' }),
+              ),
+            ),
+        }),
         threadFactsContribution,
         contribute(accountsThread).impl({
           name: 'sqlite',

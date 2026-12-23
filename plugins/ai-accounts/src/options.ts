@@ -73,6 +73,11 @@ export const AiAccountsOptions = Schema.Struct({
     description:
       'Also refresh stale local accounts in the background every this many milliseconds (`accounts.refresh`), so selects rarely wait. Off by default: it spends process starts while nobody routes.',
   }),
+  /** How often an open page looks for account changes another server of this installation stored. Default 5 seconds. */
+  followOtherServersMs: Schema.optionalKey(Millis).annotate({
+    description:
+      'How often an open page looks for account changes (a new quota reading, an account switched off) that another server of this installation stored. It reads the local database only, and only while a page is open. Default 5 seconds.',
+  }),
   /**
    * Also refresh accounts whose CLI profile lives on a fleet worker in the same background sweep, one `accounts.refresh`
    * per host through `fleet.exec`. Off by default: it spends that machine's time and needs a connected worker.

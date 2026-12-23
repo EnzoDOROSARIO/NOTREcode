@@ -3,6 +3,7 @@ import { Effect, Option, PubSub, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { AccountSlug } from './account-slug.ts'
 import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStatus, Quota, type QuotaReadingSpan, QuotaWindow } from './contracts.ts'
+import { makeOtherServers } from './other-servers.ts'
 
 /**
  * Whether an id is one the old default derivation made, rather than one a person typed: a DSH import slug
@@ -308,7 +309,9 @@ const readingChange = <A extends { readonly checkedAt: number }, E>(input: {
  */
 export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly changed: PubSub.PubSub<AccountChange> }) => {
   const sql = options.sql
-  const publish = (account: string, change: AccountChange['change']) => PubSub.publish(options.changed, { account, change })
+  const otherServers = makeOtherServers(sql)
+  const publish = (account: string, change: AccountChange['change']) =>
+    Effect.andThen(otherServers.wroteHere([account]), PubSub.publish(options.changed, { account, change }))
   const announce =
     (account: string, change: AccountChange['change']) =>
     <A, E, R>(write: Effect.Effect<A, E, R>) =>
@@ -373,6 +376,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     Effect.forEach(ids, (id, index) => sql`UPDATE ai_accounts SET priority = ${index} WHERE id = ${id}`, { discard: true }).pipe(
       sql.withTransaction,
       Effect.mapError(storeFailure('reorder the accounts')),
+      Effect.tap(() => otherServers.wroteHere(ids)),
       Effect.tap(() =>
         PubSub.publishAll(
           options.changed,
@@ -593,6 +597,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
   return {
     changes: options.changed,
+    otherServerChanges: otherServers.changes,
     list,
     get,
     insert,

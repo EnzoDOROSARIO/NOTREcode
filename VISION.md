@@ -344,6 +344,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 24. ◐ Where an account's quota went: Usage narrows to one account (from its row in AI accounts or the Account filter, kept in the address bar), and its quota windows over time sit next to its calls, each rise listing the calls that paid for it or saying it came from outside NOTREcode. missing: quota readings are kept only from this change on, and a quota spent by another program on the same CLI home is told apart only by having no recorded call.
 25. ✓ A quota window names the routes it gates, so an account is limited only where its spend is: Mistral's API credit gates the `mistral/*` models and its Vibe & Studio allowance the Vibe lane, so a spent API credit reads `API credit limited` on the account's card and status chip, never an account-wide `Limit reached` while the allowance has headroom, and routing to the Vibe lane keeps working. missing: none.
 26. ◐ A cap on how many agent turns run at once holds for the whole installation, whichever server starts them, and a message a person sends never waits behind agents. missing: a server on an older build still starts its own turns over the cap until it is updated.
+27. ✓ An account's chip shows the newest stored quota, whichever server of the installation read it, within seconds and without a reload.
 
 ## 10. Interfaces
 
