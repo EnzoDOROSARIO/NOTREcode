@@ -2,19 +2,21 @@ import { Mount } from '@effect/ui'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
 /**
- * The timeline's side of the catch-up bar: it waits until the thread view read the reader's place (`data-seen="read"`)
+ * The timeline's side of the "Since you left" row: it waits until the thread view read the reader's place (`data-seen="read"`)
  * and drew its messages (the thread view itself opens the pane on the "Since you left" line), and reports where the
- * reader is. The bar's Model keeps only these reports; a jump the bar asks for comes back as an arg (`jump`).
+ * reader is. The row's Model keeps only these reports; a jump to the line it asks for comes back as an arg (`jump`).
  */
 
-export const Jump = Schema.Struct({ to: Schema.Literals(['divider', 'latest']), at: Schema.Number })
+export const Jump = Schema.Struct({ at: Schema.Number })
 
 export const LandingReport = Schema.Union([
   /** The pane opened on the line; `seq` is the reader's place it marks. */
   Schema.TaggedStruct('Landed', { seq: Schema.Number }),
-  /** The thread opened with nothing new: the bar stays away. */
+  /** The thread opened with nothing new: the row stays away. */
   Schema.TaggedStruct('NothingNew', {}),
-  Schema.TaggedStruct('Scrolled', { atBottom: Schema.Boolean, dividerAbove: Schema.Boolean }),
+  Schema.TaggedStruct('Scrolled', { dividerAbove: Schema.Boolean }),
+  /** The reader scrolled from the line to the newest message: nothing is left to catch up on. */
+  Schema.TaggedStruct('ReadToEnd', {}),
   /** New messages arrived while this panel is in view and its window focused: the recap is read again. */
   Schema.TaggedStruct('Grew', {}),
   /** J pressed in this panel (or on the page, for the first panel). */
@@ -22,10 +24,11 @@ export const LandingReport = Schema.Union([
 ])
 export type LandingReport = typeof LandingReport.Type
 
-/** The flex column the timeline sits in runs bottom-up: scrollTop 0 is the newest message. */
-const bottomSlack = 40
 /** Room left above the line, so the last read message peeks in. */
 const peek = 48
+
+/** How far from the newest message still counts as being at it. */
+const nearEnd = 40
 
 const editable = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [contenteditable="true"]') !== null)
@@ -40,10 +43,15 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
         Queue.offerUnsafe(queue, message)
       }
       let landed = false
-      let quiet = false
+      /** The reader's place the reported line marks; null while the thread has no line. */
+      let marked: number | null = null
+      /** How far below the line the reader has read, in px, and whether the pane moves by their hand. */
+      let readTo = 0
+      let byHand = false
+      let readToEnd = false
       let jumped = initial.jump?.at ?? 0
       let counted = 0
-      let last = ''
+      let last: boolean | null = null
 
       const divider = () => scroller.querySelector<HTMLElement>('[data-part="since"]')
       const messageCount = () => scroller.querySelectorAll('[data-message-id]').length
@@ -54,12 +62,43 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
       }
       const where = () => {
         const line = divider()
-        const atBottom = scroller.scrollTop > -bottomSlack
         const dividerAbove = line !== null && line.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top
-        const key = `${String(atBottom)}:${String(dividerAbove)}`
-        if (key === last) return
-        last = key
-        report({ _tag: 'Scrolled', atBottom, dividerAbove })
+        if (dividerAbove === last) return
+        last = dividerAbove
+        report({ _tag: 'Scrolled', dividerAbove })
+      }
+      const placeOf = (line: HTMLElement) => Number(line.getAttribute('data-seq') ?? '0')
+      const mark = (line: HTMLElement) => {
+        marked = placeOf(line)
+        readToEnd = false
+        readTo = scroller.getBoundingClientRect().bottom - line.getBoundingClientRect().top
+        report({ _tag: 'Landed', seq: marked })
+        where()
+      }
+      // Only what the reader scrolled through is read: the arrow's glide to the end, or J, passes over messages.
+      const read = () => {
+        const line = divider()
+        if (!byHand || readToEnd || marked === null || line === null) return
+        const from = line.getBoundingClientRect().top
+        const pane = scroller.getBoundingClientRect()
+        if (pane.top - from > readTo) return
+        readTo = Math.max(readTo, pane.bottom - from)
+        // The column runs bottom-up: `scrollTop` is 0 at the newest message and negative above it.
+        if (readTo < pane.bottom - from - scroller.scrollTop - nearEnd) return
+        readToEnd = true
+        report({ _tag: 'ReadToEnd' })
+      }
+      const onScroll = () => {
+        where()
+        read()
+      }
+      const onHand = () => {
+        byHand = true
+        read()
+      }
+      // A press or key outside the messages (the arrow, J, a command) moves the pane without reading it.
+      const onPress = (event: Event) => {
+        byHand = event.target instanceof Node && scroller.contains(event.target)
       }
       const visible = () => element.ownerDocument.visibilityState === 'visible' && element.ownerDocument.hasFocus()
       const grow = () => {
@@ -73,18 +112,15 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
         landed = true
         counted = messageCount()
         const line = divider()
-        quiet = line === null
         if (line === null) return report({ _tag: 'NothingNew' })
-        report({ _tag: 'Landed', seq: Number(line.getAttribute('data-seq') ?? '0') })
-        where()
+        mark(line)
       }
-      // A thread that opened with nothing new gets its line later when replies came while the page was hidden.
+      // Replies that came while the page was hidden draw a line later: the first one, or a newer one.
       const lateLine = () => {
         const line = divider()
-        if (!quiet || line === null) return false
-        quiet = false
-        report({ _tag: 'Landed', seq: Number(line.getAttribute('data-seq') ?? '0') })
-        where()
+        if (line === null || placeOf(line) === marked) return false
+        counted = messageCount()
+        mark(line)
         return true
       }
       const onMutation = () => {
@@ -102,8 +138,12 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
       }
 
       const observer = new MutationObserver(onMutation)
-      observer.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-seen'] })
-      scroller.addEventListener('scroll', where, { passive: true })
+      observer.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-seen', 'data-seq'] })
+      scroller.addEventListener('scroll', onScroll, { passive: true })
+      scroller.addEventListener('wheel', onHand, { passive: true })
+      scroller.addEventListener('touchmove', onHand, { passive: true })
+      element.ownerDocument.addEventListener('pointerdown', onPress, true)
+      element.ownerDocument.addEventListener('keydown', onPress, true)
       element.ownerDocument.addEventListener('keydown', onKey)
       element.ownerDocument.addEventListener('visibilitychange', grow)
       window.addEventListener('focus', grow)
@@ -112,7 +152,11 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           observer.disconnect()
-          scroller.removeEventListener('scroll', where)
+          scroller.removeEventListener('scroll', onScroll)
+          scroller.removeEventListener('wheel', onHand)
+          scroller.removeEventListener('touchmove', onHand)
+          element.ownerDocument.removeEventListener('pointerdown', onPress, true)
+          element.ownerDocument.removeEventListener('keydown', onPress, true)
           element.ownerDocument.removeEventListener('keydown', onKey)
           element.ownerDocument.removeEventListener('visibilitychange', grow)
           window.removeEventListener('focus', grow)
@@ -124,8 +168,7 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
           Effect.sync(() => {
             if (next.jump === null || next.jump.at === jumped) return
             jumped = next.jump.at
-            if (next.jump.to === 'divider') toDivider()
-            else scroller.scrollTo({ top: 0 })
+            toDivider()
           }),
         ),
       )
