@@ -10,7 +10,7 @@ import { withCliRuntime } from '../../apps/cli/src/runtime.ts'
 import { SharedRuntime } from '../../apps/cli/src/shared-runtime.ts'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Runtime, Secrets } from '@notrecode/runtime'
-import { answers, answersFolder, sharedAnswers, type AnswerName } from './answers.ts'
+import { answerNames, answers, answersFolder, type AnswerName } from './answers.ts'
 
 /**
  * One installation's answers from one boot: `collect.ts` starts this file in an empty home with an empty environment, and
@@ -40,8 +40,6 @@ const program = Effect.gen(function* () {
     `${answersFolder}/defaults.json`,
     JSON.stringify([...enabledBuiltinIds({ builtins: entries, config: { plugins: { builtin: {} }, sharing: false } })]),
   )
-  // On its own small boot, before the switches: the settings' defaults are those of the profile that lists them.
-  yield* answer('config')
   // Every switch on: the docs describe what the software can do, not only what a fresh install loads.
   yield* fs.writeFileString('config.json', JSON.stringify({ plugins: { builtin: Object.fromEntries(entries.map(entry => [entry.id, { enabled: true }])) } }))
   const boot = yield* bufferedOutput
@@ -51,7 +49,7 @@ const program = Effect.gen(function* () {
       const context = Context.omit(Output)(yield* Effect.context<Kernel | Runtime | Secrets | Output>())
       // Recorded first: a command that lists the generated commands boots a runtime of its own when the manifest is stale.
       yield* exposedManifest.record(services.kernel)
-      yield* Effect.forEach(sharedAnswers, answer, { discard: true }).pipe(Effect.provideService(SharedRuntime, { services, context }))
+      yield* Effect.forEach(answerNames, answer, { discard: true }).pipe(Effect.provideService(SharedRuntime, { services, context }))
     }),
   ).pipe(Effect.provide(boot.layer))
 })
