@@ -131,7 +131,7 @@ describe('web: the Working card names the tool call it holds', () => {
           yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
           assert.deepStrictEqual(still.spinning, [], 'nothing spins but the composer send progress')
           assert.deepStrictEqual(still.glyph?.animation, 'none', 'the thread list row draws a still mark')
-          assert.strictEqual(still.glyph?.width, '7px', 'the thread list row draws a 7 px dot')
+          assert.strictEqual(still.glyph?.width, '8px', 'the thread list row draws the 8 px state mark')
           assert.notStrictEqual(still.glyph?.background, 'rgba(0, 0, 0, 0)', 'the thread list dot is filled')
           assert.strictEqual(still.ring, 'none', 'the busy tab wears a still ring')
           assert.isAtLeast(still.tabIcons, 2, 'the busy tab keeps its icon beside the ring')
