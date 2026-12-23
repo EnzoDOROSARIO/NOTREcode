@@ -284,6 +284,25 @@ describe('fleet push', () => {
     ),
   )
 
+  // Planted fault: with one read deciding after a failed push, both cases answer `cannot-fetch-origin` for a landed commit.
+  it.live('knows a push whose answer and next read of main were both lost, on the first try and on the second', () =>
+    live(
+      Effect.gen(function* () {
+        const { run, root, repo, verified, originMain, land, hook } = yield* hooked
+        // Origin takes pushes and never answers a read.
+        yield* run(root, ['--git-dir', repo, 'config', 'remote.origin.uploadpack', `${root}/no-such-program`])
+        yield* hook('post-receive', 'kill -9 $PPID')
+        const first = yield* verified('i.txt')
+        assert.deepStrictEqual((yield* land(first)).why, Option.none())
+        assert.strictEqual(yield* originMain, first)
+        yield* hook('pre-receive', `[ -f ${root}/tried ] && exit 0; : > ${root}/tried; exit 1`)
+        const second = yield* verified('j.txt')
+        assert.deepStrictEqual((yield* land(second)).why, Option.none())
+        assert.strictEqual(yield* originMain, second)
+      }),
+    ),
+  )
+
   it("names a running gate's commits only from whole lines, and only once a READY verdict names them", () => {
     const verdict = 'VERDICT agent-imp-l-x READY (git batch of 1) abc123 gate 1m'
     const ready = (output: string) => LandedOutput.ready(LandedOutput.whole(output))

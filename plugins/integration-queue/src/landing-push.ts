@@ -243,8 +243,13 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
    * `push_verified`: a push without force is the proof that main is an ancestor of the commit (git refuses it otherwise,
    * and origin moves main only from the commit git compared with), so main is read only to say why a push failed. When
    * main is still an ancestor, the push most likely lost its connection: one more try, because a new gate costs minutes.
+   *
+   * A push that failed and a main that cannot be read say nothing about each other: the push may have moved main and lost
+   * its answer with the same connection. So the push itself is asked again after a wait (`waits` times, 15 then 30 s
+   * apart): git answers a commit main already holds with success and moves nothing. `cannot-fetch-origin` is left for an
+   * origin that stayed unreachable throughout.
    */
-  const pushVerified = Effect.fn('landing push publish')(function* (sha: string): Effect.fn.Return<Option.Option<PushWhy>> {
+  const pushVerified = Effect.fn('landing push publish')(function* (sha: string, waits = 2): Effect.fn.Return<Option.Option<PushWhy>> {
     if (!(yield* ensureRepo())) return Option.some('no-push-repo')
     const attempt = Effect.gen(function* (): Effect.fn.Return<Option.Option<PushWhy>> {
       if ((yield* inRepo(['push', '-q', 'origin', `${sha}:refs/heads/main`])).ok) return Option.none()
@@ -254,9 +259,17 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
 
       return Option.some((yield* inRepo(['merge-base', '--is-ancestor', 'origin/main', sha])).ok ? 'push-refused' : 'main-moved')
     })
-    const why = yield* attempt
-
-    return Option.contains(why, 'push-refused') ? yield* attempt : why
+    let refused = false
+    let waited = 0
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one push at a time: each asks again what the last one left unanswered
+    while (true) {
+      const why = yield* attempt
+      if (Option.contains(why, 'push-refused') && !refused) refused = true
+      else if (Option.contains(why, 'cannot-fetch-origin') && waited < waits) {
+        waited += 1
+        yield* Effect.sleep(Duration.seconds(waited * (input.fetchBackoffSeconds ?? 15)))
+      } else return why
+    }
   })
 
   /**
@@ -303,7 +316,7 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
       acquire('early', tries - 1),
       busy =>
         Effect.gen(function* () {
-          if (Option.isSome(busy) || !(yield* ours(token)) || (yield* heldBack(output, sha)) || Option.isSome(yield* pushVerified(sha))) return false
+          if (Option.isSome(busy) || !(yield* ours(token)) || (yield* heldBack(output, sha)) || Option.isSome(yield* pushVerified(sha, 0))) return false
           published.add(sha)
 
           return true
