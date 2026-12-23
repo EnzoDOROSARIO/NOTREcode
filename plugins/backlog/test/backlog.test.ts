@@ -292,8 +292,8 @@ describe('lifecycle', () => {
           const item = yield* kernel.invoke(backlogCreate, { title: 'No-op', status: 'todo' })
           const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'completed')
-          const after = (yield* kernel.invoke(backlogGet, { id: item.id })).item
-          assert.strictEqual(after.status, 'review', 'a run that changed nothing is not left doing')
+          // The run's end reaches the backlog through an observer, which may still be at work when the start returns.
+          const after = yield* untilItem(item.id, each => each.status === 'review')
           assert.strictEqual(after.attention, 'review')
           assert.isNull(after.claim, 'no review decision exists to release the claim later')
           assert.include(after.attentionNote ?? '', 'completed without a review')
