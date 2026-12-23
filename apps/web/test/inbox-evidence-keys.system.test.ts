@@ -174,21 +174,30 @@ const stops = (page: Page, from: string, presses: number) =>
   })
 
 /**
- * Waits until the browser has finished moving a well's evidence. `End`, `Home` and the arrows scroll smoothly, so the box
- * settles a frame or two after the key: this waits on the box's own state, never on a sleep.
+ * Presses `End` or `Home` on a focused well and waits until the browser has finished moving its evidence: the last line or
+ * the first is on screen, and `scrollend` came. Chromium drops a scroll key pressed between a smooth scroll's last step
+ * and its `scrollend`, so the position alone would let the next key go nowhere.
  */
-const settle = (page: Page, item: string, at: 'start' | 'end') =>
-  Effect.promise(() =>
-    page.waitForFunction(
+const pressAndSettle = (page: Page, item: string, key: 'End' | 'Home') =>
+  Effect.promise(async () => {
+    const selector = `[data-inbox-item="${item}"] [data-part="evidence"]`
+    const scroll = await page.locator(selector).evaluateHandle(well => ({
+      ended: new Promise<void>(resolve => {
+        well.addEventListener('scrollend', () => resolve(), { once: true })
+      }),
+    }))
+    await page.keyboard.press(key)
+    await page.waitForFunction(
       input => {
         const well = document.querySelector<HTMLElement>(input.selector)
         if (well === null) return false
-        return input.at === 'end' ? well.scrollTop + well.clientHeight >= well.scrollHeight - 1 : well.scrollTop === 0
+        return input.key === 'End' ? well.scrollTop + well.clientHeight >= well.scrollHeight - 1 : well.scrollTop === 0
       },
-      { selector: `[data-inbox-item="${item}"] [data-part="evidence"]`, at },
+      { selector, key },
       { timeout: 5_000 },
-    ),
-  )
+    )
+    await scroll.evaluate(({ ended }) => ended)
+  })
 
 /** The stop a Shift+Tab reaches from `selector`: what the browser counts as the one before the element it matches. */
 const previousStop = (page: Page, selector: string) =>
@@ -313,8 +322,7 @@ describe('the Notifications evidence well', () => {
           // `End` shows the last line of the evidence and leaves the panel around it where its reader left it.
           yield* Effect.promise(() => page.locator('[data-inbox-item="inbox-web-access"] [data-part="evidence"]').focus())
           const pageScroll = yield* Effect.promise(() => page.evaluate(() => ({ window: window.scrollY, panel: document.scrollingElement?.scrollTop ?? 0 })))
-          yield* Effect.promise(() => page.keyboard.press('End'))
-          yield* settle(page, 'inbox-web-access', 'end')
+          yield* pressAndSettle(page, 'inbox-web-access', 'End')
           const ended = yield* wellOf(page, 'inbox-web-access')
           if (ended === undefined) throw new Error('End unmounted the well')
           assert.isAtLeast(ended.scrollTop + ended.clientHeight, ended.scrollHeight - 1, 'End reveals the last line of the evidence')
@@ -325,8 +333,7 @@ describe('the Notifications evidence well', () => {
             'End scrolls the evidence, not the app',
           )
           yield* shoot(page, 'inbox-evidence-04-phone-dark.png')
-          yield* Effect.promise(() => page.keyboard.press('Home'))
-          yield* settle(page, 'inbox-web-access', 'start')
+          yield* pressAndSettle(page, 'inbox-web-access', 'Home')
           const homed = yield* wellOf(page, 'inbox-web-access')
           assert.strictEqual(homed?.scrollTop, 0, 'Home returns to the first line of the evidence')
 
@@ -366,9 +373,8 @@ describe('the Notifications evidence well', () => {
           yield* Effect.promise(() => light.locator('#scene-frame[data-scene-mount="mounted"] #notification-inbox li').nth(1).waitFor({ timeout: 0 }))
           yield* Effect.promise(() => light.locator('[data-inbox-item="inbox-web-access"] [data-part="expand"]').click())
           yield* Effect.promise(() => light.locator('[data-inbox-item="inbox-web-access"] [data-part="evidence"]').focus())
-          yield* Effect.promise(() => light.keyboard.press('End'))
           // The same settled last line the dark picture shows: a capture taken mid-scroll is a different picture each run.
-          yield* settle(light, 'inbox-web-access', 'end')
+          yield* pressAndSettle(light, 'inbox-web-access', 'End')
           yield* shoot(light, 'inbox-evidence-03-phone-light.png')
           yield* Effect.promise(() => light.close())
           for (const scheme of ['light', 'dark'] as const) {
