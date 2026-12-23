@@ -173,6 +173,9 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           assert.notStrictEqual(fallback, dist, 'the copied bundle sits where the disk fallback would reach the repo')
           assert.isFalse(yield* fs.exists(fallback), `the probe bundle can read ${fallback}; the test would prove nothing`)
 
+          const loader = yield* fs.stat(probeFile)
+          assert.isBelow(Number(loader.size), prepared.gzipBytes, 'the UI sits in the chunk that starts the server, so every start loads it')
+
           const probe = yield* run({ command: 'node', args: [probeFile], cwd: away })
           assert.strictEqual(probe.exitCode, 0, probe.stderr)
           const result = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ProbeResult))(probe.stdout)

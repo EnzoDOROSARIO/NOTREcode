@@ -2,7 +2,6 @@ import { Config, Effect, FileSystem, Option, Path, type PlatformError, Result, S
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import { processState } from '@notrecode/kernel/process-state'
-import { embeddedAssets } from './embedded-assets.ts'
 
 /**
  * The static files of the web UI, gzipped once: the route sends the gzip as-is when the browser accepts it and
@@ -143,6 +142,11 @@ const diskDirectory = Effect.gen(function* () {
 })
 
 const read = Effect.gen(function* () {
+  // Loaded by the first request for the page: in a bundle this module holds the whole UI, which a server nobody opens never needs.
+  const { embeddedAssets } = yield* Effect.tryPromise({
+    try: () => import('./embedded-assets.ts'),
+    catch: cause => corruptAsset(`the embedded web UI could not be loaded: ${String(cause)}`),
+  })
   if (embeddedAssets !== null) return Option.some(yield* decodeEmbedded(embeddedAssets))
   return yield* loadAssetsFrom(yield* diskDirectory)
 })
