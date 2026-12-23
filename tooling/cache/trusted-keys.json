@@ -15,6 +15,10 @@
     {
       "name": "m1-perso-2",
       "publicKey": "i1AQrDWX3aC5nP8GJNgiUkn9slIzr+fV69JbvIgf7rU="
+    },
+    {
+      "name": "emi-wsl",
+      "publicKey": "bdYNOsytWY+skDfAShZIuIMEXz4KReTmSg4R3PZxReo="
     }
   ]
 }
