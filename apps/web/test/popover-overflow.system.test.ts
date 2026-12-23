@@ -52,32 +52,50 @@ const settled = (page: Page, selector: string) =>
     ),
   )
 
+/** A narrow composer folds its context gauge and its usage line into ⋯: opens that menu and picks one entry. */
+const pickFolded = (page: Page, entry: 'page:context' | 'page:usage') =>
+  Effect.promise(async () => {
+    await page.locator('#composer-more').click()
+    await page.locator(`[data-more-entry="${entry}"]`).click()
+  })
+
 describe("a phone's composer popovers", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'open without ever making the page wider than the phone',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Here is a helper.'], usage: { inputTokens: 2_400, outputTokens: 300 } }]))
-          const page = yield* open(phone)
+          const { open: openPage, pageErrors } = yield* openSession(
+            JSON.stringify([{ text: ['Here is a helper.'], usage: { inputTokens: 2_400, outputTokens: 300 } }]),
+          )
+          const page = yield* openPage(phone)
           yield* fill(page, '#message-draft', 'Write a helper')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Here is a helper.')
           const cdp = yield* Effect.promise(() => page.context().newCDPSession(page))
           yield* Effect.promise(() => cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 }))
-          for (const { trigger, popup, close } of [
-            { trigger: '#context-meter', popup: '[id$="context-sheet"]', close: '#context-meter' },
-            { trigger: '[data-meter="tokens"]', popup: '[data-meter-popover="tokens"]', close: '[data-meter="tokens"]' },
+          const tokens = '[data-meter="tokens"]:visible'
+          for (const { name, popup, open } of [
+            { name: 'context', popup: '[id$="context-sheet"]', open: pickFolded(page, 'page:context') },
+            {
+              name: 'tokens',
+              popup: '[data-meter-popover="tokens"]',
+              open: Effect.gen(function* () {
+                yield* pickFolded(page, 'page:usage')
+                yield* seeAttached(page, tokens)
+                yield* Effect.promise(() => page.locator(tokens).first().click())
+              }),
+            },
           ]) {
-            yield* seeAttached(page, trigger)
             yield* sampleWidths(page)
-            yield* Effect.promise(() => page.locator(trigger).first().click())
+            yield* open
             yield* seeAttached(page, popup)
             yield* settled(page, popup)
             const seen = yield* widest(page)
-            assert.isAbove(seen.frames, 1, `${trigger}: frames were sampled`)
-            assert.isAtMost(seen.widest, phone.width, `${trigger}: the page never pans sideways while its popover opens (${seen.widest} px)`)
-            yield* press(page, close, 'Escape')
+            assert.isAbove(seen.frames, 1, `${name}: frames were sampled`)
+            assert.isAtMost(seen.widest, phone.width, `${name}: the page never pans sideways while its popover opens (${seen.widest} px)`)
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* Effect.promise(() => page.locator(popup).waitFor({ state: 'detached', timeout: 10_000 }))
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
@@ -105,6 +123,7 @@ describe("a phone's composer popovers", () => {
             yield* fill(page, '#message-draft', `Write a helper at ${viewport.name}`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Here is a helper.')
+            if (viewport.name === 'phone') yield* pickFolded(page, 'page:usage')
             for (const popover of ['stats', 'tokens'] as const) {
               const trigger = `[data-meter="${popover}"]:visible`
               const popup = `[data-meter-popover="${popover}"]`
