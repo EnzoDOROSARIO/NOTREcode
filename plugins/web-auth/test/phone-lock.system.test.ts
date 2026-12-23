@@ -1,7 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, devices, type Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Clock, Context, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { openMenu, platform, seeAttached, seeVisible, servedBundle, setupLeft, startServe, type Viewport } from '@notrecode/web-plugin/testing'
+import { makeWebStore } from '../src/store.ts'
 
 /**
  * The optional phone lock, through a real `notre serve` and a phone browser: a person sets four digits and a delay in
@@ -79,7 +82,22 @@ const served = Effect.gen(function* () {
     instance => Effect.promise(() => instance.close()),
   )
 
-  return Effect.fn('open a signed-in page')(function* (viewport: Viewport) {
+  /**
+   * A minute in which nobody touches the phone, without waiting for it: the server reads the last use from its own
+   * database, so the plugin's store moves that back, and the page reads its own clock, so that moves on.
+   */
+  const unusedMinute = Effect.fn('a minute nobody uses the phone')(function* (page: Page) {
+    const sql = Context.get(yield* Layer.build(SqlitePlatform.open({ filename: path.join(home, 'data', 'notrecode.sqlite') })), SqlClient.SqlClient)
+    const store = makeWebStore(sql, { idleHours: 1, deviceDays: 1 })
+    const [session, ...others] = yield* store.list({ now: yield* Clock.currentTimeMillis })
+    if (session === undefined || others.length > 0) throw new Error('one phone is signed in, and nothing else')
+    const phoneSession = yield* store.findSession(session.id)
+    if (phoneSession === null) throw new Error('the signed-in phone has no session row')
+    yield* store.phonePins.setActive({ id: session.id, at: phoneSession.activeAt - 61_000 })
+    yield* Effect.promise(() => page.clock.fastForward(61_000))
+  }, Effect.scoped)
+
+  const open = Effect.fn('open a signed-in page')(function* (viewport: Viewport) {
     const page = yield* Effect.promise(() =>
       browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
@@ -89,12 +107,15 @@ const served = Effect.gen(function* () {
         ...(viewport.touch === true ? { userAgent: devices['iPhone 13'].userAgent } : {}),
       }),
     )
+    yield* Effect.promise(() => page.clock.install())
     const link = yield* mintLink(serve.url)
     yield* Effect.promise(() => page.goto(link))
     yield* connected(page)
 
     return page
   })
+
+  return { open, unusedMinute }
 })
 
 const turnOn = (page: Page, minutes: string) =>
@@ -128,12 +149,13 @@ describe('web: the phone lock', () => {
       'a phone nobody touches locks by itself after the chosen minute, and its PIN opens it where it was',
       () =>
         Effect.gen(function* () {
-          const open = yield* served
+          const { open, unusedMinute } = yield* served
           const page = yield* open(phone)
           yield* turnOn(page, '1')
           assert.strictEqual(yield* callStatus(page), 200)
+          yield* unusedMinute(page)
           // Nobody touches it: the page itself notices and draws the PIN screen, with the app gone from the document.
-          yield* seeVisible(page, '#phone-lock', 90_000)
+          yield* seeVisible(page, '#phone-lock', 20_000)
           assert.strictEqual(yield* Effect.promise(() => page.locator('#connection').count()), 0, 'nothing of the app is behind the PIN screen')
           assert.strictEqual(yield* callStatus(page), 401, 'the server refuses the locked session, not only the page')
           yield* Effect.promise(() => page.fill('#phone-lock-pin', '4821'))
@@ -141,15 +163,15 @@ describe('web: the phone lock', () => {
           // Settings is still open on the same section; a phone shows the section list after any reload.
           yield* seeVisible(page, '[role="tab"][aria-selected="true"]:has-text("Phone lock")', 20_000)
         }).pipe(Effect.scoped),
-      // Justified: one served bundle (shared per run), a `notre serve` and the shortest real delay, one minute.
-      180_000,
+      // Justified: one served bundle (shared per run), a `notre serve` and one page.
+      120_000,
     )
 
     it.effect(
       'Lock now stands across a reload and a wrong PIN; a computer never locks and turns a forgotten PIN off',
       () =>
         Effect.gen(function* () {
-          const open = yield* served
+          const { open } = yield* served
           const page = yield* open(phone)
           yield* turnOn(page, '5')
           yield* Effect.promise(() => page.click('#phone-lock-now'))
