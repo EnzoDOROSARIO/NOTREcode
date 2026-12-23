@@ -83,9 +83,9 @@ const closureOf = (options: { readonly roots: ReadonlyArray<string>; readonly de
   return reached
 }
 
-/** For each package, the files outside every package that import it by its name or by a path into it. */
-const enteredFrom = (graph: ImportGraph, packages: ReadonlyArray<PackageScope>): ReadonlyMap<string, ReadonlySet<string>> => {
-  const entered = new Map<string, Set<string>>()
+/** For each package, the files elsewhere that import it by its name or by a path into it, each with the package that owns it. */
+const enteredFrom = (graph: ImportGraph, packages: ReadonlyArray<PackageScope>) => {
+  const entered = new Map<string, Map<string, string | undefined>>()
   const names = new Set(packages.map(pkg => pkg.name))
   const owners = new Map<string, string | undefined>()
   const nameOf = (file: string) => {
@@ -94,13 +94,14 @@ const enteredFrom = (graph: ImportGraph, packages: ReadonlyArray<PackageScope>):
     return owners.get(folder)
   }
   for (const [to, importers] of graph.importers) {
-    const from = importers.filter(file => nameOf(file) === undefined)
-    if (from.length === 0) continue
     const name = names.has(to) ? to : nameOf(to)
     if (name === undefined) continue
-    const known = entered.get(name)
-    if (known === undefined) entered.set(name, new Set(from))
-    else for (const file of from) known.add(file)
+    const known = entered.get(name) ?? new Map<string, string | undefined>()
+    entered.set(name, known)
+    for (const from of importers) {
+      const owner = nameOf(from)
+      if (owner !== name) known.set(from, owner)
+    }
   }
   return entered
 }
@@ -161,10 +162,13 @@ export const plan = (options: {
     for (let size = -1; size !== reached.size; reached = closureOf({ roots: [...roots], dependents })) {
       size = reached.size
       for (const name of reached)
-        for (const file of entered.get(name) ?? []) {
-          if (seen.has(file)) continue
+        for (const [file, owner] of entered.get(name) ?? []) {
+          if (seen.has(file) || (owner !== undefined && reached.has(owner))) continue
           seen.add(file)
-          follow(file, options.outside)
+          if (owner === undefined) follow(file, options.outside)
+          // Its package as a whole would pull in what depends on that one, which is most of the workspace: the files that
+          // read the import are checked alone, and a type passed on through that package's own name is left to the whole run.
+          else for (const reader of Outside.readers(file, options.outside.graph).files) if (Outside.listed(reader, options.outside.include)) files.add(reader)
         }
     }
   }
@@ -173,12 +177,13 @@ export const plan = (options: {
   if (affected.length >= Math.ceil(options.packages.length * limit))
     return all(`${affected.length} of ${options.packages.length} workspace packages depend on the change`)
   const directories = options.include.filter(entry => reached.has(ownerOf(entry.directory, options.packages)?.name ?? '')).map(entry => entry.directory)
-  const include = [...new Set([...directories, ...files])].toSorted()
+  const alone = [...files].filter(file => !reached.has(ownerOf(file, options.packages)?.name ?? ''))
+  const include = [...new Set([...directories, ...alone])].toSorted()
   // A root package outside the include directories is checked by no scope of its own: the whole run decides.
   if (include.length === 0 || (affected.length > 0 && directories.length === 0)) return all('no included directory belongs to an affected package')
   return {
     mode: 'affected',
-    reason: `${affected.length} of ${options.packages.length} workspace packages depend on the change${files.size === 0 ? '' : `, ${String(files.size)} files outside them`}`,
+    reason: `${affected.length} of ${options.packages.length} workspace packages depend on the change${alone.length === 0 ? '' : `, ${String(alone.length)} files outside them`}`,
     packages: affected.map(pkg => pkg.name).toSorted(),
     include,
   }

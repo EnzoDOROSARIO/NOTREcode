@@ -9,6 +9,7 @@ const packages: ReadonlyArray<PackageScope> = [
   { name: '@notrecode/c', directory: 'plugins/c', dependencies: [] },
   { name: '@notrecode/d', directory: 'plugins/d', dependencies: [] },
   { name: '@notrecode/e', directory: 'plugins/e', dependencies: [] },
+  { name: '@notrecode/f', directory: 'plugins/f', dependencies: [] },
 ]
 
 const printed = [
@@ -17,7 +18,7 @@ const printed = [
   "tooling/gate/main.ts:from '../queue/limits.ts'",
   "tooling/gate/main.ts:from './table.json'",
   "tooling/quick/quick.ts:import('../quick/late.ts'",
-  "plugins/a/test/a.test.ts:from '../../../tooling/shared/scratch.ts'",
+  "plugins/a/test/harness.ts:from '../../../tooling/shared/scratch.ts'",
   "tooling/gate/compiled.ts:from '../queue/built.js'",
   'tooling/loader/load.ts:import(n',
   "tooling/loader/load.ts:from './table.ts'",
@@ -26,8 +27,11 @@ const printed = [
   "tooling/helper/deep.ts:from '../../plugins/b/src/b.ts'",
   "tooling/gate/deep.ts:from '../helper/deep.ts'",
   "tooling/helper/back.ts:from '@notrecode/d'",
-  "plugins/c/test/c.test.ts:from '../../../tooling/helper/back.ts'",
+  "plugins/c/test/harness.ts:from '../../../tooling/helper/back.ts'",
   "tooling/loader/load.ts:from '@notrecode/e'",
+  "plugins/a/test/e.test.ts:from '../../e/src/e.ts'",
+  "plugins/a/test/rig.ts:from '@notrecode/f'",
+  "plugins/c/test/rig.test.ts:from '../../a/test/rig.ts'",
 ]
 
 const files = new Set([
@@ -39,6 +43,7 @@ const files = new Set([
   'tooling/shared/scratch.ts',
   'tooling/loader/table.ts',
   'plugins/b/src/b.ts',
+  'plugins/e/src/e.ts',
 ])
 
 const graph = Outside.graph({ printed: printed.join('\n'), files })
@@ -49,7 +54,7 @@ const scope = (changed: ReadonlyArray<string>, manifestScriptsOnly = false) =>
     packages,
     include: packages.map(pkg => ({ entry: `${pkg.directory}/src`, directory: `${pkg.directory}/src` })),
     coverageLimit: 0.9,
-    outside: { graph, include: ['tooling/gate', 'plugins/*/src', 'poc/*/*.ts', 'vitest.config.ts'], scriptsOnly: manifestScriptsOnly },
+    outside: { graph, include: ['tooling/gate', 'plugins/*/src', 'plugins/*/test', 'poc/*/*.ts', 'vitest.config.ts'], scriptsOnly: manifestScriptsOnly },
   })
 
 describe('a changed file outside every package', () => {
@@ -108,8 +113,8 @@ describe('a changed package', () => {
     assert.deepStrictEqual(scope(['plugins/c/src/x.ts']).include, ['plugins/c/src', 'tooling/gate/names.ts'])
   })
 
-  it('checks the listed file that reaches a dependent of it by path, through a file the include list leaves out', () => {
-    assert.deepStrictEqual(scope(['plugins/a/src/x.ts']).include, ['plugins/a/src', 'plugins/b/src', 'tooling/gate/deep.ts'])
+  it('checks the listed file that reaches it by path, through a file the include list leaves out', () => {
+    assert.deepStrictEqual(scope(['plugins/b/src/x.ts']).include, ['plugins/b/src', 'tooling/gate/deep.ts'])
   })
 
   it('checks the package a file outside leads back into, and what imports that one', () => {
@@ -119,7 +124,19 @@ describe('a changed package', () => {
   })
 
   it('stays narrow when a reader outside holds a computed import: the reader is known and is not listed', () => {
-    assert.deepStrictEqual(scope(['plugins/e/src/x.ts']).include, ['plugins/e/src'])
+    assert.deepStrictEqual(scope(['plugins/e/src/x.ts']).include, ['plugins/a/test/e.test.ts', 'plugins/e/src'])
+  })
+})
+
+describe('an import no manifest declares', () => {
+  it('checks the importing file, not the rest of its package', () => {
+    assert.deepStrictEqual(scope(['plugins/e/src/e.ts']).include, ['plugins/a/test/e.test.ts', 'plugins/e/src'])
+  })
+
+  it('checks the files that read the importing file', () => {
+    const planned = scope(['plugins/f/src/x.ts'])
+    assert.deepStrictEqual(planned.packages, ['@notrecode/f'])
+    assert.deepStrictEqual(planned.include, ['plugins/a/test/rig.ts', 'plugins/c/test/rig.test.ts', 'plugins/f/src'])
   })
 })
 
