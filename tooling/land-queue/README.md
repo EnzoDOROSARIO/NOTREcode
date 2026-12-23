@@ -460,6 +460,13 @@ install, so the worktree stays usable. In the 196 gates of 2026-12-19 to 2026-12
 step, among those with kept logs, held a rerun or a derived repair. `test/triage-beside-stub.sh [<land-git.sh>]` proves the
 order and the verdicts.
 
+The triages after the steps share `LAND_TRIAGE_MAX` seconds (180, `0` = no cap). At the cap a red that neither main's record
+nor a finished rerun excuses refuses the line, named as not triaged; the rerun on main goes on, so the next gate finds its
+answer. A gate, and the after-push system run, set `NOTRECODE_HEAVY_QUEUE=off`: without it both reruns of a system file met
+the machine's queue for heavy runs, which has one slot when memory is short, and the second could wait for the first
+(2026-12-23, m1: the second began 209 s late, one second after the first ended). What bounds them instead: one gate per
+host, one rerun on main at a time, and fixed workers (one for the rerun alone, two for the one on main).
+
 ## The system step fits its wall and stops at its deadline
 
 `tooling/land-queue/system-plan.ts` picks the system files a gate runs. The always files (the CLI bundle smoke) and the

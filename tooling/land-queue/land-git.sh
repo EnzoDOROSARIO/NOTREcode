@@ -53,6 +53,10 @@ load_cap() {
 }
 # One persistent Vitest transform cache per host (shard-unit.ts passes --fsModuleCachePath); unset = off.
 [ -n "${LANDER_VITEST_CACHE_DIR:-}" ] && export LAND_VITEST_CACHE_DIR=$LANDER_VITEST_CACHE_DIR
+# A gate never waits in this user's queue for heavy runs (AGENTS.md, baseline rule 14: the landing gates never meet
+# it). Nothing said so to vitest: under memory pressure that queue has one slot, so a system red's rerun on main waited
+# 209 s for the rerun alone it was meant to run beside, and the triage of one file took 305 s (2026-12-23, m1).
+export NOTRECODE_HEAVY_QUEUE=off
 # The shard and rerun helpers read the same config; these name their keys explicitly for any helper version.
 export LANDER_CONFIG SHARD_HOSTS_FILE=$LANDER_SHARD_HOSTS SHARD_DURATIONS=$LANDER_TEST_MAP/results.json
 [ -n "${LANDER_SHARD_REMOTE_ROOT:-}" ] && export SHARD_REMOTE_ROOT=$LANDER_SHARD_REMOTE_ROOT
@@ -681,9 +685,14 @@ map_age_note() { lander map-age-note "$W" "$LANDER_TEST_MAP" "${LAND_MAP_STALE:-
 known_reds() { known_reds_start "$1"; known_reds_wait; known_reds_read; } # known_reds <ids> → $G/reds.main (ids red on origin/main)
 known_reds_running() { [ -n "${MAIN_RERUN:-}" ] && kill -0 "$MAIN_RERUN" 2>/dev/null; }
 known_reds_wait() { while known_reds_running && ! triage_over; do sleep 1; done; }
-# triage_over: nothing waits for a rerun any more, at the queue's deadline, or for the early triage (floor_triage) once a
-# static red refuses the line anyway.
-triage_over() { [ -f "$G/landq.deadline" ] || { [ -n "${FLOOR_TRIAGING:-}" ] && [ -f "$G/floor.stop" ]; }; }
+# triage_capped: the triages after the steps have used their LAND_TRIAGE_MAX seconds (180, 0 = no cap), all steps together:
+# one file held a gate for 305 s (2026-12-23). A red nobody has answered by then refuses the line, as at the queue's deadline.
+TRIAGE_MAX=${LAND_TRIAGE_MAX:-180}; TRIAGE_SPENT=0; TRIAGE_BY=""
+triage_capped() { [ -n "$TRIAGE_BY" ] && [ "$(date +%s)" -ge "$TRIAGE_BY" ]; }
+# triage_over: nothing waits for a rerun any more, at the queue's deadline, at the triage's own cap, or for the early triage
+# (floor_triage) once a static red refuses the line anyway.
+triage_over() { [ -f "$G/landq.deadline" ] || triage_capped || { [ -n "${FLOOR_TRIAGING:-}" ] && [ -f "$G/floor.stop" ]; }; }
+triage_stopper() { [ -f "$G/landq.deadline" ] && echo "the queue's deadline" || echo "the ${TRIAGE_MAX}s cap on triage (LAND_TRIAGE_MAX)"; }
 known_reds_read() { lander kr-main-reds "$KR" "$G/main-record.txt" >"$G/reds.main"; }
 # known_reds_drop: nobody needs this rerun's answer, and a busy worktree would leave the next gate's reds unchecked. Its
 # tests stop now; a checkout or install finishes first (a cut one leaves the worktree broken) and starts no test after it.
@@ -798,6 +807,9 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   local triage_start; triage_start=$(date +%s); echo "$triage_start" >"$G/$n.triage.start"
+  # The early triage runs beside the steps and its unanswered red would stop them: it has no cap of its own.
+  TRIAGE_BY=""
+  [ "$TRIAGE_MAX" -gt 0 ] && [ -z "${FLOOR_TRIAGING:-}" ] && TRIAGE_BY=$((triage_start + TRIAGE_MAX - TRIAGE_SPENT))
   known_reds_start "$G/$n.failing"; known_reds_read
   # Strict reds refuse a red main already has, so there its answer is always needed.
   [ "${LAND_STRICT_REDS:-0}" = 1 ] && { known_reds_wait; known_reds_read; }
@@ -821,7 +833,7 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
     # gates whose every step had ended and requeued their lines. The deadline skips the rerun, never the red: what main's
     # record and flakes.txt did not excuse above stays red, and the refusal says it was not triaged.
     : >"$G/$n.untriaged"
-    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time, not rerun alone: $(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')"
+    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time ($(triage_stopper)), not rerun alone: $(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')"
   elif [ -s "$G/$n.new" ]; then
     files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
     # Shortest first, so the deadline leaves the fewest files without an answer (3154, 2026-12-23).
@@ -858,7 +870,7 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
       local unanswered; unanswered=$(lander triage-rerun "$G" "$n" cut | tr '\n' ' ')
       if [ -n "$unanswered" ]; then
         : >"$G/$n.untriaged"
-        TESTNOTE="$TESTNOTE; $n: not triaged: out of time, the queue's deadline stopped the rerun alone before: $unanswered"
+        TESTNOTE="$TESTNOTE; $n: not triaged: out of time, $(triage_stopper) stopped the rerun alone before: $unanswered"
       fi
     else
       wait "$rerun"; rr=$?
@@ -867,7 +879,8 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
       [ -s "$G/$n.new" ] && { known_reds_wait; drop_main_reds "$n"; }
     fi
   fi
-  [ -f "$G/landq.deadline" ] || known_reds_drop
+  # Out of time, the rerun on main goes on: its answer reaches the known reds, so the next refusal or requeue has it.
+  [ -f "$G/landq.deadline" ] || triage_capped || known_reds_drop
   # Every flake is rewritten with today's line, whether the rerun proved it or flakes.txt already knew it: the entry keeps
   # its owner and its date, so a flake nobody fixes still ages out of the window (and the unit suite still fails on an
   # entry older than 14 days).
@@ -885,7 +898,8 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
     echo 0 >"$G/$n.rc"
     while IFS= read -r note; do [ -n "$note" ] && TESTNOTE="$TESTNOTE; $note"; done <<<"$verdict"
   fi
-  echo $(( $(date +%s) - triage_start )) >"$G/$n.triage.secs"
+  local took=$(( $(date +%s) - triage_start )); echo "$took" >"$G/$n.triage.secs"
+  TRIAGE_SPENT=$((TRIAGE_SPENT + took)); TRIAGE_BY=""
   return 0
 }
 
@@ -1339,7 +1353,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     done
     wait
   }
-  FLOOR_TRIAGE=""; TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
+  FLOOR_TRIAGE=""; TRIAGE_SPENT=0; TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
   rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused "$G/shards.none"
   REGATE_MODE=full; REGATENOTE=""
   if regate_on && [ ${#MEMBERS[@]} = 1 ]; then

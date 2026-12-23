@@ -36,6 +36,7 @@ cat >"$T/bin/pnpm" <<EOS
 [ "\$1" = install ] && { [ ! -e "$T/no-install" ]; exit; }
 for f; do :; done
 name=\${f##*/}; name=\${name%%.*}
+echo "\${NOTRECODE_HEAVY_QUEUE:-on}" >>"$T/queue"
 echo "\$(basename "\$(dirname "\$PWD")") \$name" >>"$T/runs"
 does=\$(cat "$T/behave/\$name" 2>/dev/null)
 project=system; case \$f in verification/acceptance/*) project=acceptance ;; esac
@@ -92,6 +93,7 @@ defer one "$ONE" line/a reached=green own=red; defer two "$TWO" line-b own=green
 go
 check "each file runs once, own files first, a failed one twice, all on one lander" 'ran "one flaky one flaky one green one red one red " && [ "$(head -1 "$T/runs")" != "one flaky" ]'
 check "the lists left both landers, and nothing waits here" '[ -z "$(ls "$T/one/state/system-deferred" "$T/two/state/system-deferred" | grep -E "^[0-9a-f]{40}$")" ] && [ ! -e "$D/$ONE" ] && [ ! -e "$D/$TWO" ]'
+check "no run waits in the host's queue for heavy runs: one that found no slot ended with 75 and was told as red" '[ "$(sort -u "$T/queue")" = off ]'
 check "a red is told to the lead, with the landing that left the file out and no other" 'grep -q "^thread:lead$" "$T/mail" && grep -q "s/red.system.test.ts > group > breaks" "$T/mail" && grep -q "${ONE:0:12} line/a: s/red.system.test.ts" "$T/mail" && ! grep -q "line-b" "$T/mail"'
 check "the notify log gets its line, a flaky file does not" 'grep -q "MAIN-RED (system) s/red.system.test.ts" "$T/notify" && ! grep -q flaky "$T/notify"'
 check "a list whose commit is not on main waits and does not run" '[ -s "$D/unlanded/$LOST" ] && ! grep -q later "$T/runs"'

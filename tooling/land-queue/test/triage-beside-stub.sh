@@ -3,7 +3,7 @@
 # soon as one of them excuses every red (2026-12-23: 78 of 196 gates paid a rerun after their slowest step, and every tail
 # over 30 s with a kept log had one). A refusal still needs both answers. The fake reruns wait for files this stub
 # writes, never for a clock. Pass a path to check an older lander: against the one-after-the-other script the "beside"
-# cases fail. Parts (one, both, end, system) share nothing, so the test runs them side by side; without one all run.
+# cases fail. Parts (one, both, end, system, cap) share nothing, so the test runs them side by side; without one all run.
 set -u
 LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
 PART=${2:-}
@@ -29,7 +29,7 @@ cat >"$T/fake.sh" <<'EOF'
 # fake <main|alone> <log or -> <files…>: says it started, waits for go.<name>, fails the files red.<name> lists.
 fake() {
   local who=$1 out=$2 f rc=0; shift 2
-  : >"$T/started.$who"
+  echo "${NOTRECODE_HEAVY_QUEUE:-on}" >"$T/queue.$who"; : >"$T/started.$who"
   while [ -d "$T" ] && [ ! -e "$T/go.$who" ]; do sleep 0.1; done
   local reds=(); for f in "$@"; do grep -qx "$f" "$T/red.$who" 2>/dev/null && reds+=("$f"); done
   { if [ ${#reds[@]} -gt 0 ]; then
@@ -64,8 +64,9 @@ begin() {
   touch "$T/go.main" "$T/go.alone" "$T/go.install"
   [ -n "${GATE:-}" ] && wait "$GATE"
   until_ok 15 '[ ! -e "$T/x/main.rerun.pid" ]'
-  rm -f "$T"/started.* "$T"/ended.* "$T"/go.* "$T/done.gate" "$G"/* "$KR" "$FLAKES"; : >"$KR"
+  rm -f "$T"/started.* "$T"/ended.* "$T"/go.* "$T"/queue.* "$T/done.gate" "$G"/* "$KR" "$FLAKES"; : >"$KR"
   touch "$T/go.install"
+  [ -z "${KNOWN:-}" ] || printf 'main %s x\n%s\n' "$(git -C "$W" rev-parse HEAD)" "$KNOWN" >"$KR"
   printf '%s\n' $2 >"$T/red.main"; printf '%s\n' $3 >"$T/red.alone"
   { set -- $1; printf '⎯⎯⎯ Failed Tests %s ⎯⎯⎯\n' $#; printf ' FAIL  %s > works 42ms\n' "$@"; printf ' Test Files  %s failed\n' $#; } >"$G/tests.log"
   echo 1 >"$G/tests.rc"
@@ -147,6 +148,36 @@ check "the deadline leaves only the file it interrupted red" '! passed_system &&
 check "that file is named as not triaged" '[ -e "$G/system.untriaged" ] && grep -q "stopped the rerun alone before: $L" "$T/note"'
 system_cut "$P"
 check "a file that failed again before the deadline stays red and is not called untriaged" 'grep -qx "$P > works" "$G/system.new" && ! grep -q "$P" "$T/note" && ! grep -q "$M" "$G/system.new"'
+fi
+
+if want cap; then
+# 2026-12-23: the triage of one system file already red on main took 305 s. Its rerun on main waited in the machine's queue
+# for heavy runs behind the rerun alone, and nothing but the queue's own deadline ended either.
+begin $A $A $A; until_ok 10 '[ -e "$T/started.main" ] && [ -e "$T/started.alone" ]'
+check "neither rerun waits in the machine's queue for heavy runs" '[ "$(cat "$T/queue.main" "$T/queue.alone" | sort -u)" = off ]'
+touch "$T/go.main" "$T/go.alone"; ended
+
+export LAND_TRIAGE_MAX=1
+begin $A $A $A
+check "the cap refuses a red nobody has answered, and names it" 'ended && ! passed && grep -qx "$A > works" "$G/tests.new" && [ -e "$G/tests.untriaged" ] && grep -q "cap on triage.*$A" "$T/note"'
+touch "$T/go.main"; until_ok 10 '[ ! -e "$T/x/main.rerun.pid" ]'
+check "main's rerun goes on past the cap: the next gate finds its answer" 'grep -q "^red $A > works" "$KR"'
+
+KNOWN=$(printf 'red %s > works\nchecked %s' $A $A) begin $A $A $A
+check "a red recorded on this very main passes at once, with no rerun" 'ended && passed && [ ! -e "$T/started.main" ] && [ ! -e "$T/started.alone" ]'
+KNOWN=$(printf 'red %s > works\nchecked %s' $A $A) begin "$A $B" "$A" "$A $B"
+check "a new red beside it still refuses at the cap" 'ended && ! passed && [ "$(cat "$G/tests.new")" = "$B > works" ]'
+touch "$T/go.main" "$T/go.alone"
+
+# Two steps red in one gate share the cap: the second gets no rerun alone once the first has used it.
+begin "" "" ""; ended; : >"$KR"; rm -f "$T"/started.* "$T"/go.* "$T/order" "$T/done.gate"; touch "$T/go.install"; echo none >"$T/slow"
+for n in tests system; do { printf '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n'; printf ' FAIL  %s > works 42ms\n' $A; printf ' Test Files  1 failed\n'; } >"$G/$n.log"; echo 1 >"$G/$n.rc"; done
+PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
+  . "$1"; MEMBERS=(one); TESTS=""; RERUN_ALONE=$T/rr.sh; TESTNOTE=""
+  triage tests; triage system; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 &
+GATE=$!
+check "the cap covers every step of the gate together" 'ended && ! passed && ! passed_system && [ -e "$G/system.untriaged" ] && [ ! -e "$T/order" ]'
+touch "$T/go.main" "$T/go.alone"
 fi
 
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- note"; cat "$T/note"; }

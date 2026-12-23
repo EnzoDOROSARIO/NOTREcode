@@ -8,7 +8,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * writes, so a lander that runs one after the other fails it; the refusals it checks need both answers.
  */
 /** The stub's parts and their checks. Each triage is a dozen Node starts: all in one row took 94 s on a loaded Linux host. */
-const parts = { one: 8, both: 3, end: 2, system: 4 }
+const parts = { one: 8, both: 3, end: 2, system: 4, cap: 6 }
 const timeout = 120_000
 const lander = new URL('../land-git.sh', import.meta.url).pathname
 const stub = new URL('./triage-beside-stub.sh', import.meta.url).pathname
