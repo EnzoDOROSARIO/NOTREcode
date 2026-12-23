@@ -58,6 +58,8 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    each host's speed so the next plan keeps one unit. Each shard also runs with `NOTRECODE_TRACE_READS=1` (off with
    `SHARD_TRACE=0`), and the per-file read traces it ships back are merged into `reads.json`, the trace
    [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
+   The run takes no shortcut a gate takes: each home migrates itself (`NOTRECODE_TEST_DATABASE_COPY=0`) and Vitest's module
+   cache is off (`VITEST_FS_MODULE_CACHE=false`), so a stale module that passed a gate turns red on main.
    A split whose host share, from the recorded durations at that host's workers and speed, overruns `SHARD_TIMEOUT` is
    not started (rc 69; main-check leaves the sha for its next tick), and a share that timed out (rc 124) is retried only
    on a host that completed its own, never again on itself.

@@ -204,8 +204,10 @@ const program = Effect.gen(function* () {
 
   const trace = record ? yield* envString('SHARD_TRACE', '1') : '0'
   const coverage = record ? yield* envString('SHARD_COVERAGE', '1') : '0'
-  // main's own run migrates every home instead of copying a migrated database (tooling/vitest/database-template.ts).
-  const ownMigrations = record ? { NOTRECODE_TEST_DATABASE_COPY: '0' } : {}
+  // main's own run takes no shortcut a gate takes, so a fault the shortcut hides turns red on main: it migrates every home
+  // instead of copying a migrated database (tooling/vitest/database-template.ts), and transforms every module instead of
+  // reading Vitest's module cache, whose key misses some inputs (https://github.com/vitest-dev/vitest/issues/11575).
+  const withoutShortcuts = record ? { NOTRECODE_TEST_DATABASE_COPY: '0', VITEST_FS_MODULE_CACHE: 'false' } : {}
   const coverageFlags = coverage === '1' ? ['--isolate'] : []
   const timeoutSeconds = Number(yield* envString('SHARD_TIMEOUT', '1500'))
   const minCapacity = Number(yield* envString('SHARD_MIN_CAPACITY', '8'))
@@ -692,7 +694,7 @@ const program = Effect.gen(function* () {
             ...files,
           ],
           cwd: tree,
-          env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage, ...ownMigrations },
+          env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage, ...withoutShortcuts },
           timeout: { seconds: timeoutSeconds, available: hasTimeout },
           file: log,
         })
@@ -705,7 +707,7 @@ const program = Effect.gen(function* () {
           installed = yield* nowSeconds
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
           const script = `${rpath}; cd ${remoteDir} && rm -rf ${readsDirectory} ${coverageDirectory} && NOTRECODE_TRACE_READS=${trace} NOTRECODE_TRACE_COVERAGE=${coverage} ${Object.entries(
-            ownMigrations,
+            withoutShortcuts,
           )
             .map(([name, value]) => `${name}=${value} `)
             .join(

@@ -12,6 +12,8 @@ unset FAKE_HOST
 # A real shard's env reaches the tests it runs locally (main-check exports SHARD_RESERVE, SHARD_MIN_CAPACITY, LANDER_CONFIG):
 # this fake fleet starts from none of them.
 unset $(compgen -v | grep -E '^(SHARD|LANDER)_')
+# main's own run, which runs this too, has Vitest's module cache off.
+unset VITEST_FS_MODULE_CACHE
 mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/wsl-box@wsl-box" "$S/hosts/me@build-box"
 export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.json SHARD_REMOTE_ROOT=fleet/ci SHARD_CHUNK_SECONDS=20 SHARD_PNPM=$S/bin/pnpm PATH=$S/bin:$PATH
 
@@ -56,6 +58,7 @@ if [ "$1" = exec ] && [ "$2" = vitest ] && [ "$3" = list ]; then
 fi
 files=(); for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
 echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
+echo "$host ${VITEST_FS_MODULE_CACHE:-on}" >>"$FAKE_ROOT/calls.cache"
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
 red=0
 for f in "${files[@]}"; do
@@ -113,11 +116,21 @@ check "fresh record, every host landing: not started (69), the reserve untouched
 echo 0 >"$S/hosts/wsl-box@wsl-box/landing"
 RECORD_AGE="--record-age 600" record rec7 SHARD_TIMEOUT=100
 check "fresh record, emi answers but cannot finish: not started (69), the landing reserve untouched" '[ "$rc" = 69 ] && ! grep -q "^local " "$S/calls" && grep -q "emi 1w ~4m00s over SHARD_TIMEOUT" "$out/shards.note"'
+check "a gate reads Vitest's module cache on every host" '[ -s "$S/calls.cache" ] && ! grep -qv " on$" "$S/calls.cache"'
 RECORD_AGE="--record-age 7200" record rec8 SHARD_TIMEOUT=100
 check "stale record, the reserve landing, emi unfit: the reserve runs at 2w" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record 120m old: me taken while landing, 2w" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" -eq 8 ]'
 RECORD_AGE="--record-age 7200" record rec9 SHARD_TIMEOUT=70
 check "stale record, 2w cannot finish: the reserve runs at 4w" '[ "$rc" = 0 ] && grep -q "me taken while landing, 4w" "$out/shards.note" && grep -q "^me 4 " "$out/hosts.active"'
 RECORD_AGE="" record rec10 SHARD_TIMEOUT=100
 check "no record age: taken as old, the reserve runs, and the note says so" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record age unknown, taken as old: me taken while landing, 2w" "$out/shards.note"'
+# One host per run, so each way of starting Vitest is checked by itself. emi's fake pnpm calls itself wsl-box.
+printf 'me local 22 10 4 1.0\n' >"$S/hosts.tsv"
+: >"$S/calls.cache"
+RECORD_AGE="--record-age 7200" record rec11 SHARD_TIMEOUT=100
+check "main's record keeps Vitest's module cache off on this host" '[ "$(sort -u "$S/calls.cache")" = "local false" ]'
+printf 'emi wsl-box@wsl-box 2222 16 4 1.0\n' >"$S/hosts.tsv"
+: >"$S/calls.cache"
+RECORD_AGE="--record-age 7200" record rec12 SHARD_TIMEOUT=100
+check "main's record keeps Vitest's module cache off over ssh" '[ "$(sort -u "$S/calls.cache")" = "wsl-box false" ]'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
