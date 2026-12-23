@@ -161,29 +161,34 @@ const kitImport = /import\s+\{([^}]*)\}\s+from\s+'@effect\/ui-kit'/gu
 const componentName = /^[A-Z][A-Za-z]*$/u
 const notComponentName = /(?:Events|Parts|Element|Props|Item)$/u
 
-/** Every `@effect/ui-kit` component a view of this repository imports. */
+/** The `@effect/ui-kit` components one source file imports. */
+const kitComponentsIn = (text: string) =>
+  [...text.matchAll(kitImport)]
+    .flatMap(match => (match[1] ?? '').split(','))
+    .map(part => part.trim())
+    .filter(name => componentName.test(name) && !notComponentName.test(name))
+
+/**
+ * Every `@effect/ui-kit` component a view of this repository imports. It reads every source file, so the reads overlap:
+ * one after another they passed the 10 s limit on a busy fleet host (cachyos, 2026-12-23).
+ */
 const usedKitComponents = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dirname, '../../..')
-  const used = new Set<string>()
-  for (const area of ['apps', 'packages', 'plugins']) {
-    for (const directory of yield* fs.readDirectory(path.join(root, area))) {
-      const source = path.join(root, area, directory, 'src')
-      if (!(yield* fs.exists(source))) continue
-      for (const file of yield* fs.readDirectory(source, { recursive: true })) {
-        if (!file.endsWith('.ts') || file.endsWith('.kit.ts')) continue
-        const text = yield* fs.readFileString(path.join(source, file))
-        for (const match of text.matchAll(kitImport))
-          for (const part of (match[1] ?? '').split(',')) {
-            const name = part.trim()
-            if (componentName.test(name) && !notComponentName.test(name)) used.add(name)
-          }
-      }
-    }
-  }
+  const sourceFiles = Effect.fn(function* (source: string) {
+    if (!(yield* fs.exists(source))) return []
+    const files = yield* fs.readDirectory(source, { recursive: true })
 
-  return [...used].sort()
+    return files.filter(file => file.endsWith('.ts') && !file.endsWith('.kit.ts')).map(file => path.join(source, file))
+  })
+  const areas = yield* Effect.forEach(['apps', 'packages', 'plugins'], area =>
+    fs.readDirectory(path.join(root, area)).pipe(Effect.map(names => names.map(name => path.join(root, area, name, 'src')))),
+  )
+  const files = (yield* Effect.forEach(areas.flat(), sourceFiles, { concurrency: 16 })).flat()
+  const used = yield* Effect.forEach(files, file => fs.readFileString(file).pipe(Effect.map(kitComponentsIn)), { concurrency: 32 })
+
+  return [...new Set(used.flat())].sort()
 })
 
 describe('kit coverage', () => {
