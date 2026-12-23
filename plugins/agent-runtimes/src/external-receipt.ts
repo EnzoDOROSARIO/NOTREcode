@@ -40,8 +40,12 @@ export const warmStep = 'external-warm'
  */
 export const reportStep = 'external-report'
 
+/** The account a dispatch leased, as an id: what its CLI spent belongs to it, whatever the resuming drive would lease. */
+const DispatchAccount = Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
+
 /** The report file one dispatch writes; the path is absolute, bounded like every other field of a record row. */
-const ExternalReportPath = Schema.Struct({ path: Schema.String })
+const ExternalReportFile = Schema.Struct({ path: Schema.String, account: DispatchAccount })
+export type ExternalReportFile = typeof ExternalReportFile.Type
 
 /** A session id is one identifier; anything longer is not one and is not stored. */
 const sessionLimit = 512
@@ -65,7 +69,7 @@ export const ExternalTurnIntent = Schema.Struct({
 export type ExternalTurnIntent = typeof ExternalTurnIntent.Type
 
 /** That the CLI of the dispatch `nonce` may start: committed before its keeper is told to start it. */
-const ExternalTurnLaunch = Schema.Struct({ nonce: Schema.String })
+const ExternalTurnLaunch = Schema.Struct({ nonce: Schema.String, account: DispatchAccount })
 type ExternalTurnLaunch = typeof ExternalTurnLaunch.Type
 
 export const ExternalWarmTurn = Schema.Struct({
@@ -140,9 +144,9 @@ export class ExternalReceipt {
     return Option.filter(Schema.decodeUnknownOption(ExternalTurnIntent)(data), (intent: ExternalTurnIntent) => intent.nonce !== '')
   }
 
-  /** The report file a dispatch declared, or none when this turn writes none or the row is not one. */
-  static readReportPath(data: typeof Schema.Json.Type): Option.Option<string> {
-    return Option.flatMap(Schema.decodeUnknownOption(ExternalReportPath)(data), named => Option.fromNullishOr(named.path === '' ? null : named.path))
+  /** The report file a dispatch declared and the account it ran as, or none when this turn writes none or the row is not one. */
+  static readReportFile(data: typeof Schema.Json.Type): Option.Option<ExternalReportFile> {
+    return Option.filter(Schema.decodeUnknownOption(ExternalReportFile)(data), named => named.path !== '')
   }
 
   /** The receipt one finished turn commits: every field bounded, so one CLI cannot grow a journal row without end. */

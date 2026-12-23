@@ -5,6 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet } from '@notrecode/runs'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Ref, type Scope } from 'effect'
 import {
@@ -284,6 +285,53 @@ describe.concurrent('external turns run as an account', () => {
           const fresh = textOf(yield* messagesOf(thread.id))
           assert.include(fresh, 'new claude-code session: a fresh session was asked for')
           assert.include(fresh, '</conversation-context>\n\nfifth resume:none')
+        }),
+      )
+    }),
+  )
+
+  // 2026-12-19: a turn refused on one account counted its session's spend again on the account that took it over.
+  live('a turn that moves to another account with its session counts what the refused attempt spent once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const beside = (name: string) => path.join(path.dirname(dirs.home), name)
+      const script = yield* path.fromFileUrl(new URL('./fixtures/fake-claude-warm.mjs', import.meta.url))
+      const claude = beside('claude')
+      yield* fs.writeFileString(
+        claude,
+        `#!/bin/sh\nexec env FAKE_WARM_LEDGER=1 FAKE_WARM_TOTALS='${beside('totals.json')}' '${process.execPath}' '${script}' "$@"\n`,
+      )
+      yield* fs.chmod(claude, 0o755)
+      yield* reapedAtEnd(dirs.home)
+      const preference = yield* Ref.make<ReadonlyArray<string>>(['spent', 'ok'])
+      const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      const carried = yield* Ref.make<ReadonlyArray<Carried>>([])
+      const plugins = [accountRouter({ profiles: `${dirs.home}/profiles`, preference, refused, carried })]
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'counted once' })
+          const turn = (text: string) =>
+            Effect.gen(function* () {
+              yield* post(thread.id, text)
+              const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
+              return yield* kernel.invoke(runsGet, { runId: started.runId })
+            })
+          assert.deepInclude((yield* turn('first')).output, { account: 'spent' })
+          const moved = yield* turn('REFUSED')
+          assert.strictEqual(moved.state, 'completed', moved.reason ?? '')
+          assert.deepInclude(moved.output, { account: 'ok' })
+          assert.deepStrictEqual(yield* Ref.get(refused), [{ account: 'spent', reason: 'quota' }])
+          assert.deepStrictEqual(yield* Ref.get(carried), [{ sessionId: 'warm-1', from: 'spent', to: 'ok' }])
+          // Three prompts of 104 tokens: the first turn and the refused attempt on one account, the answer on the other.
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'account' })
+          const spentOn = (account: string) => usage.groups.find(group => group.key === account)
+          assert.deepInclude(spentOn('spent'), { calls: 2, inputTokens: 208 })
+          assert.deepInclude(spentOn('ok'), { calls: 1, inputTokens: 104 })
         }),
       )
     }),

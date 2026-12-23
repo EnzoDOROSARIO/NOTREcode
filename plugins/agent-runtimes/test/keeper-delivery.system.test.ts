@@ -7,10 +7,11 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsRecover, runsResume, runsRetry } from '@notrecode/runs'
 import { messagesSend, threadsCreate, ThreadsStorageFailure } from '@notrecode/threads/contracts'
-import { Effect, Fiber, FileSystem, Path, Ref, Schedule, type Scope } from 'effect'
+import { Effect, Fiber, FileSystem, Option, Path, Ref, Schedule, type Scope } from 'effect'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
-import { gone, keeperOf, messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
+import { gone, keeperOf, leasedAs, messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -100,10 +101,16 @@ describe('turn-end delivery under a keeper', () => {
       const failed = yield* lifetime(
         dirs,
         'claude',
-        [dieAfterAnswerPost(fired)],
+        [dieAfterAnswerPost(fired), leasedAs('first')],
         Effect.gen(function* () {
           const started = yield* startFailedTurn('keeper dies')
           const record = yield* keeperOf(dirs.home, started.runId)
+          // The turn failed on the CLI's answer, before the CLI printed its result: a keeper killed now would leave a turn cut short.
+          yield* KeeperClient.readSpool({ home: dirs.home, runId: started.runId }).pipe(
+            Effect.map(Option.exists(spooled => spooled.lines.some(line => line.text.includes('"type":"result"')))),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: printed => printed }),
+            Effect.timeout('15 seconds'),
+          )
           // The keeper holds the CLI's end until a server says Done: it dies here instead.
           yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
           yield* gone(record.pid)
@@ -113,20 +120,32 @@ describe('turn-end delivery under a keeper', () => {
       )
       const spool = KeeperClient.spoolOf({ path, home: dirs.home, runId: failed.runId })
       assert.isTrue(yield* fs.exists(spool), 'the dead keeper left its spool')
+      // Another account is first in line by now: the turn still belongs to the one its CLI ran as.
       const retried = yield* lifetime(
         dirs,
         'claude',
-        [],
+        [leasedAs('second')],
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsRetry, { runId: failed.runId, rePin: true })
 
-          return { run, messages: yield* messagesOf(failed.threadId) }
+          return {
+            run,
+            output: (yield* kernel.invoke(runsGet, { runId: failed.runId })).output,
+            messages: yield* messagesOf(failed.threadId),
+            usage: yield* kernel.invoke(usageReport, { groupBy: 'account' }),
+          }
         }),
       )
       assert.strictEqual(retried.run.state, 'completed', retried.run.reason ?? '')
       assert.strictEqual(countOf(textOf(retried.messages), 'prompt:read the readme'), 1, 'the answer was posted once')
       assert.isFalse(yield* fs.exists(spool), 'the settled turn removed the spool')
+      assert.deepInclude(retried.output, { account: 'first' })
+      assert.deepStrictEqual(
+        retried.usage.groups.map(group => group.key),
+        ['first'],
+        'what the CLI spent counts on the account it ran as',
+      )
     }),
   )
 

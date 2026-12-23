@@ -413,6 +413,9 @@ export const accountIn = (options: {
     ]),
   })
 
+/** Every turn leases `account`, with nothing of its own in the CLI's environment. */
+export const leasedAs = (account: string) => accountIn({ runtime: 'any', account, profileDir: '', environment: () => ({}) })
+
 /** A 1×1 PNG: 70 bytes the artifact store recognizes by their signature. */
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 

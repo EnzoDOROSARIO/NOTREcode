@@ -31,6 +31,8 @@
 //                         writes to `<file>.seen` whether that tool still ran when it started
 // FAKE_WARM_LEDGER=1     each result carries the process's cumulative `modelUsage` (and no `model_usage_since_last_result`),
 //                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
+// FAKE_WARM_TOTALS=<file> keeps that ledger here: a `--resume`d CLI goes on from it, as claude restores a session's totals.
+//                         A message containing REFUSED is refused for quota in a profile named `spent`, its spend counted
 //
 // A message containing ASKS sends a `can_use_tool` request before its result, as claude does for a command its own parser
 // cannot analyse, and prints nothing more until the `control_response` naming that request arrives. A message containing
@@ -109,6 +111,8 @@ const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uu
 
 /** The process-wide ledger a `FAKE_WARM_LEDGER` result carries: each turn adds one prompt of 10 uncached, 90 read, 4 written. */
 const ledger = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 }
+const totals = process.env.FAKE_WARM_TOTALS
+if (totals !== undefined && resumed >= 0 && existsSync(totals)) Object.assign(ledger, JSON.parse(readFileSync(totals, 'utf8')))
 
 const next = async () => {
   if (running !== null) return
@@ -123,7 +127,8 @@ const next = async () => {
   lifecycle(line.uuid, 'started')
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
-  write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
+  const refused = text.includes('REFUSED') && (process.env.CLAUDE_CONFIG_DIR ?? '').endsWith('/spent')
+  if (!refused) write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
   const subagent = text.includes('SUBAGENT')
   if (subagent) {
     const input = { description: 'helper', prompt: 'look around', run_in_background: true }
@@ -170,12 +175,13 @@ const next = async () => {
     ledger.cacheReadInputTokens += 90
     ledger.cacheCreationInputTokens += 4
     ledger.costUSD += 0.0001
+    if (totals !== undefined) writeFileSync(totals, JSON.stringify(ledger))
     write({
       type: 'result',
-      subtype: 'success',
-      is_error: false,
+      subtype: refused ? 'error_during_execution' : 'success',
+      is_error: refused,
       terminal_reason: 'completed',
-      result: 'done',
+      result: refused ? 'Claude AI usage limit reached|1764000000' : 'done',
       session_id: session,
       user_message_uuids: [line.uuid],
       total_cost_usd: ledger.costUSD,

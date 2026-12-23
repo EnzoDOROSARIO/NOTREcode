@@ -11,7 +11,7 @@ import { Deferred, Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Strea
 import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
 import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { vibeProtocol } from '../src/index.ts'
-import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
+import { leasedAs, messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -219,7 +219,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
       const crashed = yield* lifetime(
         dirs,
         'vibe-finished-hang',
-        [],
+        [leasedAs('first')],
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'finished before its drive died' })
@@ -232,26 +232,32 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
           return { threadId: thread.id, record: yield* kernel.invoke(runsRecord, { runId }) }
         }),
       )
-      const named = ExternalReceipt.readReportPath(crashed.record.entries.findLast(entry => entry.name === 'external-report')?.data ?? null)
+      const named = ExternalReceipt.readReportFile(crashed.record.entries.findLast(entry => entry.name === 'external-report')?.data ?? null)
       assert.isTrue(Option.isSome(named), 'the turn journals where its CLI writes the report, so a later drive can read it')
 
       const restarted = yield* lifetime(
         dirs,
         'vibe-finished-hang',
-        [],
+        // Another account is first in line by now: what the CLI spent stays with the one it ran as.
+        [leasedAs('second')],
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const resumed = yield* Effect.timeoutOption(kernel.invoke(runsResume, { runId }), Duration.seconds(15))
           assert.isTrue(Option.isSome(resumed), 'the run a lost drive left is resumed, not dispatched again')
           const done = yield* detailOf(runId)
           const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+          const accounts = yield* kernel.invoke(usageReport, { groupBy: 'account' })
 
-          return { done, usage, messages: yield* messagesOf(crashed.threadId) }
+          return { done, usage, accounts, messages: yield* messagesOf(crashed.threadId) }
         }),
       )
       assert.strictEqual(restarted.done.state, 'completed', restarted.done.reason ?? '')
       // The report stands in for the receipt: the session it names, and nothing a resume could not re-read.
-      assert.deepInclude(outputOf(restarted.done), { sessionId: 'vibe-sess-1', exitCode: 0 })
+      assert.deepInclude(outputOf(restarted.done), { sessionId: 'vibe-sess-1', exitCode: 0, account: 'first' })
+      assert.deepStrictEqual(
+        restarted.accounts.groups.map(group => group.key),
+        ['first'],
+      )
       assert.deepInclude(
         restarted.usage.groups.find(group => group.key === crashed.threadId),
         { calls: 1, inputTokens: 100, outputTokens: 20 },

@@ -118,6 +118,21 @@
           "test": "is stopped at its own report and goes on as another account when it had produced nothing"
         },
         {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/accounts.system.test.ts",
+          "test": "a turn that moves to another account with its session counts what the refused attempt spent once"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/external-receipt-recovery.system.test.ts",
+          "test": "a report the CLI wrote for a lost drive settles the turn with what it names, and starts no second CLI"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/keeper-delivery.system.test.ts",
+          "test": "a keeper that dies too leaves its spool: the retried turn settles from it, posts nothing twice, and removes it"
+        },
+        {
           "kind": "unit",
           "file": "plugins/agent-runtimes/test/protocols.test.ts",
           "test": "turns a rate_limit_event into the windows it names (recorded shape, claude 2.1.x)"

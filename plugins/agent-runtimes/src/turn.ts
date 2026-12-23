@@ -53,6 +53,7 @@ import {
   externalStep,
   ExternalReceipt,
   ExternalTurnReceipt,
+  type ExternalReportFile,
   type ExternalTurnIntent,
   type ExternalWarmTurn,
   intentStep,
@@ -1646,7 +1647,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       // No keeper runs, but one left its spool (its server and then it went away): the turn settles from that.
       const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home, runId }).pipe(withPlatform)
       if (Option.isNone(record) && Option.isNone(spool)) return Option.none<ExternalProcessResult>()
-      const account = Option.isSome(record) ? record.value.account : null
+      const account = Option.isSome(record) ? record.value.account : Option.getOrNull(Option.map((yield* dispatchRecord).launch, launch => launch.account))
       yield* Ref.set(currentAccount, account)
       yield* Ref.set(currentHost, 'local')
       const result = yield* insidePlan(register =>
@@ -1809,6 +1810,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       let notDispatched: RemoteTurnNotDispatched | null = null
       /** The CLI said the session it was asked to resume does not exist: the next attempt starts fresh, with the brief. */
       let sessionLost = false
+      /** The session `sessionSpent` counts: the one the attempt before this one resumed, null before the first. */
+      let countedSession: string | null = null
       let refused: ExternalProcessResult | undefined
       let signInWaits = 0
       while (true) {
@@ -1922,7 +1925,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ) =>
           Effect.gen(function* () {
             yield* Ref.set(processSpent, noSpend)
-            if (cut === null) yield* Ref.set(sessionSpent, resumable !== null && resumable === input.sessionId ? (input.sessionSpent ?? noSpend) : noSpend)
+            // A session a refused attempt already ran in keeps the totals that attempt reported: they are counted.
+            const counting = resumable !== null && resumable === countedSession
+            if (cut === null && !counting)
+              yield* Ref.set(sessionSpent, resumable !== null && resumable === input.sessionId ? (input.sessionSpent ?? noSpend) : noSpend)
+            countedSession = resumable
             const leasedEnvironment =
               deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
             const request = {
@@ -1993,7 +2000,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const fence = yield* dispatch({ fenced: request.keeper !== undefined, resumes: cut !== null })
             // Where this dispatch's CLI writes its report, journaled before it starts: the one artifact a drive that
             // resumes this turn could read as proof when the receipt never committed (run 61dc5a6c, thread 64a70294).
-            if (report !== undefined && exportDir !== null) yield* scope.record(reportStep, { path: deps.path.join(exportDir, report.file) })
+            if (report !== undefined && exportDir !== null)
+              yield* scope.record(reportStep, { path: deps.path.join(exportDir, report.file), account: leased.account })
             // The report proved the turn answered before this drive was lost: the CLI is not started a second time.
             if (fence.proved !== null) return fence.proved
             if (deps.cacheWarm !== null) yield* deps.cacheWarm.warmer.disarm(input.threadId)
@@ -2326,7 +2334,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         launch: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === launchStep)), entry => ExternalReceipt.readLaunch(entry.data)),
         warm: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === warmStep)), entry => ExternalReceipt.readWarm(entry.data)),
         report: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === reportStep)), entry =>
-          ExternalReceipt.readReportPath(entry.data),
+          ExternalReceipt.readReportFile(entry.data),
         ),
       })),
       // A record that cannot be read leaves the fence a guess, and a guess must not start a CLI: refuse instead.
@@ -2339,7 +2347,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * — anything else (no report, a failure, a stop) leaves the uncertainty standing, because nothing then shows the
      * turn delivered anything.
      */
-    const provedByReport = (path: string) =>
+    const provedByReport = ({ path, account }: ExternalReportFile) =>
       Effect.gen(function* () {
         const report = deps.protocol.report
         const finished = report?.finished
@@ -2356,6 +2364,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           const events = report.read(decoded.value)
           if (events.some(event => event._tag === 'Failure')) return null
           yield* Effect.logInfo('the report a lost drive left proves its turn finished; the run settles with what it names', { runId, file: path })
+          // This drive leased an account to start a CLI it does not start: the report's spend and session are the first one's.
+          yield* Ref.set(currentAccount, account)
           yield* onEvents(events)
           const proved: ExternalProcessResult = {
             exitCode: 0,
@@ -2364,7 +2374,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             events: events.length,
             stderr: '',
             ranOn: 'local',
-            account: null,
+            account,
             failedAccounts: [],
           }
 
@@ -2417,7 +2427,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: 'no dispatch intent' })
       // A later drive that dispatched again owns the turn: a drive still alive past its lease never launches beside it.
       if (!Option.exists(recorded, each => each.nonce === intent.value.nonce)) return yield* ExternalReceipt.lostDispatch(intent.value)
-      yield* scope.record(launchStep, { nonce: intent.value.nonce })
+      yield* scope.record(launchStep, { nonce: intent.value.nonce, account: yield* Ref.get(currentAccount) })
       const kept = yield* dispatchRecord
       if (!Option.exists(kept.launch, launch => launch.nonce === intent.value.nonce))
         return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: 'the launch was not recorded' })
