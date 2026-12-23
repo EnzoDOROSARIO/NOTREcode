@@ -110,7 +110,11 @@ const make = Effect.gen(function* () {
   )
 })
 
-/** Provide it over the platform layer, in an `it.live` case: `IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))`. */
+/**
+ * Provide it over the platform layer, in an `it.live` case: `IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))`.
+ * A harness gives its runtime that environment with `Layer.provideMerge(environment)`, never `Layer.provide(environment)`:
+ * with `provide` the kernel gets this clock and the test body keeps the live one.
+ */
 export class IdleTime {
   static readonly layer = Layer.effectContext(make)
 }
