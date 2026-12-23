@@ -158,7 +158,7 @@ const vitestOf = Effect.fn('vitest of')(function* (input: { readonly root: strin
   return (yield* fs.exists(own)) ? own : path.join(input.checkout, 'node_modules/.bin/vitest')
 })
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const args = yield* (yield* Stdio.Stdio).args

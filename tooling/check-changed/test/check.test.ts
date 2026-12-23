@@ -3,7 +3,8 @@ import { it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { expect } from 'vitest'
 import { Gates } from '../../land/gates.ts'
-import { Check } from '../main.ts'
+import { runProgram } from '../../vitest/run-program.ts'
+import { Check, program } from '../main.ts'
 
 /**
  * `node --run check` runs the three checks a change needs — typecheck, then lint on the change, then the tests the change
@@ -11,7 +12,7 @@ import { Check } from '../main.ts'
  *
  * The workspace fixture below declares its three steps as package.json scripts, so the tool spawns `node --run typecheck`
  * and friends exactly as it does in this repository, against a script that prints one line and exits with the code the
- * test chose. That is the whole contract: which steps, in what order, whether the run stops, and which code it exits with.
+ * test chose. The tool itself runs in this process but for one start by path. That is the whole contract: which steps, in what order, whether the run stops, and which code it exits with.
  */
 
 const tool = new URL('../main.ts', import.meta.url).pathname
@@ -78,7 +79,8 @@ const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, stri
 
     return {
       root,
-      run: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '60 seconds' }),
+      run: (...args: ReadonlyArray<string>) => runProgram(program, { args, cwd: root, env }),
+      start: () => Gates.runCommand({ command: 'node', args: [tool], cwd: root, env, timeout: '60 seconds' }),
     }
   })
 
@@ -168,7 +170,7 @@ it.live(
       const path = yield* Path.Path
       // A workspace without `test:select` whose own vitest is a script that prints its argv and exits 2: the fallback's
       // command is proven end to end, and so is the run's exit code, which `node --run` would have collapsed to 1.
-      const { root, run } = yield* scratch({ steps: allSteps(name => green(`ran ${name}`)) })
+      const { root, start } = yield* scratch({ steps: allSteps(name => green(`ran ${name}`)) })
       yield* fs.writeFileString(path.join(root, 'changed.ts'), 'export const changed = 1\n')
       yield* fs.writeFileString(
         path.join(root, 'package.json'),
@@ -178,7 +180,7 @@ it.live(
       yield* fs.makeDirectory(path.dirname(vitest), { recursive: true })
       yield* fs.writeFileString(vitest, '#!/bin/sh\necho "vitest $@"\nexit 2\n')
       yield* fs.chmod(vitest, 0o755)
-      const result = yield* run()
+      const result = yield* start()
       expect(result.stdout).toContain('vitest related')
       expect(result.stdout).toContain('changed.ts')
       expect(result.stdout).toContain('red tests: vitest related')
@@ -287,7 +289,7 @@ const stacked = Effect.gen(function* () {
 
   return {
     main,
-    run: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '60 seconds' }),
+    run: (...args: ReadonlyArray<string>) => runProgram(program, { args, cwd: root, env }),
   }
 })
 

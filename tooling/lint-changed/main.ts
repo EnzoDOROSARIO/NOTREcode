@@ -59,7 +59,7 @@ const capture = (input: { readonly command: string; readonly args: ReadonlyArray
     }),
   )
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const checkout = path.resolve(import.meta.dirname, '..', '..')

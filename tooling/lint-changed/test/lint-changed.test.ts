@@ -3,12 +3,13 @@ import { it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { expect } from 'vitest'
 import { Gates } from '../../land/gates.ts'
-import { selectLintable } from '../main.ts'
+import { runProgram } from '../../vitest/run-program.ts'
+import { program, selectLintable } from '../main.ts'
 
 /**
  * `node --run lint:changed` judges a change on the files it touched, through a real jj workspace and a real oxlint: any
  * finding fails by file and line, a deleted file is skipped, and an untouched workspace says there is nothing to lint.
- * Real processes because the tool's contract *is* two processes (`jj diff --name-only`, then oxlint over what it printed).
+ * Both are real processes; the tool around them runs in this one, and `start` keeps one start by path as its script has it.
  */
 
 const tool = new URL('../main.ts', import.meta.url).pathname
@@ -51,7 +52,8 @@ const scratch = Effect.gen(function* () {
     root,
     jj,
     write,
-    run: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '90 seconds' }),
+    run: (...args: ReadonlyArray<string>) => runProgram(program, { args, cwd: root, env }),
+    start: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '90 seconds' }),
   }
 })
 
@@ -65,9 +67,9 @@ it.live(
   'fails on an error in a changed file and names its line',
   () =>
     Effect.gen(function* () {
-      const { write, run } = yield* scratch
+      const { write, start } = yield* scratch
       yield* write('packages/x/src/untyped.ts', unusedVariable)
-      const result = yield* run()
+      const result = yield* start()
       expect(result.stderr).toContain('error eslint(no-unused-vars) packages/x/src/untyped.ts:2')
       expect(result.code).toBe(1)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

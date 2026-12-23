@@ -224,7 +224,7 @@ const options = (args: ReadonlyArray<string>) => {
   }
 }
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const parsed = options(yield* (yield* Stdio.Stdio).args)
   const root = parsed.root === undefined ? path.resolve(import.meta.dirname, '../..') : path.resolve(parsed.root)

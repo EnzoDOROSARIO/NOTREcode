@@ -244,7 +244,7 @@ const decode = (input: { readonly text: string; readonly file: string }) =>
     ),
   )
 
-const program = Effect.gen(function* () {
+const judged = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const args = (yield* (yield* Stdio.Stdio).args)[0] ?? ''
   if (args === '--help' || args === '-h') return yield* Console.log(usage)
@@ -270,6 +270,6 @@ const program = Effect.gen(function* () {
 /** One line naming what went wrong, one naming the recovery; both errors report themselves, so the runtime prints once. */
 const reported = (error: UsageError | ReceiptError) => Effect.andThen(Console.error(`${error.message}\n${error.hint}`), Effect.fail(error))
 
-if (import.meta.main) {
-  NodeRuntime.runMain(program.pipe(Effect.catchTag('UsageError', reported), Effect.catchTag('ReceiptError', reported), Effect.provide(NodeServices.layer)))
-}
+export const program = judged.pipe(Effect.catchTag('UsageError', reported), Effect.catchTag('ReceiptError', reported))
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

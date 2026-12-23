@@ -2,6 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { runProgram } from '../../vitest/run-program.ts'
+import { program } from '../setup-lander.ts'
 
 /**
  * `tooling/land-queue/setup-lander.ts` writes the two config files nothing else guesses paths from. It refuses a lander
@@ -19,7 +21,9 @@ interface Ran {
   readonly stderr: string
 }
 
-const run = (argv: ReadonlyArray<string>, command = process.execPath, args = [script, ...argv]): Effect.Effect<Ran> =>
+const run = (args: ReadonlyArray<string>): Effect.Effect<Ran> => runProgram(program, { args, cwd: repoRoot })
+
+const start = (command: string, args: ReadonlyArray<string>): Effect.Effect<Ran> =>
   captureProcess({
     command,
     args,
@@ -33,7 +37,7 @@ const run = (argv: ReadonlyArray<string>, command = process.execPath, args = [sc
   )
 
 const shellValue = (file: string, name: string): Effect.Effect<string> =>
-  run([], 'bash', ['-c', 'grep -v "^host " "$1" > "$1.vars" && . "$1.vars" && printf %s "${!2}"', '_', file, name]).pipe(
+  start('bash', ['-c', 'grep -v "^host " "$1" > "$1.vars" && . "$1.vars" && printf %s "${!2}"', '_', file, name]).pipe(
     Effect.map(result => {
       assert.strictEqual(result.code, 0, result.stderr)
       return result.stdout
@@ -78,7 +82,7 @@ describe('setup-lander', () => {
         yield* fs.chmod(path.join(bin, 'git'), 0o755)
         const required = ['clone', 'wt', 'main-wt', 'gates', 'gate-logs', 'test-map', 'known-reds', 'flakes', 'gates-file', 'shard-hosts']
         const argv = ['--config', path.join(dir, 'l.conf'), '--path', bin, ...required.flatMap(flag => [`--${flag}`, path.join(dir, flag)])]
-        const result = yield* run([], 'env', [`PATH=${path.join(dir, 'nowhere')}`, process.execPath, script, ...argv])
+        const result = yield* start('env', [`PATH=${path.join(dir, 'nowhere')}`, process.execPath, script, ...argv])
         assert.strictEqual(result.code, 0, result.stderr)
         assert.include(result.stderr, 'setup-lander: install bun, jq on this host')
       }),

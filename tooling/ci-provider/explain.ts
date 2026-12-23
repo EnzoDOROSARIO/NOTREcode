@@ -123,7 +123,7 @@ const pickerReadings = (input: { readonly root: string }) =>
     } satisfies Omit<ReportInput, 'env'>
   }).pipe(Effect.scoped)
 
-const program = Effect.gen(function* () {
+const explained = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
   const args = yield* stdio.args
   if (!args.includes('--explain'))
@@ -146,11 +146,7 @@ const program = Effect.gen(function* () {
   for (const line of report) yield* Console.log(line)
 })
 
-if (import.meta.main)
-  NodeRuntime.runMain(
-    program.pipe(
-      Effect.tapError(error => Console.error(`${error.message}\n${error.hint}`)),
-      Effect.provide(NodeServices.layer),
-    ),
-    { disableErrorReporting: true },
-  )
+/** A typed failure is said in two lines, once; the runtime has nothing to add to it. */
+export const program = explained.pipe(Effect.tapError(error => Console.error(`${error.message}\n${error.hint}`)))
+
+if (import.meta.main) NodeRuntime.runMain(program.pipe(Effect.provide(NodeServices.layer)), { disableErrorReporting: true })

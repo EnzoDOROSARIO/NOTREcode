@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { GodPlugins } from '../god-plugins.ts'
+import { runProgram } from '../../vitest/run-program.ts'
+import { GodPlugins, program } from '../god-plugins.ts'
 
 /**
  * `node tooling/composition/god-plugins.ts [--root <dir>] [--markdown]` is the ranking of the plugins that may hold more
@@ -13,8 +14,12 @@ import { GodPlugins } from '../god-plugins.ts'
  */
 const repo = new URL('../../../', import.meta.url).pathname
 
-/** `node tooling/composition/god-plugins.ts [...args]`: its exit code, and everything it printed. */
+/** What `node tooling/composition/god-plugins.ts [...args]` answers, run in this process: its exit code, and everything it printed. */
 const check = (args: ReadonlyArray<string>) =>
+  Effect.map(runProgram(program, { args, cwd: repo }), ({ code, stdout, stderr }) => ({ code, output: `${stdout}${stderr}` }))
+
+/** The file started by path, as `lint` starts it. */
+const start = (args: ReadonlyArray<string>) =>
   Effect.scoped(
     Effect.gen(function* () {
       const path = yield* Path.Path
@@ -111,7 +116,7 @@ describe('god plugin ranking', () => {
     Effect.scoped(
       Effect.gen(function* () {
         const root = yield* fixture({ plugins: { 'fixture-nine': 9 }, allow: [] })
-        const result = yield* check(['--root', root])
+        const result = yield* start(['--root', root])
         assert.strictEqual(result.code, 1, result.output)
         assert.include(result.output, 'unlisted: plugins/fixture-nine (10 lines, 9 operations)')
         assert.include(result.output, '1 plugin(s) past 1500 source lines or 8 operations have no reviewed row')

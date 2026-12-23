@@ -225,9 +225,6 @@ export const processReaders: ReadonlyArray<string> = [
   // The leak globalSetup points TMPDIR at this run's own temporary root in vitest's main process, before any worker or
   // child exists to inherit it: Effect reads the environment (`Config`) but has no way to set it.
   'tooling/test-leaks/global.ts',
-  // `node tooling/land-queue/deploy-lander.ts` is the queue consumer's lander deploy, run by path: its argv names the mode,
-  // its temporary file is named by its pid, and it sets its exit code for the consumer that waits on it.
-  'tooling/land-queue/deploy-lander.ts',
   // The heavy-work queue is asked before a check starts, by a plain script: it reads and sets the slot token in its own
   // environment, which the children it starts inherit, and leaves with the queue's exit code when it gets no slot.
   'tooling/heavy-queue/admit.ts',

@@ -2,6 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runProgram } from '../../vitest/run-program.ts'
+import { program } from '../orphan-sweep.ts'
 
 /**
  * `tooling/land-queue/orphan-sweep.ts` is the ONE rule for "a process a gate left behind": the gate sweeps what it
@@ -23,6 +25,8 @@ interface Orphan {
 }
 
 interface ExecuteOptions {
+  /** Starts the file by path, as the gate does, instead of running its program in this process. */
+  readonly start?: boolean
   readonly path?: string
   readonly env?: Readonly<Record<string, string>>
   /**
@@ -60,13 +64,12 @@ const execute = (argv: ReadonlyArray<string>, files: Readonly<Record<string, str
     const extraEnv: Record<string, string> = {}
     for (const [name, value] of Object.entries(options.env ?? {})) extraEnv[name] = substitute(value)
     const resolved = argv.map(substitute)
+    const env = { ...(options.path === undefined ? {} : { PATH: substitute(options.path) }), ...extraEnv }
+    if (options.start !== true) return yield* runProgram(program, { args: resolved, cwd: repoRoot, env })
     const handle = yield* spawner.spawn(
       ChildProcess.make(process.execPath, [script, ...resolved], {
         cwd: repoRoot,
-        env: {
-          ...(options.path === undefined ? {} : { PATH: substitute(options.path) }),
-          ...extraEnv,
-        },
+        env,
         extendEnv: true,
         stdin: 'ignore',
       }),
@@ -181,7 +184,7 @@ describe('orphan-sweep', () => {
       const result = yield* run(
         ['--root', `${root}/gate-wt`, '--root', `${root}-clone`, '--budget-seconds', '0', '--pids', '--ps-file', '{ps}'],
         { ps },
-        { path: '/usr/bin:/bin:/usr/sbin:/sbin' },
+        { path: '/usr/bin:/bin:/usr/sbin:/sbin', start: true },
       )
       assert.strictEqual(result.code, 0, result.stderr)
       assert.deepStrictEqual(result.stdout.trim().split('\n'), ['401', '402'])
@@ -197,6 +200,7 @@ describe('orphan-sweep', () => {
       const result = yield* run(['--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids'], undefined, {
         bins: { ps: '#!/bin/sh\necho "ps: broken process table" >&2\nexit 1\n' },
         path: '{bin}',
+        start: true,
       })
       assert.strictEqual(result.code, 3, `a failed stage exits 3, never 0 with nothing printed: ${result.stderr}`)
       assert.match(result.stderr, /stage: ps/u)

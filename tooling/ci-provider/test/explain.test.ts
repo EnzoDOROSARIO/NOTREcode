@@ -2,6 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runProgram } from '../../vitest/run-program.ts'
+import { program } from '../explain.ts'
 import { jqAbsent } from './jq.ts'
 
 /**
@@ -79,8 +81,8 @@ const run = (input: { readonly program: string; readonly args: ReadonlyArray<str
     return { code: Number(code), stdout }
   })
 
-/** `--explain` on a machine with these credentials and this API history; `provider` is the view the run happens on. */
-const explain = (input: { readonly env?: Record<string, string>; readonly api?: Record<string, string> }) =>
+/** `--explain` on a machine with these credentials and this API history, in this process unless `start` asks for the file by path. */
+const explain = (input: { readonly start?: boolean; readonly env?: Record<string, string>; readonly api?: Record<string, string> }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -92,18 +94,18 @@ const explain = (input: { readonly env?: Record<string, string>; readonly api?: 
         yield* fs.makeDirectory(path.dirname(path.join(api, file)), { recursive: true })
         yield* fs.writeFileString(path.join(api, file), text)
       }
-      return yield* run({
-        program: process.execPath,
-        args: [path.join(root, 'tooling/ci-provider/explain.ts'), '--explain'],
-        cwd: dir,
-        env: {
-          PATH: process.env.PATH ?? '',
-          CI_LANE_NOW: String(now),
-          GITHUB_API_URL: `file://${api}`,
-          GITHUB_REPOSITORY: repo,
-          ...input.env,
-        },
-      })
+      const env = {
+        PATH: process.env.PATH ?? '',
+        CI_LANE_NOW: String(now),
+        GITHUB_API_URL: `file://${api}`,
+        GITHUB_REPOSITORY: repo,
+        ...input.env,
+      }
+      if (input.start === true) {
+        return yield* run({ program: process.execPath, args: [path.join(root, 'tooling/ci-provider/explain.ts'), '--explain'], cwd: dir, env })
+      }
+
+      return yield* runProgram(program, { args: ['--explain'], cwd: dir, env: { TMPDIR: process.env.TMPDIR, ...env }, extendEnv: false })
     }),
   ).pipe(Effect.provide(NodeServices.layer))
 
@@ -145,7 +147,7 @@ const picker = (input: { readonly env?: Record<string, string>; readonly api?: R
 describe.skipIf(jqAbsent)('ci lane explain', () => {
   it.effect('names every lane, and the env var and page that would make an unreadable one readable', () =>
     Effect.gen(function* () {
-      const result = yield* explain({ env: { CI_RUNNER: sengiLabel }, api: history([ranOnSengi]) })
+      const result = yield* explain({ start: true, env: { CI_RUNNER: sengiLabel }, api: history([ranOnSengi]) })
       assert.strictEqual(result.code, 0, result.stdout)
       assert.include(result.stdout, 'sengi unknown (no GH_TOKEN)')
       assert.include(result.stdout, 'github unknown (no GH_TOKEN)')

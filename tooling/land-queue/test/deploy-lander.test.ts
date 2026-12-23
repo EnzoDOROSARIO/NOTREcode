@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { DeployLanderRules } from '../deploy-lander.ts'
+import { runCoded } from '../../vitest/run-program.ts'
+import { DeployLanderRules, program } from '../deploy-lander.ts'
 
 /**
  * `tooling/land-queue/deploy-lander.ts` reads hosts only from its environment or landq.conf, so the consumer's drift
@@ -37,19 +38,21 @@ const fixture = (input: { readonly source: string; readonly remote: string }) =>
     )
     yield* fs.chmod(path.join(bin, 'jj'), 0o755)
     yield* fs.chmod(path.join(bin, 'ssh'), 0o755)
-    const run = (argv: ReadonlyArray<string>, hosts: string) =>
+    const environment = (hosts: string) => ({
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+      LANDER_DEPLOY_REPO: dir,
+      LANDER_DEPLOY_FLEET: dir,
+      LANDER_DEPLOY_HOSTS: hosts,
+      LANDQ_CONFIG: '',
+    })
+    const run = (args: ReadonlyArray<string>, hosts: string) => runCoded(Effect.scoped(program), { args, cwd: dir, env: environment(hosts) })
+    /** The file started by path, as the queue consumer starts it: its exit code is the one the program answered. */
+    const start = (argv: ReadonlyArray<string>, hosts: string) =>
       captureProcess({
         command: process.execPath,
         args: [script, ...argv],
         cwd: dir,
-        env: {
-          ...process.env,
-          PATH: `${bin}:${process.env.PATH ?? ''}`,
-          LANDER_DEPLOY_REPO: dir,
-          LANDER_DEPLOY_FLEET: dir,
-          LANDER_DEPLOY_HOSTS: hosts,
-          LANDQ_CONFIG: '',
-        },
+        env: { ...process.env, ...environment(hosts) },
         timeout: '30 seconds',
         maxBytes: 1024 * 1024,
       }).pipe(
@@ -58,7 +61,7 @@ const fixture = (input: { readonly source: string; readonly remote: string }) =>
       )
     const sshLog = fs.readFileString(path.join(dir, 'ssh.log')).pipe(Effect.orElseSucceed(() => ''))
 
-    return { run, sshLog }
+    return { run, start, sshLog }
   })
 
 describe('deploy-lander rules', () => {
@@ -90,7 +93,7 @@ describe('deploy-lander', () => {
         assert.match(result.stdout, /^main [0-9a-f]{64}\nok ok\nskip down: unreachable\n$/u)
 
         const stale = yield* fixture({ source: 'true\n', remote: 'false\n' })
-        const answer = yield* stale.run(['--drift'], 'old,dest=/l/land-git.sh')
+        const answer = yield* stale.start(['--drift'], 'old,dest=/l/land-git.sh')
         assert.strictEqual(answer.code, 3)
         assert.match(answer.stdout, /skip old: land-git\.sh [0-9a-f]{12} != main [0-9a-f]{12}/u)
       }),

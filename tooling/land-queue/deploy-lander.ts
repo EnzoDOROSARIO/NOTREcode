@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Clock, Config, Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Clock, Config, Console, Effect, FileSystem, Option, Path, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { QueueConfRules } from './conf.ts'
 
@@ -112,10 +112,10 @@ const exec = Effect.fnUntraced(function* (command: string, args: ReadonlyArray<s
 
 const ssh = (host: string, command: string, stdin?: string) => exec('ssh', [...sshOptions, host, command], stdin === undefined ? {} : { stdin })
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const argv = process.argv.slice(2)
+  const argv = yield* (yield* Stdio.Stdio).args
   const flags = new Set(argv)
   const dryRun = flags.has('--dry-run')
   const whenIdle = flags.has('--when-idle')

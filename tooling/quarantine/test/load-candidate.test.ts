@@ -2,8 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runProgram } from '../../vitest/run-program.ts'
 import {
   evaluate,
+  program,
   thresholds,
   type LoadIdentity,
   type LoadProblem,
@@ -176,13 +178,15 @@ describe('load-only quarantine evidence', () => {
 })
 
 /**
- * The command as a person runs it: one child per case, a receipt written to a directory of its own. Nothing here measures
+ * The command as a person runs it, in this process but for one start by path, a receipt written to a directory of its own. Nothing here measures
  * this machine, and the directory listing after a run proves the tool only ever reads.
  */
 
 const entry = new URL('../load-candidate.ts', import.meta.url).pathname
 
-const run = (args: ReadonlyArray<string>) =>
+const run = (args: ReadonlyArray<string>) => Effect.map(runProgram(program, { args }), ({ code, stdout, stderr }) => ({ code, output: `${stdout}${stderr}` }))
+
+const start = (args: ReadonlyArray<string>) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -264,7 +268,7 @@ describe('load-candidate command', () => {
       const absent = yield* run(['/nonexistent/receipt.json'])
       assert.strictEqual(absent.code, 1, absent.output)
       assert.include(absent.output, '/nonexistent/receipt.json')
-      const bare = yield* run([])
+      const bare = yield* start([])
       assert.strictEqual(bare.code, 2, bare.output)
       assert.include(bare.output, 'node tooling/quarantine/load-candidate.ts <receipt.json>')
     }).pipe(Effect.provide(NodeServices.layer)),
