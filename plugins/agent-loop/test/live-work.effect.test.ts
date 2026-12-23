@@ -152,7 +152,7 @@ describe('the Working row', () => {
       s.subscription(calls, call('log', 'git log', 60_000))
       s.subscription(calls, LiveWorkMessage.Finished({ runId: 'r1', callId: 'mail', failed: false, at: 132_000 }))
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 140_000 }))
-      s.expect(Locator.attr('data-banner-title', '')).toHaveText('Waiting for')
+      s.expect(Locator.attr('data-part', 'working-word')).toHaveText('Waiting for')
       s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Run the queue tests')
       s.expect(Locator.attr('data-part', 'working-more')).toHaveText('+1 running')
       s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('2m 10s')
@@ -191,7 +191,7 @@ describe('the Working row', () => {
         LiveWorkMessage.Called({ runId: 'r1', callId: 'context.compact:1', tool: 'context.compact', detail: compactToolView.label, at: 5_000 }),
       )
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 77_000 }))
-      s.expect(Locator.attr('data-banner-title', '')).toHaveText('Waiting for')
+      s.expect(Locator.attr('data-part', 'working-word')).toHaveText('Waiting for')
       s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Shortening this conversation')
       s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('1m 12s')
     }).pipe(Effect.scoped),

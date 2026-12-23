@@ -9,7 +9,7 @@ import { MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effec
 import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Effect, Match, Option, Predicate, Queue, Record, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -23,23 +23,14 @@ import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
-import {
-  type AuthorName,
-  type Coauthor,
-  type FileRef,
-  type Item,
-  MessageLines,
-  type SteerStatus,
-  type SteerWait,
-  TimelineRead,
-  type ToolRow,
-} from '@notrecode/threads/timeline'
+import { type AuthorName, type Coauthor, type FileRef, type Item, MessageLines, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
 import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 import type { IslandEvents } from '@notrecode/web-plugin'
 import { Attachments } from '@notrecode/threads/web/attachments'
+import { CommandNames, SteerLines } from '@notrecode/threads/web/steer-lines'
 import { type MentionLabel, MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chips'
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
@@ -350,8 +341,6 @@ const statusWords = {
   interrupted: 'Interrupted',
   idle: 'Not run',
 } satisfies Record.ReadonlyRecord<ToolRow['status'], string>
-
-const steerWords = { 'next-step': 'Queued for the next step', now: 'Interrupting' } as const
 
 /**
  * The states a person has to notice say so in words beside the dot: a row waiting on their approval, a row that failed,
@@ -1575,117 +1564,12 @@ class TimelineFolds {
 }
 
 /**
- * What a queued steering message waits for, once that is worth saying (owner 2026-12-22: a steer sat "queued for the next
- * step" for an hour beside a long command, and nothing said which): the call the turn is in and how long it has run, or
- * the person it is parked on. The clock is the call's own start, or the message's own when this page never saw the call
- * start; under 10 s the line keeps the words it always had. `title` is the call's title as the page reads tools.
- */
-export class SteerWaitWords {
-  static readonly of = (input: {
-    readonly wait: SteerWait | null | undefined
-    readonly at: number
-    readonly now: number
-    readonly title: (call: { readonly tool: string; readonly input: Schema.Json }) => string
-  }): { readonly state: SteerWait['state']; readonly words: string } | null => {
-    const wait = input.wait
-    if (wait === undefined || wait === null) return null
-    if (wait.state === 'approval') return { state: 'approval', words: 'Waiting for your approval' }
-    if (wait.state === 'question') return { state: 'question', words: 'Waiting for your answer' }
-    const since = wait.since > 0 ? wait.since : input.at
-    if (since <= 0 || input.now - since < 10_000) return null
-    return { state: 'running', words: `Waiting for: ${input.title(wait)}, ${TextKit.elapsed({ since, now: input.now })}` }
-  }
-}
-
-/**
  * Whether the page's second has anything to say in this timeline: the Working line's clock, or a queued steering
  * message's wait, whose line appears at 10 s and whose clock moves after. A wait parked on a person reads a fixed
  * sentence, and an idle thread keeps no timer at all.
  */
 const clockRuns = (items: ReadonlyArray<Item>): boolean =>
   items.some(item => item._tag === 'Working' || (item._tag === 'User' && item.steer?.state === 'queued' && item.wait?.state === 'running'))
-
-/** Segments that only prepare a command: a folder change, a shell option, an exported variable, a comment line. */
-const shellSetup = /^(?:\s*(?:#[^\n]*\n|(?:cd|set|export|source)\s[^\n;&|]*(?:&&|;|\n)))+/u
-const shellPrefix = /^\s*(?:(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)|sudo|time|nohup|exec)\s+)+/u
-const shellKeywords = new Set(['for', 'while', 'until', 'if', 'case', 'function'])
-
-/**
- * A running command's short name, never its raw line (owner 2026-12-23): what the agent called it when it said so, else its
- * program and the plain words right after it (`pnpm run test`), without the folder change and variables in front.
- */
-export class CommandNames {
-  /** The command line a call runs, `undefined` for a call that runs none. */
-  static readonly line = (input: Schema.Json): string | undefined => {
-    if (!Predicate.isObject(input)) return undefined
-    const line = Predicate.hasProperty(input, 'command') ? input.command : Predicate.hasProperty(input, 'cmd') ? input.cmd : undefined
-    return typeof line === 'string' && line.trim() !== '' ? line : undefined
-  }
-
-  static readonly short = (input: Schema.Json): string | undefined => {
-    const line = CommandNames.line(input)
-    if (line === undefined) return undefined
-    const described = Predicate.hasProperty(input, 'description') ? input.description : undefined
-    if (typeof described === 'string' && described.trim() !== '') return described.trim()
-    const words = line.replace(shellSetup, '').replace(shellPrefix, '').trim().split(/\s+/u)
-    const program = (words[0] ?? '').split('/').at(-1) ?? ''
-    if (shellKeywords.has(program) || !/^[\w.@+-]+$/u.test(program)) return 'a shell script'
-    const named: Array<string> = []
-    for (const word of words.slice(1)) {
-      if (named.length === 2 || !(word === '--run' || /^[A-Za-z][\w:-]*$/u.test(word))) break
-      named.push(word)
-    }
-
-    return [program, ...named].join(' ')
-  }
-}
-
-/**
- * A steering message's line in words (owner 2026-12-23): `slot` is the word where the press stands, `null` while the press
- * is there; `detail` is what it waits for, what Send now does about it, or why it did not go. `tip` is the whole text.
- */
-interface SteerLine {
-  readonly slot: string | null
-  readonly detail: string
-  readonly tip: string
-  readonly tone: 'plain' | 'refused'
-  readonly wait: SteerWait['state'] | null
-}
-
-/** The words of a steering message's line, for each state it can be in. */
-export class SteerLines {
-  static readonly of = (input: {
-    readonly steer: SteerStatus
-    readonly wait: SteerWait | null | undefined
-    readonly at: number
-    readonly now: number
-    readonly title: (call: { readonly tool: string; readonly input: Schema.Json }) => string
-  }): SteerLine => {
-    const { steer, wait } = input
-    if (steer.state !== 'queued') return { slot: steer.state === 'applied' ? 'Applied' : 'Delivered', detail: '', tip: '', tone: 'plain', wait: null }
-    if (steer.taking === 'slow') {
-      const detail = 'No answer yet. It goes first.'
-      return { slot: 'Sending…', detail, tip: detail, tone: 'plain', wait: null }
-    }
-    const short = (call: SteerWait) => CommandNames.short(call.input) ?? input.title(call)
-    const whole = (call: SteerWait) => CommandNames.line(call.input) ?? input.title(call)
-    if (steer.taking === 'sending') {
-      if (wait === undefined || wait === null || wait.state !== 'running')
-        return { slot: 'Sending…', detail: 'The agent reads it next.', tip: '', tone: 'plain', wait: null }
-      return { slot: 'Sending…', detail: `Stopping: ${short(wait)}`, tip: `Stopping: ${whole(wait)}`, tone: 'plain', wait: 'running' }
-    }
-    if (steer.refused !== undefined) return { slot: null, detail: steer.refused, tip: steer.refused, tone: 'refused', wait: null }
-    const waits = SteerWaitWords.of({ ...input, title: call => CommandNames.short(call.input) ?? input.title(call) })
-    if (waits === null) return { slot: null, detail: steerWords[steer.mode], tip: '', tone: 'plain', wait: null }
-    return {
-      slot: null,
-      detail: waits.words,
-      tip: waits.state === 'running' && wait !== undefined && wait !== null ? `Waiting for: ${whole(wait)}` : '',
-      tone: 'plain',
-      wait: waits.state,
-    }
-  }
-}
 
 const TimelineDef = Html.component({
   name: 'Timeline',
@@ -2051,16 +1935,6 @@ export const Timeline = TimelineDef.make({
     }
 
     /**
-     * A call's own title, as its row heads it: the plugin's summary of the call (the command, the query), else its label.
-     * The timeline's data names the call; the page's registry says how it reads.
-     */
-    const callTitle = (call: { readonly tool: string; readonly input: Schema.Json }): string => {
-      const view = pageRegistry.of().toolView(TimelineRead.kernelTool(call.tool))
-      const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
-      return summary !== '' ? summary : (view?.label ?? Format.toolLabel(call.tool))
-    }
-
-    /**
      * The one press beside a queued steering message that takes it now: it interrupts the command the turn runs, so the
      * runtime reads the message it already holds. It never posts the message again — the copy the turn waits with is the
      * one it reads — and a long command is never cut on its own, which is why a person presses.
@@ -2078,7 +1952,7 @@ export const Timeline = TimelineDef.make({
     const steerView = (item: Extract<Item, { _tag: 'User' }>) => {
       const steer = item.steer
       if (steer === undefined) return []
-      const line = SteerLines.of({ steer, wait: item.wait, at: item.at, now: model.now, title: callTitle })
+      const line = SteerLines.of({ steer, wait: item.wait, at: item.at, now: model.now, title: CommandNames.title })
       return [
         h.div
           .class(styles.steerLine)
@@ -2995,7 +2869,7 @@ export const Timeline = TimelineDef.make({
                   ? []
                   : [
                       h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                      h.span.class(classes(styles.workingTool, truncate)).attr('data-part', 'working-tool').children(callTitle(item.tool)),
+                      h.span.class(classes(styles.workingTool, truncate)).attr('data-part', 'working-tool').children(CommandNames.title(item.tool)),
                     ]),
                 ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
                 ...(live.length === 0

@@ -244,7 +244,7 @@ describe('web: a queued steer says what it waits for', () => {
             yield* seeVisible(running, '[data-part="steer-status"][data-taking="slow"]', 20_000)
             const slowLine = yield* readLine(running)
             yield* Console.log(`steer-wait slow ${viewport.name}: ${String(slowLine.width)} px wide`)
-            assert.strictEqual(slowLine.words, 'No answer yet. It goes first.Sending…')
+            assert.strictEqual(slowLine.words, 'Waiting for the server.Sending…')
             assert.isFalse(slowLine.cut, 'the whole reason reads without a hover')
             assert.deepStrictEqual(slowLine.place, waitingLine.place)
             yield* paths.shoot(running, `steer-wait/slow-${viewport.name}.png`)

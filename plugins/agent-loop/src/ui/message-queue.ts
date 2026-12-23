@@ -12,6 +12,8 @@ import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
+import { CommandNames, SteerLines } from '@notrecode/threads/web/steer-lines'
+import { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 
@@ -19,7 +21,8 @@ import { StripFold } from '@notrecode/web-plugin/strip-fold'
  * The thread's queued messages, the bottom card of DSH's stack above the composer: what a person queued while a turn
  * ran (`agent.queue.list`), top first, each sent as its own turn once the running one completes. A header says how many
  * and folds the list; each row has a drag handle (pointer or touch; Alt+↑/↓ on a focused row), the text, and on the
- * right ↑ ↓, edit, send now, delete and send. Every action is a `QueueChange` the row emits: the thread panel runs it
+ * right ↑ ↓, edit, Send now and delete. Send now answers in the row as it does under a sent message (`SteerLines`): what it
+ * stops while it is on its way, or why it did not go. Every action is a `QueueChange` the row emits: the thread panel runs it
  * (`page.thread.queue`, the same command a driver calls) and reads the queue again by raising `version`. A move is drawn
  * at once and confirmed by that read. An empty queue draws nothing.
  */
@@ -37,6 +40,10 @@ const QueueProps = Schema.Struct({
   paused: Schema.NullOr(Schema.Literals(['stopped', 'failed'])),
   /** Drafts this page pressed into the queue and the card has not read back: drawn at once, marked pending. */
   pending: Schema.Array(Schema.Struct({ text: Schema.String, settled: Schema.Boolean })),
+  /** The Send now pressed on each queued message, by its id: on its way, or why it did not go. */
+  sends: Schema.Record(Schema.String, SteerStatus),
+  /** The call the running turn is in while one is on its way: what that Send now does not wait for. */
+  wait: Schema.NullOr(SteerWait),
 })
 
 const pausedWords = { stopped: 'Queue paused after Stop', failed: 'Queue paused after the turn failed' } as const
@@ -351,6 +358,36 @@ const styles = {
     '&[data-state="failed"]': { color: 'danger' },
     '&[data-state="uncertain"]': { color: 'warning' },
   }),
+  /** A message on its way: the word a sent one shows, and what is stopped for it, on the row's own line. */
+  going: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
+    maxWidth: '60%',
+    paddingInline: 0.5,
+    fontSize: 'xs',
+    // The line box of the row's own words, so both read on one line.
+    $raw: { lineHeight: '28px' },
+    color: 'fg-muted',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    // The height of the actions it stands in for, so the row keeps its box.
+    phone: { height: '44px', $raw: { lineHeight: '44px' } },
+  }),
+  /** A row that says why it did not go: the reason takes the line under the words, whole. */
+  explained: css.class({ flexWrap: 'wrap' }),
+  reason: css.class({
+    flex: '0 0 100%',
+    boxSizing: 'border-box',
+    margin: 0,
+    $raw: { paddingLeft: '28px' },
+    paddingBottom: 0.5,
+    fontSize: 'xs',
+    lineHeight: 1.5,
+    color: 'fg-muted',
+    '&[data-tone="refused"]': { color: 'danger-ink' },
+    phone: { $raw: { paddingLeft: '36px' } },
+  }),
   /** ↑ and ↓ give way on a phone: the handle drags by touch there, and the row keeps its text. */
   arrow: css.class({ phone: { display: 'none' } }),
 }
@@ -397,6 +434,26 @@ const stateWordsOf = (queued: QueuedMessage): string | null => {
     case 'queued':
       return queued.retryAt === null ? null : 'Tries again by itself'
   }
+}
+
+/** The turn that refused this message reads none until it ends: said on the row while that turn runs, also after a reload. */
+const cannotInterrupt = 'Can’t interrupt this turn. The message keeps its place.'
+
+/**
+ * What a row's Send now says about itself, in the words a sent message uses (`SteerLines`): `going` while it is on its
+ * way (one status: the card right above names the command it stops, and the row's tip has it whole), `reason` once it did not go. A row the server marked failed already says why in its own state words.
+ */
+const sendWordsOf = (queued: QueuedMessage, props: typeof QueueProps.Type) => {
+  const steer = props.sends[queued.id]
+  const line = steer === undefined ? undefined : SteerLines.of({ steer, wait: props.wait, at: 0, now: 0, title: CommandNames.title })
+  if (steer?.taking !== undefined && line !== undefined) {
+    // One status at a time: beside both, a phone cut the message to a few letters.
+    if (steer.taking === 'slow') return { going: { words: line.detail, tip: undefined }, reason: null }
+    return { going: { words: line.slot ?? '', tip: line.tip === '' ? line.detail : line.tip }, reason: null }
+  }
+  if (queued.heldBy !== null && props.busy) return { going: undefined, reason: { words: cannotInterrupt, tip: steer?.refused, tone: 'plain' } }
+  if (steer?.refused === undefined || queued.state === 'failed') return { going: undefined, reason: null }
+  return { going: undefined, reason: { words: steer.refused, tip: undefined, tone: 'refused' } }
 }
 
 /** One icon button: the glyph is decoration, the name is the label and the tooltip. */
@@ -515,6 +572,7 @@ export const Queue = QueueDef.make({
                 .attr('type', 'button')
                 .attr('data-queue-action', 'send-paused')
                 .class(classes(buttonClasses.ghostSm, phoneTargets))
+                .attr('disabled', h.props.sends[top.id]?.taking === undefined ? undefined : '')
                 .on('click', QueueMessage.Pressed({ id: top.id, change: { _tag: 'RunNext' } }))
                 .children('Send now'),
             )
@@ -535,19 +593,19 @@ export const Queue = QueueDef.make({
       )
     const rows = model.messages.map((queued, index) => {
       const carries = carried(queued.attachments)
-      const stateWords = stateWordsOf(queued)
+      const { going, reason } = sendWordsOf(queued, h.props)
+      const stateWords = going === undefined ? stateWordsOf(queued) : null
+      const said = going === undefined ? (stateWords ?? reason?.words ?? null) : [going.words, going.tip ?? ''].join(' ').trim()
       return h.li
         .key(queued.id)
-        .class(classes(styles.row, 'group'))
+        .class(classes(styles.row, 'group', reason === null ? '' : styles.explained))
+        .attr('data-taking', h.props.sends[queued.id]?.taking)
         .attr('data-queued', queued.id)
         .attr('data-dragging', model.drag?.id === queued.id ? 'true' : 'false')
         .attr('data-drop', dropSide(model, queued.id, index) ?? '')
         .attr('tabindex', '0')
         .attr('data-queue-state', queued.state)
-        .attr(
-          'aria-label',
-          `Queued ${index + 1} of ${count}${stateWords === null ? '' : ` (${stateWords})`}: ${queued.text}${carries === '' ? '' : `, with ${carries}`}`,
-        )
+        .attr('aria-label', `Queued ${index + 1} of ${count}${said === null ? '' : ` (${said})`}: ${queued.text}${carries === '' ? '' : `, with ${carries}`}`)
         .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
         .on(
           'keydown',
@@ -592,9 +650,12 @@ export const Queue = QueueDef.make({
               .attr('data-state', queued.state)
               .attr('data-tip', queued.state === 'failed' ? undefined : (queued.error ?? undefined))
               .children(stateWords),
+          going !== undefined &&
+            h.span.class(styles.going).attr('data-part', 'queue-going').attr('aria-live', 'polite').attr('data-tip', going.tip).children(going.words),
           // The running turn refused this message on Send now: the way out is to stop that turn and send it (DSH's steer).
           queued.heldBy !== null &&
             h.props.busy &&
+            going === undefined &&
             h.button
               .attr('type', 'button')
               .attr('data-queue-action', 'stop-and-send')
@@ -602,74 +663,84 @@ export const Queue = QueueDef.make({
               .class(classes(buttonClasses.ghostSm, phoneTargets))
               .on('click', QueueMessage.Pressed({ id: queued.id, change: { _tag: 'StopAndSend', runId: queued.heldBy } }))
               .children('Stop and send'),
-          h.span.class(classes(styles.actions, phoneTargets)).children(
-            queued.state === 'failed' &&
+          // A message on its way takes no other change: moving, editing or deleting it would race its send.
+          going === undefined &&
+            h.span.class(classes(styles.actions, phoneTargets)).children(
+              queued.state === 'failed' &&
+                iconButton(h, {
+                  part: 'retry',
+                  label: `Retry: ${queued.text}`,
+                  tip: 'Retry',
+                  icon: iconMasks.refresh,
+                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Retry' } }),
+                }),
+              queued.state === 'uncertain' &&
+                iconButton(h, {
+                  part: 'send-again',
+                  label: `Send again: ${queued.text}`,
+                  tip: 'Send again (asks first: it may already be in the thread)',
+                  icon: iconMasks.refresh,
+                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'SendAgain' } }),
+                }),
               iconButton(h, {
-                part: 'retry',
-                label: `Retry: ${queued.text}`,
-                tip: 'Retry',
-                icon: iconMasks.refresh,
-                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Retry' } }),
+                part: 'up',
+                label: `Move up: ${queued.text}`,
+                tip: 'Move up',
+                icon: stackIcons.chevronUp,
+                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Move', index: index - 1 < 0 ? 0 : index - 1 } }),
+                disabled: index === 0,
+                className: styles.arrow,
               }),
-            queued.state === 'uncertain' &&
               iconButton(h, {
-                part: 'send-again',
-                label: `Send again: ${queued.text}`,
-                tip: 'Send again (asks first: it may already be in the thread)',
-                icon: iconMasks.refresh,
-                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'SendAgain' } }),
+                part: 'down',
+                label: `Move down: ${queued.text}`,
+                tip: 'Move down',
+                icon: iconMasks.chevronDown,
+                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Move', index: index + 1 } }),
+                disabled: index === last,
+                className: styles.arrow,
               }),
-            iconButton(h, {
-              part: 'up',
-              label: `Move up: ${queued.text}`,
-              tip: 'Move up',
-              icon: stackIcons.chevronUp,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Move', index: index - 1 < 0 ? 0 : index - 1 } }),
-              disabled: index === 0,
-              className: styles.arrow,
-            }),
-            iconButton(h, {
-              part: 'down',
-              label: `Move down: ${queued.text}`,
-              tip: 'Move down',
-              icon: iconMasks.chevronDown,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Move', index: index + 1 } }),
-              disabled: index === last,
-              className: styles.arrow,
-            }),
-            // Words a refused send already put in the thread are not edited here: that would post a second message.
-            !queued.posted &&
+              // Words a refused send already put in the thread are not edited here: that would post a second message.
+              !queued.posted &&
+                iconButton(h, {
+                  part: 'edit',
+                  label: `Edit in the composer: ${queued.text}`,
+                  tip: 'Edit in the composer',
+                  icon: iconMasks.pencil,
+                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Edit' } }),
+                }),
+              queued.state !== 'sending' &&
+                iconButton(h, {
+                  part: 'transfer',
+                  label: `Move to another thread: ${queued.text}`,
+                  tip: 'Move to thread…',
+                  icon: iconMasks.arrowRight,
+                  message: QueueMessage.StartedPick({ id: queued.id }),
+                }),
               iconButton(h, {
-                part: 'edit',
-                label: `Edit in the composer: ${queued.text}`,
-                tip: 'Edit in the composer',
-                icon: iconMasks.pencil,
-                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Edit' } }),
+                part: 'remove',
+                label: `Delete: ${queued.text}`,
+                tip: 'Delete',
+                icon: stackIcons.trash,
+                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Remove' } }),
               }),
-            queued.state !== 'sending' &&
+              // The same press as under a sent message: while a turn runs it does not wait for the command that turn is in.
               iconButton(h, {
-                part: 'transfer',
-                label: `Move to another thread: ${queued.text}`,
-                tip: 'Move to thread…',
-                icon: iconMasks.arrowRight,
-                message: QueueMessage.StartedPick({ id: queued.id }),
+                part: 'steer',
+                label: `Send now: ${queued.text}`,
+                tip: h.props.busy ? 'Send now: the agent reads this message now, without waiting for the command it runs' : 'Send now',
+                icon: stackIcons.paperPlane,
+                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: h.props.busy ? 'SendNow' : 'RunNext' } }),
               }),
-            iconButton(h, {
-              part: 'remove',
-              label: `Delete: ${queued.text}`,
-              tip: 'Delete',
-              icon: stackIcons.trash,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Remove' } }),
-            }),
-            // dshfiles' Steer: while a turn runs it joins that turn's next step; with none running it is sent at once.
-            iconButton(h, {
-              part: 'steer',
-              label: h.props.busy ? `Steer the running turn with: ${queued.text}` : `Send now: ${queued.text}`,
-              tip: h.props.busy ? 'Steer' : 'Send',
-              icon: stackIcons.paperPlane,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: h.props.busy ? 'SendNow' : 'RunNext' } }),
-            }),
-          ),
+            ),
+          reason !== null &&
+            h.p
+              .class(styles.reason)
+              .attr('data-part', 'queue-reason')
+              .attr('data-tone', reason.tone)
+              .attr('data-tip', reason.tip)
+              .attr('aria-live', 'polite')
+              .children(reason.words),
         )
     })
     // Linear's optimistic rows: the words leave the composer and show here at the press, dimmed until the server stored them.

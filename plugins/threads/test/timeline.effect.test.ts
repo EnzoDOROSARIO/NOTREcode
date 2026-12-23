@@ -1476,7 +1476,7 @@ describe('a queued steering message says what it waits for', () => {
     Effect.gen(function* () {
       const slow = yield* opened('t-steer-slow', { items: steering(runningCall(), 1, { state: 'queued', mode: 'next-step', taking: 'slow' }) })
       slow.expect(Locator.attr('data-part', 'steer-send-now')).toBeAbsent()
-      slow.expect(Locator.attr('data-part', 'steer-status')).toHaveText('No answer yet. It goes first.Sending…')
+      slow.expect(Locator.attr('data-part', 'steer-status')).toHaveText('Waiting for the server.Sending…')
       const reason = 'Still queued: the connection closed'
       const refused = yield* opened('t-steer-refused', { items: steering(runningCall(), 1, { state: 'queued', mode: 'next-step', refused: reason }) })
       refused.expect(Locator.attr('data-part', 'steer-detail')).toHaveText(reason)

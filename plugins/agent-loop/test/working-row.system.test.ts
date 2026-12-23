@@ -47,6 +47,8 @@ describe('web: the Working card names the tool call it holds', () => {
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
             ['config', 'set', 'approvals.mode', 'full-access'],
+            // The command stays in the turn however slow the host is: by default it leaves it after 30 s.
+            ['config', 'set', 'tools.shellDetachAfterMs', '0'],
           ])
             yield* notreCli(home, args)
           const page = yield* open(desktop)
@@ -152,7 +154,7 @@ describe('web: the Working card names the tool call it holds', () => {
           yield* Effect.promise(() => card.locator('[data-step][data-status="done"]').waitFor())
           yield* paths.shoot(page, 'working-row/phone-03-unfolded.png')
           const word = yield* Effect.promise(() => card.locator('[data-part="working-detail"]').evaluate(element => element.getBoundingClientRect().width))
-          assert.isAtLeast(word, 60, 'a phone still reads what the turn waits for')
+          assert.isAtLeast(word, 140, 'a phone still reads what the turn waits for')
           yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
 
           yield* fs.writeFileString(gate, '')

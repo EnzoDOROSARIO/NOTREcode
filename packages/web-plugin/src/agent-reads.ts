@@ -155,6 +155,11 @@ interface RemovedQueued {
   readonly removed: QueuedRow | null
 }
 
+/** What Send now did: the turn it went to and, when that turn was already running, the posted message it holds. */
+interface SentQueued {
+  readonly sent: { readonly runId: string; readonly messageId?: string | undefined } | null
+}
+
 /** One queued message's own operations (`agent.queue.*`). */
 interface AgentQueueReads {
   list(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<ReadonlyArray<QueuedRow>, unknown>
@@ -171,7 +176,7 @@ interface AgentQueueReads {
   ): Effect.Effect<unknown, unknown>
   move(client: TransportClient, input: { readonly threadId: string; readonly id: string; readonly index: number }): Effect.Effect<unknown, unknown>
   remove(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<RemovedQueued, unknown>
-  send(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<unknown, unknown>
+  send(client: TransportClient, input: { readonly threadId: string; readonly id: string }): Effect.Effect<SentQueued, unknown>
   pause(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<unknown, unknown>
   resume(client: TransportClient, input: { readonly threadId: string }): Effect.Effect<unknown, unknown>
   transfer(client: TransportClient, input: { readonly threadId: string; readonly id: string; readonly toThreadId: string }): Effect.Effect<unknown, unknown>

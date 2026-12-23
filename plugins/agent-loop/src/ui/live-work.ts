@@ -399,8 +399,14 @@ const withStep = (steps: ReadonlyArray<Step>, callId: string, change: (step: Ste
 const styles = {
   stepTool: css.class({ flex: 'none', color: 'fg', fontWeight: 'medium' }),
   stepSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted' }),
-  /** An icon has no baseline of its own: on the line's it would sit above the words and push the line down. */
-  copy: css.class({ display: 'inline-flex', flex: 'none', alignSelf: 'center' }),
+  /**
+   * An icon has no baseline of its own: on the line's it would sit above the words and push the line down. A phone gives
+   * its 44 px to the name of what the turn waits for: the call in the thread, opened, has the same button.
+   */
+  copy: css.class({ display: 'inline-flex', flex: 'none', alignSelf: 'center', phone: { display: 'none' } }),
+  /** The thread panel marks the card while a Send now stops its command: one word gives way to the other. */
+  waiting: css.class({ '[data-stopping] &': { display: 'none' } }),
+  stopping: css.class({ display: 'none', color: 'warning-ink', '[data-stopping] &': { display: 'inline' } }),
   finished: css.class({ paddingInline: 1.5, paddingBlock: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
   over: css.class({ color: 'fg-muted' }),
   more: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
@@ -653,9 +659,11 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .attr('data-banner-title', '')
           .children(
             h.span
-              .class(textShimmer)
+              .class(current?.status === 'running' ? classes(textShimmer, styles.waiting) : textShimmer)
               .attr('data-shimmer', '')
+              .attr('data-part', 'working-word')
               .children(current?.status === 'approval' ? 'Waiting for your approval' : 'Waiting for'),
+            current?.status === 'running' && h.span.class(styles.stopping).attr('data-part', 'working-stopping').children('Stopping'),
           ),
         h.span
           .class(classes(stackRow.detail, stackText))

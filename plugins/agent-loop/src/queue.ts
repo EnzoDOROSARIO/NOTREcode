@@ -355,13 +355,13 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const [message] = (yield* kernel.invoke(messagesList, { thread: row.thread_id, cursor: seq - 1, limit: 1 })).messages
-      if (Option.isSome(last) && message !== undefined && last.value.createdAt >= message.at) return last.value.runId
+      if (Option.isSome(last) && message !== undefined && last.value.createdAt >= message.at) return { runId: last.value.runId }
       const agent = Option.isSome(last) && last.value.kind.startsWith(externalPrefix) ? last.value.kind.slice(externalPrefix.length) : undefined
       const turn: typeof agentRun.input.Type = agent === undefined ? { threadId: row.thread_id } : { threadId: row.thread_id, agent }
 
       return yield* kernel.invoke(agentRun, turn).pipe(
-        Effect.map(started => started.runId),
-        Effect.catchTag('NothingToRun', error => (Option.isSome(last) ? Effect.succeed(last.value.runId) : Effect.fail(error))),
+        Effect.map(started => ({ runId: started.runId })),
+        Effect.catchTag('NothingToRun', error => (Option.isSome(last) ? Effect.succeed({ runId: last.value.runId }) : Effect.fail(error))),
       )
     })
 
@@ -447,7 +447,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
 
           const threadId = row.thread_id
           const turn: typeof agentRun.input.Type = agent === undefined ? { threadId } : { threadId, agent }
-          return (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId
+          return { runId: (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId }
         })
       // A steer on an active turn carries the whole row, pictures and annotations included; a turn that already ended
       // posts the message whole and starts its next turn.
@@ -468,13 +468,18 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
                           copy: steered.queuedId,
                           why: 'the running turn reads a new message only when it ends, so Send now cannot reach it',
                         })
-                      : Effect.succeed(steered.runId),
+                      : Effect.succeed(
+                          // The running turn holds it: Send now can still have it read at once (agent.steer.deliver).
+                          steered.delivered === 'next-step' && steered.messageId !== undefined
+                            ? { runId: steered.runId, messageId: steered.messageId }
+                            : { runId: steered.runId },
+                        ),
                   ),
                 )
             : yield* postAndRun(last)
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
 
-      return { runId: started }
+      return started
     }).pipe(Effect.tapError(error => refused(row, error).pipe(Effect.ignore)))
 
   /**

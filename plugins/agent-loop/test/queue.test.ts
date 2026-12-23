@@ -653,9 +653,9 @@ describe('the message queue', () => {
           const picture = { _tag: 'AttachmentRef' as const, uri: 'fixture://queue-test/shot.png', mediaType: 'image/png', name: 'shot.png', size: 70 }
           const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at this', attachments: [picture] })
           const sent = yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: queued.queued?.id ?? '' })
-          assert.deepStrictEqual(sent, { sent: { runId: run.runId } }, 'steered into the turn in flight')
           const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 500 })
           const posted = page.messages.find(message => message.parts.some(part => part._tag === 'Text' && part.text === 'look at this'))
+          assert.deepStrictEqual(sent, { sent: { runId: run.runId, messageId: posted?.id ?? '' } }, 'steered into the turn in flight, as the message it posted')
           assert.deepStrictEqual(posted?.parts, [{ _tag: 'Text', text: 'look at this' }, picture], 'posted whole: the text and its picture')
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'sent once, then gone')
           yield* Deferred.succeed(gates.release, undefined)
@@ -911,7 +911,10 @@ describe('the message queue', () => {
           yield* Deferred.await(gates.followed)
           assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
           assert.strictEqual(yield* Ref.get(turns), 2, 'the queued message ran as the runtime’s next turn')
-          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [])
+          // The turn runs before the send that started it has taken its row away.
+          yield* kernel
+            .invoke(agentQueueList, { threadId: thread.id })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.messages.length === 0 }), Effect.timeout('5 seconds'))
         }),
       )
     }),

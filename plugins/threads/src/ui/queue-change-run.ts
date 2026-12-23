@@ -21,10 +21,17 @@ interface Edited {
   readonly files: ReadonlyArray<Pending>
 }
 
-/** A change's answer: why it was refused (`''` when it was not), and what an edit took out. */
+/** What a send did: whether the message went, and which posted message the running turn holds when it joined one. */
+interface Sent {
+  readonly sent: boolean
+  readonly posted: string | null
+}
+
+/** A change's answer: why it was refused (`''` when it was not), what an edit took out, and what a send did. */
 interface Changed {
   readonly error: string
   readonly edited: Edited | null
+  readonly sent: Sent | null
 }
 
 /**
@@ -62,24 +69,26 @@ const runQueueChange = (
   input: { readonly threadId: string; readonly id: string; readonly change: QueueChange; readonly busy: boolean },
 ): Effect.Effect<Changed> => {
   const target = { threadId: input.threadId, id: input.id }
-  const done: Changed = { error: '', edited: null }
+  const done: Changed = { error: '', edited: null, sent: null }
+  const send = Effect.map(agentReads.of().queue.send(client, target), ({ sent }): Changed => ({
+    ...done,
+    sent: { sent: sent !== null, posted: sent?.messageId ?? null },
+  }))
   const change = input.change
   const run: Effect.Effect<Changed, unknown> = Match.valueTags(change, {
     Move: change => Effect.as(agentReads.of().queue.move(client, { ...target, index: change.index }), done),
     Remove: () => Effect.as(agentReads.of().queue.remove(client, target), done),
-    SendNow: () => Effect.as(agentReads.of().queue.send(client, target), done),
-    RunNext: () =>
-      input.busy ? Effect.as(agentReads.of().queue.move(client, { ...target, index: 0 }), done) : Effect.as(agentReads.of().queue.send(client, target), done),
+    SendNow: () => send,
+    RunNext: () => (input.busy ? Effect.as(agentReads.of().queue.move(client, { ...target, index: 0 }), done) : send),
     Edit: () =>
       Effect.flatMap(agentReads.of().queue.remove(client, target), found =>
         found.removed === null
           ? Effect.succeed(done)
-          : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ error: '', edited: { text: found.removed?.text ?? '', files } })),
+          : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ ...done, edited: { text: found.removed?.text ?? '', files } })),
       ),
-    Retry: () => Effect.as(agentReads.of().queue.send(client, target), done),
+    Retry: () => send,
     // The person asked to stop it: a turn that hung never reaches the boundary a plain stop waits for, so it is forced.
-    StopAndSend: change =>
-      Effect.as(Effect.andThen(agentReads.of().interrupt(client, { runId: change.runId, force: true }), agentReads.of().queue.send(client, target)), done),
+    StopAndSend: change => Effect.andThen(agentReads.of().interrupt(client, { runId: change.runId, force: true }), send),
     Transfer: change => Effect.as(agentReads.of().queue.transfer(client, { ...target, toThreadId: change.toThreadId }), done),
     SendAgain: () =>
       dialogs
@@ -91,18 +100,18 @@ const runQueueChange = (
           tone: 'primary',
         })
         .pipe(
-          Effect.flatMap(confirmed => (confirmed ? Effect.as(agentReads.of().queue.send(client, target), done) : Effect.succeed(done))),
-          Effect.catch(busy => Effect.succeed({ error: failureText(busy), edited: null })),
+          Effect.flatMap(confirmed => (confirmed ? send : Effect.succeed(done))),
+          Effect.catch(busy => Effect.succeed({ ...done, error: failureText(busy) })),
         ),
   })
-  return run.pipe(Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null })))
+  return run.pipe(Effect.catch(error => Effect.succeed({ ...done, error: describeError(error) })))
 }
 
 /** Pauses or resumes a thread's queue through `agent.queue.pause` / `agent.queue.resume`; a refusal is answered as words. */
 const runQueuePause = (client: KernelClient['Service'], input: { readonly threadId: string; readonly paused: boolean }): Effect.Effect<Changed> =>
   (input.paused ? agentReads.of().queue.pause(client, { threadId: input.threadId }) : agentReads.of().queue.resume(client, { threadId: input.threadId })).pipe(
-    Effect.as<Changed>({ error: '', edited: null }),
-    Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null })),
+    Effect.as<Changed>({ error: '', edited: null, sent: null }),
+    Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null, sent: null })),
   )
 
 /**

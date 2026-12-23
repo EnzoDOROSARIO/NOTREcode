@@ -63,6 +63,8 @@ export const SteerStatus = Schema.Struct({
   taking: Schema.optionalKey(Schema.Literals(['sending', 'slow'])),
   /** Why the last Send now did not send it: the message is back in its place, and the next press clears this. */
   refused: Schema.optionalKey(Schema.String),
+  /** A message still in the queue, under its row's id: the running turn's end does not end its Send now. */
+  row: Schema.optionalKey(Schema.Literal(true)),
 })
 export type SteerStatus = typeof SteerStatus.Type
 
@@ -433,7 +435,9 @@ const questionTool = 'questions.ask'
  * adds no words anywhere.
  */
 const callInFlight = (items: ReadonlyArray<Item>): SteerWait | undefined => {
-  const call = items.findLast((item): item is typeof ToolItem.Type => item._tag === 'Tool' && (item.status === 'running' || item.status === 'approval'))
+  // The rows as drawn keep a running call inside its group ("Ran 3 commands"): it is the one the turn is in all the same.
+  const calls = items.flatMap(item => (item._tag === 'Tool' ? [item] : item._tag === 'Calls' ? item.calls : []))
+  const call = calls.findLast(item => item.status === 'running' || item.status === 'approval')
   if (call === undefined) return undefined
   const state = call.status === 'approval' ? 'approval' : TimelineRead.kernelTool(call.tool) === questionTool ? 'question' : 'running'
   return { tool: call.tool, input: call.input, since: call.at, state }
@@ -1021,6 +1025,8 @@ export class TimelineRead {
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
   static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
   static readonly unshown = unshownOf
+  /** The call the running turn is in, or the one it is parked on (`SteerWait`). */
+  static readonly inFlight = callInFlight
   /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
   static readonly echoesSend = echoesSend
   /** The run and step a posted message is of, if it says so. */

@@ -20,3 +20,7 @@ export const QueueChange = Schema.Union([
   Schema.TaggedStruct('Transfer', { toThreadId: Schema.String }),
 ])
 export type QueueChange = typeof QueueChange.Type
+
+/** Whether a change sends the message now: its row says so at once, and says why when it did not go. */
+export const sendsQueued = (change: QueueChange, busy: boolean): boolean =>
+  change._tag === 'SendNow' || change._tag === 'Retry' || change._tag === 'StopAndSend' || (change._tag === 'RunNext' && !busy)

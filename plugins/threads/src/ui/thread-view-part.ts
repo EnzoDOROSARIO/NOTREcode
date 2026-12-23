@@ -896,6 +896,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ToggledTool: { callId: Schema.String },
   /** A queued steering message's Send now, from the timeline: take it now, stopping the command the turn is in. */
   DeliverSteer: { messageId: Schema.String },
+  /** A queued message's Send now, from its row above the composer: the row says it goes before the server answers. */
+  SentQueued: { id: Schema.String },
+  /** That send's answer: `posted` is the message the running turn now holds, `sent` false when nothing went. */
+  QueuedSent: { id: Schema.String, sent: Schema.Boolean, posted: Schema.NullOr(Schema.String) },
   /** "Ran 3 commands" pressed: the group holding the call `callId` opens, or closes with every call open in it. */
   ToggledCalls: { callId: Schema.String },
   /** A group's line pressed: the call opens to its whole row, scrolled into view in `root` and washed for a moment. */
@@ -2255,11 +2259,14 @@ const advanceSteer = (steers: ThreadViewModel['steers'], messageId: string, next
   return { ...steers, [messageId]: next }
 }
 
+/** A message without its Send now: neither on its way nor refused. */
+const settledSteer = ({ state, mode, row }: SteerStatus): SteerStatus => (row === undefined ? { state, mode } : { state, mode, row })
+
 /** A Send now's progress on a message that still waits: one already read keeps its state, whatever answer comes late. */
 const takeSteer = (steers: ThreadViewModel['steers'], messageId: string, next: Pick<SteerStatus, 'taking' | 'refused'>): ThreadViewModel['steers'] => {
   const current = steers[messageId]
   if (current === undefined || current.state !== 'queued') return steers
-  return { ...steers, [messageId]: { state: current.state, mode: current.mode, ...next } }
+  return { ...steers, [messageId]: { ...settledSteer(current), ...next } }
 }
 
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
@@ -2273,8 +2280,8 @@ const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
   stopping: null,
   approvalCallId: '',
   toolStatus: Record.filter(model.toolStatus, status => status === 'done' || status === 'failed'),
-  // Nothing is left to stop: a Send now of the ended turn is over too.
-  steers: Record.map(model.steers, steer => (steer.taking === undefined ? steer : { state: steer.state, mode: steer.mode })),
+  // Nothing is left to stop: a Send now of the ended turn is over too. A queued message's own goes on: it starts the next.
+  steers: Record.map(model.steers, steer => (steer.taking === undefined || steer.row === true ? steer : settledSteer(steer))),
 })
 
 /** The model with its live step kept among the unposted ones, unless it said nothing or its message is already read. */
@@ -3655,6 +3662,23 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         model: { ...model, steers: takeSteer(model.steers, messageId, { taking: 'sending' }) },
         commands: [TakeSteer.make({ runId: model.runId, messageId }), AwaitSteer.make({ messageId })],
       }
+    },
+    SentQueued: (message): ThreadViewStep => {
+      const { id } = message
+      if (model.steers[id]?.taking !== undefined) return only(model)
+      return {
+        model: { ...model, steers: { ...model.steers, [id]: { state: 'queued', mode: 'next-step', taking: 'sending', row: true } } },
+        commands: [AwaitSteer.make({ messageId: id })],
+      }
+    },
+    QueuedSent: (message): ThreadViewStep => {
+      const { id, posted } = message
+      if (!message.sent) return only({ ...model, steers: Record.filter(model.steers, (_, key) => key !== id) })
+      // It started a turn of its own. The row keeps its words until the queue is read again without it.
+      if (posted === null) return only(model)
+      // The running turn holds it now, as it holds any steer: from here on it is that message's own Send now.
+      const steers = advanceSteer(model.steers, posted, { state: 'queued', mode: 'next-step' })
+      return update({ ...model, steers }, ThreadViewMessage.DeliverSteer({ messageId: posted }))
     },
     ToggledCalls: (message): ThreadViewStep => {
       const group = CallGroups.of(rowsOf(model), message.callId)

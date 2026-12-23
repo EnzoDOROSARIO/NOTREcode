@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import type { SteerWait } from '@notrecode/threads/timeline'
-import { CommandNames, SteerWaitWords } from '@notrecode/threads/web/timeline-component'
+import { type SteerWait, TimelineRead, timelineItems } from '@notrecode/threads/timeline'
+import { CommandNames, SteerWaitWords } from '@notrecode/threads/web/steer-lines'
 
 /**
  * The words beside a queued steering message (owner 2026-12-22: a steer sat "queued for the next step" for an hour beside
@@ -42,6 +42,29 @@ describe('what a queued steering message waits for', () => {
     assert.strictEqual(SteerWaitWords.of({ wait: null, at: now, now, title }), null)
     assert.strictEqual(SteerWaitWords.of({ wait: undefined, at: now, now, title }), null)
     assert.strictEqual(words(call(0), 0), null)
+  })
+})
+
+describe('the call a running turn is in, read from the rows as drawn', () => {
+  const rows = (status: 'running' | 'done') =>
+    timelineItems({
+      messages: [],
+      live: { runId: 'run-1', step: 0, text: '', calls: [{ callId: 'c1', operationId: 'shell.run', input: { command: 'pnpm test' } }] },
+      toolStatus: { c1: status },
+      me: 'web-dev',
+      defaultAuthor: 'agent:default',
+      busy: true,
+      runId: 'run-1',
+    })
+
+  it('is found inside its group of calls, where a running call is always drawn', () => {
+    const drawn = rows('running')
+    assert.isTrue(drawn.some(item => item._tag === 'Calls'))
+    assert.deepStrictEqual(TimelineRead.inFlight(drawn), { tool: 'shell.run', input: { command: 'pnpm test' }, since: 0, state: 'running' })
+  })
+
+  it('is nothing once that call ended', () => {
+    assert.strictEqual(TimelineRead.inFlight(rows('done')), undefined)
   })
 })
 

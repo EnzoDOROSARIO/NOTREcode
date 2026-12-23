@@ -176,13 +176,55 @@ describe('two thread panels', () => {
     assert.strictEqual(paused.commands[0]?.name, 'PauseQueue')
     assert.deepStrictEqual(argsOf(paused.commands[0]), { threadId: 't1', paused: true })
 
-    const changed = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: '', edited: null })).model
+    const changed = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: '', edited: null, sent: null, sending: null })).model
     assert.strictEqual(changed.queue, busy.queue + 1, 'the queue part reads again')
     const typed = ThreadPanelPart.update(busy, toView(ThreadViewMessage.UpdatedDraft({ value: 'draft first' }))).model
-    const edited = ThreadPanelPart.update(typed, ThreadPanelMessage.QueueChanged({ error: '', edited: { text: 'then the tests', files: [] } })).model
+    const edited = ThreadPanelPart.update(
+      typed,
+      ThreadPanelMessage.QueueChanged({ error: '', edited: { text: 'then the tests', files: [] }, sent: null, sending: null }),
+    ).model
     assert.strictEqual(edited.threadView.draft, 'draft first\n\nthen the tests', 'an edit joins the draft, never replaces it')
-    const refused = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: 'QueueFailure', edited: null })).model
+    const refused = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: 'QueueFailure', edited: null, sent: null, sending: null })).model
     assert.strictEqual(refused.threadView.error, 'The queue did not change: QueueFailure')
+  })
+
+  // Owner 2026-12-24: Send now on a queued row answered nothing until the server did, 12 s on a busy one.
+  it('Send now on a queued row answers before the server does, once, and then follows the message it posted', () => {
+    const idle = onThread('t1', 'Queue')
+    const busy = ThreadPanelPart.update(idle, toView(ThreadViewMessage.StartedRun({ runId: 'run-1' }))).model
+    const press = ThreadPanelMessage.ChangedQueue({ id: 'q2', change: { _tag: 'SendNow' } })
+    const pressed = ThreadPanelPart.update(busy, press)
+    assert.strictEqual(pressed.model.threadView.steers.q2?.taking, 'sending', 'the row says so in the same update')
+    assert.deepStrictEqual(
+      pressed.commands.map(command => command.name),
+      ['ChangeQueue', 'AwaitSteer'],
+    )
+    assert.deepStrictEqual(ThreadPanelPart.update(pressed.model, press).commands, [], 'a second press sends nothing twice')
+
+    const answer = { error: '', edited: null, sending: 'q2' }
+    const steered = ThreadPanelPart.update(pressed.model, ThreadPanelMessage.QueueChanged({ ...answer, sent: { sent: true, posted: 'm-9' } }))
+    assert.include(
+      steered.commands.map(command => command.name),
+      'TakeSteer',
+      'the posted message interrupts as the one under a sent message does',
+    )
+    assert.strictEqual(steered.model.threadView.steers['m-9']?.taking, 'sending')
+
+    const nothing = ThreadPanelPart.update(pressed.model, ThreadPanelMessage.QueueChanged({ ...answer, sent: { sent: false, posted: null } }))
+    assert.isUndefined(nothing.model.threadView.steers.q2, 'a row that was already gone says nothing')
+  })
+
+  it('a refused Send now says why in its row, not above the composer', () => {
+    const idle = onThread('t1', 'Queue')
+    const busy = ThreadPanelPart.update(idle, toView(ThreadViewMessage.StartedRun({ runId: 'run-1' }))).model
+    const pressed = ThreadPanelPart.update(busy, ThreadPanelMessage.ChangedQueue({ id: 'q2', change: { _tag: 'SendNow' } })).model
+    const refused = ThreadPanelPart.update(
+      pressed,
+      ThreadPanelMessage.QueueChanged({ error: 'the turn takes no pictures', edited: null, sent: null, sending: 'q2' }),
+    ).model
+    assert.isUndefined(refused.threadView.steers.q2?.taking)
+    assert.strictEqual(refused.threadView.steers.q2?.refused, 'Still queued: the turn takes no pictures')
+    assert.strictEqual(refused.threadView.error, '')
   })
 })
 

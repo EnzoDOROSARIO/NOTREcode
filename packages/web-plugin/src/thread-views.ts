@@ -1,5 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import type { Schema } from 'effect'
 
 /**
  * The two views a thread panel draws that belong to another plugin: a thread's queued messages (`@notrecode/agent-loop/web/message-queue`: the
@@ -44,6 +45,23 @@ interface PendingQueued {
   readonly settled: boolean
 }
 
+/** A queued message's Send now, as its row says it: on its way, or why it did not go. */
+interface QueuedSend {
+  readonly state: 'queued' | 'delivered' | 'applied'
+  readonly mode: 'next-step' | 'now'
+  readonly taking?: 'sending' | 'slow'
+  readonly refused?: string
+  readonly row?: true
+}
+
+/** The call the running turn is in, which a Send now does not wait for. */
+interface RunningCall {
+  readonly tool: string
+  readonly input: Schema.Json
+  readonly since: number
+  readonly state: 'running' | 'approval' | 'question'
+}
+
 /** The queue of one thread, as the panel draws it: read again on `version`, and idle or busy. */
 interface QueueAdd<M> {
   readonly key: string
@@ -57,6 +75,9 @@ interface QueueAdd<M> {
     /** Why the queue sends nothing on its own: the thread's last turn was stopped or failed; null while it moves. */
     readonly paused: 'stopped' | 'failed' | null
     readonly pending: ReadonlyArray<PendingQueued>
+    /** The Send now pressed on each queued message, by its id. */
+    readonly sends: Readonly<Record<string, QueuedSend>>
+    readonly wait: RunningCall | null
   }
   readonly onEmit: (event: QueueEvent) => M
 }
