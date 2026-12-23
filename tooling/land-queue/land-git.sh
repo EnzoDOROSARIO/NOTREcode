@@ -1304,6 +1304,22 @@ gate_traps() { # gate_traps <lock dir>
   trap gate_killed TERM
 }
 
+# await_pushed <sha>: a half staged before the green half in front of it is on main is gated on a main without it, and
+# loses its own push to it. Waits until origin's main holds <sha>, at most LAND_PUSH_WAIT seconds (the queue sets it for a
+# batch; unset, as for a hand run: no wait). A main that moved elsewhere ends the wait: that push can no longer happen.
+await_pushed() {
+  local sha=$1 until=$(( $(date +%s) + ${LAND_PUSH_WAIT:-0} ))
+  [ -n "$sha" ] && [ "${LAND_PUSH_WAIT:-0}" -gt 0 ] || return 0
+  while [ "$(date +%s)" -lt "$until" ]; do
+    if git -C "$R" fetch -q origin 2>/dev/null; then
+      git -C "$R" merge-base --is-ancestor "$sha" origin/main && return 0
+      git -C "$R" merge-base --is-ancestor origin/main "$sha" || return 0
+    fi
+    sleep "${LAND_PUSH_POLL:-1}"
+  done
+  echo "=== $sha not on main after ${LAND_PUSH_WAIT:-0}s; the next half is gated without it"
+}
+
 # This host never pushes main: it leaves the verified commit in this clone and prints `LANDED <token> <sha>`. The queue
 # host fetches that sha over ssh and pushes main fast-forward only (lead, 2026-12-07), so a sleeping or stale lander has
 # nothing to push with.
@@ -1327,7 +1343,7 @@ land() { # land <branch>...
     # next two lines were refused for main's reds).
     { printf 'main %s %s\n' "$sha" "$(date '+%F %T')"
       { cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | grep -xF -f "$G/reds.main" 2>/dev/null; kr_reds; } | sort -u | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"
-    echo "LANDED ${LANDQ_TOKEN:-direct} $sha"
+    echo "LANDED ${LANDQ_TOKEN:-direct} $sha"; LANDED_SHA=$sha
     fi
     gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}${LOCKNOTE:-}" >"$G/gate.out" 2>&1
     local slow; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1)
@@ -1360,13 +1376,15 @@ land() { # land <branch>...
     return
   fi
   # Bisect: a red batch of N costs about log2(N) more gate runs to find the culprit, and every other half still lands.
-  # Each passing half prints its own LANDED; the queue pushes them in order and re-gates whatever main moved under.
+  # Each passing half prints its own LANDED, which the queue pushes at once; await_pushed gates the next half on top of it.
   local ms=("${MEMBERS[@]}") half=$(( ${#MEMBERS[@]} / 2 ))
   # The outermost batch's size: the line bisection isolates says it sank it, early enough to survive the ledger's 300-character cut.
   BISECT_FROM=${BISECT_FROM:-${#MEMBERS[@]}}
   keep_gate_logs batch >/dev/null
   echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; bisecting ${#MEMBERS[@]} into ${half}+$(( ${#MEMBERS[@]} - half ))"
+  LANDED_SHA=""
   land "${ms[@]:0:$half}"
+  await_pushed "$LANDED_SHA"
   land "${ms[@]:$half}"
 }
 

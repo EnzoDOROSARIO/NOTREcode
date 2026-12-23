@@ -102,7 +102,11 @@ verdict or sat in its own wait.
 Main has one writer rule: a commit reaches it only through a conditional fast-forward against the exact parent it was
 gated on, and never with a force. The queue's lane implements it (`plugins/integration-queue/src/landing-push.ts`: fetch
 `origin/main`, prove it is an ancestor of the verified commit, push fast-forward only, re-gate when main moved —
-`test/fleet-push.test.ts`). Every writer that is not the queue uses the same rule through one command:
+`test/fleet-push.test.ts`). A split batch prints each green half's commit when that half is green, and the lane pushes it
+then, not when the whole batch ended; the lander waits up to `LAND_PUSH_WAIT` (30 s, set by the lane for a batch) for main
+to hold it, so the next half is gated on top of it, and past that wait gates it on main as it is and says so in the log. A
+push lost to a main that moved gates the line again and never counts toward a refusal; `landq.sh status` prints `lost its
+push <n>x` on such a line. Every writer that is not the queue uses the same rule through one command:
 
 ```sh
 node tooling/land-queue/publish.ts --expect <main sha> --candidate <tip>

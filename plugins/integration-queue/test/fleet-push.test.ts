@@ -55,12 +55,12 @@ const fixture = Effect.gen(function* () {
       yield* fs.makeDirectory(path.join(queue, 'consumer.lock'), { recursive: true })
       yield* fs.writeFileString(path.join(queue, 'consumer.lock', 'owner'), `${pid} host 0 run\n`)
     })
-  const push = (pid: string, alive: (pid: string) => boolean = () => true) =>
+  const push = (pid: string, alive: (pid: string) => boolean = () => true, lane = 1) =>
     makeLandingPush({
       directory: queue,
       repo: path.join(queue, 'git'),
       origin: Option.some(origin),
-      lane: 1,
+      lane,
       consumerPid: pid,
       alive: holder => Effect.succeed(alive(holder)),
       pushWaitSeconds: 1,
@@ -172,6 +172,79 @@ describe('fleet push', () => {
         const missing = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}`, token, lander)
         assert.deepStrictEqual([missing.code, missing.why], [1, Option.some('fetch-failed')])
         assert.isTrue(Option.isSome(missing.detail) && !missing.detail.value.includes('\n') && missing.detail.value.length > 0)
+      }),
+    ),
+  )
+
+  it("names a running gate's commits only from whole lines, and only once a READY verdict names them", () => {
+    const verdict = 'VERDICT agent-imp-l-x READY (git batch of 1) abc123 gate 1m'
+    const ready = (output: string) => LandedOutput.ready(LandedOutput.whole(output))
+    assert.deepStrictEqual(ready('LANDED t abc123\n'), [], 'no verdict yet')
+    assert.deepStrictEqual(ready(`LANDED t abc123\n${verdict}`), [], 'its verdict is still being written')
+    assert.deepStrictEqual(ready(`LANDED t abc123\n${verdict}\nLANDED t de`), ['abc123'], 'the second sha is half written')
+    assert.deepStrictEqual(ready(`LANDED t abc123\n${verdict.replace('READY', 'NOT_PUSHED')}\n`), [])
+  })
+
+  it.live('two lanes that turn green on the same main: one commit is pushed, and the other never reaches main unchecked', () =>
+    live(
+      Effect.gen(function* () {
+        const { run, originMain, own, push, lander } = yield* fixture
+        yield* own('100')
+        const base = yield* originMain
+        const commit = (name: string) =>
+          Effect.gen(function* () {
+            yield* run(lander, ['checkout', '-qB', name, base])
+            yield* run(lander, ['commit', '-q', '--allow-empty', '-m', name])
+
+            return yield* run(lander, ['rev-parse', 'HEAD'])
+          })
+        const shas = [yield* commit('one'), yield* commit('two')]
+        const lanes = yield* Effect.forEach([1, 2], lane =>
+          Effect.gen(function* () {
+            const pusher = yield* push('100', () => true, lane)
+
+            return { pusher, token: yield* pusher.begin(lane, 'host-a', `l-${String(lane)}`, 900), sha: shas[lane - 1] ?? '' }
+          }),
+        )
+        const early = yield* Effect.forEach(lanes, ({ pusher, token, sha }) => pusher.publish(`LANDED ${token} ${sha}`, sha, token, lander), {
+          concurrency: 'unbounded',
+        })
+        assert.isAtMost(early.filter(pushed => pushed).length, 1)
+        // Each lane's gate ends: its verify says what main holds, whichever lane was first.
+        const codes = yield* Effect.forEach(lanes, ({ pusher, token, sha }) => pusher.verify(`LANDED ${token} ${sha}`, token, lander))
+        assert.deepStrictEqual(codes.map(result => Option.getOrElse(result.why, () => 'pushed')).toSorted(), ['main-moved', 'pushed'])
+        const main = yield* originMain
+        assert.include(shas, main)
+        assert.strictEqual(yield* run(lander, ['rev-parse', `${main}^`]), base, 'main holds one gated commit on the main it was gated on')
+      }),
+    ),
+  )
+
+  it.live('publishes nothing early for a foreign token, a taken lease or a busy mutex, and says a published commit again without its lander', () =>
+    live(
+      Effect.gen(function* () {
+        const { verified, originMain, own, push, lander, root } = yield* fixture
+        yield* own('100')
+        const pusher = yield* push('100')
+        const token = yield* pusher.begin(7, 'host-a', 'l-x', 900)
+        const before = yield* originMain
+        const sha = yield* verified('h.txt')
+        const output = `LANDED ${token} ${sha}`
+        assert.isFalse(yield* pusher.publish(`LANDED other ${sha}`, sha, token, lander))
+        yield* own('200')
+        assert.isFalse(yield* pusher.publish(output, sha, token, lander))
+        const holder = yield* push('200')
+        assert.isTrue(Option.isNone(yield* holder.acquire()))
+        yield* own('100')
+        assert.isFalse(yield* pusher.publish(output, sha, token, lander))
+        assert.isTrue(Option.isSome(yield* pusher.acquire()), "the try released another pusher's mutex")
+        assert.strictEqual(yield* originMain, before)
+        yield* holder.release()
+        assert.isTrue(yield* pusher.publish(output, sha, token, lander))
+        assert.strictEqual(yield* originMain, sha)
+        // The lander dies before its batch ends: the commit is on main, so its lines are not gated again.
+        const result = yield* pusher.verify(output, token, `${root}/gone`)
+        assert.deepStrictEqual([result.code, result.pushed], [0, [sha]])
       }),
     ),
   )
