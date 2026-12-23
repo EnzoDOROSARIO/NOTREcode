@@ -565,10 +565,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ? Effect.succeed([])
       : sql<{
           readonly thread_id: string
+          readonly kind: string
           readonly account_id: string
-        }>`SELECT thread_id, account_id FROM ai_accounts_sticky WHERE ${sql.in('thread_id', threads)}`.pipe(
-          Effect.mapError(storeFailure('read the thread accounts')),
-        )
+          readonly provider: string | null
+        }>`SELECT s.thread_id, s.kind, s.account_id, a.provider FROM ai_accounts_sticky s JOIN ai_accounts a ON a.id = s.account_id
+          WHERE ${sql.in('s.thread_id', threads)} ORDER BY s.thread_id, s.kind`.pipe(Effect.mapError(storeFailure('read the thread accounts')))
 
   /** Every kind's account `thread` was last routed to, and whether a person chose it. */
   const routedFor = (thread: string) =>

@@ -679,7 +679,7 @@ export const accountsWorking = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The threads each account works for now: every thread with a run still going (queued, running, waiting or parked), under the account its last turn was routed to. Read-only; spends nothing.',
+    'The threads at work on each account now: the ones the thread list shows as working (a parked or waiting thread is not), each under the account its going turn was routed to. Read-only; spends nothing.',
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ account: AccountId, threads: Schema.Array(Schema.String) })),
   error: AccountsError,

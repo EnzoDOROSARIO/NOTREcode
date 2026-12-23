@@ -571,8 +571,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/ai-accounts/artifacts/account-status/account-panel-rules-desktop.png",
-          "phone": "plugins/ai-accounts/artifacts/account-status/account-panel-rules-phone.png"
+          "desktop": "plugins/ai-accounts/artifacts/account-status/account-panel-rules-desktop.webp",
+          "phone": "plugins/ai-accounts/artifacts/account-status/account-panel-rules-phone.webp"
         },
         {
           "kind": "unit",

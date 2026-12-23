@@ -1,21 +1,64 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsList, runsWatch } from '@notrecode/runs/contracts'
+import { type RunSummary, runsList, runsWatch } from '@notrecode/runs/contracts'
+import { threadsPlacementFacts } from '@notrecode/threads/facts'
+import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Effect, Option, Stream } from 'effect'
 import { type AccountChange, AccountStoreFailure } from './contracts.ts'
 import type { Store } from './store.ts'
 
+/** External agent id → the kind of account it runs as (`ai-accounts.agents`). */
+type AgentKinds = Readonly<Record<string, string>>
+
+const externalPrefix = 'agent.external.'
+
+/** The kind of account a CLI's run (its turn or its background work) runs as; `undefined` for any other run. */
+const accountKindOf = (run: string, agents: AgentKinds) =>
+  run.startsWith(externalPrefix) ? agents[run.slice(externalPrefix.length).replace(/\.background$/u, '')] : undefined
+
 /**
- * Which threads each account works for now: the threads with a run still going, under the account each was last routed
- * to. A kernel without runs has nothing going.
+ * Of the threads with a run still going, the ones that work: the state the thread list, `threads.counts` ("N at work") and
+ * the subagent rows read (`threads.placementFacts`), so a parked thread counts nowhere. A kernel without threads reads
+ * the runs by the same rule.
  */
-export const workingNow = (store: Pick<Store, 'routed'>) =>
+const atWork = Effect.fn('account threads at work')(function* (going: ReadonlyArray<RunSummary>) {
+  const kernel = yield* Kernel
+  const threads = [...new Set(going.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
+  if (threads.length === 0) return new Set<string>()
+  if (Option.isNone(yield* Effect.option(kernel.operation(threadsPlacementFacts.id))))
+    return new Set(going.flatMap(run => (run.threadId !== null && ThreadSections.runRowState(run) === 'working' ? [run.threadId] : [])))
+  const { facts } = yield* kernel.invoke(threadsPlacementFacts, { threads })
+
+  return new Set(facts.flatMap(fact => (fact.state === 'working' ? [fact.thread] : [])))
+})
+
+/**
+ * Which threads work on each account now: the threads at work, each under the account its going turn was routed to. A
+ * thread that ran on several kinds of account counts under the one its CLI runs as now, or the one that serves the model
+ * NOTREcode's own agent runs. A kernel without runs has nothing going.
+ */
+export const workingNow = (store: Pick<Store, 'routed'>, agents: AgentKinds) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const byAccount = new Map<string, Set<string>>()
     if (Option.isNone(yield* Effect.option(kernel.operation(runsList.id)))) return byAccount
-    const active = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waiting', 'parked'], limit: 500 })
-    const threads = [...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
-    for (const row of yield* store.routed(threads)) byAccount.set(row.account_id, (byAccount.get(row.account_id) ?? new Set()).add(row.thread_id))
+    const going = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waiting', 'parked'], limit: 500 })
+    const working = yield* atWork(going)
+    const kinds = new Map<string, Set<string>>()
+    const providers = new Map<string, string>()
+    for (const run of going) {
+      if (run.threadId === null) continue
+      const kind = accountKindOf(run.kind, agents)
+      if (kind !== undefined) kinds.set(run.threadId, (kinds.get(run.threadId) ?? new Set()).add(kind))
+      const provider = run.agent?.model?.split('/')[0]
+      if (provider !== undefined) providers.set(run.threadId, provider)
+    }
+    const routes = Map.groupBy(yield* store.routed([...working]), row => row.thread_id)
+    for (const [thread, rows] of routes) {
+      const running = kinds.get(thread)
+      // NOTREcode's own agent names a model, not a kind of account: its thread counts once, as a thread row names it.
+      const serving = running === undefined ? [rows.find(row => row.provider === providers.get(thread)) ?? rows[0]] : rows.filter(row => running.has(row.kind))
+      for (const row of serving) if (row !== undefined) byAccount.set(row.account_id, (byAccount.get(row.account_id) ?? new Set()).add(thread))
+    }
 
     return byAccount
   }).pipe(
@@ -37,19 +80,21 @@ const sameThreads = (left: ReadonlySet<string> | undefined, right: ReadonlySet<s
  * that starts or ends on a thread routed elsewhere, or a busy installation's tool calls and progress, leave every
  * account's count as it was, so no view reads `accounts.working` again for them.
  */
-export const workingChanges = (store: Pick<Store, 'routed'>): Stream.Stream<AccountChange, never, Kernel> =>
+export const workingChanges = (store: Pick<Store, 'routed'>, agents: AgentKinds): Stream.Stream<AccountChange, never, Kernel> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const kernel = yield* Kernel
       if (Option.isNone(yield* Effect.option(kernel.operation(runsWatch.id)))) return Stream.empty
-      const first = yield* workingNow(store)
+      const first = yield* workingNow(store, agents)
 
       return kernel.stream(runsWatch, { fromNow: true }).pipe(
         Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+        // Runs that move while one count is read wait as one follow-up.
+        Stream.buffer({ capacity: 1, strategy: 'sliding' }),
         Stream.mapAccumEffect(
           () => first,
           last =>
-            Effect.map(workingNow(store), next => {
+            Effect.map(workingNow(store, agents), next => {
               const accounts = new Set([...last.keys(), ...next.keys()])
               const changed = [...accounts].filter(account => !sameThreads(last.get(account), next.get(account)))
               return [next, changed.map((account): AccountChange => ({ account, change: 'working' }))] as const

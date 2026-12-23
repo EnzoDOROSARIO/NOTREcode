@@ -602,8 +602,8 @@ const shortNamesOf = (chips: ReadonlyArray<{ readonly id: string; readonly name:
   return names
 }
 
-/** "Working for 2 threads": what the chip's count stands for, said in full. */
-const workingWords = (count: number) => `Working for ${TextKit.plural({ count: count, one: 'thread' })}`
+/** "2 threads at work": what the chip's count stands for, in the words of the bar's own "N at work". */
+const workingWords = (count: number) => `${TextKit.plural({ count: count, one: 'thread' })} at work`
 
 /** Why an account shows no numbers: signed out, or the reason its quota read left. */
 const unreadWords = (chip: Chip) => {

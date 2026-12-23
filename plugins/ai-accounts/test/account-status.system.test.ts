@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { fixtureClis, type FixtureProfiles } from '@notrecode/cli-testing/fixture-clis'
-import { Clock, Effect, FileSystem, Schedule } from 'effect'
+import { Clock, Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import type { Page } from '@playwright/test'
-import { fill, notreCli, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 const artifacts = new URL('../artifacts', import.meta.url).pathname
 
@@ -54,6 +54,27 @@ const onFixtureClis = Effect.fn('on fixture clis')(function* (profiles: FixtureP
   return { PATH: `${clis}:${process.env.PATH ?? ''}` }
 })
 
+/** The scratch plugin whose tool holds a turn until a file exists: a thread that is at work for as long as the test looks. */
+const heldTool = new URL('../../../apps/web/test/fixtures/g2-held-tool.ts', import.meta.url).pathname
+
+const Runs = Schema.Struct({ lines: Schema.Array(Schema.String), working: Schema.optionalKey(Schema.Number) })
+
+/** The account's badge says `threads`, and so does the status bar's own count of threads at work. */
+const badgeAgreesWithBar = Effect.fn('badge agrees with bar')(function* (page: Page, threads: number) {
+  const badge = '[data-account-chip="claude-mine"] [data-part="account-working"]'
+  yield* seeText(page, '#status-item-runs-here', `${threads} at work`)
+  yield* seeText(page, badge, `${threads}`)
+  assert.strictEqual((yield* Effect.promise(() => page.locator('#status-item-runs-here').innerText())).trim(), `${threads} at work`)
+  assert.strictEqual((yield* Effect.promise(() => page.locator(badge).innerText())).trim(), `${threads}`)
+  // A thread that also ran on another account counts once, so the badges add up to the bar.
+  const badges = yield* Effect.promise(() => page.locator('[data-account-chip] [data-part="account-working"]').allInnerTexts())
+  assert.strictEqual(
+    badges.reduce((sum, text) => sum + Number(text), 0),
+    threads,
+    `the badges add up to the bar: ${badges.join(', ')}`,
+  )
+})
+
 describe('web: the account chips in the status bar', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -63,11 +84,30 @@ describe('web: the account chips in the status bar', () => {
           // Two days and three hours out, so the cards read a reset a person would see (a year-2100 reset read "26687d").
           const now = yield* Clock.currentTimeMillis
           const inTwoDays = now + 51 * 3_600_000
-          // A turn that parks on its approval: a thread the account works for until someone answers.
+          // Two threads on the account: one at work until the gate opens, one parked on its approval, which no count includes.
+          const fs = yield* FileSystem.FileSystem
+          const gate = (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-account-gate-' }), 'released')
           const { open, home, paths, pageErrors, invoke } = yield* openSession(
-            JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
-            { artifacts, env: yield* onFixtureClis({ 'codex-team': { loggedIn: true, secondary: 100, resetsAtSeconds: Math.floor(inTwoDays / 1000) } }) },
+            JSON.stringify([
+              { match: 'Keep at it', text: ['Working.'], toolCalls: [{ name: 'g2_hold', params: {} }] },
+              { match: 'Keep at it', text: ['Done.'] },
+              { match: 'Write a note', text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] },
+            ]),
+            {
+              artifacts,
+              env: {
+                ...(yield* onFixtureClis({ 'codex-team': { loggedIn: true, secondary: 100, resetsAtSeconds: Math.floor(inTwoDays / 1000) } })),
+                NOTRECODE_WEB_PLUGINS: heldTool,
+                NOTRECODE_G2_GATE: gate,
+                NOTRECODE_G2_GATE_TIMEOUT_MS: '600000',
+              },
+            },
           )
+          // The held turn ends before the dev server goes.
+          yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'released').pipe(Effect.ignore))
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['g2.hold', 'demo.write'] }] })
+          // The bar's own "N at work" is offered hidden: a person adds it from the bar's menu.
+          yield* invoke('config.set', { key: 'web.regions', value: { 'statusbar.items': { shown: ['runs.here'] } } })
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-mine', kind: 'claude', displayName: 'Claude Mine' })])
           // A share of the weekly window from now on, and the whole session window for the next two windows; set before
           // the first reading so the card still reads "Updated just now".
@@ -129,14 +169,30 @@ describe('web: the account chips in the status bar', () => {
             new Date(now + 4 * 24 * 3_600_000).toISOString(),
           ])
           const page = yield* open(desktop)
-          yield* fill(page, '#message-draft', 'Write a note')
+          yield* fill(page, '#message-draft', 'Keep at it')
           yield* press(page, '#message-draft', 'Enter')
-          yield* seeText(page, '#approval', 'Demo write')
+          yield* seeText(page, '#messages', 'Working.')
           const thread = new URL(page.url()).searchParams.get('thread') ?? ''
           // The routing a turn on that account records (an external CLI turn leases it the same way).
           yield* notreCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
+          const other = yield* open(desktop)
+          yield* fill(other, '#message-draft', 'Write a note')
+          yield* press(other, '#message-draft', 'Enter')
+          yield* seeVisible(other, '#approval-title', 45_000)
+          const asked = yield* Effect.promise(() => other.locator('#approval').innerText())
+          const parked = new URL(other.url()).searchParams.get('thread') ?? ''
+          assert.notStrictEqual(parked, thread, 'the parked thread is another one')
+          yield* notreCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread: parked })])
+          yield* Effect.promise(() => other.close())
+          const runs = Schema.decodeUnknownSync(Runs)(yield* invoke('runs.statusLines', {}))
+          assert.strictEqual(runs.working, 1, `one thread is at work: ${runs.lines.join(' | ')}; the card asks: ${asked}`)
+          assert.match(asked, /demo[. ]write/iu, `the other thread asks to run the demo tool: ${runs.lines.join(' | ')}`)
+          assert.isTrue(
+            runs.lines.some(line => line.includes(parked.slice(0, 8)) && line.includes('waiting for you')),
+            `the other waits on its approval: ${runs.lines.join(' | ')}`,
+          )
           yield* Effect.promise(() => page.reload())
-          yield* seeText(page, '[data-account-chip="claude-mine"] [data-part="account-working"]', '1')
+          yield* badgeAgreesWithBar(page, 1)
           yield* seeText(page, '[data-account-chip="claude-mine"]', 'CM')
           // The provider's mark, as DSH draws it: the maker's drawn glyph in the maker's colour, not a letter.
           const mark = yield* Effect.promise(() =>
@@ -167,7 +223,7 @@ describe('web: the account chips in the status bar', () => {
           assert.match(tip, /: 28% left · resets in \d+d \d+h · \S+ \d{2}:\d{2}$/mu)
           assert.match(tip, /: 70% left · resets in /u)
           assert.include(tip, 'In use by this thread')
-          assert.include(tip, 'Working for 1 thread')
+          assert.include(tip, '1 thread at work')
           assert.isFalse(
             yield* Effect.promise(() =>
               page
@@ -198,7 +254,7 @@ describe('web: the account chips in the status bar', () => {
           assert.include(card, '70% left')
           // Each window on two lines: what is left and its countdown, then the bar (council r1).
           assert.match(card, /28% left · \d+d \d+h/u)
-          assert.include(card, 'Working for 1 thread')
+          assert.include(card, '1 thread at work')
           // When they were read, once for the cards, in their foot.
           yield* seeText(page, '[data-part="account-cards-updated"]', 'Updated just now')
           yield* seeText(page, '[data-account-card="codex-team"] [data-part="account-limit"]', 'Limit reached')
@@ -307,10 +363,18 @@ describe('web: the account chips in the status bar', () => {
           yield* Effect.promise(() => small.locator('#open-sidebar').first().click({ timeout: 15_000 }))
           yield* Effect.promise(() => small.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
           yield* seeText(small, '[data-account-chip="claude-mine"] [data-part="account-words"]', '28%')
+          yield* badgeAgreesWithBar(small, 1)
           const target = yield* Effect.promise(() =>
             small.locator('[data-account-chip="claude-mine"]').evaluate(element => element.getBoundingClientRect().height),
           )
           assert.isAtLeast(target, 44, `a chip is a 44 px target on a phone (${target} px)`)
+          // The bar is at the foot of the drawer's list and its chips scroll sideways: the picture shows the count and the badge.
+          yield* Effect.promise(() => small.locator('#status-item-runs-here').scrollIntoViewIfNeeded())
+          yield* Effect.promise(() => small.locator('[data-account-chip="claude-mine"] [data-part="account-working"]').scrollIntoViewIfNeeded())
+          for (const shown of ['#status-item-runs-here', '[data-account-chip="claude-mine"] [data-part="account-working"]']) {
+            const at = yield* Effect.promise(() => small.locator(shown).boundingBox())
+            assert.isTrue(at !== null && at.x >= 0 && at.x + at.width <= 390 && at.y >= 0 && at.y + at.height <= 844, `${shown} is on the 390 px screen`)
+          }
           yield* paths.shoot(small, 'account-status/account-chips-phone.png')
           yield* Effect.promise(() => small.locator('[data-account-chip="claude-mine"]').tap())
           yield* seeText(small, '[data-account-card="claude-mine"]', 'Claude Mine')
