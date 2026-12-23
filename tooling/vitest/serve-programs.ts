@@ -31,7 +31,7 @@ const parse = (text: string): (Call & { readonly dir: string }) | undefined => {
  * Answers a stub script's Node commands on a loopback port, in the test's own process, until the scope closes. A call is
  * what a fresh start gets, each field ended by a NUL: the number of arguments, the folder for the answers, the working
  * folder, the file, the arguments, the environment, and an empty field. Its output goes to `<n>.out` and `<n>.err` in the
- * answers' folder, then `<n> <exit code>` comes back on the connection.
+ * answers' folder, then `<n> <exit code>` comes back on the connection. Closing the connection ends the program.
  */
 export const servePrograms = Effect.fn('stub-programs serve')(function* <E, R>(answer: (call: Call) => Effect.Effect<Ended, E, R>) {
   const fs = yield* FileSystem.FileSystem
@@ -49,11 +49,14 @@ export const servePrograms = Effect.fn('stub-programs serve')(function* <E, R>(a
       call = parse(text)
     }
     const id = String((calls += 1))
-    const ended = yield* answer(call)
+    // A killed client closes the connection: its program ends too, as the process it stands for would.
+    const gone = pull.pipe(Effect.forever, Effect.ignore, Effect.as(undefined))
+    const ended = yield* Effect.raceFirst(answer(call), gone)
+    if (ended === undefined) return
     yield* fs.writeFileString(`${call.dir}/${id}.out`, ended.stdout)
     yield* fs.writeFileString(`${call.dir}/${id}.err`, ended.stderr)
     yield* writer.write(`${id} ${String(ended.code)}\n`)
-    // The client closes first; one that was killed is gone already.
+    // The client closes first.
     yield* pull.pipe(Effect.forever, Effect.ignore)
   })
   yield* Effect.forkScoped(server.run(socket => serve(socket).pipe(Effect.scoped, Effect.ignore)))

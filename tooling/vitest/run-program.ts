@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Cause, ConfigProvider, Console, Context, Effect, Exit, FileSystem, Layer, Path, Record, Runtime, Semaphore, Sink, Stdio, Stream } from 'effect'
+import { Cause, ConfigProvider, Console, Context, Effect, Exit, Fiber, FileSystem, Layer, Path, Record, Runtime, Semaphore, Sink, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /** What a tool's file exports as `program`, for its own `import.meta.main` and for this runner. */
@@ -150,7 +150,12 @@ const run = Effect.fnUntraced(function* <A>(program: Effect.Effect<A, unknown, N
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
   )
   // A runtime of its own: the test's clock and console are not the tool's.
-  const exit = yield* Effect.promise(signal => Effect.runPromiseExit(placed, { signal }))
+  // A test that ends early waits for the tool's own cleanup, as `runMain` does on a signal.
+  const exit = yield* Effect.acquireUseRelease(
+    Effect.sync(() => Effect.runFork(placed)),
+    fiber => Fiber.await(fiber),
+    fiber => Fiber.interrupt(fiber),
+  )
   const code = yield* Effect.callback<number>(resume => Runtime.defaultTeardown(exit, value => resume(Effect.succeed(value))))
 
   return { exit, code, stdout: said.out, stderr: said.err }

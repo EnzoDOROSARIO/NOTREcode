@@ -5,7 +5,7 @@
 # alone sees must not refuse: a test that passes on the least-loaded other host is a flake, one that fails on two hosts is
 # new red, and the verdict line says where it reran.
 # The parts share nothing, so the test runs them side by side; without one all run. One process answers rerun-alone.ts
-# (warm-lander.sh), but for the part `config` and the triage of line-y, which start it as the lander does.
+# (warm-lander.sh), but for case 1b, the part `config` and the triage of line-y, which start it as the lander does.
 set -u
 PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -90,9 +90,10 @@ echo pnpm >"$S/hosts/me@build-box/lacks"; : >"$S/calls"
 out=$(node "$RA" "$S/tree" "$S/r1b.log" a.test.ts); rm "$S/hosts/me@build-box/lacks"
 check "a host without a needed program is named with it, and the next one answers" 'grep -q "^RERAN m1,wsl-box (build-box has no pnpm on its PATH)" <<<"$out" && ! grep -q "^build-box" "$S/calls"'
 
-# 1b. A file that passes here alone waits for no other host: build-box's install never ends in this case.
+# 1b. A file that passes here alone waits for no other host: build-box's install never ends in this case. A real start:
+# a success ends by itself only when nothing holds the process, which an answer from the test's process cannot show.
 : >"$S/rules"; : >"$S/calls"; touch "$S/hangs-build-box"
-out=$(node "$RA" "$S/tree" "$S/r1b.log" a.test.ts); rc=$?
+out=$("$REAL_NODE" "$RA" "$S/tree" "$S/r1b.log" a.test.ts); rc=$?
 rm "$S/hangs-build-box"
 check "a pass here ends the rerun without another host" '[ "$rc" = 0 ] && [ "$out" = "RERAN m1" ] && [ "$(cat "$S/calls")" = "local a.test.ts" ]'
 

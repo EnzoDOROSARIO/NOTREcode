@@ -19,6 +19,7 @@ export const program = Effect.gen(function* () {
   yield* Console.log(`own ${(yield* spawner.string(ChildProcess.make('/bin/sh', ['-c', 'echo "$OWN-$TOLD"'], { env: { OWN: 'own' } }))).trim()}`)
   yield* spawner.exitCode(ChildProcess.make('sh', ['-c', 'echo inherited; echo loud >&2'], { stdout: 'inherit', stderr: 'inherit' }))
   yield* Console.error('told')
+  if (ending === 'long') yield* Console.log('0123456789'.repeat(120_000))
   if (ending === 'fail') return yield* Effect.fail(new Error('the tool failed'))
   if (ending === 'code')
     yield* Effect.sync(() => {
