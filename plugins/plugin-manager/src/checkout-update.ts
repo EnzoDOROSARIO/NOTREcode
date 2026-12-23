@@ -1,7 +1,7 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { checkoutOf } from '@notrecode/kernel/checkout'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
-import { Array, Clock, Duration, Effect, FileSystem, Option, Path, type PlatformError, PubSub, Schedule, Semaphore, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, FileSystem, Option, Path, type PlatformError, PubSub, Schedule, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
 import type {
@@ -15,6 +15,7 @@ import type {
   UpdateCheckout,
   UpdateStatus,
 } from './contracts.ts'
+import { CommandBundle } from './command-bundle.ts'
 import { CutMove } from './cut-move.ts'
 import { Store } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -163,6 +164,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   readonly install?: ReadonlyArray<string>
   /** The build that runs after every update of a checkout that holds the CLI's build script: what `notre-update` builds. */
   readonly build?: ReadonlyArray<string>
+  /** Leaves that build for later (`buildCommand`), unless the change alters what the command and the server say to each other. */
+  readonly buildLater?: boolean | undefined
   /** When the server restarts by itself onto commits the checkout holds and it does not run yet. */
   readonly restartPlan?: Effect.Effect<RestartPlan | null> | undefined
   /** How a fetch or a move waits for a lock another process holds. */
@@ -178,6 +181,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   const provide = <A, E>(effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner>) =>
     Effect.provideService(effect, ChildProcessSpawner.ChildProcessSpawner, spawner)
   const tracking = `${options.remote}/${options.branch}`
+  const buildLater = options.buildLater === true
+  const bundle = options.checkout === null ? null : yield* CommandBundle.make({ directory: options.checkout, build })
 
   const git = (cwd: string, args: ReadonlyArray<string>) => provide(text({ command: 'git', args, cwd }))
 
@@ -430,8 +435,11 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       ),
     )
 
-  /** One move at a time: a second press would take the first one's marker for a cut update. */
-  const moving = yield* Semaphore.make(1)
+  /**
+   * One at a time over the checkout, for the whole process: a second press would take the first one's marker for a cut
+   * update, and a build would read files a move is rewriting.
+   */
+  const alone = <A, E, R>(effect: Effect.Effect<A, E, R>) => (bundle === null ? effect : bundle.treeLock.withPermits(1)(effect))
 
   const pointAt = `point Update NOTREcode at the checkout with \`notre config set plugin-manager.updates '{"checkout":"<directory>"}'\``
 
@@ -492,22 +500,27 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    * the rest: the update stays applied, and `next` names the failed step onward for a person to run by hand. `installed`
    * runs once the checkout and its dependencies agree, before the build: a failed build leaves the source whole.
    */
-  const finish = (directory: string, installs: boolean, installed: Effect.Effect<void, PluginOperationFailed>) =>
+  const finish = (directory: string, installs: boolean, builds: boolean, installed: Effect.Effect<void, PluginOperationFailed>) =>
     Effect.gen(function* () {
-      const hasBuild = yield* fs.exists(path.join(directory, buildScript)).pipe(Effect.orElseSucceed(() => false))
+      const hasBuild = builds && (yield* fs.exists(path.join(directory, buildScript)).pipe(Effect.orElseSucceed(() => false)))
       const steps = [...(installs ? [install] : []), ...(hasBuild ? [build] : [])]
       const ran: globalThis.Array<string> = []
       if (!installs) yield* installed
       for (const [index, step] of steps.entries()) {
         const [command = '', ...args] = step
         const line = step.join(' ')
-        const outcome = yield* provide(run({ command, args, cwd: directory, timeout: '10 minutes' })).pipe(Effect.result)
         const failure =
-          outcome._tag === 'Failure'
-            ? outcome.failure.message
-            : outcome.success.exitCode === 0
-              ? null
-              : `${line} exited with ${outcome.success.exitCode}: ${(outcome.success.stderr || outcome.success.stdout).split('\n').slice(-5).join('\n')}`
+          buildLater && step === build && bundle !== null
+            ? yield* bundle.buildNow({ yielding: false })
+            : yield* provide(run({ command, args, cwd: directory, timeout: '10 minutes' })).pipe(
+                Effect.match({
+                  onFailure: error => error.message,
+                  onSuccess: output =>
+                    output.exitCode === 0
+                      ? null
+                      : `${line} exited with ${output.exitCode}: ${(output.stderr || output.stdout).split('\n').slice(-5).join('\n')}`,
+                }),
+              )
         if (failure !== null) return { ran, problem: failure, next: [...steps.slice(index).map(rest => `cd ${directory} && ${rest.join(' ')}`), restart] }
         ran.push(line)
         if (step === install) yield* installed
@@ -518,7 +531,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
 
   /**
    * `moved` hears the paths the update changed as soon as the checkout moved, before the install and the build: a `--hot`
-   * server serves a plugin-only land from them without waiting for a bundle it does not run.
+   * server serves a plugin-only land from them without waiting for a bundle it does not run. With `buildLater`, a change to
+   * what the command and the server say to each other is heard only after the build, so the server never speaks it first.
    */
   const apply = Effect.fn('checkout update apply')(function* (input?: {
     readonly moved?: ((input: { readonly directory: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<void>) | undefined
@@ -527,6 +541,13 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     const directory = options.checkout
     const missing = yield* missingOf(directory)
     if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the NOTREcode checkout, then Check for updates.')
+    // A build that outlived the server that started it still reads this tree.
+    const building = buildLater && bundle !== null ? yield* bundle.running : null
+    if (building !== null)
+      return yield* Store.failed(
+        'The `notre` command is still being built from this checkout, so nothing moved.',
+        `Update again in a minute. If no build runs, delete ${building}.`,
+      )
     // An update decides on the branch as it is now, never on the last fetch: a stale view said "already at" over new lands.
     // A fetch this one joined may have started before the newest land, so the update takes its own right after it.
     const first = yield* ToCompletion.shared(fetching, directory, fetchIn(directory))
@@ -564,11 +585,16 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       Effect.map((listing): ReadonlyArray<string> | null => listing.split('\n').filter(line => line !== '')),
       Effect.orElseSucceed(() => null),
     )
-    if (input?.moved !== undefined && files !== null) yield* input.moved({ directory, files })
+    const stale = buildLater && bundle !== null ? yield* bundle.stale : null
+    const postponed = buildLater && (stale === null || bundle === null || !(yield* bundle.mustMatch(stale)))
+    const heard = input?.moved !== undefined && files !== null ? input.moved({ directory, files }) : Effect.void
+    const buildsFirst = buildLater && !postponed
+    if (!buildsFirst) yield* heard
     const unmark = fs
       .remove(marker, { force: true })
       .pipe(Effect.mapError(error => Store.failed(`The update could not remove ${marker}: ${error.message}`, `Finish it by hand: sh ${marker}`)))
-    const finished = yield* finish(directory, before.behind > 0 && before.installs, unmark)
+    const finished = yield* finish(directory, before.behind > 0 && before.installs, !postponed, unmark)
+    if (buildsFirst) yield* heard
     const after = yield* statusIn(directory, false)
 
     const applied: UpdateApplied = {
@@ -583,6 +609,39 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     }
 
     return applied
+  })
+
+  /**
+   * Builds the command an update left for later, at the lowest priority and with the checkout to itself: `null` once it
+   * matches the checkout, else what went wrong. The build runs to its end whoever asked: cut while it publishes, it would
+   * leave no command at all.
+   */
+  const buildCommand =
+    bundle === null
+      ? Effect.succeed(null)
+      : ToCompletion.run(alone(Effect.flatMap(bundle.stale, stale => (stale === null ? Effect.succeed(null) : bundle.buildNow({ yielding: true })))))
+
+  /** Whether a build could start: none runs, and no update was cut in the middle of its move. */
+  const canBuildCommand =
+    bundle === null || options.checkout === null
+      ? Effect.succeed(false)
+      : Effect.zipWith(
+          bundle.running,
+          Effect.orElseSucceed(cutMoveOf(options.checkout), () => null),
+          (running, cut) => running === null && cut !== null && cut.script === null,
+        )
+
+  /** What this installation runs, and how far the built command is behind the checkout, read anew on each ask. */
+  const versionNow = Effect.gen(function* () {
+    const running = yield* version
+    const stale = bundle === null ? null : yield* bundle.stale
+    // A checkout whose command was never built has none to be older.
+    if (bundle === null || stale === null || !(yield* bundle.exists)) return running
+    const next = buildLater
+      ? `It is built again by itself once updates pause and memory is free. To build it now: ${bundle.line}`
+      : `Build it again: ${bundle.line}`
+
+    return { ...running, command: { commit: stale.commit, behind: stale.behind, next } }
   })
 
   /** The checkout a keep or a drop acts on, with its local changes as a person's check would see them. */
@@ -694,11 +753,12 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     status,
     fetch: () => touchingRefs(fetch()),
     apply: (input?: { readonly moved?: ((input: { readonly directory: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<void>) | undefined }) =>
-      touchingRefs(moving.withPermits(1)(apply(input))),
+      touchingRefs(alone(apply(input))),
     keep: () => changingWorkingCopy(keep()),
     drop: (input: { readonly confirm?: boolean | undefined }) => changingWorkingCopy(drop(input)),
     changes,
-    version: () => version,
+    version: () => versionNow,
+    commandBundle: bundle === null ? null : { stale: bundle.stale, canBuild: canBuildCommand, build: buildCommand },
   }
 })
 

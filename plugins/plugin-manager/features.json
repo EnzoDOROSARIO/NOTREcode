@@ -393,6 +393,26 @@
       "proof": [
         {
           "kind": "system",
+          "file": "plugins/plugin-manager/test/command-bundle.system.test.ts",
+          "test": "an update leaves it for later, the version says how far it is behind, and one build catches up with several updates"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/command-bundle.system.test.ts",
+          "test": "a change to what the command and the server say to each other builds it before the server hears of the change"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/command-bundle.system.test.ts",
+          "test": "an update waits for the build that runs, and that build ends although whoever asked for it is gone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/command-bundle.test.ts",
+          "test": "waits until the checkout stood still, so a train of updates costs one build"
+        },
+        {
+          "kind": "system",
           "file": "plugins/plugin-manager/test/cut-move.system.test.ts",
           "test": "git: leaves a marker that finishes the move and the install, and keeps an edit made after the cut"
         },

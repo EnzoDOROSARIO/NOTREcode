@@ -595,6 +595,17 @@ const restartFailedView = UpdateDef.fragment((h, model: UpdateModel, failure: Re
     )
 })
 
+/** The built `notre` command is older than the checkout: how far, and what builds it again. */
+const olderCommandView = UpdateDef.fragment((h, _model: UpdateModel, command: NonNullable<InstallationVersion['command']>) =>
+  h.p
+    .class(panelClasses.note)
+    .attr('id', 'update-command-older')
+    .attr('role', 'status')
+    .children(
+      `The built notre command is ${command.behind === null ? 'older than' : `${TextKit.plural({ count: command.behind, one: 'change' })} behind`} this checkout. ${command.next}`,
+    ),
+)
+
 /** What this installation runs, VS Code's About line: the version, the commit it was built from (linked), and its age. */
 const versionView = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) => {
   const ahead = checkoutAhead(model, version)
@@ -604,6 +615,7 @@ const versionView = UpdateDef.fragment((h, model: UpdateModel, version: Installa
     plan === null ? null : plan.whenIdle || plan.by === null ? 'restarts by itself when no agent is working' : `restarts by itself by ${clockOf(plan.by)}`
   return h.div.children(
     versionLine(h, model, version),
+    version.command === undefined ? [] : olderCommandView(h, model, version.command),
     model.restartFailure === null ? [] : restartFailedView(h, model, model.restartFailure),
     waiting === false
       ? []

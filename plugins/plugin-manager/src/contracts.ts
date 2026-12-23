@@ -754,6 +754,17 @@ export const InstallationVersion = Schema.Struct({
   releasedAt: Schema.NullOr(Schema.String),
   /** `build`: stamped into a release binary; `checkout`: read from the source checkout it runs from; `unknown`: neither. */
   source: Schema.Literals(['build', 'checkout', 'unknown']),
+  /** The built `notre` command, only while it is older than the checkout the server runs from. */
+  command: Schema.optionalKey(
+    Schema.Struct({
+      /** The commit it was built from; `null` when it does not say. */
+      commit: Schema.NullOr(Schema.String),
+      /** How many commits it is behind; `null` when that cannot be counted. */
+      behind: Schema.NullOr(Schema.Int),
+      /** What builds it again. */
+      next: Schema.String,
+    }),
+  ),
 })
 export type InstallationVersion = typeof InstallationVersion.Type
 
@@ -762,7 +773,7 @@ export const installationVersion = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Which notrecode this installation runs: its version, the commit it was built from with that commit’s GitHub page, and the commit’s time. A release binary answers from its build stamp, a source checkout from git; what nobody can tell is null. Changes nothing.',
+    'Which notrecode this installation runs: its version, the commit it was built from with that commit’s GitHub page, and the commit’s time. A release binary answers from its build stamp, a source checkout from git; what nobody can tell is null. `command` is there only while the built `notre` command is older than that checkout: its commit, how many commits it is behind and what builds it again. Changes nothing.',
   input: Schema.Struct({}),
   output: InstallationVersion,
 })
@@ -821,7 +832,7 @@ export const installationUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Fetch the remote branch the NOTREcode checkout this installation runs from follows, then move the checkout onto it (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle. Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing. Once the build passes, the server restarts onto it as `plugin-manager.updates.autoRestart` says (default: once no run is driving); `next` names the restart when that is off or a step failed. Requires confirm: true. Runs only when the user asked.',
+    'Fetch the remote branch the NOTREcode checkout this installation runs from follows, then move the checkout onto it (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle (later, with `plugin-manager.updates.buildCommandLater`, unless the change alters what the command and the server say to each other). Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing. Once the build passes, the server restarts onto it as `plugin-manager.updates.autoRestart` says (default: once no run is driving); `next` names the restart when that is off or a step failed. Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true) }),
   output: UpdateApplied,
   error: PluginManagerError,

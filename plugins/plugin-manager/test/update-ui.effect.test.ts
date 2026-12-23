@@ -659,6 +659,31 @@ describe('Update NOTREcode', () => {
     }),
   )
 
+  it.effect('panel: a notre command older than the checkout says how far and what builds it, and nothing once it matches', () =>
+    Effect.gen(function* () {
+      const next = 'It is built again by itself once updates pause and memory is free. To build it now: cd /notre && node apps/cli/build.ts --no-binaries'
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-command-older'))
+        .toBeAbsent()
+        .subscription('reconnect', UpdateMessage.Reconnected())
+        .resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: { ...installed, command: { commit: 'c'.repeat(40), behind: 3, next } } }))
+        .resolve(LoadUptime, UpdateMessage.LoadedUptime({ uptime: null }))
+        .expect(Locator.attr('id', 'update-command-older'))
+        .toHaveText(`The built notre command is 3 changes behind this checkout. ${next}`)
+        .subscription('reconnect', UpdateMessage.Reconnected())
+        .resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: { ...installed, command: { commit: null, behind: null, next } } }))
+        .resolve(LoadUptime, UpdateMessage.LoadedUptime({ uptime: null }))
+        .expect(Locator.attr('id', 'update-command-older'))
+        .toHaveText(/^The built notre command is older than this checkout\. /)
+        .subscription('reconnect', UpdateMessage.Reconnected())
+        .resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: installed }))
+        .resolve(LoadUptime, UpdateMessage.LoadedUptime({ uptime: null }))
+        .expect(Locator.attr('id', 'update-command-older'))
+        .toBeAbsent()
+    }),
+  )
+
   /** The scenes the viewer photographs decode as the operations' own outputs and draw through the panel's messages. */
   it.effect('scene fixtures: the populated scene leads with its version and lists its four revisions', () =>
     Effect.gen(function* () {

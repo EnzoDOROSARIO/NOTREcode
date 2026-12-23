@@ -33,6 +33,10 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         minimumUptimeMinutes: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
           description: 'Never restart for a land sooner than this after the server started. Default 30; 0 turns it off.',
         }),
+        buildCommandLater: Schema.optionalKey(Schema.Boolean).annotate({
+          description:
+            'On a server that runs from source with --hot: an update does not wait for the build of the `notre` command. It is built once updates pause for batchSeconds, at low priority and only while memory is free; until then the built command is older than the server, and Update NOTREcode says so. A change to what the command and the server say to each other still builds it first. Default off.',
+        }),
         autoRestartOn: Schema.optionalKey(AutoRestartOn).annotate({
           description:
             'What starts that restart: update (an update someone applied) or land (also a land on the followed branch: the server updates onto it as soon as the landing ledger records it pushed, or at the latest within 3 minutes, when the checkout can follow, then restarts as autoRestart says). Default land for the installed checkout (the one checkout names, while the server runs from it) following main, update otherwise.',

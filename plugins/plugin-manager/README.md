@@ -262,6 +262,20 @@ dependencies agree. The file is the marker and the repair: `sh <file>` finishes 
 checkout's own code may be mixed. A lock the killed command left is removed only when no git or jj process that old works in
 the checkout. The next Update runs it first. A server start does not look for it yet.
 
+With `updates.buildCommandLater` (off by default), a server that runs from source with `--hot` does not wait for the build
+of the `notre` command, which it does not run (`src/command-bundle.ts`):
+
+1. What is owed is read from the disk: the commit in `apps/cli/dist/.source-commit` against the checkout's own. A change to
+   docs or tests owes nothing.
+2. A change to what the command and the server say to each other, counted from the bundle's commit, still builds it first,
+   and the server hears of the change after that. Which files count: the shared packages, `apps/cli`, `*contract*.ts`,
+   manifests, and any file with an operation or a table definition. An output schema defined anywhere else is not seen; the old
+   command then fails to decode the answer.
+3. The later build starts once the checkout stood still for `batchSeconds` (30 minutes while a restart waits), at the lowest
+   priority, without memory pressure and with a free heavy-run slot. An update waits for a build that runs, and a build that
+   outlived its server is found by the pid in `notrecode-bundle.lock` in the git directory. A build started by hand takes no lock.
+4. `installation.version` answers `command` while the built command is older than the checkout, and Update NOTREcode says so.
+
 ## Tests
 
 `pnpm exec vitest run plugins/plugin-manager`:

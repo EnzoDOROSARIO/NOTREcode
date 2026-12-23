@@ -9,6 +9,8 @@ import { KeyIdentities } from '@notrecode/federation/identity'
 import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore, SubscriptionRef } from 'effect'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
+import { HeavyRuns, Host } from '@notrecode/host'
 import { reportHealth } from '@notrecode/runtime-contracts/health'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
 import {
@@ -93,6 +95,7 @@ import {
   SharingStopRefused,
 } from './contracts.ts'
 import { CheckoutUpdate } from './checkout-update.ts'
+import { CommandBundle } from './command-bundle.ts'
 import { makeManager, managerId } from './manager.ts'
 import { PersonalConfig } from './personal-config.ts'
 import { scaffold } from './create.ts'
@@ -607,6 +610,7 @@ export const makePluginManagerPlugin = (options: {
     readonly coalesceMinutes?: number | undefined
     readonly batchSeconds?: number | undefined
     readonly minimumUptimeMinutes?: number | undefined
+    readonly buildCommandLater?: boolean | undefined
   }
   readonly catalog: {
     readonly enabled?: boolean | undefined
@@ -648,10 +652,14 @@ export const makePluginManagerPlugin = (options: {
       const pendingLands = yield* pendingLandsOf(control)
       const startedAt = globalThis.performance.timeOrigin
       const checkoutDirectory = options.updates.checkout ?? runningCheckout
+      const hot = control.hotSources
+      // A server that runs the bundle needs it at its next start, and without the hot watcher nothing else builds the web page.
+      const buildLater = options.updates.buildCommandLater === true && hot !== null && globalThis.NOTRE_SOURCE_COMMIT === undefined
       const checkoutUpdate = yield* CheckoutUpdate.make({
         checkout: checkoutDirectory,
         remote: options.updates.remote ?? 'origin',
         branch: followedBranch,
+        buildLater,
         restartPlan: Effect.map(SubscriptionRef.get(pendingLands), pending =>
           LandPolicy.restartPlan({ mode: autoRestart, updates: options.updates, startedAt, pending }),
         ),
@@ -667,7 +675,6 @@ export const makePluginManagerPlugin = (options: {
       // A server that handed its address to a successor keeps its kernel to drain its runs; with none left it looks idle,
       // so without this it would pull the next land and restart the successor (2026-12-19 06:50).
       const stillServes = Effect.zipWith(servingGeneration, control.holdsAddress, (serving, holds) => serving && holds)
-      const hot = control.hotSources
       // A `--hot` server's watcher waits while the update rewrites its checkout: a plugin or web land is served in place as
       // soon as the checkout moved, anything else by the restart below, never by a takeover halfway through an install.
       const applyUpdate =
@@ -770,6 +777,39 @@ export const makePluginManagerPlugin = (options: {
           kernel.invokeEncoded('landing.history', { limit: 20 }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(LandingReading))),
         )
         yield* Effect.forkScoped(watchLands({ history: landingHistory, onLand: look, every: '30 seconds' }))
+      }
+      const { commandBundle } = checkoutUpdate
+      if (buildLater && commandBundle !== null) {
+        const batch = Duration.seconds(LandPolicy.pacing(options.updates).batchSeconds)
+        const lookAtBundle = CommandBundle.look({
+          waiting: CommandBundle.waiting,
+          stale: commandBundle.stale,
+          // A restart that waits comes first, so the two do not load the machine together; a server never idle still builds.
+          settle: Effect.map(SubscriptionRef.get(pendingLands), pending => (pending === null ? batch : Duration.max(batch, Duration.minutes(30)))),
+          room: Effect.gen(function* () {
+            if (!(yield* commandBundle.canBuild)) return false
+
+            return CommandBundle.hasRoom(yield* HeavyRuns.read({ env: yield* (yield* Host).env }))
+          }).pipe(Effect.provideContext(services)),
+          build: commandBundle.build,
+          report: event =>
+            reportHealth({
+              source: 'The notre command',
+              problem: 'it could not be built after an update',
+              ...(event.status === 'failed'
+                ? {
+                    hint: 'Nothing to do now: the server runs the new code, and the build is tried again after the next update. Update NOTREcode names the command to build it by hand.',
+                    error: event.problem,
+                    status: event.status,
+                  }
+                : { hint: 'Nothing to do: the command is built again.', status: event.status }),
+            }),
+        })
+        // To its end, whichever generation started it: a reload in mid-build must not lose what the build answered.
+        const lookOnce = Effect.flatMap(handle.ready, kernel =>
+          Effect.flatMap(stillServes, serves => (serves ? ToCompletion.run(Effect.provideService(lookAtBundle, Kernel, kernel)) : Effect.void)),
+        )
+        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep('1 minute'), lookOnce)))
       }
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)

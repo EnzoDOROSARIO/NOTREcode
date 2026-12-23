@@ -328,4 +328,4 @@ const followPending = Effect.fn('installation follow pending restart')(function*
 export const PendingRestart = { landWaits, follow: followPending }
 
 /** What a land asks of the server and when a restart for it may run. */
-export const LandPolicy = { reachOf, restartsAfter, restartWindow, pacing, restartPlan: restartPlanOf }
+export const LandPolicy = { inert, reachOf, restartsAfter, restartWindow, pacing, restartPlan: restartPlanOf }
