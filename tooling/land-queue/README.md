@@ -181,21 +181,19 @@ flags, or from an explicit variable. A missing file or key is an error that name
    The key is read before each run, so it needs no restart, and one already going ends. A value that is no time holds
    nothing and warns. `MAIN_CHECK_IGNORE_PAUSE=1` runs now.
    `test/main-check.system.test.ts` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
-   `main-system.ts` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
-   runs `node --run test:remote -- system --shards auto --state <fleet>/main-system/partial.txt` on main's tip from its
-   own worktree of `repo=` (optional `--main-system-workers <test-workers.json>`), sizes each shard to about 15 minutes
-   from the recorded durations it keeps in `main-system/durations.tsv` (file count when none), writes the reds to
-   `<fleet>/main-system/reds.txt` only once every shard has a summary, merges them into every lander's known reds so a
-   gate counts them as already red on main, and names new ones to the main-check leads and notify log; main-check carries
-   the file into each rebuild. There is no outer all-or-nothing timeout: each shard has its own wall from its started
-   frame, a wall/host failure retries once on another worker, and a run that leaves shards without a summary writes the
-   PARTIAL result (`partial.txt`: the finished shards' reds and the missing shard indexes) and exits 1. The next tick
-   resumes only those missing shards at the same sha while main moved at most `MAIN_SYSTEM_RESUME_LINES` (20) commits
-   past it; further movement drops the partial result and runs a fresh plan at main's tip.
+   `main-system.ts` is the nightly `system` project on main: it runs
+   `node --run test:remote -- system --nightly-main --report <fleet>/main-system/report.json` on main's tip from its own
+   worktree of `repo=` (optional `--main-system-workers <test-workers.json>`). The files go out as short runs in the hosts'
+   queue ([how](../test-remote/README.md#every-system-file-on-main)). It writes the reds to `<fleet>/main-system/reds.txt`, merges them into every
+   lander's known reds so a gate counts them as already red on main, and names new ones to the main-check leads and
+   notify log; main-check carries the file into each rebuild. A file without an answer keeps the reds it had: the log line
+   says `PARTIAL` and names it, `last-sha` stays, the exit code is 1, and the next start goes on with the runs still to do at
+   the same sha while main moved at most `MAIN_SYSTEM_RESUME_LINES` (20) commits past it; after that it starts over at main's
+   tip. A file that met the 10-minute limit alone is named as `needs splitting` and never counted as passed.
    With `main_system_workers=` in `landq.conf` (the opt-in), the consumer's tick also starts `landq.sh system-run` when
    that baseline is missing, older than `LANDQ_MAIN_SYSTEM_EVERY` (6 h), or main moved `LANDQ_MAIN_SYSTEM_LINES` (20)
    commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`, and a baseline that is still
-   due after an INCOMPLETE attempt is retried after `LANDQ_MAIN_SYSTEM_RETRY` (1 h), not after the whole window. Unset,
+   due after an INCOMPLETE or PARTIAL attempt is retried after `LANDQ_MAIN_SYSTEM_RETRY` (1 h), not after the whole window. Unset,
    nothing starts it.
    `main_check_leads=` names who hears of a red: `thread:<id>` is mailed through `notre`, any other name through `dshx`.
    `test/main-system.system.test.ts` proves it, and `test/main-check.system.test.ts` the loud warning a missing baseline prints.
@@ -229,7 +227,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_ORIGIN_URL`             | overrides `origin`, used once to create that repo                                              |
 | `LANDQ_PROBE_TTL`              | seconds a cached probe result is trusted, default 600                                          |
 | `LANDQ_DOWN_TTL`               | seconds a lander stays down after a batch lost its ssh, default 300                            |
-| `LANDQ_MAIN_SYSTEM_EVERY`      | seconds a `main-system/reds.txt` baseline may age before the tick runs it again, default 21600 |
+| `LANDQ_MAIN_SYSTEM_EVERY`      | seconds since the last complete `main-system` run before the tick runs it again, default 21600 |
 | `LANDQ_MAIN_SYSTEM_LINES`      | commits main may move past `main-system/last-sha` before the tick runs it again, default 20    |
 | `LANDQ_POST_MERGE`             | X1 post-merge mode: `shadow` (default), `revert` or `off` (`post_merge=` in landq.conf)        |
 | `LANDQ_POST_MERGE_EVERY`       | seconds between consumer post-merge starts, default 300                                        |

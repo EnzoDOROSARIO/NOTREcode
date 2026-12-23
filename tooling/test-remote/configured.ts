@@ -1,9 +1,9 @@
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Config, Effect, FileSystem, Path } from 'effect'
-import { parseJoinTimeoutSeconds, parseRemoteWorkers } from './worker.ts'
+import { parseRemoteWorkers } from './worker.ts'
 
 /**
- * The fleet workers this checkout is configured with, for every tool that reaches one (`test:remote` runs shards there,
+ * The fleet workers this checkout is configured with, for every tool that reaches one (`test:remote` queues runs there,
  * `node --run t` copies the test map from there): the environment, the untracked `.notrecode/test-workers.json`, then
  * `$NOTRECODE_HOME/test-workers.json`, because a fresh jj workspace has no `.notrecode/`. `home` is the installation home
  * that last file lives in.
@@ -17,7 +17,6 @@ export const configuredWorkers = Effect.fn('remote workers configured here')(fun
     ssh: Config.String('NOTRECODE_TEST_REMOTE_SSH').pipe(Config.withDefault('')),
     notrecodeHome: Config.String('NOTRECODE_HOME').pipe(Config.withDefault('')),
     userHome: Config.String('HOME').pipe(Config.withDefault('')),
-    joinTimeoutSeconds: Config.String('NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS').pipe(Config.withDefault('')),
   })
   const contents = Effect.fnUntraced(function* (file: string) {
     return (yield* fs.exists(file)) ? yield* fs.readFileString(file) : undefined
@@ -32,7 +31,6 @@ export const configuredWorkers = Effect.fn('remote workers configured here')(fun
     ssh: env.ssh,
     file,
     userFile,
-    joinTimeoutSeconds: parseJoinTimeoutSeconds(env.joinTimeoutSeconds),
   })
 
   return { parsed, home }

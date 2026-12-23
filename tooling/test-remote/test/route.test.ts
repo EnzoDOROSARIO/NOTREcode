@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { allowLocalFrom, fromSelection, localSteps, parseRequest, queuedRuns, routeWithoutWorkers, type TestRequest, typecheckWorker, usage } from '../route.ts'
+import { allowLocalFrom, fromSelection, localSteps, parseRequest, queuedRuns, routeWithoutWorkers, type TestRequest, usage } from '../route.ts'
 
 describe('what a test:remote run asks for', () => {
   it('takes the unit project, file filters and --typecheck in any order', () => {
@@ -20,8 +20,22 @@ describe('what a test:remote run asks for', () => {
     }
     assert.equal(parseRequest(['unit', '--typecheck', '--allow-local'])._tag, 'Usage')
     assert.equal(parseRequest(['system', 'a.system.test.ts'])._tag, 'Request')
-    assert.equal(parseRequest(['system', '--nightly-main', '--shards', 'auto'])._tag, 'Request')
-    assert.equal(parseRequest(['unit', '--nightly-main'])._tag, 'Usage')
+  })
+
+  it('takes the nightly run of every system file on main only as the pair --nightly-main --report', () => {
+    const nightly = parseRequest(['system', '--nightly-main', '--report', 'f', '--fresh'])
+    assert.deepEqual(nightly, { _tag: 'Request', project: 'system', typecheck: false, changed: false, files: [], report: 'f', fresh: true })
+    for (const refused of [
+      ['system', '--nightly-main'],
+      ['system', '--report', 'f'],
+      ['system', 'a.system.test.ts', '--report', 'f'],
+      ['system', '--nightly-main', '--report'],
+      ['unit', '--nightly-main', '--report', 'f'],
+      ['system', '--nightly-main', '--report', 'f', 'a.system.test.ts'],
+      ['system', '--nightly-main', '--report', 'f', '--typecheck'],
+      ['system', '--nightly-main', '--report', 'f', '--allow-local'],
+    ])
+      assert.equal(parseRequest(refused)._tag, 'Usage', refused.join(' '))
   })
 
   it('reads a bare preflight as the static landing checks, and --fresh as a repeat', () => {
@@ -201,30 +215,19 @@ describe('the requests the detached queue takes', () => {
     ])
   })
 
-  it('takes system and acceptance files too, few enough for the time limit, and leaves the nightly main run to the shards', () => {
+  it('takes system and acceptance files too, few enough for the time limit', () => {
     const files = Array.from({ length: 13 }, (_, index) => `${String(index)}.system.test.ts`)
     for (const project of ['system', 'acceptance'] as const) {
       const runs = queuedRuns({ project, typecheck: true, files })
       assert.deepEqual(runs, [[project, ...files.slice(0, 12)], [project, ...files.slice(12)], ['typecheck']])
     }
-    assert.deepEqual(queuedRuns({ project: 'system', typecheck: false, files: [], nightlyMain: true }), [])
   })
 
-  it('refuses the shard options on a queued run: the queue splits it', () => {
+  it('refuses the shard options, naming the command that works: the queue splits a run', () => {
     for (const project of ['unit', 'system', 'acceptance'])
-      for (const option of ['--shards', '--state', '--durations', '--yield-lane'])
-        assert.equal(parseRequest([project, 'a.test.ts', option, option === '--shards' ? '2' : 'f'])._tag, 'Usage')
-  })
-})
-
-describe('the worker that takes the typecheck', () => {
-  it('is the connected worker with the most slots, the first configured on a tie', () => {
-    const workers = [
-      { workerId: 'a', sshTarget: 'a', slots: 2 },
-      { workerId: 'b', sshTarget: 'b', slots: 4 },
-      { workerId: 'c', sshTarget: 'c', slots: 4 },
-    ]
-    assert.equal(typecheckWorker(workers)?.workerId, 'b')
-    assert.equal(typecheckWorker(workers.slice(0, 0)), undefined)
+      for (const option of ['--shards', '--state', '--durations', '--yield-lane']) {
+        const refused = parseRequest([project, 'a.test.ts', option, option === '--shards' ? '2' : 'f'])
+        assert.include(refused._tag === 'Usage' ? refused.message : '', `node --run test:remote -- ${project} <test files>`)
+      }
   })
 })

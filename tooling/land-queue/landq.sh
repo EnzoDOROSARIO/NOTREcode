@@ -10,7 +10,7 @@
 #   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
 #   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
 #   landq.sh landers                            probe each candidate and print whether it can land, and why not
-#   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
+#   landq.sh system-run                         one system-test run on main (tooling/land-queue/main-system.ts)
 #   landq.sh base-status                        main's tip's static steps and base-status record (main-check.ts --static-only)
 #   landq.sh deferred-system                    the system files gates left out, on a lander with no gate (main-check.ts --deferred-system)
 #   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)

@@ -50,7 +50,7 @@ interface HeavyWork {
   readonly workspace: string
   /** The command that moves this work to the fleet, printed when the wait ends. */
   readonly fleet: string
-  /** One shard of a fleet run and CI never queue: `tooling/test-remote`'s worker sets `CI`, and a shard is its job. */
+  /** CI and a run in the hosts' queue never wait here: both set `CI`, and a shard is CI's job. */
   readonly sharded?: boolean | undefined
 }
 

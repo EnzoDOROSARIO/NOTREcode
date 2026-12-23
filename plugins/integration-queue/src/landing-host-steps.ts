@@ -127,8 +127,8 @@ export class MainSystemRules {
   /**
    * The nightly SYSTEM baseline's next run (2026-12-14): `main_system_workers` is the opt-in, and nothing else started
    * `main-system.ts`, so `main-system/reds.txt` was never written and every gate counted main's system reds as new. The
-   * baseline is due when it is missing, older than `every` seconds, or main moved `lines` commits past the sha it was
-   * taken on. `moved` is unknown while the queue's repo cannot count it: the age alone decides, never a guess.
+   * baseline is due when no run was complete yet, when the last complete one is older than `every` seconds, or main moved
+   * `lines` commits past the sha it was taken on. `moved` is unknown while the queue's repo cannot count it: the age alone decides, never a guess.
    */
   static due(input: {
     readonly baseline: boolean
@@ -905,9 +905,10 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     if (Option.isNone(config.mainSystem)) return
     const settings = config.mainSystem.value
     const now = yield* seconds
-    const reds = yield* fs.stat(path.join(config.fleet, 'main-system', 'reds.txt')).pipe(Effect.option)
+    // Written by a complete run alone: `reds.txt` also moves with a partial one, which has to stay due.
+    const complete = yield* fs.stat(path.join(config.fleet, 'main-system', 'last-sha')).pipe(Effect.option)
     const stamp = yield* Clock.currentTimeMillis
-    const ageSeconds = Option.match(reds, {
+    const ageSeconds = Option.match(complete, {
       onNone: () => 0,
       onSome: info =>
         Math.max(
@@ -923,7 +924,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         ),
     })
     const moved = yield* movedPast
-    const due = MainSystemRules.due({ baseline: Option.isSome(reds), ageSeconds, moved, every: settings.every, lines: settings.moved })
+    const due = MainSystemRules.due({ baseline: Option.isSome(complete), ageSeconds, moved, every: settings.every, lines: settings.moved })
     if (!due) return
     // A due baseline waits `retry` (1 h), not the whole window: an INCOMPLETE run leaves it due, and six hours of no
     // retry is how a missing baseline stayed missing (2026-12-14).

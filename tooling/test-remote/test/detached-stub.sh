@@ -2,7 +2,7 @@
 # detached-stub.sh [<part>]: the real client (main.ts submit, wait, stop) and the real host.sh over a fake `ssh` that runs the
 # command on this machine with a home per host, and a fake `pnpm` whose install writes a small vitest. That vitest reads
 # the test files it is given: RED fails, HOLD waits for a file, SILENT ends green without a word about the file. Every
-# wait is for a signal with a bound; the bound is only reached when a case fails. The parts (verdict, queue, gate, hosts, verbs, preflight) share
+# wait is for a signal with a bound; the bound is only reached when a case fails. The parts (verdict, queue, gate, hosts, verbs, preflight, record, nightly) share
 # nothing, so the test runs them side by side; without one all run.
 set -u
 PART=${1:-}
@@ -13,7 +13,7 @@ pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; done; return 1; }
 finish() {
-  touch "$T/go"; local h
+  touch "$T/go"; [ -z "${gate:-}" ] || kill "$gate"; local h
   for h in a b; do for _ in $(seq 1 100); do [ -d "$T/$h/d" ] || break; (exec 9>"$T/$h/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; done
   rm -rf "$T"
 }
@@ -42,7 +42,7 @@ for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))
   const text = fs.readFileSync(file, 'utf8'), at = Date.now(), red = text.includes('RED')
   fs.appendFileSync(`${process.env.STUB}/ran`, `${file}\n`)
   if (text.includes('HOLD')) while (!fs.existsSync(`${process.env.STUB}/go`)) await new Promise(done => setTimeout(done, 20))
-  if (text.includes('SILENT')) continue
+  if (text.includes('SILENT') && !fs.existsSync(`${process.env.STUB}/speak`)) continue
   if (text.includes('RECORD') && process.env.NOTRECODE_SCREENSHOTS === '1') {
     fs.writeFileSync('shots/one.png', Buffer.from([...Buffer.from('new\0image'), 255]))
     fs.writeFileSync('shots/added.txt', 'added\n')
@@ -117,7 +117,8 @@ fi
 
 if want gate; then
 hosts a=a
-sleep 60 & gate=$!; mkdir -p "$T/gate" "$T/a/d"; echo $gate >"$T/gate/pid"; echo 100 >"$T/a/d/idle"; echo '// HOLD gate' >t/hold.test.ts
+# The stand-in gate outlives the test's own time limit: on a loaded machine this part takes over a minute.
+sleep 600 & gate=$!; mkdir -p "$T/gate" "$T/a/d"; echo $gate >"$T/gate/pid"; echo 100 >"$T/a/d/idle"; echo '// HOLD gate' >t/hold.test.ts
 id=$(remote submit unit t/hold.test.ts); other=$(remote submit unit t/three.test.ts); until_file "$T/a/d/runs/$id/pid"
 touch "$T/go"; remote wait "$id" 20 >/dev/null; remote wait "$other" 20 >/dev/null; rc=$?; rm "$T/go"
 at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
@@ -125,7 +126,7 @@ check "beside a landing gate one worker runs and the next waits for it" '[ $rc =
 echo '// gate memory' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 2 >/dev/null; rc=$?
 check "and none while the memory is short" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ]'
 remote stop "$id" >/dev/null; rm -r "$T/gate"
-free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls); kill $gate; wait $gate 2>/dev/null
+free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls); kill $gate; wait $gate 2>/dev/null; gate=
 check "a shard of a gate on another host counts as a gate, and a dead one's file does not" '! echo "$free" | grep -q "gate runs here" && echo "$busy" | grep -q "gate runs here" && ! remote ls | grep -q "gate runs here"'
 fi
 
@@ -233,5 +234,17 @@ check "a file edited since is not overwritten: nothing is written, the patch is 
 unset NOTRECODE_SCREENSHOTS; git checkout -q -- .
 remote system plain.system --shards 2 >/dev/null; rc=$?
 check "the shard options are refused, with the command that works" '[ $rc != 0 ] && grep -q "test:remote -- system <test files>" "$T/err"'
+fi
+if want nightly; then
+# The checkout of main the queue host keeps: every system file of its commit, whatever else its folder holds.
+hosts a=a,b=b; : >"$T/ran"; echo '// plain' >t/good.system.test.ts; echo '// RED' >t/bad.system.test.ts; echo '// SILENT' >t/mute.system.test.ts
+git add -A && git commit -qm nightly; echo '// RED' >t/untracked.system.test.ts
+said() { node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(r.results.map(f => `${f.file}=${f.state}`).sort().join(" "), r.results.flatMap(f => f.reds).join(), r.runs.flat().join())' "$T/report.json"; }
+out=$(remote system --nightly-main --report "$T/report.json"); rc=$?
+check "every system file of the commit runs, and one that says nothing stays to do, never passed" '[ $rc = 1 ] && [ "$(said)" = "t/bad.system.test.ts=failed t/good.system.test.ts=passed t/bad.system.test.ts > is red t/mute.system.test.ts" ] && echo "$out" | grep -q "3 system files: 1 passed, 1 red, 0 need splitting, 1 not finished" && [ "$(ran untracked)" = 0 ]'
+touch "$T/speak"; out=$(remote system --nightly-main --report "$T/report.json"); rc=$?
+check "the same command goes on with that file alone" '[ $rc = 1 ] && [ "$(ran good.system)" = 1 ] && [ "$(ran bad.system)" = 1 ] && [ "$(ran mute.system)" = 2 ] && echo "$out" | grep -q "2 passed, 1 red, 0 need splitting, 0 not finished"'
+echo '// plain now' >t/bad.system.test.ts; git add t/bad.system.test.ts && git commit -qm fixed; remote system --nightly-main --report "$T/report.json" >/dev/null; rc=$?
+check "the next commit starts over, and exits 0 once every file passed" '[ $rc = 0 ] && [ "$(ran good.system)" = 2 ] && [ "$(said | cut -d" " -f1-3)" = "t/bad.system.test.ts=passed t/good.system.test.ts=passed t/mute.system.test.ts=passed" ]'
 fi
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

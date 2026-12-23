@@ -201,12 +201,6 @@ export const processReaders: ReadonlyArray<string> = [
   // The leak globalSetup points TMPDIR at this run's own temporary root in vitest's main process, before any worker or
   // child exists to inherit it: Effect reads the environment (`Config`) but has no way to set it.
   'tooling/test-leaks/global.ts',
-  // `tooling/test-remote/worker.sh` spawns this child once per shard to build the argv vitest runs under, before any Effect
-  // runtime exists: it reads the found tool paths from argv, prints the words NUL-separated and the shard report's note on stderr.
-  'tooling/test-remote/worker.ts',
-  // `worker.sh` pipes the unpacked pnpm workspace state through this child once per shard, before any Effect runtime
-  // exists: it reads the checkout root from argv, the state from stdin, and writes the re-rooted state to stdout.
-  'tooling/test-remote/workspace-state.ts',
   // `node tooling/land-queue/static-diff-main.ts` is the gate's M3 static decision, run by path from the gated tree: its argv
   // names the step, the base and the state folder, and Effect has no service that reads a process's own arguments.
   'tooling/land-queue/static-diff-main.ts',

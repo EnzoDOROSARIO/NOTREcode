@@ -1,6 +1,5 @@
-/* oxlint-disable antislop/no-export-bag -- one routing seam: the entry point and the tests share the parser, the selection mapping, the fallback and the typecheck worker pick. */
+/* oxlint-disable antislop/no-export-bag -- one routing seam: the entry point and the tests share the parser, the selection mapping and the fallback. */
 import { Array } from 'effect'
-import type { RemoteWorker } from './worker.ts'
 
 /**
  * What one `test:remote` run asks for and where it runs when no worker answers: it refuses by default, naming the
@@ -29,8 +28,8 @@ export const usage = [
   '',
   'With no worker answering a run refuses and names the workers it tried; the preflight never runs here.',
   'A unit, system or acceptance run needs file filters (or unit --changed): a whole-project run is a full gate and is refused.',
-  "--nightly-main  the queue host's nightly main-system job (tooling/land-queue/main-system.ts) alone: a whole system run on main,",
-  '                 as shards; --shards N|auto, --state <f>, --durations <f> and --yield-lane <f> belong to it',
+  'system --nightly-main --report <file> [--fresh]  every system file of the commit checked out here, for the nightly run on main',
+  '               (tooling/land-queue/main-system.ts): short runs in the same queue fill in the report, and a cut command goes on from it',
 ].join('\n')
 
 type Project = 'unit' | 'system' | 'acceptance' | 'preflight' | 'none'
@@ -39,19 +38,11 @@ export interface TestRequest {
   readonly project: Project
   readonly typecheck: boolean
   readonly files: ReadonlyArray<string>
-  /** `--shards N|auto`: many small shards pulled from the queue instead of one per worker slot. */
-  readonly shards?: number | 'auto' | undefined
-  /** `--state <file>`: write the partial result here and resume only the shards it lists as missing. */
-  readonly stateFile?: string | undefined
-  /** `--durations <file>`: recorded per-file times that size `--shards auto`. */
-  readonly durations?: string | undefined
-  /** `--yield-lane <file>`: pause a worker whose host a lander lane file marks busy. */
-  readonly yieldLane?: string | undefined
   /** `--allow-local`: run the batch on this machine when no worker answers or every worker stays busy. */
   readonly allowLocal?: boolean | undefined
-  /** The queue host's whole system run on main: the one request that still runs as shards. */
-  readonly nightlyMain?: boolean | undefined
-  /** `preflight --fresh`: run it again on a tree that already has an answer. */
+  /** `system --nightly-main --report <file>`: every system file, with the report to fill in. */
+  readonly report?: string | undefined
+  /** `--fresh`, for the preflight and the nightly run: run it again on a tree that already has an answer. */
   readonly fresh?: boolean | undefined
 }
 
@@ -86,10 +77,8 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   const files: Array<string> = []
   let changed = false
   let typecheck = false
-  let shards: number | 'auto' | undefined
-  let stateFile: string | undefined
-  let durations: string | undefined
-  let yieldLane: string | undefined
+  let report: string | undefined
+  let fresh = false
   let allowLocal = false
   let nightlyMain = false
   for (let index = 0; index < rest.length; index += 1) {
@@ -98,38 +87,26 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
     else if (arg === '--changed') changed = true
     else if (arg === '--allow-local') allowLocal = true
     else if (arg === '--nightly-main') nightlyMain = true
-    else if (arg === '--shards') {
-      const value = rest[index + 1]
-      if (value === undefined) return { _tag: 'Usage', message: '--shards needs a count or `auto`' }
-      if (value === 'auto') shards = 'auto'
-      else {
-        const count = Number(value)
-        if (!Number.isInteger(count) || count < 1) return { _tag: 'Usage', message: `--shards ${value} is not a positive whole count or auto` }
-        shards = count
-      }
-      index += 1
-    } else if (arg === '--state' || arg === '--durations' || arg === '--yield-lane') {
-      const value = rest[index + 1]
-      if (value === undefined) return { _tag: 'Usage', message: `${arg} needs a file path` }
-      if (arg === '--state') stateFile = value
-      else if (arg === '--durations') durations = value
-      else yieldLane = value
+    else if (arg === '--fresh') fresh = true
+    else if (arg === '--report') {
+      report = rest[index + 1]
+      if (report === undefined || report.startsWith('-')) return { _tag: 'Usage', message: '--report needs a file path' }
       index += 1
     } else if (arg.startsWith('-'))
       return {
         _tag: 'Usage',
-        message: `unknown flag ${arg}: pass only --typecheck, --changed, --shards, --state, --durations, --yield-lane, --allow-local, --nightly-main and file filters`,
+        message: `unknown flag ${arg}. Run \`node --run test:remote -- ${first} <test files>\`: the queue on the hosts splits the files and keeps the results`,
       }
     else files.push(arg)
   }
   if (changed && (first !== 'unit' || files.length > 0))
     return { _tag: 'Usage', message: '--changed picks unit files itself: use it with unit and no file filters' }
-  if (!nightlyMain && [shards, stateFile, durations, yieldLane].some(option => option !== undefined))
-    return {
-      _tag: 'Usage',
-      message: `--shards, --state, --durations and --yield-lane belong to the nightly main run. Run \`node --run test:remote -- ${first} <test files>\` without them: the queue on the hosts splits the files and keeps the results`,
-    }
-  if (nightlyMain && first !== 'system') return { _tag: 'Usage', message: "--nightly-main is the queue host's nightly system run on main alone" }
+  if (nightlyMain !== (report !== undefined))
+    return { _tag: 'Usage', message: '--nightly-main and --report <file> belong together: node --run test:remote -- system --nightly-main --report <file>' }
+  if (nightlyMain && (first !== 'system' || files.length > 0 || typecheck || changed || allowLocal))
+    return { _tag: 'Usage', message: '--nightly-main runs every system file on the hosts: use it with system, --report <file> and --fresh alone' }
+  if (fresh && !nightlyMain)
+    return { _tag: 'Usage', message: `to run files again on the same tree: node --run test:remote -- run ${first} --fresh <test files>` }
   if (!changed && !nightlyMain && files.length === 0)
     return {
       _tag: 'Usage',
@@ -141,12 +118,9 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
     typecheck,
     changed,
     files,
-    ...(shards === undefined ? {} : { shards }),
-    ...(stateFile === undefined ? {} : { stateFile }),
-    ...(durations === undefined ? {} : { durations }),
-    ...(yieldLane === undefined ? {} : { yieldLane }),
     ...(allowLocal ? { allowLocal: true } : {}),
-    ...(nightlyMain ? { nightlyMain: true } : {}),
+    ...(report === undefined ? {} : { report }),
+    ...(fresh ? { fresh: true } : {}),
   }
 }
 
@@ -180,9 +154,8 @@ const testRuns = (request: TestRequest): ReadonlyArray<ReadonlyArray<string>> =>
   return Array.chunksOf(request.files, filesPerRun[project]).map(chunk => [project, ...chunk])
 }
 
-/** The runs of the detached queue that answer this request; none for the nightly main run, which runs as shards. */
+/** The runs of the detached queue that answer this request. */
 export const queuedRuns = (request: TestRequest): ReadonlyArray<ReadonlyArray<string>> => {
-  if (request.nightlyMain === true) return []
   const runs = [...testRuns(request), ...(request.typecheck ? [['typecheck']] : []), ...(request.project === 'preflight' ? [['preflight']] : [])]
 
   return request.fresh === true ? runs.map(run => [...run, '--fresh']) : runs
@@ -247,7 +220,3 @@ export const localSteps = (request: TestRequest): ReadonlyArray<LocalStep> => [
     ? []
     : [{ label: request.project, binary: 'node', args: ['node_modules/vitest/vitest.mjs', 'run', '--project', request.project, ...request.files] }]),
 ]
-
-/** The typecheck is one more job on the roomiest worker, so the shards keep their even split. */
-export const typecheckWorker = <W extends RemoteWorker>(workers: ReadonlyArray<W>): W | undefined =>
-  workers.reduce<W | undefined>((best, worker) => (best === undefined || worker.slots > best.slots ? worker : best), undefined)

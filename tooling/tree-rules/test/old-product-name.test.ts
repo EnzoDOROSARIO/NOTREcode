@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { nameVerdict } from '../name-verdict.ts'
 import { oldProductName } from '../rules/old-product-name.ts'
 import { TreeRules } from '../tree.ts'
@@ -34,8 +35,11 @@ describe('the old product name', () => {
       yield* Effect.forEach([...held, 'docs/generated.md', '.git-ignored/a.md', '.tmp/notes.md'], file => write(file, product))
       yield* write('plans/done.md', 'NOTREcode')
       yield* write(allowFile, JSON.stringify({ externalNames: [], aboutTheRename: ['plans/rename.md', 'plans/done.md'], recordings: [] }))
-      // A snapshot on a fleet worker: no VCS, and the list its coordinator took.
-      yield* write('.notrecode/test-remote-files', held.join('\0'))
+      yield* write('.gitignore', 'docs/generated.md\n.git-ignored/\n.tmp/\n')
+      // What the inventory asks of a notrecode checkout before it trusts the list.
+      yield* Effect.forEach(['pnpm-lock.yaml', 'tooling/test-remote/host.sh'], file => write(file, ''))
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      assert.strictEqual(Number(yield* spawner.exitCode(ChildProcess.make('git', ['init', '-q'], { cwd: root }))), 0)
       const tree = yield* TreeRules.read(root, [oldProductName])
       const reds = yield* nameVerdict.judge({ root, tree })
 
@@ -46,6 +50,8 @@ describe('the old product name', () => {
         'docs/generated.md',
         'plans/done.md',
         'plans/rename.md',
+        'pnpm-lock.yaml',
+        'tooling/test-remote/host.sh',
         allowFile,
       ])
       assert.deepStrictEqual(

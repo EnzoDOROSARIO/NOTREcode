@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess } from 'effect/process'
-import { RemoteTestFailure } from '../test-remote/runner.ts'
+import { RemoteTestFailure } from '../test-remote/failure.ts'
 import { preflightSteps } from './steps.ts'
 
 /**

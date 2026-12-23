@@ -120,9 +120,8 @@ next_run() {
 }
 fingerprint() { git -C "$1" ls-tree -r HEAD | grep -E '(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version)$|	patches/' | cksum; }
 
-# The words that keep this machine awake while what follows them runs, one per line; none where no tool may. The same as
-# worker.ts's `keep-awake`, which is out of reach here: the queue runs before any checkout exists. Over ssh with no
-# session polkit refuses the lock, so it is asked once first.
+# The words that keep this machine awake while what follows them runs, one per line; none where no tool may. Over ssh with
+# no session polkit refuses the lock, so it is asked once first.
 keep_awake() {
   local tool
   if tool=$(command -v systemd-inhibit); then

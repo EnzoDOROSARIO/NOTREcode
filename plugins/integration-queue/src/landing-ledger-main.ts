@@ -62,7 +62,7 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
   landq.sh log <seq>                          the full output of each red step of an entry's last refusal, and its gate log folder
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
-  landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
+  landq.sh system-run                         every system file on main, in the hosts' queue (tooling/land-queue/main-system.ts)
   landq.sh base-status                        main's tip's static steps and base-status record (main-check.ts --static-only)
   landq.sh deferred-system                    the system files gates left out, on a lander with no gate (main-check.ts --deferred-system)
   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)`

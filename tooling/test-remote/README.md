@@ -14,28 +14,28 @@ the lead's bypass; see [the integration-queue README](../../plugins/integration-
 Both run on that merged tree, not on the workspace's own: a line that is green alone and red on today's main gets no stamp. Its
 typecheck covers the packages the line can reach, as the landing gate's does.
 
-| File           | What it owns                                                                                                                                                                                                                                                                                                    |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.ts`      | the run: inventory the workspace, enroll each configured worker, queue the planned shards (and the typecheck job), stream every attempt, merge one report, write the partial state, exit with the first failure                                                                                                 |
-| `bootstrap.ts` | the script ssh runs on a worker: it unpacks the fleet worker bundle, points the worker at the host's shared blob cache (`$XDG_CACHE_HOME/notrecode/test-remote/blobs`) and stops that worker when the sender's stdin closes                                                                                     |
-| `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`, `--allow-local`), and where it runs when no worker answers: refuses by default naming the workers tried; the local opt-in runs anything but `preflight`                                                                           |
-| `changed.ts`   | the unit files a change needs, for `unit --changed` and the preflight: what `checks.select` picked, or the landing gate's cut when the record cannot answer                                                                                                                                                     |
-| `worker.ts`    | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and each worker's join timeout (60 s default, `joinTimeoutSeconds` in the file, `NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS` overrides); no machine is named in the repository |
-| `shards.ts`    | the split (`--shard=i/n`), the line prefixer and the merged report shape                                                                                                                                                                                                                                        |
-| `plan.ts`      | `--shards auto` sizing (recorded durations, else file count; about 15 minutes of wall per shard) and the duration parser                                                                                                                                                                                        |
-| `queue.ts`     | the shared shard work queue: workers' slots pull shards as they free up, a busy worker cools, a wall/host failure retries once on another worker                                                                                                                                                                |
-| `state.ts`     | the baseline partial result (`total`, `missing`, `red`): only the missing shards resume next tick, and reds.txt waits for every shard's summary                                                                                                                                                                 |
-| `runner.ts`    | one shard on one worker through `fleet.exec`, keeping the tail of each channel                                                                                                                                                                                                                                  |
-| `snapshot.ts`  | a workspace's tracked files as one `ustar` archive, the payload a paired server receives instead of an SSH bootstrap                                                                                                                                                                                            |
-| `worker.sh`    | what runs on the worker: its `node_modules` cache keyed by lockfile, toolchain and manifests, one scratch commit of the snapshot (so a test that reads the VCS has a repository), then one vitest shard (or the typecheck) in one of the host's slots, under its sleep inhibitor                                |
-| `test/`        | the unit tests for those pieces                                                                                                                                                                                                                                                                                 |
+| File                   | What it owns                                                                                                                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.ts`              | what a command asks for, its test plan, and the local opt-in when no host takes it                                                                                                                                                 |
+| `route.ts`             | the options (`unit --changed`, `--typecheck`, `--allow-local`), how many files one run takes, and what happens when no worker answers: refuses by default naming the workers tried; the local opt-in runs anything but `preflight` |
+| `changed.ts`           | the unit files a change needs, for `unit --changed` and the preflight: what `checks.select` picked, or the landing gate's cut when the record cannot answer                                                                        |
+| `worker.ts`            | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and which of them are paused; no machine is named in the repository                               |
+| `detached-main.ts`     | the client: the snapshot as one commit, submit, wait, stop, recordings brought back                                                                                                                                                |
+| `detached.ts`          | the split of a run over the hosts, what a host answers, and the verdict                                                                                                                                                            |
+| `host.sh`              | what runs on a host: the queue, its lanes, the time limit and the kept results                                                                                                                                                     |
+| `detached-reporter.ts` | the line each finished file writes                                                                                                                                                                                                 |
+| `nightly.ts`           | the report of the nightly system run on main ([below](#every-system-file-on-main))                                                                                                                                                 |
+| `durations.ts`         | recorded seconds per file from a Vitest `results.json`, for `tooling/land-shard`                                                                                                                                                   |
+| `inventory.ts`         | the files a workspace holds, from jj or git, for the old-name rule                                                                                                                                                                 |
+| `snapshot.ts`          | a workspace's tracked files as one `ustar` archive, the payload a paired server receives instead of an SSH run; its deny-list also holds for the queue                                                                             |
+| `test/`                | the tests for those pieces                                                                                                                                                                                                         |
 
 ## A run that outlives its caller
 
 `unit`, `system` and `acceptance` with files, `unit --changed`, `typecheck` and `preflight` all run this way: the command submits, waits
 until every run has ended and exits with the first red. If it is cut, the same command again joins the runs it left. More
 than 50 unit files, or 12 system files (36 s each on average), become several runs, so none meets the time limit. A single
-system file that needs over 10 minutes ends `Incomplete`. Only the nightly run on main still goes out as shards through `worker.sh`.
+system file that needs over 10 minutes ends `Incomplete`.
 
 `submit unit <files>` answers with an id in seconds and the run stays on the hosts; `wait <id>` collects it, now or
 later, from any workspace: exit 0 green, 1 red, 75 still running. `run` does both. An agent whose command is cut, or
@@ -69,9 +69,6 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
 - A run ends after 10 minutes (`NOTRECODE_TEST_DETACHED_CAP_SECONDS`), results go after 3 days
   (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), one wait lasts 240 s (`NOTRECODE_TEST_DETACHED_WAIT_SECONDS`), and nothing starts under 3 GB of free disk (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`).
 
-`detached-main.ts` is the client, `detached.ts` the split over hosts and the verdict, `detached-reporter.ts` the line each
-finished file writes.
-
 ### A narrowed run
 
 `unit --changed` and the preflight take the files `checks.select` picks. It can only say "everything" when the change adds
@@ -84,59 +81,19 @@ files that ran, the files left and why. `wait <id>` prints that line too. The 40
 to 292 of 3,104 unit files this way. Above 600 files `--changed` refuses and says to name them; the preflight cuts to the
 gate's budget instead.
 
-## The snapshot has no history, so the worker commits it
+## Every system file on main
 
-`.git` and `.jj` are denied names in every fleet snapshot, and rightly so: a workspace's history carries refs, remotes and
-whatever a `.git/config` holds. But a test that asks the VCS for the tree it runs in (`tooling/cache` reads `git ls-files`,
-`git status` and `git rev-parse HEAD`; `apps/cli` completions asks for a key) then answered `fatal: not a git repository`
-on the worker and went red only there — phantom reds every full run (2026-12-14).
+`system --nightly-main --report <file>` runs every system file of the commit checked out here. `tooling/land-queue/main-system.ts`
+is its only caller ([how to switch it on](../../verification/README.md#the-nightly-system-run-on-main)). It sends runs of at most 12 files
+and 400 recorded seconds, four at a time, as the owner `nightly-main`: on a busy host it takes its turn after agents with
+fewer workers, and it waits for gates like any other run.
 
-So `worker.sh` makes one commit of exactly the files it was sent, as the run's own repository: no sender history, refs or
-remotes travel with it, and `.git/info/exclude` names `node_modules` so the installed tree never enters the commit even
-in a workspace whose `.gitignore` does not. The cost is one `git add` of the snapshot (22 s for 13.8k files on the
-2026-12-14 host), paid once per shard. A machine without `git`, or a workspace that could not be committed, says so on
-stderr and still runs the shard: the report carries the line, and only the VCS-reading tests are affected.
-
-## Repeat syncs send only new content
-
-`bootstrap.ts` gives the one-shot worker the host's shared content-addressed blob cache
-(`$XDG_CACHE_HOME/notrecode/test-remote/blobs`, entries untouched for 14 days dropped at startup) instead of a fresh
-cache under the run's temporary home. A later run's `Prepare` names only the hashes the host still lacks, so unchanged
-files cost a manifest check and a local materialize instead of another transfer of the whole workspace. The worker writes
-each new blob through a temporary neighbour and renames it into place, and does not prune a shared cache, so concurrent
-runs on one host can reuse it safely.
-
-## A shard's wall clock
-
-By default a run plans one shard per worker **slot**; `--shards N` plans many small shards and `--shards auto` sizes
-them to about 15 minutes of wall each from recorded durations (a Vitest results.json or `path<TAB>ms` lines), the file
-count when none are recorded. Shards are pulled from one shared work queue as worker slots free up, so a busy host takes
-fewer; `worker.sh` answers `[remote] busy` (exit 75) instead of waiting when `NOTRECODE_TEST_REMOTE_TRY_SLOT=1` and its
-host has no free slot, or while its lander holds its landing lock (`/tmp/land-git.lock`, `NOTRECODE_TEST_REMOTE_LANDER_LOCK`
-in tests): a gating host takes no run from anyone. Each shard's wall starts at the `[remote] started` line `worker.sh` writes once it holds its slot
-lock, never when the run was queued: a shard that spent 31 minutes waiting behind another on its host used to spend its
-whole wall waiting. A wall or host failure is retried once on another worker. With `--state <file>`, the run writes the
-partial result (reds of finished shards, shards not run) and the next tick runs only the missing shards. The worker's
-own kill is only a backstop an hour past that wall.
-
-The `typecheck` job beside them is killed after 30 minutes; `system` and `acceptance` get 90 minutes, because they drive
-real browsers, served processes and CLIs (2026-12-14: both `system` shards of the baseline run were killed at 30, then the
-outer 60-minute `timeout` in `main-system.ts` killed the 60-minute retry one second before its shards' own wall, with both
-still going after 59 minutes, so `main-system/reds.txt` was never written and every gate counted main's system reds as
-new). One call that needs another wall sets `NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS=<s>`; empty, zero or junk keeps
-the project's default.
-
-## Keeping the worker awake
-
-A shard can outlast its worker's idle timer, and a machine that suspends mid-shard loses the run. So `worker.sh` runs the
-shard under the sleep inhibitor the host already has: `systemd-inhibit --what=sleep:idle --why="notrecode test shard"` on
-Linux, `caffeinate -i` on macOS. The hold is the shard's own process — no timer, no watched pid — so it ends when the
-shard does, and the cancel that kills the shard's process group takes the inhibitor with it; nothing is ever hunted down
-by name afterwards. A host with neither tool runs the shard directly, and so does a host whose `systemd-inhibit` refuses
-the lock (polkit answers "Access denied" to an SSH login with no session, and a refused inhibitor exits without running
-the shard, so `worker.sh` asks for the lock once first). The shard's stderr carries one `[remote]` line saying which
-happened, so the merged report names it. The argv is built by `worker.ts` (shape copied from
-`plugins/keep-awake`, not imported: tooling never loads a plugin) and read by `worker.sh` NUL-separated.
+- `<file>` is a JSON report, saved after each run: a result per finished file (`passed`, `failed` with its red tests, or `cut`), the runs still to do,
+  and the time each file took. The same command on the same commit goes on with the runs still to do; `--fresh` starts over.
+- A run cut at the 10-minute limit keeps the answers it has, and each file it left gets a run of its own. A file cut alone is `cut`: it
+  **needs splitting**, has no verdict and is never counted as passed. The next commit gives it its own run from the start.
+- A run that ends red without naming a file is not believed: each of its files runs alone, so the red gets a name.
+- The exit code is 0 only when every file passed.
 
 ## The snapshot packer
 
@@ -150,7 +107,7 @@ and a test unpacks it with GNU `tar` rather than with its own reader. It refuses
 root, a directory or link the inventory should not have named, a file that changed while the archive was written, or a
 size over `maxBytes` / `maxFileBytes`.
 
-Nothing submits that archive yet: `node --run test:remote --` takes no `--server`, and the SSH bootstrap above is the only
+Nothing submits that archive yet: `node --run test:remote --` takes no `--server`, and the hosts' queue over SSH is the only
 path a run has today. Sending a local snapshot to a paired server needs one operation on the server side (a fleet
-operation that receives an archive and runs the shards from it) — it belongs in `plugins/fleet`, not here — so the
+operation that receives an archive and runs the tests from it) — it belongs in `plugins/fleet`, not here — so the
 packer is the half that already landed. `VISION.md` 13.31 is the line that stays open for it.

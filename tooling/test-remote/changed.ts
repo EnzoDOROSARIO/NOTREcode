@@ -2,8 +2,8 @@ import { Effect, FileSystem, Path } from 'effect'
 import type { Selection } from '@notrecode/project-checks/contracts'
 import { budgeted, TestShards } from '@notrecode/project-checks/test-budget'
 import { select, TestSelectCore } from '@notrecode/project-checks/test-select'
-import { type FileDurations, parseDurations } from './plan.ts'
-import { RemoteTestFailure } from './runner.ts'
+import { type FileDurations, parseDurations } from './durations.ts'
+import { RemoteTestFailure } from './failure.ts'
 
 /**
  * The unit files a workspace's change needs, for `unit --changed` and for the preflight. `checks.select` answers from

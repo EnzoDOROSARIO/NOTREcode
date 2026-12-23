@@ -1,12 +1,13 @@
-import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
-import { Clock, Config, Console, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Clock, Config, Console, Effect, FileSystem, Path, Ref, Schema, Semaphore, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { ChildProcess } from 'effect/process'
 import { HostRoster } from '../../plugins/fleet/src/index.ts'
+import { configuredWorkers } from './configured.ts'
 import { type HostStatus, joins, type PartReport, parseReport, parseStatus, planParts, verdictOf } from './detached.ts'
+import { Nightly } from './nightly.ts'
 import { isDenied } from './snapshot.ts'
-import { parseRemoteWorkers, type RemoteWorker, withoutPaused } from './worker.ts'
+import { type RemoteWorker, withoutPaused } from './worker.ts'
 
 /**
  * `submit` sends the workspace's difference to the hosts and returns an id at once; the run survives this process, its
@@ -34,13 +35,17 @@ export const detachedUsage = [
 ].join('\n')
 
 const exitStillRunning = 75
+/** How many runs of the nightly job wait on the hosts at once: enough to keep both busy, few enough to leave the queue to others. */
+const nightlyAtOnce = 4
+/** The queue is fair per owner, so the nightly run takes turns with every workspace. */
+const nightlyOwner = 'nightly-main'
 /** A held run stops asking after this many rounds in a row in which no host said how it stands. */
 const silentRounds = 3
 /** One job over the whole tree: the name stands where a test run lists its files. */
 const wholeTree: ReadonlySet<string> = new Set(['typecheck', 'preflight'])
 /** tooling/typecheck's own default; the host gives it fewer when it has less room. */
 const wholeTreeWorkers = 4
-/** A system file drives browsers and served processes, each beside its own worker: the shards ran two at a time as well. */
+/** A system file drives browsers and served processes, each beside its own worker. */
 const heavyWorkers = 2
 /** Past this many red files the repeat command says which to name instead of listing them. */
 const repeatFiles = 8
@@ -166,20 +171,31 @@ export interface HeldRuns {
   readonly merged?: MergedTree | undefined
 }
 
+/** Every system file of the commit checked out here, in short runs that fill in the report (`nightly.ts`). */
+export interface NightlyRun {
+  readonly report: string
+  /** Start over on a commit whose report is already there. */
+  readonly fresh: boolean
+}
+
+/** The test files of one project among a tree's paths. */
+const testsOf = (project: string, listed: ReadonlyArray<string>) =>
+  listed.filter(
+    file =>
+      file.endsWith('.test.ts') &&
+      file.endsWith('.system.test.ts') === (project === 'system') &&
+      file.startsWith('verification/acceptance/') === (project === 'acceptance'),
+  )
+
 /** The words after `test:remote --`, or runs this process holds until each has ended. */
-export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyArray<string> | HeldRuns) {
-  const args = 'runs' in asked ? [] : asked
+export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyArray<string> | HeldRuns | NightlyRun) {
+  const args = 'runs' in asked || 'report' in asked ? [] : asked
   const startedAt = yield* Clock.currentTimeMillis
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const digest = yield* Digest.Digest
   const [verb = '', ...rest] = args
   const env = yield* Config.all({
-    workers: Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
-    worker: Config.String('NOTRECODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
-    ssh: Config.String('NOTRECODE_TEST_REMOTE_SSH').pipe(Config.withDefault('')),
-    notrecodeHome: Config.String('NOTRECODE_HOME').pipe(Config.withDefault('')),
-    home: Config.String('HOME').pipe(Config.withDefault('')),
     root: Config.String('NOTRECODE_TEST_DETACHED_ROOT').pipe(Config.withDefault('')),
     launcher: Config.String('NOTRECODE_TEST_DETACHED_LAUNCHER').pipe(Config.withDefault('')),
     owner: Config.String('NOTRECODE_TEST_DETACHED_OWNER').pipe(Config.withDefault('')),
@@ -194,15 +210,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     ...(env.commandBudget === '' ? [] : [`NOTRE_COMMAND_BUDGET=${env.commandBudget}`]),
   ].join(',')
   const readList = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
-  const home = installationHomeOf({ env: { NOTRECODE_HOME: env.notrecodeHome, HOME: env.home }, path })
-  const parsed = parseRemoteWorkers({
-    workers: env.workers,
-    worker: env.worker,
-    ssh: env.ssh,
-    file: yield* readList(path.resolve('.notrecode/test-workers.json')),
-    userFile: home === undefined ? undefined : yield* readList(path.join(home, 'test-workers.json')),
-    joinTimeoutSeconds: undefined,
-  })
+  const { parsed, home } = yield* configuredWorkers(path.resolve('.'))
   if (parsed._tag === 'Unconfigured') return yield* new NoHostTakesIt({ message: parsed.message, hint: parsed.hint, tried: [] })
   if (parsed._tag !== 'Workers') return yield* new DetachedFailure({ message: parsed.message, hint: parsed.hint })
   // A host a person paused in the fleet roster takes no new run; `wait` still asks it for what it already holds.
@@ -282,17 +290,17 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     for (const red of verdict.reds) yield* Console.log(`✗ ${red}`)
     if (verdict._tag === 'Unknown' && answers.some(answer => answer._tag === 'Failure')) {
       yield* Console.error(`Not every host answered, so whether ${id} ended is not known. Ask again: node --run test:remote -- wait ${id}`)
-      return { code: exitStillRunning, state: 'silent' } as const
+      return { code: exitStillRunning, state: 'silent', reports } as const
     }
     if (verdict._tag === 'Unknown') {
       yield* Console.error(`No host knows ${id}. Submit it again: node --run test:remote -- submit <project> <files>`)
-      return { code: 2, state: 'ended' } as const
+      return { code: 2, state: 'ended', reports } as const
     }
     if (verdict._tag === 'Waiting') {
       yield* Console.error(
         `Still running (${String(verdict.files)} files done, ${String(verdict.reds.length)} red so far), not a failure. Collect it with: node --run test:remote -- wait ${id}`,
       )
-      return { code: verdict.reds.length === 0 ? exitStillRunning : 1, state: 'waiting' } as const
+      return { code: verdict.reds.length === 0 ? exitStillRunning : 1, state: 'waiting', reports } as const
     }
     if (verdict._tag === 'Incomplete')
       yield* Console.log(`${String(verdict.missing.length)} requested files never finished: ${verdict.missing.slice(0, 20).join(' ')}`)
@@ -312,17 +320,17 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     if (known === undefined && note !== '') yield* Console.log(note)
     const brought = yield* Effect.forEach(reports, part => bringBack(id, part))
 
-    return { code: verdict._tag === 'Green' && !brought.includes(false) ? 0 : 1, state: 'ended' } as const
+    return { code: verdict._tag === 'Green' && !brought.includes(false) ? 0 : 1, state: 'ended', reports } as const
   })
   /** Asks until the run has ended: an older verb's caller reads its exit code once. The run itself is safe if this is cut. */
   const hold = Effect.fn('detached hold')(function* (id: string, note: string) {
     for (let silent = 0; silent < silentRounds;) {
       const answer = yield* collect(id, env.waitSeconds, note)
-      if (answer.state === 'ended') return answer.code
+      if (answer.state === 'ended') return { code: answer.code, reports: answer.reports }
       silent = answer.state === 'silent' ? silent + 1 : 0
     }
 
-    return exitStillRunning
+    return { code: exitStillRunning, reports: [] }
   })
 
   if (verb === 'wait') return (yield* collect(rest[0] ?? '', Number(rest[1] ?? env.waitSeconds))).code
@@ -333,16 +341,11 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     for (const answer of answers) if (answer._tag === 'Success') yield* Console.log(answer.success.trimEnd())
     return 0
   }
-  const send = Effect.fn('detached submit')(function* (snapshot: Snapshot, words: ReadonlyArray<string>, note = '') {
+  const pathsOf = (sha: string) => execText({ binary: 'git', args: ['ls-tree', '-r', '--name-only', '-z', sha] }).pipe(Effect.map(listed => listed.split('\0')))
+  const send = Effect.fn('detached submit')(function* (snapshot: Snapshot, words: ReadonlyArray<string>, note = '', owner = env.owner) {
     const fresh = words.includes('--fresh')
     const [project = '', ...filters] = words.filter(word => word !== '--fresh')
-    const listed = (yield* execText({ binary: 'git', args: ['ls-tree', '-r', '--name-only', '-z', snapshot.sha] })).split('\0')
-    const tests = listed.filter(
-      file =>
-        file.endsWith('.test.ts') &&
-        file.endsWith('.system.test.ts') === (project === 'system') &&
-        file.startsWith('verification/acceptance/') === (project === 'acceptance'),
-    )
+    const tests = testsOf(project, yield* pathsOf(snapshot.sha))
     const files = wholeTree.has(project)
       ? [project]
       : [...new Set(filters.flatMap(filter => (tests.includes(filter) ? [filter] : tests.filter(file => file.includes(filter)))))].sort()
@@ -420,7 +423,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
               stdin: utf8.encode(`${revs}\n`),
             })
             const mine = utf8.encode(`${part.files.join('\n')}\n`)
-            const owner = (env.owner === '' ? path.basename(path.resolve('.')) : env.owner).replaceAll(/[^\w.-]/gu, '-')
+            const from = (owner === '' ? path.basename(path.resolve('.')) : owner).replaceAll(/[^\w.-]/gu, '-')
             yield* call(
               worker,
               [
@@ -428,7 +431,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
                 id,
                 snapshot.sha,
                 snapshot.base,
-                owner,
+                from,
                 project,
                 String(part.workers),
                 String(mine.length),
@@ -457,9 +460,56 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     const snapshot = yield* snapshotCommit(asked.merged)
     const ids = yield* Effect.forEach(asked.runs, words => send(snapshot, words, asked.note))
     yield* Console.error(`[remote] this waits until it ends; if it is cut, nothing is lost: node --run test:remote -- wait <id> (${ids.join(', ')})`)
-    const codes = yield* Effect.forEach(ids, id => hold(id, asked.note ?? ''))
+    const codes = yield* Effect.forEach(ids, id => hold(id, asked.note ?? '').pipe(Effect.map(held => held.code)))
 
     return codes.find(code => code !== 0 && code !== exitStillRunning) ?? Math.max(0, ...codes)
+  }
+  if ('report' in asked) {
+    const head = yield* execText({ binary: 'git', args: ['rev-parse', 'HEAD'] })
+    const snapshot = yield* snapshotCommit({ tree: yield* execText({ binary: 'git', args: ['rev-parse', 'HEAD^{tree}'] }), base: head })
+    const earlier = yield* fs.readFileString(asked.report).pipe(
+      Effect.flatMap(Schema.decodeEffect(Nightly.Json)),
+      Effect.orElseSucceed(() => undefined),
+    )
+    const report = yield* Ref.make(Nightly.start({ sha: head, files: testsOf('system', yield* pathsOf(snapshot.sha)), earlier, fresh: asked.fresh }))
+    const oneAtATime = yield* Semaphore.make(1)
+    // Written beside and renamed: a command cut while it saves leaves the last whole report.
+    const save = Effect.gen(function* () {
+      yield* fs.writeFileString(`${asked.report}.new`, yield* Schema.encodeEffect(Nightly.Json)(yield* Ref.get(report)))
+      yield* fs.rename(`${asked.report}.new`, asked.report)
+    })
+    yield* fs.makeDirectory(path.dirname(path.resolve(asked.report)), { recursive: true })
+    yield* save
+    const again = asked.fresh ? ['--fresh'] : []
+    const pass = (runs: ReadonlyArray<ReadonlyArray<string>>) =>
+      Effect.forEach(
+        runs,
+        run =>
+          Effect.gen(function* () {
+            const id = yield* send(snapshot, ['system', ...again, ...run], '', nightlyOwner)
+            const { reports } = yield* hold(id, '')
+
+            return yield* oneAtATime.withPermit(
+              Effect.gen(function* () {
+                const next = Nightly.record({ report: yield* Ref.get(report), run, parts: reports })
+                yield* Ref.set(report, next.report)
+                yield* save
+
+                return next.alone
+              }),
+            )
+          }).pipe(
+            // One lost connection costs this run its turn, not the others theirs: it stays in the report as still to do.
+            Effect.catchTag('DetachedFailure', failure => Console.error(`[nightly] ${failure.message}\n${failure.hint}`).pipe(Effect.as([]))),
+          ),
+        { concurrency: nightlyAtOnce },
+      ).pipe(Effect.map(alone => alone.flat()))
+    // A run that met the host's limit left files without an answer: each gets one try alone.
+    yield* pass(yield* pass((yield* Ref.get(report)).runs))
+    const done = yield* Ref.get(report)
+    yield* Console.log(`[nightly] ${head.slice(0, 12)}: ${Nightly.summary(done)}`)
+
+    return Nightly.filesIn(done, 'passed').length === done.files.length ? 0 : 1
   }
   const [project = '', ...filters] = rest.filter(word => word !== '--fresh')
   const wellFormed = project === 'typecheck' ? filters.length === 0 : ['unit', 'system', 'acceptance'].includes(project) && filters.length > 0

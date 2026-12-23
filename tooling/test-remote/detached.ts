@@ -229,18 +229,29 @@ export interface Verdict {
   readonly unheard: number
 }
 
-/** Green needs every part ended with code 0, every requested file reported (over all hosts), and none red. */
-export const verdictOf = (reports: ReadonlyArray<PartReport>): Verdict => {
+/** The parts of the newest attempt: a host that was away when a run was sent again may still hold an older one. */
+export const newestParts = (reports: ReadonlyArray<PartReport>): ReadonlyArray<PartReport> => {
   const held = reports.filter(report => report.state !== 'unknown')
   const newest = Math.max(0, ...held.map(part => part.attempt))
-  const parts = held.filter(part => part.attempt === newest)
+
+  return held.filter(part => part.attempt === newest)
+}
+
+/** The red tests of one finished file, by name; the bare file when it failed without one. */
+export const redsOf = (result: FileReport): ReadonlyArray<string> => {
+  if (result.state !== 'failed') return []
+
+  return result.reds?.length ? result.reds.map(name => `${result.file} > ${name}`) : [result.file]
+}
+
+/** Green needs every part ended with code 0, every requested file reported (over all hosts), and none red. */
+export const verdictOf = (reports: ReadonlyArray<PartReport>): Verdict => {
+  const parts = newestParts(reports)
   const finished = parts.flatMap(part => part.results.filter(result => result.state !== 'started'))
   const done = new Set(finished.map(result => result.file))
   const wanted = new Set(parts.flatMap(part => part.wanted))
   const missing = [...wanted].filter(file => !done.has(file))
-  const reds = finished
-    .filter(result => result.state === 'failed')
-    .flatMap(result => (result.reds?.length ? result.reds.map(name => `${result.file} > ${name}`) : [result.file]))
+  const reds = finished.flatMap(redsOf)
   const unheard = Math.max(0, Math.max(0, ...parts.map(part => part.whole)) - wanted.size)
   const base = { files: done.size, tests: finished.reduce((sum, result) => sum + (result.passed ?? 0) + (result.failed ?? 0), 0), reds, missing, unheard }
   if (parts.length === 0) return { _tag: 'Unknown', ...base }

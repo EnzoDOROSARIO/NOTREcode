@@ -102,8 +102,6 @@ export interface FleetOptions {
    * rest its arguments, with no shell. Unset runs `node <file>`.
    */
   readonly testCommand?: ReadonlyArray<string> | undefined
-  /** Optional file inventory for an isolated coordinator dedicated to one workspace. */
-  readonly snapshotFiles?: ReadonlyArray<string> | undefined
   /** Refuse a workspace snapshot above this many MB before any upload, naming its largest files. Unset carries no cap. */
   readonly maxSnapshotMb?: number | undefined
   /** Refuse one file above this many MB the same way. Unset carries no cap. */
@@ -574,7 +572,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       const rootOf = (input: { readonly workspace?: string | undefined }) =>
         input.workspace === undefined ? Effect.map(invoke(workspaceRoot, {}), result => result.root) : Effect.succeed(input.workspace)
       const snapshotOf = (root: string) =>
-        takeSnapshot(root, { files: options.snapshotFiles, maxBytes: snapshotCapBytes, maxFileBytes: fileCapBytes }).pipe(
+        takeSnapshot(root, { maxBytes: snapshotCapBytes, maxFileBytes: fileCapBytes }).pipe(
           Effect.provide(services),
           Effect.mapError(error => new PlacementFailed({ message: `${error.path}: ${error.message}`, hint: error.hint })),
           Effect.map(snapshot => {

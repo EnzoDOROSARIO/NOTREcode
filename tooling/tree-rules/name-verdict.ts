@@ -14,24 +14,6 @@ const Allowed = Schema.fromJsonString(
 )
 
 /**
- * The files the repository holds. A `test:remote` snapshot has neither `.jj` nor `.git`: it carries the list its
- * coordinator took (`tooling/test-remote/main.ts`). A workspace may hold an old copy of that file, so the VCS goes first.
- */
-const repositoryFiles = Effect.fn('repository files')(function* (root: string) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-
-  return yield* inventory(root).pipe(
-    Effect.catch(failure =>
-      fs.readFileString(path.join(root, '.notrecode/test-remote-files')).pipe(
-        Effect.map(text => text.split('\0')),
-        Effect.mapError(() => failure),
-      ),
-    ),
-  )
-})
-
-/**
  * The old product name outside its allow list, and an allowed file that no longer holds it, so the list only shrinks.
  * The walk also meets ignored output, which repeats the hits of its sources. Asking the VCS which files are the
  * repository's costs a process, so only a hit outside the list asks.
@@ -50,7 +32,7 @@ export const nameVerdict: TreeVerdict = {
       .map(file => ({ file: allowFile, message: `${file} no longer holds the old name: remove it from the list` }))
     const outside = [...facts].filter(([file]) => !allowed.has(file))
     if (Array.isReadonlyArrayEmpty(outside)) return stale
-    const held = new Set(yield* Effect.scoped(repositoryFiles(root)))
+    const held = new Set(yield* Effect.scoped(inventory(root)))
 
     return [
       ...stale,
