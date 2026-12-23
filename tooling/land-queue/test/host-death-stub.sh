@@ -54,7 +54,8 @@ check "the retry that is red by itself is asked about again, once" '! host_death
 # The repair's typecheck: red before by the code's fault and asked about, killed when it runs again, then green.
 echo own >"$T/now"; g_now typecheck cached; host_death typecheck
 : >"$T/calls"; echo 'export const a = 2' >gen.ts; git commit -qam repair; DERIVEDNOTE=""
-echo killed >"$T/now"; derived_typecheck HEAD~1; wait
+echo killed >"$T/now"; derived_typecheck HEAD~1
+wait "$!" # not a bare `wait`: bash 5.2 also waits for the warm process behind fd 9, which ends with this stub
 check "the typecheck of the repaired tree ran again" '[ -s "$G/typecheck.derived" ] && [ "$(cat "$G/typecheck.rc")" = 1 ] && grep -q SIGKILL "$G/typecheck.log"'
 echo true >"$T/now"; derived_typecheck_end 2>/dev/null
 check "its kill is asked about anew and retried" '[ "$(asked typecheck)" = 1 ] && [ "$(cat "$G/typecheck.rc")" = 0 ]'

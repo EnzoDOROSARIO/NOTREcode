@@ -15,7 +15,8 @@ describe('--frozen-install', () => {
   it.effect('is passed by the listed callers only', () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const args = ['grep', '-l', '-F', '-e', '--frozen-install', '-e', 'frozenInstall: true', '--', '.', ':(exclude)*.md']
+      // A shard's copy is a fresh repository with an empty index: only `--untracked` finds its files.
+      const args = ['grep', '--untracked', '-l', '-F', '-e', '--frozen-install', '-e', 'frozenInstall: true', '--', '.', ':(exclude)*.md']
       const found = yield* spawner.string(ChildProcess.make('git', args, { cwd: [import.meta.dirname, '../../..'].join('/'), stdin: 'ignore' }))
       const files = found
         .trim()
