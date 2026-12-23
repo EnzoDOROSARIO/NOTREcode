@@ -75,10 +75,10 @@ Cutover after R3b-3, one host first, each step with its rollback (none run yet):
 
 Then R8 removes `landq.sh run`, the old entry points and the external lead-tools wrappers.
 
-State (2026-12-22, main `203c38bd`): R1 (`7a855483`), R2 (2858, `f2e2f886`) and R4 (3029, `b287226e` + `bb2323d7`)
-landed. R5's first slice (R5a) is queued; R3, R6, R7 and R8 are not on main: `workspaces.integrate` still drives the
-workspace chip, reviews and backlog, and `tooling/land/`, `landq.sh` and `land-git.sh` remain. Not in this table: the
-shared landing store's S2–S4 (`landing.claim/renew/pushTurn/settle`) landed as 2973 (`0da2600b`).
+State (2026-12-23, main `3433e87e`): R1 to R7 are on main: R1 (`7a855483`), R2 (`f2e2f886`), R3a (`3ce381fb`), R3b-1 (`9b78fa4d`),
+R3b-2 (`cf803f7c`), R3b-3 (`bfb11477`), R4 (`b287226e`, `bb2323d7`), R5a, R6 (`e1d841ff`), R7 (`2924bda9`). R5b is dropped. Left is R8, and
+it waits for the cutover above, which is the owner's: the shell consumer runs from `landq.sh` until then, and `tooling/fleet-lead` lands
+through `node --run land` (`tooling/land/`), so neither can be deleted before it. The shared landing store has its own plan: [shared-landing-store](shared-landing-store.md).
 
 ## 4. `.sh` → TypeScript porting order
 
