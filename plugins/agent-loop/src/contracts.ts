@@ -342,7 +342,7 @@ export const agentSteerDeliver = defineOperation({
   description:
     'Interrupts the command a running turn is in so it reads a steering message it already holds now, instead of at that command’s end. `messageId` is the posted message agent.steer answered with (`delivered: "next-step"`); it is read, never posted again, and its delivery still arrives on agent.events. `delivered: false` when the turn’s runtime holds no live session for it: the message goes when the command ends, and agent.interrupt is the way to send it sooner. Runs only when the user asked.',
   input: Schema.Struct({
-    runId: Schema.String,
+    runId: Schema.String.annotate({ description: 'The running turn that holds the message (`agent.steer`’s `runId`).' }),
     messageId: Schema.String.annotate({ description: 'The posted steering message (`agent.steer`’s `messageId`) to deliver now.' }),
   }),
   output: Schema.Struct({
