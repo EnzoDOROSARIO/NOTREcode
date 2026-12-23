@@ -310,8 +310,8 @@ describe.concurrent('runs list, kinds and control', () => {
         const failedChat = yield* run(['chat', 'new', 'fails once', '--yes'], failing)
         assert.isFalse(failedChat.success)
         // A server failure asked nobody for approval: the hint names the run and its reason, never "asks for approval again".
-        assert.include(failedChat.output, 'notre runs show')
-        assert.notInclude(failedChat.output, 'asks for approval again')
+        assert.include(failedChat.failure?.hint ?? '', 'notre runs show')
+        assert.notInclude(`${failedChat.output}${failedChat.failure?.message ?? ''}${failedChat.failure?.hint ?? ''}`, 'asks for approval again')
         const [failed] = parse<ReadonlyArray<{ runId: string; state: string }>>((yield* run(['runs', 'list', '--json'], {})).stdout)
         assert.strictEqual(failed?.state, 'failed')
 
