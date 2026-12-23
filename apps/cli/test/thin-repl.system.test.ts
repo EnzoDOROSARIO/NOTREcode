@@ -216,7 +216,18 @@ describe('notre repl as a thin client', () => {
             Effect.orElseSucceed(() => undefined),
           )
         // The second message continues the first terminal's thread: one thread, then a second run that sleeps.
+        const before = yield* one.text()
         yield* one.type('sleep five seconds')
+        // The terminal binds its run to its session (`server.bind`) once `agent.run` answers, and only then reads the run's
+        // events: the first tool line it prints is the sign the daemon knows the run is this terminal's. A run seen
+        // `running` on the daemon may not be bound yet, and a terminal killed then has told nobody the run was its own.
+        yield* eventually(
+          Effect.map(one.text(), now =>
+            `${now.stdout.slice(before.stdout.length)}${now.stderr.slice(before.stderr.length)}`.includes('[tool ') ? now : undefined,
+          ),
+          'the first terminal never printed its slow turn’s tool call',
+          patient,
+        )
         const slowThread = yield* threadNamed(client, paReal, 'probe-one')
         const slowRun = yield* eventually(
           runOf(client, slowThread.id).pipe(Effect.map(run => (run?.state === 'running' ? run : undefined))),
