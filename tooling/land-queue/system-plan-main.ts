@@ -5,10 +5,12 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SystemOwn } from './system-own.ts'
 import { SystemPlan } from './system-plan.ts'
 import { SystemProject } from './system-project.ts'
+import { SystemReach } from './system-reach.ts'
 
 const usage = `node tooling/land-queue/system-plan-main.ts plan --book <tsv> --note <file> [--wall 300] [--lanes 4] [--max-file 120] [--unknown <s>] [--contention 1.4] [--always "<files>"] [--own "<files>"] [--base <commit>] [--prior "<files>"] [--floor <file>] [--untested <file>] [--deferred <file>] -- <system files>
 node tooling/land-queue/system-plan-main.ts order --book <tsv> [--within <s>] [--too-long <file>] -- <system files>
 node tooling/land-queue/system-plan-main.ts projects -- <system files>
+node tooling/land-queue/system-plan-main.ts reached --base <commit>
 node tooling/land-queue/system-plan-main.ts record --book <tsv> --results <vitest json> --root <checkout>
 
 plan    prints the files the gate's system step runs, one per line, and writes the gate note to --note. With --base, a file
@@ -19,6 +21,8 @@ plan    prints the files the gate's system step runs, one per line, and writes t
 order   prints the files shortest first by the book, one per line. With --within, a file whose recorded time is longer goes
         to --too-long instead, one <file><TAB><seconds> line each
 projects  prints <vitest project><TAB><file> for each file, as the checkout in the working directory sorts them
+reached  prints the system files that lead to what changed since --base without having changed (system-reach.ts), and on
+        stderr each change too many of them lead to
 record  folds a system step's vitest JSON report into the book`
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String }) {
@@ -87,6 +91,18 @@ const program = Effect.gen(function* () {
   if (command === 'projects') {
     const quarantined = yield* SystemProject.quarantined
     for (const file of rest) yield* Console.log(`${SystemProject.of(file, quarantined)}\t${file}`)
+    return
+  }
+  if (command === 'reached') {
+    const base = yield* required('--base')
+    const paths = (text: string) => text.split('\0').filter(file => file !== '')
+    const changed = paths(yield* git(['diff', '--name-only', '--no-renames', '-z', '--diff-filter=AMD', base, 'HEAD']))
+    // A deleted file still counts: a system file that names it must run.
+    const files = new Set([...paths(yield* git(['ls-files', '-z'])), ...changed])
+    const reached = yield* SystemReach.of({ files, changed, text: file => fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')) })
+    const { run, left } = SystemReach.split(reached, new Set(changed))
+    for (const line of left) yield* Console.error(line)
+    for (const file of run) yield* Console.log(file)
     return
   }
   const listed = (name: string) => (flags.get(name) ?? '').split(/\s+/u).filter(file => file !== '')

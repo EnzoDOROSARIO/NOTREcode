@@ -1639,6 +1639,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # (deferred_system_files) and is named in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
   # on two workers, timed out.)
   SYSTEM_REACHED=$(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+  # And the few system files that lead to a changed module without having changed (system-reach.ts): the unit selection never
+  # names one. No answer adds none, as before; $G/system.reach.log says why, and names each change too many lead to.
+  SYSTEM_REACHED="$SYSTEM_REACHED $(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts reached --base "$BASE" 2>"$G/system.reach.log")"
+  SYSTEM_REACHED=$(echo $SYSTEM_REACHED)
   # The line's own system files: the ones the stack changed, not the ones it only reaches through an import. The planner
   # drops from them a file whose path or module specifiers alone changed, and packs the others inside the wall before any
   # reached file; one past the wall is named `untested N system file(s)` (2026-12-23, line 3151: 70 own files, 662 s, and
