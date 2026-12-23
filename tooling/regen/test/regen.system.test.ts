@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { generated } from '../generated.ts'
 
 /** `node tooling/regen/main.ts [...args]`: its exit code and its output. */
 const regen = (args: ReadonlyArray<string>) =>
@@ -77,11 +78,12 @@ describe('regen', () => {
         const path = yield* Path.Path
         const checkout = path.resolve(import.meta.dirname, '..', '..', '..')
         const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-regen-novcs-' })
-        for (const file of ['packages/sdk/src/generated/operations.ts', 'apps/cli/src/exposed/builtin-operations.gen.ts']) {
+        const names = ['packages/sdk', 'cli-exposed']
+        for (const file of generated.filter(entry => names.includes(entry.name)).flatMap(entry => entry.paths)) {
           yield* fs.makeDirectory(path.dirname(path.join(scratch, file)), { recursive: true })
           yield* fs.copyFile(path.join(checkout, file), path.join(scratch, file))
         }
-        const only = ['--only', 'packages/sdk', '--only', 'cli-exposed'] as const
+        const only = names.flatMap(name => ['--only', name])
         const copied = yield* regen(['--root', scratch, ...only, '--check'])
         assert.strictEqual(copied.code, 0, copied.output)
         const written = yield* regen(['--root', scratch, ...only])
@@ -152,7 +154,7 @@ describe('regen', () => {
 
         const result = yield* regen(['--root', scratch, '--only', 'packages/sdk', '--check'])
         assert.strictEqual(result.code, 1, result.output)
-        assert.match(result.output, /packages\/sdk\/src\/generated\/operations\.ts/u)
+        assert.match(result.output, /^stale: packages\/sdk\/src\/generated\/operations\.ts$/mu)
         assert.include(result.output, 'node --run regen')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,

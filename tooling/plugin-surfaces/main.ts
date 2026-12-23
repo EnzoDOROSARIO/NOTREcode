@@ -31,13 +31,17 @@ const program = Effect.gen(function* () {
     Effect.catchTag('InvalidDistribution', error => Effect.fail(new SurfaceTableStale({ message: error.message }))),
   )
   const generated = yield* renderPluginSurfaces({ root: tree, distribution })
+  const stale: Array<string> = []
   for (const [index, file] of surfaceFiles.entries()) {
     const target = path.join(tree, file)
     const text = generated[index] ?? ''
     if (!check) yield* fs.writeFileString(target, text)
-    if (check && (yield* fs.readFileString(target)) !== text)
-      return yield* new SurfaceTableStale({ message: `${file} is stale; run node --run regen -- --only plugin-surfaces.` })
+    if (check && (yield* fs.readFileString(target).pipe(Effect.orElseSucceed(() => ''))) !== text) stale.push(file)
   }
+  if (stale.length > 0)
+    return yield* new SurfaceTableStale({
+      message: `${stale.join(' and ')} ${stale.length === 1 ? 'is' : 'are'} stale; run node --run regen -- --only plugin-surfaces.`,
+    })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

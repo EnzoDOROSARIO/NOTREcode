@@ -40,6 +40,18 @@ describe('the verdict of one regen check', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it('calls a check stale, naming only the files the generator named, when its own output says so', () => {
+    const verdict = (output: string) => verdictOf({ code: 1, output, conflicted: [], paths: [...bootGenerated] })
+    const [sdk, exposed] = bootGenerated
+    // sdk-gen prints the path under the root it was given; the hint line names no file.
+    assert.deepInclude(verdict(`UsageError: /scratch/${sdk} is stale\nRun pnpm run sdk:gen and commit the result.`), { kind: 'stale', paths: [sdk] })
+    assert.deepInclude(verdict(`SnapshotStale: ${sdk} and ${exposed} are stale.`), { kind: 'stale', paths: [sdk, exposed] })
+    assert.deepInclude(verdict(`DocsFailed: stale: ${exposed}`), { kind: 'stale', paths: [exposed] })
+    // Naming a file is not calling it stale, and neither is calling another generator's file stale.
+    assert.deepInclude(verdict(`SyntaxError: unexpected token in ${sdk}`), { kind: 'failed', paths: [] })
+    assert.deepInclude(verdict('research/README.md is stale.'), { kind: 'failed', paths: [] })
+  })
+
   it.live('calls a check current only when it ran and every owned file is clean in the copy', () =>
     Effect.gen(function* () {
       const { fs, path, root } = yield* copiedTree

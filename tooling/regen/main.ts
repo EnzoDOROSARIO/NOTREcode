@@ -202,7 +202,7 @@ const check = Effect.fn('regen check')(function* (options: {
   if (stale.length === 0)
     return yield* new RegenFailed({
       message: `could not check: ${broken.map(failure => failure.name).join(', ')}`,
-      hint: 'The check never compared its output with the tree, so the generated files are not known to be stale: fix what its own output names. On a copy of the tree with no node_modules, install first.',
+      hint: 'No check called a generated file stale, so running the generators again may not help: fix what its own output names. On a copy of the tree with no node_modules, install first.',
     })
   return yield* new RegenFailed({
     message: `stale: ${stale.flatMap(failure => failure.verdict.paths).join(', ')}${broken.length === 0 ? '' : `; could not check: ${broken.map(failure => failure.name).join(', ')}`}`,
