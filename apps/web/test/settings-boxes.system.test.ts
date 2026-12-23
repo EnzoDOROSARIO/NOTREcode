@@ -1,19 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, Exit } from 'effect'
-import { DevSession, openSettings, SessionLayer, seeAttached, seeVisible, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { Effect, Exit, Schema } from 'effect'
+import { DevSession, openSettings, runPageCommand, SessionLayer, seeAttached, seeVisible, settingsTab, type Viewport } from '@notrecode/web-testing'
 import { areTouchTargets, boxOf, everyClaim, isSquareTarget } from './fixtures/boxes.ts'
 
 /**
  * What Settings looks like once it is laid out: sizes, gaps, overlaps, fills and what a tap reaches. Everything else about
  * Settings is proved without a browser. One server and one browser for the file: each case opens its own page on an empty
- * home and leaves it as it found it.
+ * home and leaves it as it found it; the last ones add a proposal and a Settings tab, which no case after them reads.
  */
 
-const viewports: ReadonlyArray<Viewport> = [
-  { name: 'desktop', width: 1280, height: 900 },
-  { name: 'phone', width: 390, height: 844, touch: true },
-]
+const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
+const viewports: ReadonlyArray<Viewport> = [{ name: 'desktop', width: 1280, height: 900 }, phone]
 
 interface Box {
   readonly left: number
@@ -82,6 +80,20 @@ const settle = (page: Page) =>
         new Promise<void>(resolve => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
         }),
+    ),
+  )
+
+/** The kit draws a popup first and then places it in the top layer: its box and what covers it are read after that. */
+const seePlaced = (page: Page, popup: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      selector => {
+        const positioner = document.querySelector(selector)?.closest('[popover]')
+
+        return positioner instanceof HTMLElement && positioner.matches(':popover-open') && positioner.style.getPropertyValue('--anchor-width') !== ''
+      },
+      popup,
+      { timeout: 10_000 },
     ),
   )
 
@@ -213,6 +225,80 @@ const isInside = (inner: Drawn, outer: Drawn, label: string) => {
   assert.isAtMost(inner.y + inner.height, outer.y + outer.height + 1, `${label} ends inside the dialog, at the bottom`)
 }
 
+/** The list's own island: the dialog's sections and a Settings tab's carry the same ids, and the island holds one. */
+const list = '#settings-sections-island'
+
+/** A row and its ⋯ as drawn: the row's `tab` box and its wrapper's box, the list's scroll, the popup's box. */
+interface MenuBoxes {
+  readonly tab: string
+  readonly row: string
+  readonly scrollTop: number
+  readonly scrollHeight: number
+  readonly menu: string
+  /** A point inside the popup lands on the popup, not on something drawn over it (`false`: clipped or covered). */
+  readonly menuOnScreen: boolean
+  /** What that point lands on, so a red names what covers the popup. */
+  readonly menuHit: string
+}
+
+const menuBoxes = (page: Page, section: string) =>
+  Effect.promise(() =>
+    page.evaluate(
+      ({ list: root, value }) => {
+        const box = (element: Element | null) => {
+          if (element === null) return ''
+          const rect = element.getBoundingClientRect()
+          return [rect.x, rect.y, rect.width, rect.height].map(each => each.toFixed(1)).join(',')
+        }
+        const tab = document.querySelector(`${root} [data-settings-section="${value}"]`)
+        const row = tab?.parentElement ?? null
+        // The list's own scroll box: the nearest ancestor that scrolls.
+        let scroller: Element | null = tab?.parentElement ?? null
+        while (scroller !== null && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+        const menu = document.querySelector(`${root} [data-settings-menu="${value}"]`)
+        const at = menu?.getBoundingClientRect()
+        const hit = at === undefined ? null : document.elementFromPoint(at.left + 8, at.top + 8)
+        const measured: MenuBoxes = {
+          tab: box(tab),
+          row: box(row),
+          scrollTop: scroller?.scrollTop ?? -1,
+          scrollHeight: scroller?.scrollHeight ?? -1,
+          menu: box(menu),
+          menuOnScreen: hit !== null && menu !== null && (hit === menu || menu.contains(hit)),
+          menuHit: hit === null ? 'nothing' : hit.outerHTML.slice(0, 300),
+        }
+        return measured
+      },
+      { list, value: section },
+    ),
+  )
+
+/** The Settings tab in the layout, which the dialog's `Open as tab` opens. */
+const tabPanel = '[data-settings-panel]'
+
+const topOf = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate(element => element.getBoundingClientRect().top),
+  )
+
+/** A panel opened on a phone: no wider than the screen, and each of its `controls` a 44 px target. */
+const fitsPhone = (options: { readonly page: Page; readonly panel: string; readonly controls: string; readonly count: number }) =>
+  Effect.gen(function* () {
+    const width = yield* Effect.promise(() => options.page.locator(options.panel).evaluate(element => element.getBoundingClientRect().width))
+    assert.isAtMost(width, phone.width, `${options.panel} fits the phone`)
+    const heights = yield* Effect.promise(() =>
+      options.page.locator(options.controls).evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height)),
+    )
+    assert.lengthOf(heights, options.count, options.controls)
+    for (const height of heights) assert.isAtLeast(height, 44, `${options.controls} is a 44 px target`)
+  })
+
+const Created = Schema.Struct({ id: Schema.String })
+const Proposals = Schema.Struct({ proposals: Schema.Array(Schema.Struct({ id: Schema.String })) })
+
 describe('Settings, laid out', () => {
   it.layer(SessionLayer({ script: '[]' }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
     describe('every section', () => {
@@ -221,7 +307,7 @@ describe('Settings, laid out', () => {
         { name: 'every Settings section and its panel is whole inside the dialog', viewport: { name: 'desktop', width: 1280, height: 800 } satisfies Viewport },
         {
           name: 'on a phone every Settings section is whole inside the sheet, with 44 px rows and Back',
-          viewport: { name: 'phone', width: 390, height: 844, touch: true } satisfies Viewport,
+          viewport: phone,
         },
       ])(
         '$name',
@@ -614,6 +700,198 @@ describe('Settings, laid out', () => {
               yield* Effect.promise(() => page.close())
             }
             assert.deepStrictEqual(pageErrors, [])
+          }),
+        60_000,
+      )
+    })
+
+    /**
+     * PP2 (owner round 14 image 3): opening a settings row's ⋯ moved the row a few px. The list drew the popup inside its
+     * scrolling box, so the menu's own height joined what the list scrolls, every row shifted under the pointer, and at the
+     * last rows the popup was cut off. A menu must not lay the list out: the row's box and the list's scrollable height are
+     * the same before, while and after the menu opens, and a point inside the popup hits the popup.
+     */
+    describe('row menu', () => {
+      for (const viewport of viewports)
+        it.effect(
+          `keeps the row's box and the list's scroll while its ⋯ menu opens and closes at ${viewport.width}px`,
+          () =>
+            Effect.gen(function* () {
+              const { paths, open, pageErrors } = yield* DevSession
+              const page = yield* open(viewport)
+              yield* openSettings(page, viewport)
+              yield* seeVisible(page, `${list} [data-settings-section="general"]`, 30_000)
+
+              // The list's last row: the menu has no room under it, where a popup in the list's flow is clipped and grows it.
+              const section = yield* Effect.promise(() =>
+                page.evaluate(root => {
+                  const rows = [...document.querySelectorAll(`${root} [data-settings-section]`)]
+                  return rows.at(-1)?.getAttribute('data-settings-section') ?? ''
+                }, list),
+              )
+              assert.notStrictEqual(section, '', 'the list draws its rows')
+              const row = `${list} [data-settings-section="${section}"]`
+              const more = `${list} [data-settings-more="${section}"]`
+              const menu = `${list} [data-settings-menu="${section}"]`
+              yield* Effect.promise(() => page.locator(row).scrollIntoViewIfNeeded())
+              yield* Effect.promise(() => page.locator(row).hover())
+              yield* settle(page)
+              const before = yield* menuBoxes(page, section)
+
+              yield* Effect.promise(() => page.locator(more).click())
+              yield* seePlaced(page, menu)
+              yield* settle(page)
+              const opened = yield* menuBoxes(page, section)
+              yield* paths.shoot(page, `polish/pp2-menu/settings-row-menu-${viewport.name}.png`)
+
+              // A press outside the menu closes it: the layer over the page takes it, so it is a press on a point, not on an
+              // element. The title is no row: since 7e698f402d0 a press on a phone's row also opens its section.
+              const title = yield* Effect.promise(() => page.locator('#settings-title').boundingBox())
+              assert.isNotNull(title, 'the title is drawn')
+              if (title === null) return
+              yield* Effect.promise(() => page.mouse.click(title.x + title.width / 2, title.y + title.height / 2))
+              // The frame the menu lived in draws again: wait for the redrawn row, then read its box.
+              yield* Effect.promise(async () => {
+                await page.locator(menu).waitFor({ state: 'detached' })
+                await page.locator(row).waitFor({ state: 'visible', timeout: 20_000 })
+              })
+              yield* settle(page)
+              const after = yield* menuBoxes(page, section)
+
+              assert.notStrictEqual(opened.menu, '', 'the menu is drawn while it is open')
+              assert.isTrue(opened.menuOnScreen, `the popup is drawn where a person sees it (${opened.menu}), not under ${opened.menuHit}`)
+              assert.strictEqual(opened.tab, before.tab, `the row stays put while its menu opens (${before.tab} → ${opened.tab})`)
+              assert.strictEqual(opened.row, before.row, `the row's wrapper does not grow (${before.row} → ${opened.row})`)
+              assert.strictEqual(
+                opened.scrollHeight,
+                before.scrollHeight,
+                `the menu adds nothing to the list's scroll (${before.scrollHeight} → ${opened.scrollHeight})`,
+              )
+              assert.strictEqual(opened.scrollTop, before.scrollTop, 'opening the menu does not scroll the list')
+              assert.strictEqual(after.tab, before.tab, `the row stays put after the menu closes (${before.tab} → ${after.tab})`)
+              assert.strictEqual(after.row, before.row, `the row's wrapper keeps its box (${before.row} → ${after.row})`)
+              assert.strictEqual(after.scrollHeight, before.scrollHeight, 'closing the menu leaves the list where it was')
+              assert.deepStrictEqual(pageErrors, [])
+              yield* Effect.promise(() => page.close())
+            }),
+          60_000,
+        )
+    })
+
+    /** Panels Settings opens elsewhere, on a phone. Their content and buttons are proved without a browser, next to each plugin. */
+    describe('panels on a phone', () => {
+      it.effect(
+        'Triggers fits, its rows and an opened row’s switch are 44 px targets',
+        () =>
+          Effect.gen(function* () {
+            const { open, pageErrors, invoke } = yield* DevSession
+            const created = yield* invoke('triggers.create', {
+              name: 'nightly sweep',
+              source: { type: 'timer', config: { after: '1h' } },
+              action: { _tag: 'Invoke', operation: 'threads.list', input: {} },
+            })
+            const { id } = Schema.decodeUnknownSync(Created)(created)
+            const page = yield* open(phone)
+            yield* runPageCommand({ page, command: 'page.panel.open', input: { kind: 'triggers' } })
+            yield* seeVisible(page, `[data-trigger-history="${id}"]`)
+            yield* Effect.promise(() => page.locator(`[data-trigger-history="${id}"]`).click())
+            yield* seeVisible(page, `[data-trigger-toggle="${id}"]`)
+            yield* fitsPhone({ page, panel: '#triggers-panel', controls: `[data-trigger-history="${id}"], [data-trigger-toggle="${id}"]`, count: 2 })
+            yield* Effect.promise(() => page.close())
+            yield* invoke('triggers.remove', { id, confirm: true })
+            assert.deepStrictEqual(pageErrors, [])
+          }),
+        60_000,
+      )
+
+      it.effect(
+        'Improve fits, and Apply and Dismiss are 44 px targets',
+        () =>
+          Effect.gen(function* () {
+            const { open, pageErrors, invoke } = yield* DevSession
+            // Three events for one key: the default bar for a proposal.
+            for (const _ of [1, 2, 3])
+              yield* invoke('improve.record', {
+                kind: 'failure',
+                key: 'failure:shell.run:ToolFailed',
+                excerpt: 'the build step failed again',
+                operationId: 'shell.run',
+              })
+            yield* invoke('improve.review', {})
+            const { proposals } = Schema.decodeUnknownSync(Proposals)(yield* invoke('improve.proposals', { status: 'open' }))
+            const id = proposals[0]?.id ?? ''
+            assert.notStrictEqual(id, '', 'the review raised a proposal')
+            const page = yield* open(phone)
+            yield* runPageCommand({ page, command: 'page.panel.open', input: { kind: 'improve' } })
+            yield* seeVisible(page, `[data-proposal="${id}"] [data-proposal-action="dismiss"]`)
+            yield* fitsPhone({ page, panel: '#improve-panel', controls: `[data-proposal="${id}"] [data-proposal-action]`, count: 2 })
+            yield* Effect.promise(() => page.close())
+            assert.deepStrictEqual(pageErrors, [])
+          }),
+        60_000,
+      )
+    })
+
+    /**
+     * Settings to DSH's (owner round 13 items 10, 11, 14), in its tab: a plugin's group folds from its whole head, each
+     * heading's glyphs take their own tone, and the section's head and the list's switch stay put while their column scrolls.
+     */
+    describe('Settings tab', () => {
+      it.effect(
+        'a group folds from its whole head, heads stay while columns scroll, and each heading has its tone',
+        () =>
+          Effect.gen(function* () {
+            const { paths, open, pageErrors } = yield* DevSession
+            const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+            const page = yield* open(desktop)
+            yield* openSettings(page, desktop)
+            yield* Effect.promise(() => page.locator('#settings-as-tab').click())
+            yield* seeVisible(page, `${tabPanel} [data-settings-section="general"]`, 20_000)
+            yield* Effect.promise(() => page.locator(`${tabPanel} [data-settings-section="general"]`).click())
+
+            const toggle = `${tabPanel} #config-group-runtime`
+            yield* seeVisible(page, toggle, 20_000)
+            const head = yield* Effect.promise(() =>
+              page.locator(toggle).evaluate(button => ({
+                button: button.getBoundingClientRect().width,
+                group: button.closest('[data-plugin]')?.getBoundingClientRect().width ?? Number.POSITIVE_INFINITY,
+              })),
+            )
+            assert.isAtLeast(head.button, head.group - 1, 'the whole head is the hit area')
+            yield* Effect.promise(() => page.locator(toggle).click())
+            yield* seeAttached(page, `${toggle}[aria-expanded="true"]`)
+
+            // The head stays at the panel's top while the settings scroll under it.
+            yield* Effect.promise(() => page.locator(`${tabPanel} #settings-section-panel`).evaluate(element => element.scrollBy(0, 800)))
+            yield* Effect.promise(() =>
+              page.waitForFunction(selector => (document.querySelector(selector)?.scrollTop ?? 0) > 200, `${tabPanel} #settings-section-panel`),
+            )
+            const panelTop = yield* topOf(page, `${tabPanel} #settings-section-panel`)
+            assert.isAtMost(Math.abs((yield* topOf(page, `${tabPanel} [data-settings-head]`)) - panelTop), 1, 'the head sticks to the panel’s top')
+            yield* seeVisible(page, `${tabPanel} #config-search`)
+            yield* paths.shoot(page, 'settings-r13/settings-desktop-03-scrolled.png')
+
+            // Each heading's glyphs take its own tone; the list scrolls under the fixed origin switch.
+            const tones = yield* Effect.promise(() =>
+              page.locator(`${tabPanel} [data-settings-group]`).evaluateAll(groups =>
+                groups.map(group => {
+                  const glyph = group.querySelector('[data-settings-section] [aria-hidden="true"]')
+                  return glyph === null ? '' : getComputedStyle(glyph).backgroundColor
+                }),
+              ),
+            )
+            assert.isAbove(new Set(tones.filter(tone => tone !== '')).size, 2, `headings wear different tones: ${tones.join(', ')}`)
+            const switchBefore = yield* topOf(page, `${tabPanel} [aria-label="Which sections"]`)
+            const scrolled = yield* Effect.promise(() =>
+              page.locator(`${tabPanel} [role="tablist"][aria-label="Settings sections"]`).evaluate(tabs => {
+                tabs.parentElement?.scrollBy(0, 400)
+                return tabs.parentElement?.scrollTop ?? 0
+              }),
+            )
+            assert.isAbove(scrolled, 0, 'the list scrolled')
+            assert.strictEqual(yield* topOf(page, `${tabPanel} [aria-label="Which sections"]`), switchBefore, 'the origin switch stays while the list scrolls')
+            assert.deepStrictEqual(pageErrors, [])
+            yield* Effect.promise(() => page.close())
           }),
         60_000,
       )

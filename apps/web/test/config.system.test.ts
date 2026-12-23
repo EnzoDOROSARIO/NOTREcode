@@ -194,7 +194,7 @@ describe('Settings > General', () => {
                 nodes.map(node => ({
                   id: node.getAttribute('data-settings-section') ?? '',
                   label: node.textContent,
-                  // A row with ↗ opens its page in the layout, not a panel here (settings-r13 covers that press).
+                  // A row with ↗ opens its page in the layout, not a panel here (settings.system covers that press).
                   opensPage: node.querySelector('[data-settings-opens]') !== null,
                 })),
               ),

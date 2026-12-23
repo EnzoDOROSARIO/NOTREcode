@@ -134,8 +134,6 @@
     "apps/web/test/served-view-swap.system.test.ts": 1,
     "apps/web/test/served-workspace-landing-palette.system.test.ts": 2,
     "apps/web/test/sessions.system.test.ts": 1,
-    "apps/web/test/settings-nav-menu-stability.system.test.ts": 1,
-    "apps/web/test/settings-r13.system.test.ts": 1,
     "apps/web/test/settings-row-drag.system.test.ts": 2,
     "apps/web/test/setup-r37.system.test.ts": 1,
     "apps/web/test/share-public.system.test.ts": 2,
