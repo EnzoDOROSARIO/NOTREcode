@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { checkout } from '@notrecode/cli-testing/checkout'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 const Created = Schema.Struct({
   requestId: Schema.String,
@@ -40,7 +40,7 @@ describe('notre web requests across processes', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const script = (yield* checkout).cliMain
+        const script = yield* builtCli
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-requests-' })
         const home = path.join(root, 'home')
         yield* fs.makeDirectory(home, { recursive: true })

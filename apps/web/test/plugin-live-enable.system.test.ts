@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-testing'
+import { builtCli, fill, openSession, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * A plugin enabled while a page is open registers its UI without a server restart (daily-driver report 2026-12-08, H2:
@@ -22,12 +22,12 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-const cli = `${import.meta.dirname}/../../cli/src/main.ts`
 
 /** One CLI call on this session's home, its stdout; a nonzero exit fails the test with what it printed. */
 const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(

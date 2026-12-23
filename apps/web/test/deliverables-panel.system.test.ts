@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
+import { builtCli, fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * The Deliverables panel on the real dev app, at 1280 and 390 px: the stored files, newest first, drawn by a
@@ -30,8 +30,6 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-const cli = `${import.meta.dirname}/../../cli/src/main.ts`
-
 /** A note long enough to scroll, with the line the reader scrolls to kept in the middle of it. */
 const noteText = Array.from({ length: 40 }, (_, index) => `Line ${index + 1}: a plain sentence, no markdown.`).join('\n')
 
@@ -45,6 +43,7 @@ const picture = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8B
 const notre = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(

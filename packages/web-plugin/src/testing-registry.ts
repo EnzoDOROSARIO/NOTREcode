@@ -183,6 +183,8 @@ interface WebBoot {
   readonly runPageCommand: (options: { readonly page: Page; readonly command: string; readonly input?: Schema.Json }) => WebEffect<SeamToolResult>
   readonly openPanel: (options: { readonly page: Page; readonly kind: string; readonly params?: Schema.Json }) => WebEffect<SeamToolResult>
   readonly servedBundle: WebEffect<string>
+  /** The run's built `notre.mjs`, for a test that starts `notre` as a child without a claim about the start from source. */
+  readonly builtCli: WebEffect<string>
   readonly setupLeft: <C extends object>(
     config: C & { readonly plugins?: { readonly builtin?: object } },
   ) => C & { readonly plugins: { readonly builtin?: object } }

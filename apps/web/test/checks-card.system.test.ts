@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { builtCli, openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The check results card under a `checks.run` tool row, in the real app: the plugin's own Effect UI island
@@ -72,8 +72,6 @@ const agentTurns = [
   { text: ['The tests fail; the report is in the card.'] },
 ]
 
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
-
 /** One `notre` command on this session's home, as a person would run it. */
 const notre = (options: {
   readonly home: string
@@ -83,10 +81,11 @@ const notre = (options: {
 }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make(globalThis.process.execPath, [cliMain, ...options.args], {
+          ChildProcess.make(globalThis.process.execPath, [cli, ...options.args], {
             cwd: options.cwd,
             env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.cwd, NOTRECODE_OPEN: '0', ...options.env },
             extendEnv: false,

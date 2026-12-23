@@ -6,6 +6,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { checkout } from '@notrecode/cli-testing/checkout'
 import { scratch } from '@notrecode/cli-testing/scratch'
 import { writeRecording } from '@notrecode/cli-testing/scrub'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 /**
  * `notre acp` end to end: the real CLI as an ACP agent on a pipe, driven by the official ACP client so every wire shape is
@@ -74,7 +75,8 @@ describe('notre acp', () => {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const { root: repository, cliMain: cli } = yield* checkout
+        const { root: repository } = yield* checkout
+        const cli = yield* builtCli
         const script = path.join(dirs.root, 'turns.json')
         yield* dirs.writeFile(script, JSON.stringify(turns))
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

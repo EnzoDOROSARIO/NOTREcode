@@ -45,6 +45,7 @@ export const stubCli = boot.stubCli
 export const clearApprovalsChoice = boot.clearApprovalsChoice
 export const scriptedTurns = boot.scriptedTurns
 export const servedBundle = boot.servedBundle
+export const builtCli = boot.builtCli
 export const setupLeft: typeof boot.setupLeft = boot.setupLeft
 export const runPageCommand = boot.runPageCommand
 export const openPanel = boot.openPanel

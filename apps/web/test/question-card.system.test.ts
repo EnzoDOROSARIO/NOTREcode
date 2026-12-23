@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
+import { builtCli, click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A pending `questions.ask` card survives leaving its thread and coming back: the remount reads the question the parked
@@ -17,7 +17,6 @@ import { click, fill, openSession, platform, press, seeAttached, seeText, seeVis
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 
 const prompt = 'Ask me before you ship'
 const asked = 'Ship the release?'
@@ -57,10 +56,11 @@ const agentTools = '[{"id":"default","tools":["questions.ask"]}]'
 const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make(globalThis.process.execPath, [cliMain, ...options.args], {
+          ChildProcess.make(globalThis.process.execPath, [cli, ...options.args], {
             cwd: options.home,
             env: { HOME: options.home, NOTRECODE_HOME: options.home },
             extendEnv: false,

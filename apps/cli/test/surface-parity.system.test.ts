@@ -4,6 +4,7 @@ import { Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { runCliIn, startCli } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 /**
  * PR3 (plans/17-verification-debt.md): what a channel offers is what a real client sees after a plugin lands. A fixture
@@ -78,8 +79,9 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const requests = yield* Queue.unbounded<string>()
+    const cli = yield* builtCli
     const child = yield* spawner.spawn(
-      ChildProcess.make(options.node, ['apps/cli/src/main.ts', 'mcp', 'serve'], {
+      ChildProcess.make(options.node, [cli, 'mcp', 'serve'], {
         cwd: options.root,
         env: options.env,
         extendEnv: true,

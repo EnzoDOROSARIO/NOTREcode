@@ -19,7 +19,6 @@ const viewports = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ] as const
 
-const cliMain = `${import.meta.dirname}/../../../apps/cli/src/main.ts`
 const repoRoot = `${import.meta.dirname}/../../..`
 
 const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
@@ -58,10 +57,15 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
   })
 
 /** One command in another installation (`HOME`, so it never reads this checkout's config), as that home's participant. */
-const runNotre = (options: { readonly home: string; readonly env: Readonly<Record<string, string>>; readonly args: ReadonlyArray<string> }) =>
+const runNotre = (options: {
+  readonly bundle: string
+  readonly home: string
+  readonly env: Readonly<Record<string, string>>
+  readonly args: ReadonlyArray<string>
+}) =>
   Effect.gen(function* () {
     const child = yield* spawn({
-      args: [cliMain, ...options.args],
+      args: [options.bundle, ...options.args],
       cwd: repoRoot,
       env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_COMPILE_CACHE: 'off' },
     })
@@ -171,10 +175,10 @@ describe('web: the served UI', () => {
             `${JSON.stringify({ server: { tokens: [{ token: 'secret:MAC', participant: { id: 'mac', kind: 'human' } }] } }, null, 2)}\n`,
           )
 
-          const bundle = yield* servedBundle
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(bundle, 'notre.mjs'),
+              bundle,
               home: serveHome,
               cwd: outside,
               env: { NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SECRET_MAC: macToken },
@@ -217,7 +221,7 @@ describe('web: the served UI', () => {
 
             // Another participant on another home creates a thread: no turn, no reload on this page.
             const title = `from the mac ${viewport.name}`
-            yield* runNotre({ home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
+            yield* runNotre({ bundle, home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
             // A phone draws one panel at a time: the Threads panel has to be the shown one before its rows exist.
             yield* openThreads(page, viewport)
             yield* seeThread(page, title)
