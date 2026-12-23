@@ -10,7 +10,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  * The record (`.asset-builds.json`, beside the build) outlives the server: a core save starts a new server and a new watch
  * child, and a count that started over with each would never reach its end.
  */
-export const keptBuilds = 20
+const keptBuilds = 20
 
 export const assetBuildsFile = '.asset-builds.json'
 

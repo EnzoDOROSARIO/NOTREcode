@@ -43,7 +43,7 @@ export interface HotTypecheck {
 }
 
 /** The health source a package's type errors are kept under. */
-export const typesSource = (name: string) => `${typesSourcePrefix}${name}`
+const typesSource = (name: string) => `${typesSourcePrefix}${name}`
 export const typesSourcePrefix = 'hot:types '
 
 /** A workspace package root is `<area>/<name>`: the first two segments of a file's checkout path. */

@@ -192,6 +192,9 @@ export const processReaders: ReadonlyArray<string> = [
   'apps/cli/src/main.ts',
   // The systemd unit handoff moves `NOTIFY_SOCKET` in this process's own environment before any Effect runtime exists.
   'apps/cli/src/serve-unit.ts',
+  // A hot successor takes `NOTRECODE_HOT_SINCE` out of its own environment, so no child it starts inherits it: Effect reads
+  // the environment (`Config`) but has no way to delete from it.
+  'apps/cli/src/serve-successor.ts',
   // The release build spawns the web UI build with the interpreter running it, before any Effect runtime owns that path.
   'apps/cli/web-assets.ts',
   // The web build pins `NODE_ENV=production` around Vite, which decides `isProduction` from that variable and not from

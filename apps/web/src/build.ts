@@ -210,6 +210,8 @@ const watchWeb = (options: { readonly outDir: string }) =>
     const relative = (file: string) => path.relative(repositoryRoot, file)
     const prune = yield* OldAssets.track({ outDir: path.resolve(packageDirectory, options.outDir) })
     const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+    /** `prune` for Rolldown, whose hook waits on a promise. */
+    const pruneAfterWrite = (written: ReadonlyArray<string>) => Effect.runPromiseWith(services)(prune(written))
     /**
      * One watcher, running until it has to be closed and started afresh; its answer is why. Rolldown watches a file only once
      * its first run is done (breaker F1), so a first run that read a file saved since it started has missed that save. And it
@@ -240,7 +242,7 @@ const watchWeb = (options: { readonly outDir: string }) =>
             {
               name: 'notrecode:old-assets',
               // Before the build counts as written, so no prune runs beside the next build's writes.
-              writeBundle: (_output, bundle) => Effect.runPromiseWith(services)(prune(Object.keys(bundle))),
+              writeBundle: (_output, bundle) => pruneAfterWrite(Object.keys(bundle)),
             },
           ],
           // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.
