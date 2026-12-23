@@ -2,12 +2,15 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { program } from '../src/flake-decision-main.ts'
 import { Flakes } from '../src/flake-signature.ts'
+import { callProgram } from './call-program.ts'
 
 /**
- * The decision as the gate shell calls it: one process, one JSON input, one line per failed test, and an exit code the
+ * The decision as the gate shell calls it: one command, one JSON input, one line per failed test, and an exit code the
  * shell acts on (0 nothing refused, 1 the line's own real red, 64 a call it cannot read). What the shell does with the
- * exit code is the lead's wiring; this proves the answer the shell reads.
+ * exit code is the lead's wiring; this proves the answer the shell reads. One call starts Node as the shell does; the
+ * others run the same program in the test process.
  */
 
 const test = 'apps/tui/test/pairing.test.ts > the terminal pairing > shows its lease in the status line'
@@ -33,6 +36,8 @@ describe('the flake decision CLI', () => {
       const write = (name: string, value: Schema.Json) =>
         Effect.andThen(fs.makeDirectory(root, { recursive: true }), fs.writeFileString(path.join(root, name), JSON.stringify(value)))
       const call = (args: ReadonlyArray<string>) =>
+        Effect.map(callProgram(program, { args, cwd: root }), ({ stdout, code }) => ({ out: stdout.trim(), exitCode: code }))
+      const start = (args: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(ChildProcess.make(process.execPath, [cli, ...args], { cwd: root, stdin: 'ignore', extendEnv: true }))
           const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
@@ -100,11 +105,9 @@ describe('the flake decision CLI', () => {
         testResults: [{ name: '/tmp/land-wt/apps/tui/test/pairing.test.ts', status: 'passed', assertionResults: [] }],
       })
 
-      // Eight cold node boots, one per decision: 0.4-0.9 s each measured on a loaded host (2026-12-22), which is this
-      // test's whole 10 s budget once a lander shares the machine. The decisions read the files above and write nothing,
-      // so they are asked at once instead of one after another.
       const decided = yield* Effect.all(
         {
+          started: start(['decide', '--first', 'first.json', '--retry', 'retry-failed.json', '--quarantine', 'quarantine-empty.json', '--now', '2026-12-14']),
           passed: call(['decide', '--first', 'first.json', '--retry', 'retry-passed.json', '--quarantine', 'quarantine.json', '--now', '2026-12-14']),
           // A second failure never reads as a rerun pass: it is quarantined only because an entry covers this signature,
           // and that lane does not refuse the line (it repeats it with a bound instead).
@@ -144,6 +147,7 @@ describe('the flake decision CLI', () => {
         { concurrency: 'unbounded' },
       )
 
+      assert.deepStrictEqual(decided.started, decided.uncovered, 'the command file answers as the program does')
       assert.strictEqual(decided.passed.exitCode, 0)
       assert.match(decided.passed.out, /^waived-rerun [0-9a-f]{8} apps\/tui\/test\/pairing\.test\.ts > /mu)
       assert.include(decided.passed.out, 'verdict=waived')

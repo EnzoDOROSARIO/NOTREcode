@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path } from 'effect'
 import { LanderSelection } from '../src/lander-selection.ts'
+import { callLander } from './call-program.ts'
 
 /**
  * What the lander's unit gate runs and says (one-landing-path P16, `unit_tests` in land-git.sh): the selector's answer
@@ -78,15 +78,8 @@ describe('LanderSelection', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-selection-' })
-      const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
-      const lander = Effect.fn(function* (args: ReadonlyArray<string>) {
-        const child = yield* spawner.spawn(ChildProcess.make('node', [main, ...args], { cwd: work, stdin: 'ignore' }))
-        const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], { concurrency: 'unbounded' })
-
-        return { stdout, code }
-      })
+      const lander = (args: ReadonlyArray<string>) => Effect.map(callLander(args, { cwd: work }), ({ stdout, code }) => ({ stdout, code }))
       yield* fs.makeDirectory(path.join(work, 'gates'))
       yield* fs.writeFileString(path.join(work, 'guards.txt'), 'g.test.ts\nmissing.test.ts\n')
       yield* fs.writeFileString(path.join(work, 'g.test.ts'), '')

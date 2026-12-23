@@ -61,26 +61,27 @@ describe('LanderDerived', () => {
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-derived-commit-' })
-      const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
-      const env = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+      const repair = () => Effect.map(callLander(['derived-commit', '0'], { cwd: work }), answer => answer.stdout)
       const run = Effect.fn(function* (command: string, args: ReadonlyArray<string>) {
-        const child = yield* spawner.spawn(ChildProcess.make(command, args, { cwd: work, stdin: 'ignore', env, extendEnv: true }))
+        const child = yield* spawner.spawn(ChildProcess.make(command, args, { cwd: work, stdin: 'ignore' }))
 
         return yield* Stream.mkString(Stream.decodeText(child.stdout))
       })
       yield* run('git', ['init', '-q', '-b', 'main'])
+      // In the repository, not the environment: the repair commits as whoever the checkout names, as on a lander.
+      yield* fs.writeFileString(path.join(work, '.git', 'config'), '[user]\n\tname = t\n\temail = t@t\n', { flag: 'a' })
       yield* fs.writeFileString(path.join(work, 'a.ts'), 'a\n')
       yield* run('git', ['add', '-A'])
       yield* run('git', ['commit', '-qm', 'base'])
       yield* fs.writeFileString(path.join(work, 'a.ts'), 'a2\n')
       yield* fs.writeFileString(path.join(work, 'b.gen.ts'), 'b\n')
 
-      assert.match(yield* run('node', [main, 'derived-commit', '0']), /^; derived 2 file\(s\) regenerated and committed in \d+s\n$/)
+      assert.match(yield* repair(), /^; derived 2 file\(s\) regenerated and committed in \d+s\n$/)
       assert.strictEqual(yield* run('git', ['status', '--porcelain']), '')
       const message = yield* run('git', ['log', '-1', '--format=%B'])
       assert.include(message, 'chore(derived): regenerate what the line left stale')
       assert.include(message, 'Files: a.ts b.gen.ts')
-      assert.match(yield* run('node', [main, 'derived-commit', '0']), /^; derived checks re-ran in \d+s, no file changed\n$/)
+      assert.match(yield* repair(), /^; derived checks re-ran in \d+s, no file changed\n$/)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

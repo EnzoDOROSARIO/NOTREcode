@@ -93,7 +93,8 @@ const readRun = (fs: FileSystem.FileSystem, file: string, kind: FailureRun['kind
     }),
   )
 
-const program = Effect.gen(function* () {
+/** Exported so a test runs it in its own process (`callProgram`), without a Node start per call. */
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const args = yield* (yield* Stdio.Stdio).args
   const command = args[0]
@@ -137,4 +138,4 @@ const program = Effect.gen(function* () {
   if (refused) yield* Effect.fail(new DecisionRefused({ hint: 'the line is refused: a test failed twice in the same configuration' }))
 })
 
-program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

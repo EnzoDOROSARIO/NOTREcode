@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { callLander } from './call-program.ts'
 
 /**
  * A package directory the tree deleted keeps its ignored `node_modules` behind, and a walk over the tree then reads a
@@ -31,13 +32,12 @@ describe('lander clean-checkout', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-stale-' })
-      const repo = path.join(import.meta.dirname, '..', '..', '..')
       const write = (file: string, text: string) =>
         Effect.gen(function* () {
           yield* fs.makeDirectory(path.dirname(path.join(work, file)), { recursive: true })
           yield* fs.writeFileString(path.join(work, file), text)
         })
-      const lander = () => run({ args: ['node', path.join(repo, 'plugins', 'integration-queue', 'src', 'lander-main.ts'), 'clean-checkout'], cwd: work })
+      const lander = () => Effect.map(callLander(['clean-checkout'], { cwd: work }), ({ stdout, code }) => ({ stdout, code }))
 
       yield* run({ args: ['git', 'init', '-q', '-b', 'main'], cwd: work })
       yield* write('.gitignore', 'node_modules\n')
