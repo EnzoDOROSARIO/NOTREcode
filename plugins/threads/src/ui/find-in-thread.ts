@@ -53,10 +53,34 @@ const textOf = (message: ThreadMessage): string => message.parts.flatMap(part =>
 const contentOf = (part: Extract<ThreadMessage['parts'][number], { readonly _tag: 'ToolCall' | 'ToolResult' }>): string =>
   part._tag === 'ToolCall' ? `${part.tool} ${JSON.stringify(part.input)}` : JSON.stringify(part.output)
 
+/** The messages a longer query can still match, after one search of a list: those that held the shorter one. */
+interface Narrowed {
+  readonly needle: string
+  readonly scope: string
+  readonly messages: ReadonlyArray<ThreadMessage>
+}
+
+/** Keyed by the message list, so a message that arrives (a new list) is searched from the start. */
+const narrowed = new WeakMap<ReadonlyArray<ThreadMessage>, Narrowed>()
+
+/** Every match of `needle` in one message, in the scopes asked for. */
+const matchesIn = (message: ThreadMessage, needle: string, scopes: ReadonlySet<FindKind>): ReadonlyArray<FindMatch> => {
+  const at = (callId: string) => (_: number, occurrence: number) => ({ messageId: message.id, seq: message.seq, occurrence, callId })
+  const own = scopes.has(message.author.kind === 'human' ? 'user' : 'agent') ? occurrencesOf(textOf(message), needle).map(at('')) : []
+  if (!scopes.has('tools')) return own
+  return [
+    ...own,
+    ...message.parts.flatMap(part =>
+      part._tag === 'ToolCall' || part._tag === 'ToolResult' ? occurrencesOf(contentOf(part), needle).map(at(part.callId)) : [],
+    ),
+  ]
+}
+
 /**
  * Every match of `query` in `messages`, oldest first, in the scopes `kinds` names: a person's message text under
  * `user`, the agent's under `agent`, and tool calls with their output under `tools`. A tool match names the call it sits
- * in so the view can open its row. An empty query matches nothing.
+ * in so the view can open its row. An empty query matches nothing. A query typed further reads only the messages that held
+ * what was typed before: each key used to serialize every tool call of the thread again.
  */
 const findInThread = (input: {
   readonly messages: ReadonlyArray<ThreadMessage>
@@ -66,23 +90,24 @@ const findInThread = (input: {
   const needle = input.query.trim().toLowerCase()
   if (needle === '') return { matches: [], truncated: false }
   const scopes = new Set(input.kinds)
+  const scope = [...scopes].sort().join(' ')
+  const last = narrowed.get(input.messages)
+  const searched = last !== undefined && last.scope === scope && needle.includes(last.needle) ? last.messages : input.messages
   const matches: Array<FindMatch> = []
-  for (const message of input.messages) {
-    const scope = message.author.kind === 'human' ? 'user' : 'agent'
-    if (scopes.has(scope))
-      for (const [occurrence] of occurrencesOf(textOf(message), needle).entries()) {
-        if (matches.length >= maxFindMatches) return { matches, truncated: true }
-        matches.push({ messageId: message.id, seq: message.seq, occurrence, callId: '' })
-      }
-    if (!scopes.has('tools')) continue
-    for (const part of message.parts) {
-      if (part._tag !== 'ToolCall' && part._tag !== 'ToolResult') continue
-      for (const [occurrence] of occurrencesOf(contentOf(part), needle).entries()) {
-        if (matches.length >= maxFindMatches) return { matches, truncated: true }
-        matches.push({ messageId: message.id, seq: message.seq, occurrence, callId: part.callId })
-      }
+  const held: Array<ThreadMessage> = []
+  for (const [index, message] of searched.entries()) {
+    const found = matchesIn(message, needle, scopes)
+    if (found.length === 0) continue
+    if (matches.length + found.length > maxFindMatches) {
+      matches.push(...found.slice(0, maxFindMatches - matches.length))
+      // The search stops here, so a longer query still has this message and every one after it to read.
+      narrowed.set(input.messages, { needle, scope, messages: [...held, ...searched.slice(index)] })
+      return { matches, truncated: true }
     }
+    matches.push(...found)
+    held.push(message)
   }
+  narrowed.set(input.messages, { needle, scope, messages: held })
   return { matches, truncated: false }
 }
 

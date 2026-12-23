@@ -39,6 +39,43 @@ describe('find in thread', () => {
     assert.isFalse(answer.truncated)
   })
 
+  it('a query typed further reads only the messages that held what was typed before', () => {
+    const read: Array<number> = []
+    const messages = thread.map(plain =>
+      Object.defineProperty({ ...plain }, 'parts', {
+        enumerable: true,
+        get: () => {
+          read.push(plain.seq)
+          return plain.parts
+        },
+      }),
+    )
+    const kinds = ['user', 'agent', 'tools'] as const
+    const search = (query: string, list: ReadonlyArray<ThreadMessage> = messages) => {
+      read.length = 0
+      const { matches } = FindInThread.matches({ messages: list, query, kinds })
+      return { read: [...new Set(read)], matches }
+    }
+    assert.deepStrictEqual(search('retry').read, [1, 2, 3, 4, 5])
+    const further = search('retry it')
+    assert.deepStrictEqual(further.read, [4, 5], 'the other messages never said "retry"')
+    assert.deepStrictEqual(further.matches, FindInThread.matches({ messages: [...thread], query: 'retry it', kinds }).matches)
+    assert.deepStrictEqual(search('ret').read, [1, 2, 3, 4, 5], 'a shorter query starts over')
+    assert.deepStrictEqual(search('retry', [...messages]).read, [1, 2, 3, 4, 5], 'so does a thread that moved')
+  })
+
+  it('a query typed further still reaches what the capped search did not read', () => {
+    const many = [
+      ...Array.from({ length: 501 }, (_, index) => message(index + 1, [{ _tag: 'Text', text: 'row' }])),
+      message(502, [{ _tag: 'Text', text: 'rowan' }]),
+    ]
+    assert.isTrue(FindInThread.matches({ messages: many, query: 'row', kinds: ['user'] }).truncated)
+    assert.deepStrictEqual(
+      FindInThread.matches({ messages: many, query: 'rowa', kinds: ['user'] }).matches.map(match => match.seq),
+      [502],
+    )
+  })
+
   it('leaves tool calls and their output out unless the toggle is on', () => {
     assert.deepStrictEqual(FindInThread.matches({ messages: thread, query: 'export', kinds: ['user', 'agent'] }).matches, [])
     const withTools = FindInThread.matches({ messages: thread, query: 'export', kinds: ['user', 'agent', 'tools'] })
