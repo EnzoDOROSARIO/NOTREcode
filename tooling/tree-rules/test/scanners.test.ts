@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { ImportScan } from '../rules/imports.ts'
 import { islandParams, sharedReaders } from '../rules/island-params.ts'
 import { WebScan } from '../rules/web.ts'
 
@@ -56,5 +57,72 @@ const local = {}, other = {}
 css(row); css.class(local, seat); css.class(other); css.class({})
 export { other }`
     assert.deepStrictEqual(WebScan.missedBindings({ path: 'view.ts', text: source }), ['view.ts:4 row', 'view.ts:4 seat', 'view.ts:4 other'])
+  })
+})
+
+describe('what a file imports', () => {
+  const read = (text: string) =>
+    ImportScan.of({ path: 'fixture.ts', text }).map(
+      found => `${found.specifier}:${found.line}/${found.statement}${found.typeOnly ? ' type' : ''}${found.dynamic ? ' lazy' : ''}`,
+    )
+
+  it('tells a type-only clause from a value one', () => {
+    assert.deepStrictEqual(read(`import type { A } from 'a'`), ['a:1/1 type'])
+    assert.deepStrictEqual(read(`import { type A, type B } from 'a'`), ['a:1/1 type'])
+    assert.deepStrictEqual(read(`import D, { type A } from 'a'`), ['a:1/1'])
+    assert.deepStrictEqual(read(`import type from 'a'`), ['a:1/1'])
+    assert.deepStrictEqual(read(`import type {} from 'a'`), ['a:1/1 type'])
+    assert.deepStrictEqual(read(`import 'a'`), ['a:1/1'])
+    assert.deepStrictEqual(read(`export type * from 'a'`), ['a:1/1 type'])
+    assert.deepStrictEqual(read(`export { type A } from 'a'`), ['a:1/1 type'])
+    assert.deepStrictEqual(read(`export { default } from 'a'`), ['a:1/1'])
+  })
+
+  it('counts an import that is exported again once, in document order, with both lines', () => {
+    assert.deepStrictEqual(read(`import { a } from 'a'\nconst b = () => import('b')\nexport {\n  c,\n} from 'c'\nexport { a }`), [
+      'a:1/1',
+      'b:2/2 lazy',
+      'c:5/3',
+    ])
+  })
+
+  it('reads a lazy import only where its path is known without running the code', () => {
+    assert.deepStrictEqual(read(`import(/* why */ 'a')\nimport('b', { with: {} })\nimport(name)\nimport('c' + name + 'd')`), ['a:1/1 lazy', 'b:2/2 lazy'])
+    assert.deepStrictEqual(read('import(`a`)\nimport(`b/${name}`)'), ['a:1/1 lazy'])
+    assert.deepStrictEqual(read(String.raw`import('it\'s')` + '\nimport(`\\x61`)'), ["it's:1/1 lazy", 'a:2/2 lazy'])
+  })
+
+  it('reads the clauses that name nothing', () => {
+    assert.deepStrictEqual(
+      read(`export {} from 'a'\nexport type {} from 'b'\nexport { /* none */ } from 'c'\nimport {} from 'd'\nexport {}\nexport /* why */ {} from 'e'`),
+      ['a:1/1', 'b:2/2 type', 'c:3/3', 'd:4/4', 'e:6/6'],
+    )
+  })
+
+  it('takes no import from text that only looks like one', () => {
+    assert.deepStrictEqual(
+      read(
+        [
+          `// import a from 'no'`,
+          `/* export * from 'no' */`,
+          `const text = "import a from 'no'"`,
+          'const template = `import a from \'no\' ${`import("no")`}`',
+          `const pattern = /import 'no'|export \\* from "no"/u`,
+          `const key = { import: 'no', from: 'no' }.import`,
+          `import a from 'yes'`,
+        ].join('\n'),
+      ),
+      ['yes:7/7'],
+    )
+    const view = ImportScan.of({ path: 'view.tsx', text: `const view = <p>import a from 'no' {import('yes')} don't export from "no"</p>` })
+    assert.deepStrictEqual(
+      view.map(found => found.specifier),
+      ['yes'],
+    )
+  })
+
+  // The compiler refuses `import a = require()` here (`erasableSyntaxOnly`), and a type position loads nothing.
+  it('leaves out a type position, a require call and import = require', () => {
+    assert.deepStrictEqual(read(`type A = import('no').A\ntype B = typeof import('no')\nconst c = require('no')\nimport d = require('no')`), [])
   })
 })

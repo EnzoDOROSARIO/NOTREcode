@@ -18,49 +18,74 @@ interface ImportFact {
   readonly dynamic: boolean
 }
 
-/** One specifier node of a static import or export: what it binds. */
-interface ClauseSpecifier {
-  readonly type: string
-  readonly importKind?: string
-  readonly exportKind?: string
-}
+/** A clause that names nothing leaves no entry in the module record, so its own text says what it is. */
+const emptyTypeClause = /^import\s+type\s*\{/u
+/** A string that needs no decoding, a template without a placeholder included. */
+const stringLiteral = /^(['"`])((?:(?!\1|\$\{)[^\\\n])*)\1$/u
+/** `export {}` with nothing in its braces, comments aside: with a `from`, the record does not list it. */
+const namesNothing =
+  /\bexport(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)*(?:type(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)*)?\{(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)*\}/u
+/** A string or template that holds an escape, whose value the raw text does not give. */
+const escaped = /^['"`][^]*\\/u
 
-/** An all-`type` named clause binds nothing at runtime; a default or namespace specifier always binds a value. */
-const bindsTypesOnly = (specifiers: ReadonlyArray<ClauseSpecifier>): boolean =>
-  specifiers.length > 0 && specifiers.every(specifier => (specifier.importKind ?? specifier.exportKind) === 'type')
-
+/**
+ * Read from the parser's module record: building the syntax tree of every file costs several times the parse itself, and
+ * this rule reads every module of the repository. The record leaves out `export {} from 'x'` and gives the raw text of a
+ * lazy import's string, so a file that may hold either form reads those two from its tree.
+ */
 const importsIn = (file: TreeFile): ReadonlyArray<ImportFact> => {
   // A file without either keyword cannot import anything.
   if (!file.text.includes('import') && !file.text.includes('export')) return []
   const lineOf = lineReader(file.text)
-  const found: Array<ImportFact> = []
+  const found: Array<ImportFact & { readonly start: number }> = []
   const record = (options: {
-    readonly node: number
+    readonly start: number
     readonly source: { readonly value: string; readonly start: number }
     readonly typeOnly: boolean
     readonly dynamic: boolean
   }) =>
     found.push({
+      start: options.start,
       specifier: options.source.value,
       line: lineOf(options.source.start),
-      statement: lineOf(options.node),
+      statement: lineOf(options.start),
       typeOnly: options.typeOnly,
       dynamic: options.dynamic,
     })
-  new Visitor({
-    ImportDeclaration: node =>
-      void record({ node: node.start, source: node.source, typeOnly: node.importKind === 'type' || bindsTypesOnly(node.specifiers), dynamic: false }),
-    ExportNamedDeclaration: node => {
-      if (node.source !== null)
-        record({ node: node.start, source: node.source, typeOnly: node.exportKind === 'type' || bindsTypesOnly(node.specifiers), dynamic: false })
-    },
-    ExportAllDeclaration: node => void record({ node: node.start, source: node.source, typeOnly: node.exportKind === 'type', dynamic: false }),
-    ImportExpression: node => {
-      if (node.source.type === 'Literal' && typeof node.source.value === 'string')
-        record({ node: node.start, source: { value: node.source.value, start: node.source.start }, typeOnly: false, dynamic: true })
-    },
-  }).visit(parseOnce(file.path, file.text).program)
-  return found
+  // An all-`type` clause binds nothing at runtime; a default or namespace entry is a type only under `import type`.
+  const typeOnly = (statement: { readonly start: number; readonly end: number }, entries: ReadonlyArray<{ readonly isType: boolean }>) =>
+    entries.length === 0 ? emptyTypeClause.test(file.text.slice(statement.start, statement.end)) : entries.every(entry => entry.isType)
+  const { staticImports, staticExports, dynamicImports } = parseOnce(file.path, file.text).module
+  for (const statement of staticImports)
+    record({ start: statement.start, source: statement.moduleRequest, typeOnly: typeOnly(statement, statement.entries), dynamic: false })
+  for (const statement of staticExports) {
+    // `import { a } from 'x'` and a later `export { a }` is listed as a re-export too, at the import's own position.
+    if (!file.text.startsWith('export', statement.start)) continue
+    const [source] = statement.entries.flatMap(entry => (entry.moduleRequest === null ? [] : [entry.moduleRequest]))
+    if (source !== undefined) record({ start: statement.start, source, typeOnly: typeOnly(statement, statement.entries), dynamic: false })
+  }
+  let needsTree = namesNothing.test(file.text)
+  for (const call of dynamicImports) {
+    const raw = file.text.slice(call.moduleRequest.start, call.moduleRequest.end)
+    const literal = stringLiteral.exec(raw)
+    needsTree ||= escaped.test(raw)
+    if (literal?.[2] !== undefined)
+      record({ start: call.start, source: { value: literal[2], start: call.moduleRequest.start }, typeOnly: false, dynamic: true })
+  }
+  if (needsTree)
+    new Visitor({
+      ExportNamedDeclaration: node => {
+        if (node.source !== null && node.specifiers.length === 0)
+          record({ start: node.start, source: node.source, typeOnly: node.exportKind === 'type', dynamic: false })
+      },
+      ImportExpression: ({ source, start }) => {
+        if (stringLiteral.test(file.text.slice(source.start, source.end))) return
+        const template = source.type === 'TemplateLiteral' && source.expressions.length === 0 ? source.quasis[0]?.value.cooked : undefined
+        const value = source.type === 'Literal' ? source.value : template
+        if (typeof value === 'string') record({ start, source: { value, start: source.start }, typeOnly: false, dynamic: true })
+      },
+    }).visit(parseOnce(file.path, file.text).program)
+  return found.toSorted((left, right) => left.start - right.start).map(({ start: _start, ...fact }) => fact)
 }
 
 /** What the import guards judge: plugin boundaries, plugin contracts, cross-root paths and an app's plugin imports. */
