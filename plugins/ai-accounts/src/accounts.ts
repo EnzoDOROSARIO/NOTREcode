@@ -724,9 +724,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const guard = PlanGuard.verdict({ account, quota: { ...reading, checkedAt: now }, now, stopBefore: deps.settings.stopBeforeFullPercent })
     const stopped = guard._tag === 'full' ? guard : null
     const exhausted = !billable && (stopped !== null || QuotaLanes.spentEverywhere(reading, now))
-    const spent = currentWindows(reading.windows, now).filter(window => window.usedPercent >= 100)
     const resets = stopped === null ? QuotaLanes.resetsOf(reading, now) : stopped.until === null ? [] : [stopped.until]
-    const why = stopped === null ? spent.map(window => window.label).join(', ') : PlanGuard.reason(stopped, now)
+    const why =
+      stopped === null
+        ? QuotaLanes.holdingOf(reading, now)
+            .map(window => window.label)
+            .join(', ')
+        : PlanGuard.reason(stopped, now)
     return {
       account: account.id,
       state: 'known',

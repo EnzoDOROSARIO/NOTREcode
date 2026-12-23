@@ -125,7 +125,7 @@ const laneNote = (input: { readonly quota: AccountView['quota']; readonly now: n
   if (quota === null || quota.exhausted) return null
   const labels = QuotaLanes.spentLabels(quota)
   if (labels.length === 0) return null
-  const resets = QuotaLanes.spentOf(quota, input.now).flatMap(window => (window.resetsAt === null ? [] : [window.resetsAt]))
+  const resets = QuotaLanes.resetsOf(quota, input.now)
   const until = resets.length === 0 ? '' : ` until ${momentText(Math.max(...resets))}`
   return `Quota spent for ${labels.join(', ')}, so routing skips ${labels.length === 1 ? 'that lane' : 'those lanes'}${until}. Wait for the reset, top up, or add another account.`
 }

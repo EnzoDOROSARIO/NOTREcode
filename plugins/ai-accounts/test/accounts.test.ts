@@ -572,6 +572,21 @@ describe('fresh readings without probe processes', () => {
     }),
   )
 
+  it.effect("a full week of one model neither holds the account past its session's reset nor is named as what spent it", () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+      const spent = yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'cc-a',
+        windows: [
+          { id: 'five_hour', usedPercent: 100, resetsAt: reset, status: 'rejected' },
+          { id: 'seven_day_opus', usedPercent: 100, resetsAt: reset + 5 * 24 * 60 * minute, status: 'rejected' },
+        ],
+      })
+      assert.deepInclude(spent, { exhausted: true, exhaustedUntil: reset, reason: 'plan spent: Session' })
+    }),
+  )
+
   it.effect('a rejected plan window exhausts the account until its reset; an admitted turn lifts a runtime cool-down', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel({ accounts: { exhaustedCooldownMs: 60 * minute } })

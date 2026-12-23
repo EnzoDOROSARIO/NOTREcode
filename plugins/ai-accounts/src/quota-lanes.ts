@@ -66,9 +66,15 @@ const blockedRoutes = (quota: Pick<Quota, 'windows'>, now: number): ReadonlyArra
   ...new Set(quota.windows.filter(window => isSpent(window, now)).flatMap(lanesOf)),
 ]
 
-/** The resets of what holds an account-wide spent reading, latest first: what routing waits for. */
+/**
+ * The spent windows that hold a lane, in the reading's order. A model's own full week is none of them: it says nothing
+ * about when the account is back, so it must neither name the reason nor move the reset.
+ */
+const holdingOf = (quota: Pick<Quota, 'windows'>, now: number): ReadonlyArray<QuotaWindow> => spentOf(quota, now).filter(window => lanesOf(window).length > 0)
+
+/** The resets of what holds an account-wide spent reading: what routing waits for. */
 const resetsOf = (quota: Pick<Quota, 'windows'>, now: number): ReadonlyArray<number> =>
-  quota.windows.flatMap(window => (isSpent(window, now) && window.resetsAt !== null ? [window.resetsAt] : []))
+  holdingOf(quota, now).flatMap(window => (window.resetsAt === null ? [] : [window.resetsAt]))
 
 /**
  * Whether a reading spends every lane it names: the account-wide verdict, and a single-lane reading (a subscription CLI,
@@ -133,7 +139,7 @@ export class QuotaLanes {
   static readonly declaredLanes = declaredLanes
   static readonly covers = covers
   static readonly routeOf = routeOf
-  static readonly spentOf = spentOf
+  static readonly holdingOf = holdingOf
   static readonly spentLabels = spentLabels
   static readonly blockedRoutes = blockedRoutes
   static readonly resetsOf = resetsOf
