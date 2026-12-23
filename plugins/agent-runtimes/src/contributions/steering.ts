@@ -16,7 +16,9 @@ import type { ContributionDomain, RuntimeSources } from './sources.ts'
  * the next turn, resuming the same CLI session, once this one completes, also after a restart. A turn that already ended
  * gets its new turn at once. `now` needs the CLI to accept input mid-turn, which `claude -p` and `codex exec` do not
  * here (plans/work/claude-runtime.md D1), so on a turn this process does not hold warm it queues the message as
- * `next-step` does (`delivered: "queued"`); a warm Claude Code session's running turn reads it on its live stdin (S9).
+ * `next-step` does (`delivered: "queued"`); a warm Claude Code session's running turn reads it on its live stdin (S9),
+ * also when the message was sent to another run of the thread that waits in line or ended: the answer names the turn that
+ * took it.
  */
 const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
   contribute(agentSteer).around({
@@ -36,6 +38,22 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
         const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, parts, mode })
         if (Option.isSome(live)) return live.value
+        // The run named here reads nothing now: it waits in line for a slot or already ended (a wake run is often the
+        // thread's newest run and does both). The thread's turn that does run takes the message, or it would wait for
+        // that turn to end.
+        const beside = detail.threadId === null ? undefined : ClaudeSessions.liveTurnOf(detail.threadId, input.runId)
+        const besideKind =
+          beside === undefined
+            ? undefined
+            : yield* kernel.invoke(runsGet, { runId: beside.runId }).pipe(
+                Effect.map(run => run.kind),
+                Effect.orElseSucceed(() => undefined),
+              )
+        const joined =
+          beside === undefined || besideKind !== sources.kind
+            ? Option.none()
+            : yield* sources.steerLive({ runId: beside.runId, warm: beside.turn, parts, mode })
+        if (Option.isSome(joined)) return joined.value
         const turn = sources.decodeTurnInput(detail.input)
         if (turn._tag === 'None') return yield* next(input)
         const threadId = turn.value.threadId

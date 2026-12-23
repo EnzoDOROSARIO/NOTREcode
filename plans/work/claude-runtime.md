@@ -164,6 +164,22 @@ joins (`Welcome.asks`); that turn shows each one on its approval card. **A reque
 automatically**, on a full-access thread either: a person decides. A request a turn reads on its own lines keeps the
 thread's approval mode. Two turns that find the same request ask once; the second asks only if the first left without an
 answer. A keeper started before this change sends no `asks`, so its session gains this once it is restarted.
+Still open (read in the code, not tested): a session whose own turn asked while no turn is attached counts as unused, so
+its idle time or a server making room can close it, and the request goes with it.
+
+- [ ] Live proof of D5a: once this runs on the owner's server, look (read only) at the next real request that waits, in a session started after the deploy: the inbox and the count show it, and both clear after the person's answer. ^prf7askd
+
+### D5b A message to a run that reads nothing (DECIDED, orchestrator, 2026-12-23)
+
+A thread's newest run can be a wake run waiting in line for a slot, or one that already folded, while an older turn of the
+thread is live on the warm CLI. **A message is never left with a run that only waits**: `agent.steer` hands it to the
+thread's live turn, and answers with that turn's run id. With no live turn of the thread it starts a turn. Still open: with
+no live turn, a turn that itself waits in line does not read a message sent after it was started; the message stays queued
+for the turn after it.
+
+Two more cases are still open. A turn that finished its answer and only waits for a background job of its own does not read
+a message at once. A message posted to a session that no longer reads its input is still marked "delivered", though nothing
+read it.
 
 ### D6 Turn-end delivery guarantee (DECIDED)
 

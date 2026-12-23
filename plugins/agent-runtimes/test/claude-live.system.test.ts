@@ -659,6 +659,120 @@ describe('Send now on a message behind an older one', () => {
   )
 })
 
+describe('a message sent to a run that reads nothing now', () => {
+  /**
+   * One slot for every turn: a turn (of this thread or another) stays in its command, and a wake run of `thread` waits in line
+   * behind it. `ended` is the thread's first turn, over by then.
+   */
+  const besideWaitingWake = <A, E>(
+    holds: 'the same thread' | 'another thread',
+    use: (input: {
+      readonly threadId: string
+      readonly liveRunId: string
+      readonly endedRunId: string
+      readonly wakeRunId: string
+      readonly letGo: Effect.Effect<void>
+    }) => Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices>,
+  ) =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, runs: { maxRunningTurns: 1 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'a wake in line' })
+          yield* fs.writeFileString(files.gate, '')
+          const ended = yield* turn(thread.id, 'first')
+          assert.strictEqual(ended.state, 'completed', ended.reason ?? '')
+          const record = yield* sessionKeeper(dirs.home)
+          yield* fs.remove(files.gate)
+          const held = holds === 'the same thread' ? thread : yield* kernel.invoke(threadsCreate, { title: 'holds the slot' })
+          yield* kernel.invoke(messagesSend, { thread: held.id, parts: [{ _tag: 'Text', text: 'the long command' }] })
+          const live = yield* kernel.invoke(agentRun, { threadId: held.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(live.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: each => each !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          const base = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(ended.input)
+          const wakeRunId = 'wake-in-line'
+          yield* Effect.forkChild(
+            kernel.invoke(runsStart, {
+              kind: 'agent.external.claude-code',
+              runId: wakeRunId,
+              input: Schema.decodeUnknownSync(ExternalTurnInput)({ ...base, wake: { keeperId: record.runId, after: 0 } }),
+              threadId: thread.id,
+            }),
+          )
+          yield* kernel
+            .invoke(runsGet, { runId: wakeRunId })
+            .pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }), Effect.timeout('10 seconds'))
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: wakeRunId })).state, 'queued', 'the wake run waits in line')
+
+          return yield* use({
+            threadId: thread.id,
+            liveRunId: live.runId,
+            endedRunId: ended.runId,
+            wakeRunId,
+            letGo: Effect.orDie(fs.writeFileString(files.gate, '')),
+          })
+        }),
+      )
+
+      return { outcome, read: (yield* fs.readFileString(files.inputs)).split('\n').filter(Boolean) }
+    })
+
+  // Run 3614fdc7, 2026-12-23: mail sent to a wake run that waited in line was stored for the next turn, while the turn that
+  // ran sat idle and never saw it.
+  for (const target of ['wakeRunId', 'endedRunId'] as const)
+    live(`${target === 'wakeRunId' ? 'one waiting in line' : 'one that ended'}: the thread's running turn reads it, once`, () =>
+      Effect.gen(function* () {
+        const { outcome, read } = yield* besideWaitingWake('the same thread', input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const steer = yield* kernel.invoke(agentSteer, { runId: input[target], text: 'MAIL for the running turn' })
+            assert.strictEqual(steer.delivered, 'next-step')
+            assert.strictEqual(steer.runId, input.liveRunId, 'the answer names the turn that took the message')
+            yield* input.letGo
+            const settled = yield* kernel
+              .invoke(runsGet, { runId: input.liveRunId })
+              .pipe(
+                Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: run => run.state === 'completed' || run.state === 'failed' }),
+                Effect.timeout('20 seconds'),
+              )
+            assert.strictEqual(settled.state, 'completed', settled.reason ?? '')
+
+            return { messageId: steer.messageId, text: textOf(yield* messagesOf(input.threadId)) }
+          }),
+        )
+        assert.strictEqual(outcome.text.split('echo: MAIL for the running turn').length - 1, 1)
+        assert.lengthOf(
+          read.filter(id => id === outcome.messageId),
+          1,
+        )
+      }),
+    )
+
+  live('one waiting in line, with no turn of the thread running: the message starts a turn', () =>
+    besideWaitingWake('another thread', input =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const steer = yield* kernel.invoke(agentSteer, { runId: input.wakeRunId, text: 'MAIL with nobody running' })
+        assert.notStrictEqual(steer.runId, input.liveRunId, 'a turn of another thread never takes it')
+        const started = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: input.threadId, limit: 20 }).pipe(
+          Effect.map(runs => runs.filter(run => run.runId !== input.endedRunId && run.runId !== input.wakeRunId)),
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 0 }),
+          Effect.timeout('10 seconds'),
+        )
+        assert.lengthOf(started, 1)
+      }),
+    ),
+  )
+})
+
 describe('a press that arrives after the CLI took the message', () => {
   // The page presses on what its last event said. A press whose message the CLI already reads (or answered) must write no
   // interrupt at all: the command in flight is not the one it waited for, and cutting it loses work nobody asked to lose.

@@ -90,7 +90,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 ## 3. Agent harness
 
-1. ✓ Native agent loop: streaming turns, tool calls, interrupt, and steering that lands mid-turn ("steer now" or "at the next step").
+1. ✓ Native agent loop: streaming turns, tool calls, interrupt, and steering that lands mid-turn ("steer now" or "at the next step"). A message sent to a run that only waits in line, or that ended, reaches the thread's turn that runs.
 2. ◐ The same thread can run on Claude Code or Codex through their official CLIs, with the same workspace and run control. Codex app-server, OpenCode, Copilot, Vibe and pi are built. missing: unverified — the adapters and a fixture smoke across Claude Code and Codex exist, but whether a real CLI continues the thread's context on a switch is only proven by an operator smoke run.
 3. ✓ Named agents with role prompts and presets as data (instructions, model, tool set, approvals, step budget), chosen per thread, resolved home first and never able to widen what the thread may do; eight presets ship built in.
 4. ✓ Subagents: a coordinator delegates tasks to child threads, ends its turn, and wakes up with their results. A child runs as the account the task names, else as the accounts its agent is set to use, a Claude Code or Codex child included.

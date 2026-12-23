@@ -353,6 +353,14 @@ export const ClaudeSessions = {
   withdrawInput,
   /** The warm turn a run is answering in this process, if any. */
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
+  /**
+   * The warm turn that answers a thread in this process now, `beside` the run a message was sent to: a turn of the
+   * thread's own before a wake run, which only reads what its CLI prints by itself.
+   */
+  liveTurnOf: (threadId: string, beside: string): { readonly runId: string; readonly turn: WarmTurn } | undefined => {
+    const found = [...turns].flatMap(([runId, turn]) => (turn.threadId === threadId && runId !== beside ? [{ runId, turn }] : []))
+    return found.find(each => !each.runId.startsWith('wake-')) ?? found[0]
+  },
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),
   unfollow: (runId: string) => void turns.delete(runId),
   /** A wake turn's stop signal: `folded` completes when a live turn takes the session over. */
