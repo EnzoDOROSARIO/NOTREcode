@@ -121,6 +121,15 @@ that shows at one width only**. The in-process page does not read the stylesheet
 still counts as visible there and takes a click. Other calls it cannot answer fail with `NeedsBrowser`.
 `NOTRECODE_LIVE_IN_BROWSER=1` runs the same cases in a real browser.
 
+What `openLiveSession` cannot show, so the case needs `openSession`:
+
+- **CSS visibility**: what a style rule or a media query hides. Nothing fails here: the control just counts as visible.
+- **Hit testing**: whether something lies on top. Nothing fails here either: the click reaches its element.
+- **Sizes** and positions, **scrolling** and sticky rows: there is no layout to measure.
+- **Dragging** with the pointer, and the wheel.
+- **Several pages**: a second tab, or one page beside another.
+- **Network routing**: `page.route`. Cutting or holding the page's socket works (`page.routeWebSocket`).
+
 ### A system test starts the built CLI
 
 A system test that starts `notre` as a child, and makes no claim about the start from source, takes its entry from
