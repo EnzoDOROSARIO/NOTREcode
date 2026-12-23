@@ -118,7 +118,7 @@ const skippedIds = (input: { readonly report: string; readonly ids: ReadonlyArra
 
 const joinNote = (note: string, part: string) => [note, part].filter(text => text !== '').join('; ')
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const given = yield* (yield* Stdio.Stdio).args
   const main = given[0] === '--main'

@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# rerun-alone-stub.sh [<land-git.sh>]: drives tooling/land-shard/rerun-alone.ts and the lander's own `triage` (sourced
+# rerun-alone-stub.sh [<land-git.sh>|-] [<part>...]: drives tooling/land-shard/rerun-alone.ts and the lander's own `triage` (sourced
 # with LAND_SOURCE_ONLY=1) against a scratch fleet: `ssh`, `rsync` and `pnpm` are stubs on PATH, each host a directory
 # with its load, and vitest's answer per host and file comes from a rules file. The lander tries first, but a failure it
 # alone sees must not refuse: a test that passes on the least-loaded other host is a flake, one that fails on two hosts is
 # new red, and the verdict line says where it reran.
+# The parts share nothing, so the test runs them side by side; without one all run. One process answers rerun-alone.ts
+# (warm-lander.sh), but for the part `config` and the triage of line-y, which start it as the lander does.
 set -u
+PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 RA=$HERE/rerun-alone.ts
-LG=${1:-$HERE/../land-queue/land-git.sh}
+export REAL_NODE; REAL_NODE=$(command -v node)
+. "$HERE/../land-queue/test/warm-lander.sh"
+LG=${1:--}; [ "$LG" = - ] && LG=$HERE/../land-queue/land-git.sh
 LG=$(cd "$(dirname "$LG")" && pwd)/$(basename "$LG")
 S=$(mktemp -d "${TMPDIR:-/tmp}/rerun-alone.XXXXXX"); trap 'rm -rf "$S"' EXIT
 pass=0 fail=0
@@ -68,7 +73,12 @@ export PATH=$S/bin:$PATH
 host() { mkdir -p "$S/hosts/$2"; echo "$1" >"$S/hosts/$2/name"; [ -n "${3:-}" ] && echo "$3" >"$S/hosts/$2/load"; }
 host wsl-box wsl-box@wsl-box 2; host build-box me@build-box 1
 printf '# name target port cores max-workers speed\nm1 local 22 10 4 4.8\nwsl-box wsl-box@wsl-box 2222 16 8 1.2\nbuild-box me@build-box 22 12 10 1.0\n' >"$S/hosts.tsv"
+printf 'm1 local 22 10 4 4.8\n' >"$S/hosts-local.tsv"
+until_ok() { local n=$(($1 * 10)); while [ "$n" -gt 0 ]; do eval "$2" && return 0; sleep 0.1; n=$((n - 1)); done; return 1; }
+warm_lander_start "$S/warm" || exit 1
+node() { if warm_file "$1"; then (warm_lander "$@"); else command node "$@"; fi; }
 
+if want alone; then
 # 1. A file red only on the loaded lander passes on the least-loaded other host (build-box, 1/12) and runs nowhere else.
 echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
 out=$(node "$RA" "$S/tree" "$S/r1.log" a.test.ts); rc=$?
@@ -93,7 +103,9 @@ check "red on every try: exit 1" '[ "$rc" = 1 ]'
 check "two tries, on two hosts" '[ "$out" = "RERAN m1,build-box" ]'
 check "the second try ran only the file still red" 'grep -qx "build-box b.test.ts" "$S/calls"'
 check "the answer names the test red on both" 'grep -q "FAIL  |unit| b.test.ts > it works" "$S/r2.log"'
+fi
 
+if want hosts; then
 # 3. An unreachable host is skipped, not counted as a try.
 rm "$S/hosts/me@build-box/load"; echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
 out=$(node "$RA" "$S/tree" "$S/r3.log" a.test.ts); rc=$?
@@ -105,14 +117,15 @@ rm "$S/dies-local" "$S/hosts/me@build-box/load"
 check "a run here that dies is no try: the next two hosts decide" '[ "$rc" = 0 ] && echo "$out" | grep -q "^RERAN build-box,wsl-box (m1 gave no summary"'
 
 # 4. No host completes a run: exit 75 and a log naming no test, so the caller keeps every failure.
-rm "$S/hosts/wsl-box@wsl-box/load"; printf 'm1 local 22 10 4 4.8\n' >"$S/hosts-local.tsv"
+rm "$S/hosts/wsl-box@wsl-box/load"
 touch "$S/dies-local"
 out=$(SHARD_HOSTS_FILE=$S/hosts-local.tsv node "$RA" "$S/tree" "$S/r4.log" a.test.ts); rc=$?
 rm "$S/dies-local"
 check "no completed run: exit 75" '[ "$rc" = 75 ]'
 check "and the log names no test" '! grep -q FAIL "$S/r4.log"'
-host wsl-box wsl-box@wsl-box 2; host build-box me@build-box 1
+fi
 
+if want skips; then
 # 4a. A test this host skips is not answered by its green file here (2026-12-23: a red only cachyos can have passed "alone"
 # on m1, where the case is skipped, and the gate called it a flake).
 printf 'a.test.ts > it works\nb.test.ts > it works\n' >"$S/ids"; export RERUN_RED_IDS=$S/ids
@@ -127,13 +140,16 @@ check "no host that runs it answers: it stays red and the note says why" '[ "$rc
 echo "build-box a.test.ts" >"$S/skips"; : >"$S/calls"
 out=$(SHARD_LAND_LOCK=$S/no-lock node "$RA" --main "$S/tree" "$S/r8.log" a.test.ts b.test.ts); rc=$?
 check "--main: skipped on the quietest host, only that file goes to the next" '[ "$rc" = 0 ] && [ "$out" = "RERAN build-box,wsl-box" ] && grep -qx "wsl-box a.test.ts" "$S/calls"'
-unset RERUN_RED_IDS; rm "$S/skips"
+fi
 
+if want shards; then
 # 4b. While the gate's shards run, their folder is theirs: nothing is shipped there, and a host counts once its shard runs.
-until_ok() { local n=$(($1 * 10)); while [ "$n" -gt 0 ]; do eval "$2" && return 0; sleep 0.1; n=$((n - 1)); done; return 1; }
 shipped() { grep -qs . "$S/rsyncs"; }
 beside() { : >"$S/calls"; rm -rf "$S/shards" "$S/over" "$S/rsyncs" "$S/ans"; mkdir -p "$S/shards"; printf 'local a.test.ts\nbuild-box a.test.ts\n' >"$S/rules"
   ( RERUN_SHARDS=$S/shards RERUN_SHARDS_OVER=$S/over RERUN_SHARDS_WAIT=${WAIT:-120} node "$RA" "$S/tree" "$S/r4b.log" a.test.ts >"$S/ans.tmp"; mv "$S/ans.tmp" "$S/ans" ) & }
+# The gate shipped the tree to its shards' folders before they started.
+printf 'local a.test.ts\nbuild-box a.test.ts\n' >"$S/rules"; node "$RA" "$S/tree" "$S/r4b.log" a.test.ts >/dev/null
+echo "wsl-box a.test.ts" >>"$S/rules"; mv "$S/hosts/me@build-box/load" "$S/load"; node "$RA" "$S/tree" "$S/r4b.log" a.test.ts >/dev/null; mv "$S/load" "$S/hosts/me@build-box/load"
 beside; until_ok 20 'grep -q "^local" "$S/calls"'
 check "a shard still installing: nothing is shipped into its folder and no answer yet" '! shipped && [ ! -e "$S/ans" ]'
 printf 'Progress: done\n' >"$S/shards/build-box.log"; printf '\n\033[1m\033[46m RUN \033[49m\033[22m v5 fleet\n' >"$S/shards/build-box.log.batch"
@@ -149,9 +165,11 @@ beside; : >"$S/shards/build-box.failed"; : >"$S/shards/wsl-box.failed"
 check "every shard failed: the second try runs here, nothing is shipped" 'until_ok 20 "[ -e $S/ans ]" && grep -qx "RERAN m1,m1.*" "$S/ans" && ! shipped'
 WAIT=1; beside; unset WAIT
 check "a shard that shows no test in time holds nothing: the second try runs here" 'until_ok 20 "[ -e $S/ans ]" && grep -qx "RERAN m1,m1.*" "$S/ans" && ! shipped'
+fi
 
+if want killed; then
 # 4c. A killed ssh client ends the run it started over there, which would hold the folder the next gate ships to.
-touch "$S/runs-forever-build-box"; rm -f "$S/forever.pid"
+echo "local a.test.ts" >"$S/rules"; touch "$S/runs-forever-build-box"
 node "$RA" "$S/tree" "$S/r4c.log" a.test.ts >/dev/null 2>&1 & ra=$!
 until_ok 20 '[ -s "$S/forever.pid" ]'
 over_there=$(cat "$S/forever.pid"); client=$(pgrep -f "$S/bin/ssh .*vitest run" | head -1)
@@ -169,7 +187,9 @@ until_ok 20 '[ -s "$S/kids" ]'; kill -KILL "$client"
 kids_left() { local p n=0; while read -r p; do kill -0 "$p" 2>/dev/null && n=$((n + 1)); done <"$S/kids"; echo "$n"; }
 check "none of a run's 60 children outlives the client" '[ "$(grep -c . "$S/kids")" = 60 ] && until_ok 5 "[ \"\$(kids_left)\" = 0 ]"'
 xargs kill -TERM <"$S/kids" 2>/dev/null
+fi
 
+if want main; then
 # 4d. main-check's rerun of its reds (--main): one try on the quietest host. A gate here and one on build-box, the
 # least loaded, leave wsl-box; it gives way to a gate and runs without Vitest's shortcuts, as main's shards do.
 mkdir -p "$S/lock"; echo $$ >"$S/lock/pid"; echo 1 >"$S/hosts/me@build-box/gate"
@@ -184,7 +204,9 @@ check "--main: a host that dies is no try, the next one runs it" '[ "$rc" = 0 ] 
 rm "$S/lock/pid" "$S/hosts/me@build-box/gate"
 SHARD_HOSTS_FILE=$S/hosts-local.tsv again "$S/m4.log" a.test.ts
 check "--main: this host counts as one of them" '[ "$rc" = 0 ] && [ "$out" = "RERAN m1" ] && grep -q "^local $S/lock false " "$S/calls.how"'
+fi
 
+if want triage; then
 # 5. The lander's triage: a flake passes, a real red refuses, and both say where they reran.
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare "$S/origin.git"; git init -q -b main "$S/w" && cd "$S/w" || exit 1
@@ -199,14 +221,15 @@ triage_run() { # triage_run <line> <rules> → TESTNOTE / rc / new / flakes
   local root=$S/$1 g=$S/$1/g
   mkdir -p "$g" && cp -R "$S/hosts" "$root/" && printf '%s' "$2" >"$root/rules"
   printf '⎯⎯⎯ Failed Tests 2 ⎯⎯⎯\n FAIL  |unit| a.test.ts > it works\n FAIL  |unit| b.test.ts > it works\n Test Files  2 failed (2)\n' >"$g/tests.log"; echo 1 >"$g/tests.rc"
-  FAKE_ROOT=$root HOME=$S/home LAND_SOURCE_ONLY=1 LAND_G=$g LAND_RERUN_ALONE=$RA LAND_KNOWN_FLAKES=off bash -c ". '$LG'; MEMBERS=($1); TESTNOTE=''; triage tests >/dev/null; echo \"NOTE=\$TESTNOTE\"; echo \"RC=\$(cat \$G/tests.rc)\"; echo \"LINE=\$(lander red-line tests \$G)\"" >"$root/out" 2>&1
+  FAKE_ROOT=$root HOME=$S/home LAND_SOURCE_ONLY=1 LAND_G=$g LAND_RERUN_ALONE=$RA LAND_KNOWN_FLAKES=off bash -c ". '$LG'; [ $1 = line-y ] || { . '$HERE/../land-queue/test/warm-lander.sh'; lander_quick; }; MEMBERS=($1); TESTNOTE=''; triage tests >/dev/null; echo \"NOTE=\$TESTNOTE\"; echo \"RC=\$(cat \$G/tests.rc)\"; echo \"LINE=\$(lander red-line tests \$G)\"" >"$root/out" 2>&1
 }
 mkdir -p "$S/line-z"; echo "local a.test.ts" >"$S/line-z/skips"
-triage_run line-z $'build-box a.test.ts\nwsl-box a.test.ts\n' &
-triage_run line-x $'local a.test.ts\nlocal b.test.ts\n' &
-triage_run line-w '' &
-triage_run line-y $'local a.test.ts\nlocal b.test.ts\nbuild-box b.test.ts\n' &
-wait
+pids=()
+triage_run line-z $'build-box a.test.ts\nwsl-box a.test.ts\n' & pids+=($!)
+triage_run line-x $'local a.test.ts\nlocal b.test.ts\n' & pids+=($!)
+triage_run line-w '' & pids+=($!)
+triage_run line-y $'local a.test.ts\nlocal b.test.ts\nbuild-box b.test.ts\n' & pids+=($!)
+wait "${pids[@]}"
 out=$(cat "$S/line-x/out")
 check "lander-only failures pass the gate" 'echo "$out" | grep -qx "RC=0"'
 check "the verdict note names the host they are red on" 'echo "$out" | grep -q "tests: HOST RED 2 fails alone on m1, passes on build-box"'
@@ -220,13 +243,17 @@ check "a test red on both rerun hosts keeps the gate red" 'echo "$out" | grep -q
 check "only that test is new red" '[ "$(cat "$S/line-y/g/tests.new")" = "b.test.ts > it works" ]'
 check "a red the lander only skips keeps the gate red" 'grep -qx "RC=1" "$S/line-z/out" && [ "$(cat "$S/line-z/g/tests.new")" = "a.test.ts > it works" ]'
 check "the refusal can name both rerun hosts" 'echo "$out" | grep -q "^LINE=.*reran alone on m1,build-box"'
+fi
+
+if want config; then
 # Without a config, both helpers stop as a host failure that names setup-lander.ts, never a guessed home folder.
-out=$(env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG node "$RA" "$S/tree" "$S/r9.log" a.test.ts); rc=$?
+out=$(env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG "$REAL_NODE" "$RA" "$S/tree" "$S/r9.log" a.test.ts); rc=$?
 check "rerun-alone without a hosts file: rc 75, names setup-lander.ts" '[ $rc = 75 ] && echo "$out" | grep -q "RERAN none (missing config: .*setup-lander.ts"'
-out=$(env -u SHARD_REMOTE_ROOT -u LANDER_CONFIG node "$RA" "$S/tree" "$S/r10.log" a.test.ts); rc=$?
+out=$(env -u SHARD_REMOTE_ROOT -u LANDER_CONFIG "$REAL_NODE" "$RA" "$S/tree" "$S/r10.log" a.test.ts); rc=$?
 check "rerun-alone with a remote host and no remote root: rc 75" '[ $rc = 75 ] && echo "$out" | grep -q "no SHARD_REMOTE_ROOT"'
 env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG node "$HERE/shard-unit.ts" "$S/tree" "$S/su" >/dev/null 2>&1; rc=$?
 check "shard-unit without a config: rc 75 and the note names setup-lander.ts" '[ $rc = 75 ] && grep -q "missing config: no SHARD_HOSTS_FILE.*setup-lander.ts" "$S/su/shards.note"'
-[ "${STUB_DEBUG:-0}" = 1 ] && echo "$out"
+fi
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

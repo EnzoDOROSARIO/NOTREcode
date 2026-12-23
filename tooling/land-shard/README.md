@@ -177,5 +177,5 @@ main's shards do.
 The callers name the red tests in `RERUN_RED_IDS`. A run in which one of them was skipped (`skipIf`, `runIf`) is no try for
 its file: the next host gets it, and when every host that answered skips it, the file stays red and the note says so.
 
-`test/rerun-alone-stub.sh [<land-git.sh>]` drives the script and the lander's own `triage` with stub `ssh`, `rsync` and
+`test/rerun-alone-stub.sh [<land-git.sh>|-] [<part>...]` drives the script and the lander's own `triage` with stub `ssh`, `rsync` and
 `pnpm`.
