@@ -4,6 +4,7 @@ import { Host } from '@notrecode/host'
 import { recordOf, traceOf } from '@notrecode/project-checks/test-select'
 import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { Gates } from '../land/gates.ts'
+import { SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
 import { linksOf, listingOf } from './closure.ts'
 import { installedIn, isInstalledPath } from './installed.ts'
@@ -84,14 +85,24 @@ const unseenReaders = Effect.fn('cache unseen readers')(function* (input: { read
   return (loaded: ReadonlyArray<string>, addons: boolean) => loaded.some(module => always.has(module) || (addons && onDemand.has(module)))
 })
 
-/** The unit files the filters name. Exact test files are taken as they are: asking Vitest costs seconds a gate already spent. */
+/**
+ * The unit files the filters name. Exact test files are taken as they are: asking Vitest costs seconds a gate already spent.
+ * Only a quarantined one is left out here, as the `unit` project leaves it out: handed over, Vitest never reports it, and
+ * an unreported file counts as red (2026-12-23: a quarantined tree guard refused every full gate).
+ */
 const filesOf = Effect.fn('cache unit files')(function* (input: {
   readonly cwd: string
   readonly filters: ReadonlyArray<string>
   readonly tracked: ReadonlySet<string>
 }) {
   const exact = input.filters.every(filter => /(?<!\.system)\.test\.ts$/u.test(filter) && input.tracked.has(filter))
-  if (input.filters.length > 0 && exact) return [...new Set(input.filters)]
+  if (input.filters.length > 0 && exact) {
+    const quarantined = yield* SystemProject.quarantinedIn(input.cwd)
+    const out = [...new Set(input.filters)].filter(file => quarantined.has(file))
+    if (out.length > 0) yield* Console.error(`quarantined, not run: ${out.join(', ')}`)
+
+    return [...new Set(input.filters)].filter(file => !quarantined.has(file))
+  }
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const target = yield* fs.makeTempFileScoped({ suffix: '.json' })

@@ -17,11 +17,16 @@ export class SystemProject {
   }
 
   /** The files the checkout in the working directory quarantines; none when it has no list that reads. */
-  static readonly quarantined = Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString('tooling/quarantine/quarantine.json').pipe(Effect.orElseSucceed(() => ''))
-    const list = Schema.decodeUnknownOption(Quarantine)(text)
+  static readonly quarantined = SystemProject.quarantinedIn('.')
 
-    return new Set(Option.isSome(list) ? list.value.entries.map(entry => entry.file) : [])
-  })
+  /** The files the checkout in `cwd` quarantines. */
+  static quarantinedIn(cwd: string) {
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const text = yield* fs.readFileString(`${cwd}/tooling/quarantine/quarantine.json`).pipe(Effect.orElseSucceed(() => ''))
+      const list = Schema.decodeUnknownOption(Quarantine)(text)
+
+      return new Set(Option.isSome(list) ? list.value.entries.map(entry => entry.file) : [])
+    })
+  }
 }

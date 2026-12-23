@@ -213,6 +213,30 @@ describe('unit verdicts', () => {
   )
 
   it.effect(
+    'leave out a quarantined file somebody names, and still call an unreported one red',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const quarantine = (file: string) => ({ 'tooling/quarantine/quarantine.json': JSON.stringify({ entries: [{ file }] }) })
+          const plain = { 'plain.test.ts': lanes['plain.test.ts'], 'later.test.ts': lanes['plain.test.ts'] }
+          const repo = yield* fixture({ ...plain, ...quarantine('later.test.ts') })
+          const both = yield* runVitest({ context: repo.context, filters: ['plain.test.ts', 'later.test.ts'] })
+          assert.deepStrictEqual([both.failed, both.unhandled, both.files, both.ran], [[], 0, 1, 1])
+          const alone = yield* runVitest({ context: repo.context, filters: ['later.test.ts'] })
+          assert.deepStrictEqual([alone.failed, alone.unhandled, alone.files, alone.ran], [[], 0, 0, 0])
+
+          // Not collected and not quarantined: nobody decided to leave it out.
+          yield* repo.write('nested/lost.test.ts', lanes['plain.test.ts'])
+          yield* sh(repo.root, 'git', ['add', '.'])
+          const lost = yield* runVitest({ context: repo.context, filters: ['plain.test.ts', 'nested/lost.test.ts'] })
+          assert.deepStrictEqual(lost.failed, ['nested/lost.test.ts'])
+        }),
+      ).pipe(Effect.provide(layer)),
+    // Two real Vitest runs.
+    120_000,
+  )
+
+  it.effect(
     'are not served across platforms, toolchain files, environments or signers',
     () =>
       Effect.scoped(
