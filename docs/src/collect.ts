@@ -103,7 +103,7 @@ class CollectFailed extends Schema.TaggedError<CollectFailed>()('CollectFailed',
 const scrub = (text: string, home: string) => text.split(home).join('<home>')
 
 /** A built-in as `notre plugins list --json` shows it: its switch state and the operations it registers. */
-export const ListedPlugin = Schema.Struct({
+const ListedPlugin = Schema.Struct({
   id: Schema.String,
   description: Schema.String,
   kind: Schema.String,
@@ -113,7 +113,7 @@ export const ListedPlugin = Schema.Struct({
   exposes: Schema.Array(Schema.String),
   permissions: Schema.Array(Schema.String),
 })
-export type ListedPlugin = typeof ListedPlugin.Type
+type ListedPlugin = typeof ListedPlugin.Type
 
 /** A built-in user profile (`profiles.list`): the profile builder offers it as a starting point. */
 const BuiltinProfile = Schema.Struct({

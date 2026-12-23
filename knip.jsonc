@@ -45,6 +45,8 @@
         // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1 (main-check's
         // recording run), a branch knip's vitest plugin does not follow.
         "tooling/vitest/trace-reads.ts",
+        // `tooling/gate-cache/recorded.ts` preloads this recorder into every Node process of a check, by URL.
+        "tooling/gate-cache/record-reads.ts",
         // Likewise `tooling/vitest/trace-coverage.ts`, loaded only when NOTRECODE_TRACE_COVERAGE=1.
         "tooling/vitest/trace-coverage.ts",
         // Likewise `tooling/vitest/yield-to-gate.ts`, loaded only when NOTRECODE_YIELD_TO_GATE names the gate's lock.
@@ -279,8 +281,15 @@
     },
     "docs": {
       // The Starlight site runs with `astro dev --root site`; the hello-panel guide plugin registers ui/*.js by path;
-      // `node --run regen` runs src/marketplace-data.ts by path.
-      "entry": ["site/astro.config.mjs", "site/src/content.config.mjs", "site/src/pages/**/*.astro", "guide/*/ui/*.js", "src/marketplace-data.ts"],
+      // `node --run regen` runs src/marketplace-data.ts by path, and `src/collect.ts` starts src/installation.ts by path.
+      "entry": [
+        "site/astro.config.mjs",
+        "site/src/content.config.mjs",
+        "site/src/pages/**/*.astro",
+        "guide/*/ui/*.js",
+        "src/marketplace-data.ts",
+        "src/installation.ts",
+      ],
     },
     "poc/*": {
       // `node poc/<spike>/bench.ts` measures; a spike may keep more hand-run scripts under bench/.
