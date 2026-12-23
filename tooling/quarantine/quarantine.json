@@ -114,26 +114,10 @@
     },
     {
       "file": "apps/cli/test/w1.test.ts",
-      "name": "W1 wiring > inbox: a notification shows in `notre inbox` and `notre status`, and `inbox read` marks it read",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main next to its checkpoints and trust siblings; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s. It boots the CLI for a notification, a status read and a mark-read on one scratch home. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "apps/cli/test/w1.test.ts",
       "name": "W1 wiring > trust: an untrusted project never has its config read; `notre trust` asks, --yes grants, revoke forgets",
       "owner": "main-green lead",
       "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main next to its checkpoints and inbox siblings; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s. It boots the CLI four times to ask, grant and revoke trust on one scratch home. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "apps/cli/test/w2.test.ts",
-      "name": "usage > usage groups a scripted turn by thread, model and participant, and --since narrows or rejects the range",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 14.1 s and 15 s. The usage change of 496b13688a92 is not the cause: its added reasoningTokens field is ignored by the case's deepInclude assertions. A scripted turn plus a store read on a shared two-worker host is. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {

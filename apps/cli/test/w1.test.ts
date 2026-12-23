@@ -213,8 +213,16 @@ describe.concurrent('W1 wiring', () => {
           [['Build done', 'unread']],
         )
         assert.include((yield* run(['inbox'])).stdout, 'Build done')
-        assert.match((yield* run(['status'])).stdout, /^ {2}inbox +1 unread · 0 need you · notre inbox$/mu)
-        assert.deepInclude(parse<{ inbox: { unread: number } }>((yield* run(['status', '--json'])).stdout).inbox, { unread: 1 })
+        // A plain notice asks the person nothing: by default (`inbox.badge` `for-you`) the status line leaves it out, and
+        // `everything` counts it.
+        const quiet = yield* run(['status'])
+        assert.isTrue(quiet.success, quiet.output)
+        assert.notMatch(quiet.stdout, /^ {2}inbox /mu)
+        const everything = yield* run(['config', 'set', 'inbox.badge', 'everything'])
+        assert.isTrue(everything.success, everything.output)
+        assert.match((yield* run(['status'])).stdout, /^ {2}inbox 1 unread · notre inbox$/mu)
+        const { statusItems } = parse<{ statusItems: ReadonlyArray<{ id: string; text: string }> }>((yield* run(['status', '--json'])).stdout)
+        assert.strictEqual(statusItems.find(item => item.id === 'inbox.unread')?.text, 'inbox 1 unread · notre inbox')
 
         const neither = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'read'] })
         assert.strictEqual(neither.exitCode, 2)

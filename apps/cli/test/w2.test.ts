@@ -188,9 +188,10 @@ describe.concurrent('usage', () => {
         assert.deepInclude(threadGroups[0], { calls: 1, inputTokens: 12, outputTokens: 4, estimatedCalls: 0 })
 
         const byModel = usageGroups((yield* run(['usage', '--by', 'model', '--json'])).stdout)
+        // One model is one row whoever recorded it, so the key is the model's id without its provider.
         assert.deepStrictEqual(
           byModel.map(group => group.key),
-          ['scripted/default'],
+          ['default'],
         )
         // `notre usage` defaults to the participant, and the turn's model calls run as the agent participant.
         const byParticipant = usageGroups((yield* run(['usage', '--json'])).stdout)
