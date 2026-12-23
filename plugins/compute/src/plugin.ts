@@ -19,7 +19,8 @@ import {
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { StartedKind } from '@notrecode/runtime-contracts/started-kind'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
-import { activity, runKind, runsCancel, runsStart } from '@notrecode/runs'
+import { activity, runKind } from '@notrecode/runs/authoring'
+import { runsCancel, runsStart } from '@notrecode/runs/contracts'
 import { Clock, Duration, Effect, Option, Random, Redacted, Schema } from 'effect'
 import {
   ComputeFailure,

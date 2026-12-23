@@ -1,7 +1,7 @@
 import { Participants, CurrentInvocation, type Invocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { cliTurnsOf, routeMovedSince } from './cli-turns.ts'
-import { runsKinds, runsSignal, runsStart } from '@notrecode/runs'
+import { runsKinds, runsSignal, runsStart } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match, Option, Schema, type Scope } from 'effect'
 import {

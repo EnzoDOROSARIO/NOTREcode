@@ -25,20 +25,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import {
-  awaitEvent,
-  makeApprovalGrants,
-  runKind,
-  RunScope,
-  runsCancel,
-  runsGet,
-  runsList,
-  runsRecord,
-  runsSignal,
-  runsStart,
-  runsWatch,
-  type RunSummary,
-} from '@notrecode/runs'
+import { awaitEvent, makeApprovalGrants, runKind, RunScope } from '@notrecode/runs/authoring'
 import { type Message, type MessagePart, messagesList, messagesSend, type Thread, ThreadArchived, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -102,7 +89,7 @@ import { postOutputCapStopped } from './output-cap-notice.ts'
 import { KeeperClient } from './keeper/client.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import { LogNotice } from './keeper/log-notice.ts'
-import { RunStates } from '@notrecode/runs/contracts'
+import { runsCancel, runsGet, runsList, runsRecord, runsSignal, runsStart, RunStates, type RunSummary, runsWatch } from '@notrecode/runs/contracts'
 import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { SessionSpool } from './session-spool.ts'
