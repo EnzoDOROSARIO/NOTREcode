@@ -135,8 +135,9 @@ export const shellStyles = {
       },
       // The connection dot is the rail foot's glance; the sheet is no place to glance at, and the page's notices say it.
       '& #connection': { display: 'none' },
+      // A menu that opens over the sheet (`[popover]`, a status chip's) is no card of it: it keeps its own look.
       // Grouped cards, as iOS Settings and GitHub's Home (visual council round 2): each group on its own raised surface.
-      '& :is([role="menu"], [data-sheet-group])': {
+      '& :is([role="menu"]:not(:where([popover] *)), [data-sheet-group])': {
         display: 'flex',
         flexDirection: 'column',
         gap: 0,
@@ -148,17 +149,25 @@ export const shellStyles = {
       '& > :last-child, & :is([data-wb-phone-more-sheet], [data-wb-phone-more-views])': { gap: 2 },
       // The cards sit on the title's 16 px margin, as the thread list's rows do (visual council round 5).
       '& > :last-child': { paddingInline: 2 },
-      '& [role="menu"] > p': { margin: 0, paddingInline: 1, paddingTop: 0.75, paddingBottom: 0.5, color: 'fg', fontSize: 'lg', fontWeight: 'semibold' },
+      '& [role="menu"]:not(:where([popover] *)) > p': {
+        margin: 0,
+        paddingInline: 1,
+        paddingTop: 0.75,
+        paddingBottom: 0.5,
+        color: 'fg',
+        fontSize: 'lg',
+        fontWeight: 'semibold',
+      },
       // A list's heading sits over its card, not in it, as iOS's inset groups (visual council round 8): the rows are the
       // card, rounded at its first and last row.
-      '& [role="menu"]': { paddingBlock: 0, paddingInline: 0, backgroundColor: 'transparent' },
-      '& [role="menu"] > :not(p)': { backgroundColor: 'bg-raised', paddingInline: 0.5 },
-      '& [role="menu"] > :is(:first-child, p + *):not(p)': { borderTopLeftRadius: 'xl', borderTopRightRadius: 'xl', paddingTop: 0.5 },
-      '& [role="menu"] > :last-child:not(p)': { borderBottomLeftRadius: 'xl', borderBottomRightRadius: 'xl', paddingBottom: 0.5 },
-      '& [role="menu"] > p:not(:first-child)': { paddingTop: 2 },
+      '& [role="menu"]:not(:where([popover] *))': { paddingBlock: 0, paddingInline: 0, backgroundColor: 'transparent' },
+      '& [role="menu"]:not(:where([popover] *)) > :not(p)': { backgroundColor: 'bg-raised', paddingInline: 0.5 },
+      '& [role="menu"]:not(:where([popover] *)) > :is(:first-child, p + *):not(p)': { borderTopLeftRadius: 'xl', borderTopRightRadius: 'xl', paddingTop: 0.5 },
+      '& [role="menu"]:not(:where([popover] *)) > :last-child:not(p)': { borderBottomLeftRadius: 'xl', borderBottomRightRadius: 'xl', paddingBottom: 0.5 },
+      '& [role="menu"]:not(:where([popover] *)) > p:not(:first-child)': { paddingTop: 2 },
       // A hairline between a card's rows, inset to the words as iOS's (visual council round 9).
-      '& [role="menu"] > button:not(:last-child)': { position: 'relative' },
-      '& [role="menu"] > button:not(:last-child)::before': {
+      '& [role="menu"]:not(:where([popover] *)) > button:not(:last-child)': { position: 'relative' },
+      '& [role="menu"]:not(:where([popover] *)) > button:not(:last-child)::before': {
         content: '""',
         position: 'absolute',
         left: '46px',
@@ -222,7 +231,7 @@ export const shellStyles = {
       },
       '& [data-sheet-group] button > span[aria-hidden="true"]:first-child:empty': { position: 'relative', marginLeft: 0.75, marginRight: 1, color: 'fg-muted' },
       // The views list repeats neither the bar's places nor the App card's Settings; an emptied list draws no card.
-      '& :is([data-wb-rail-add-kind="settings"], [role="menu"]:not(:has(button)))': { display: 'none' },
+      '& :is([data-wb-rail-add-kind="settings"], [role="menu"]:not(:where([popover] *)):not(:has(button)))': { display: 'none' },
       // A view's tile takes its job's tint, in its job's card and in Pinned, so the tile says which job a view serves
       // (visual council round 8: one grey for every tile blended them; round 7: tints by position meant nothing).
       '& [role]:is([data-wb-view-category="agents"], [data-wb-view-category="work"]) > span[aria-hidden="true"]:not(:empty):has(> span)': {
