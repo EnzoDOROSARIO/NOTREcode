@@ -19,7 +19,7 @@ import { fakeProtocolCli } from '@notrecode/agent-runtime-contracts/testing'
 import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
-import type { ExternalAgentDefinition } from '@notrecode/agent-runtime-contracts/runtime-options'
+import type { CompactWindowTrial, ExternalAgentDefinition } from '@notrecode/agent-runtime-contracts/runtime-options'
 import {
   CliLedger,
   antigravityRuntime,
@@ -161,6 +161,7 @@ export interface SessionOptions {
         readonly unreadRetryMs?: number
         readonly maxWarmIdleSessions?: number
         readonly claudePruneTools?: boolean
+        readonly claudeCompactWindowTrial?: CompactWindowTrial
         /** The niceness a CLI of this boot starts at: `null` is off, unset is the default (10). */
         readonly launchPriority?: number | null
         /** The model the runtime's profile names: an alias (`sonnet`) the CLI resolves into the id it reports. */

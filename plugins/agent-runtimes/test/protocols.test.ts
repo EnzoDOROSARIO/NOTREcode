@@ -777,6 +777,18 @@ describe('Claude Code’s token diet', () => {
     assert.strictEqual(windowOf({ claudeCompactWindow: 'auto' }), 'auto')
   })
 
+  it('gives one session another window over the runtime’s, in its environment and in what its context reports say', () => {
+    const own = ClaudeCliPolicy.compactingAt(ClaudeCliPolicy.apply(claudeCodeProtocol, {}), 233_000)
+    assert.strictEqual(own.environment?.['CLAUDE_CODE_AUTO_COMPACT_WINDOW'], '233000')
+    const reported = eventsOf(own, {
+      type: 'assistant',
+      session_id: 's1',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 1 } },
+    })
+    assert.deepStrictEqual(reported[0], { _tag: 'Context', tokens: 100, window: 233_000, compactAt: 200_000 })
+  })
+
   it('leaves another CLI protocol untouched', () => {
     assert.strictEqual(ClaudeCliPolicy.apply(codexProtocol, {}), codexProtocol)
   })

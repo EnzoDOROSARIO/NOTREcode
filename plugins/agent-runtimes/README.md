@@ -223,6 +223,11 @@ and small:
   Replayed over the claude-code threads of 2026-12-14..17 that is 54 % fewer prompt tokens (838M → 387M) for 30 more
   compactions. Pick another window with `notre config set agent-runtimes.claudeCompactWindow 300000`, or `auto` for the
   CLI's own.
+- **Two windows can be compared.** `notre config set agent-runtimes.claudeCompactWindowTrial
+  '{"model":"claude-opus-5-6","windows":[200000,233000]}'` gives each new session on that model one of the windows at
+  random. The session keeps it for its whole life, and its session marker records it as `compactWindow`, so the two groups
+  can be counted later. Sessions already open, and other models, follow `claudeCompactWindow`. Unset it to end the trial:
+  a session that has a window keeps it. Off by default.
 
 The user's own Claude settings stay in effect, so a main session keeps its 1 h prompt-cache retention.
 

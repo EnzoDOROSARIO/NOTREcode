@@ -83,7 +83,8 @@ import {
 } from './process.ts'
 import { SessionLines } from './session-lines.ts'
 import { SessionSpool } from './session-spool.ts'
-import { cliModel } from './protocols.ts'
+import { sameModel } from './model-names.ts'
+import { ClaudeCliPolicy, cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
@@ -126,20 +127,6 @@ const askedReason = (input: { readonly agent: string; readonly request: Permissi
     return patch === undefined ? head : `${head} — ${patch}`
   }
   return `${head} — $ ${command.replaceAll(/\s+/gu, ' ').trim()} · in ${asked?.cwd ?? input.root}`
-}
-
-/** The words of a model id: `claude-opus-5-5` holds `opus`; a provider prefix (`claude/opus`) is not one of them. */
-const modelWords = (model: string) => (model.split('/').at(-1) ?? model).split(/[-_.\s]+/u)
-
-/**
- * Whether two model names are one model: equal, or one is the alias a CLI resolves into the other (`opus` and
- * `claude-opus-5-5`), so a turn that named the alias before the CLI reported the full id records no change.
- */
-const sameModel = (left: string, right: string) => {
-  if (left === right) return true
-  const [shorter, longer] = modelWords(left).length <= modelWords(right).length ? [left, right] : [right, left]
-  const alias = modelWords(shorter)
-  return alias.length === 1 && modelWords(longer).includes(alias[0] ?? '')
 }
 
 /**
@@ -719,6 +706,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /** The account the thread's latest marker names for the session: a session carried to another account is marked again. */
     const markedAccount = yield* Ref.make<string | null>(input.sessionAccount ?? null)
     /**
+     * The window a trial gave a session: the stored one's own, or the one drawn for a session this turn opens. The turn's
+     * input holds both, so a resume, a wake and a replay after a restart all read the same one.
+     */
+    const windowOf = (session: string | null) => (session !== null && session === input.sessionId ? input.sessionCompactWindow : input.newCompactWindow)
+    const protocolOf = (session: string | null) => {
+      const window = windowOf(session)
+      return window === undefined ? deps.protocol : ClaudeCliPolicy.compactingAt(deps.protocol, window)
+    }
+    /**
      * What the session marker stores: the account the session was opened under, and the model it was opened with, which a
      * CLI that refuses `--model` on a resume (Vibe) keeps running. A turn that selected no model leaves the key out, so
      * the next turn reads "unknown" and the marker stays the shape a turn without a model always had.
@@ -730,6 +726,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       ...(runModel === null ? {} : { model: runModel }),
       ...(input.reasoningEffort === undefined ? {} : { effort: input.reasoningEffort }),
       ...(instructions === null ? {} : { instructions }),
+      ...(windowOf(session) === undefined ? {} : { compactWindow: windowOf(session) }),
     })
     /** What the session this attempt runs was told of the documents plugins contribute, and whether its marker says so. */
     const sessionInstructions = yield* Ref.make<{ readonly state: SessionInstructions | null; readonly marked: boolean }>({ state: null, marked: true })
@@ -1658,7 +1655,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           extraArgs: deps.args,
           cwd: root.root,
           environment: {},
-          protocol: deps.protocol,
+          protocol: protocolOf(input.sessionId),
           prompt,
           sessionId: null,
           launchPriority: deps.launchPriority,
@@ -1729,7 +1726,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             extraArgs: deps.args,
             cwd: root.root,
             environment: {},
-            protocol: deps.protocol,
+            protocol: protocolOf(spooledSession?._tag === 'Session' ? spooledSession.sessionId : input.sessionId),
             prompt,
             sessionId: spooledSession?._tag === 'Session' ? spooledSession.sessionId : null,
             launchPriority: deps.launchPriority,
@@ -1934,7 +1931,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               cwd: root.root,
               environment: { ...leasedEnvironment, ...instructions },
               ownsHome: leased.ownsHome === true,
-              protocol: deps.protocol,
+              protocol: protocolOf(resumable),
               prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
               images,
               sessionId: resumable,

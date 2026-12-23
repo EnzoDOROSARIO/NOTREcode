@@ -42,6 +42,7 @@ import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } 
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
+import { CompactWindowTrials } from './compact-window-trial.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
@@ -1088,6 +1089,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 session === null
                   ? null
                   : yield* ExternalThreadHistory.latestSpent({ threadId: thread.id, read: messages, agent: definition.id, sessionId: session.sessionId })
+              const newCompactWindow =
+                protocol.id === claudeCodeProtocolId
+                  ? yield* CompactWindowTrials.draw(definition.claudeCompactWindowTrial, requested ?? stored?.model ?? definition.model)
+                  : undefined
               const runId = input.runId ?? WallClock.randomId()
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
@@ -1105,6 +1110,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 route,
                 effort,
                 spent: sessionSpent,
+                newCompactWindow,
               }
             }),
           )
@@ -1134,7 +1140,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // carries it, so its messages, its usage and the next marker name that alias and not the runtime's default.
           const session = claimed.session?.model
           const modelled = session === null || session === undefined ? opened : { ...opened, sessionModel: session }
-          const based = claimed.spent === null ? modelled : { ...modelled, sessionSpent: claimed.spent }
+          const kept = claimed.session?.compactWindow ?? null
+          const windowed: typeof ExternalTurnInput.Type = {
+            ...modelled,
+            ...(kept === null ? {} : { sessionCompactWindow: kept }),
+            ...(claimed.newCompactWindow === undefined ? {} : { newCompactWindow: claimed.newCompactWindow }),
+          }
+          const based = claimed.spent === null ? windowed : { ...windowed, sessionSpent: claimed.spent }
           const chosen: typeof ExternalTurnInput.Type = { ...based, ...choice }
           const plainTurn: typeof ExternalTurnInput.Type = claimed.effort === undefined ? chosen : { ...chosen, reasoningEffort: claimed.effort }
           // The thread's project rides along so the usage it records is grouped under it.

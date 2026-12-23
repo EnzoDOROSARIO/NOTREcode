@@ -917,16 +917,24 @@ export class ClaudeCliPolicy {
       ...(options.claudePruneTools === false ? [] : claudeUnusedTools),
     ]
     const compactWindow = options.claudeCompactWindow ?? claudeDefaultCompactWindow
-    const bounds = compactWindow === 'auto' ? {} : { window: compactWindow, compactAt: compactWindow - claudeAutoCompactBuffer }
-    return {
+    const slim: ExternalProtocol = {
       ...protocol,
       args: input => [...protocol.args(input), ...(disallowed.length === 0 ? [] : ['--disallowedTools', disallowed.join(',')])],
-      parseLine: line => Option.map(protocol.parseLine(line), events => events.map(event => (event._tag === 'Context' ? { ...event, ...bounds } : event))),
       environment: {
         ...protocol.environment,
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(compactWindow),
         ...(options.claudeNonessentialTraffic === true ? {} : { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' }),
       },
+    }
+    return ClaudeCliPolicy.compactingAt(slim, compactWindow)
+  }
+
+  /** `protocol` with its CLI compacting against `window`, and its context reports saying so. */
+  static compactingAt(protocol: ExternalProtocol, window: number | 'auto'): ExternalProtocol {
+    const bounds = window === 'auto' ? {} : { window, compactAt: window - claudeAutoCompactBuffer }
+    return {
+      ...protocol,
+      parseLine: line => Option.map(protocol.parseLine(line), events => events.map(event => (event._tag === 'Context' ? { ...event, ...bounds } : event))),
+      environment: { ...protocol.environment, CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) },
     }
   }
 }

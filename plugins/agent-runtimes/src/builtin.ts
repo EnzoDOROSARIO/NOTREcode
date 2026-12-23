@@ -1,3 +1,4 @@
+import { CompactWindowTrial } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { LaunchPriority } from '@notrecode/host'
 import { Effect, Schema } from 'effect'
@@ -45,6 +46,10 @@ export const AgentRuntimesConfig = Schema.Struct({
   claudeCompactWindow: Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000)), Schema.Literal('auto')])).annotate({
     description:
       "The window Claude Code auto-compacts against, in tokens (at least 100000), or 'auto' for the CLI's own (400k on Opus, compacting at ~367k). A smaller window compacts sooner, so each call re-reads fewer cached tokens. Default 200000.",
+  }),
+  claudeCompactWindowTrial: Schema.optionalKey(CompactWindowTrial).annotate({
+    description:
+      'Compare compaction windows: each new Claude Code session on `model` is given one of `windows` (tokens) at random, keeps it for its whole life and records it in its session marker. Every other session follows claudeCompactWindow. Unset it to end the trial: no more sessions are given one, and those that have one keep it. Off by default.',
   }),
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:

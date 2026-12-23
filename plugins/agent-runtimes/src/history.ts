@@ -15,7 +15,8 @@ const participantIdOf = (agent: string) => `agent:${agent}`
 /**
  * `account` is the ai-accounts account the session was created under (a session lives in that account's CLI profile);
  * `model` and `effort` are what the session was opened with, which a CLI that takes them on a new session only keeps;
- * `instructions` is what it was told of the documents plugins contribute, absent when nothing was.
+ * `instructions` is what it was told of the documents plugins contribute, absent when nothing was; `compactWindow` is the
+ * compaction window a trial gave it (`claudeCompactWindowTrial`), absent when none did.
  */
 const SessionData = Schema.Struct({
   agent: Schema.String,
@@ -24,6 +25,7 @@ const SessionData = Schema.Struct({
   model: Schema.optionalKey(Schema.NullOr(Schema.String)),
   effort: Schema.optionalKey(ReasoningEffort),
   instructions: Schema.optionalKey(SessionInstructions),
+  compactWindow: Schema.optionalKey(Schema.Number),
 })
 const decodeSession = Schema.decodeUnknownOption(SessionData)
 
@@ -361,6 +363,7 @@ export class ExternalThreadHistory {
     readonly model: string | null
     readonly effort: ReasoningEffort | null
     readonly instructions: SessionInstructions | null
+    readonly compactWindow: number | null
   } | null => {
     for (let index = messages.length - 1; index >= 0; index--) {
       const message = messages[index]
@@ -375,6 +378,7 @@ export class ExternalThreadHistory {
             model: decoded.value.model ?? null,
             effort: decoded.value.effort ?? null,
             instructions: decoded.value.instructions ?? null,
+            compactWindow: decoded.value.compactWindow ?? null,
           }
       }
     }

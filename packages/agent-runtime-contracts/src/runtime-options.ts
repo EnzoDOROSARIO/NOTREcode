@@ -1,6 +1,13 @@
 import { Schema } from 'effect'
 import { ExternalProtocolId } from './ids.ts'
 
+/** A comparison of compaction windows: each new session on `model` is given one of `windows` (tokens), each as likely. */
+export const CompactWindowTrial = Schema.Struct({
+  model: Schema.String,
+  windows: Schema.NonEmptyArray(Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000))),
+})
+export type CompactWindowTrial = typeof CompactWindowTrial.Type
+
 /** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
 export const ExternalRuntimeOptions = Schema.Struct({
   /** The CLI to run. Defaults to the protocol's own CLI name (`claude`, `codex`, …). */
@@ -69,6 +76,12 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * `auto` for the CLI's own (400k on Opus). Default 200k.
    */
   claudeCompactWindow: Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000)), Schema.Literal('auto')])),
+  /**
+   * Claude Code only: compare compaction windows. Each new session on `model` is given one of `windows` at random, keeps it
+   * for its whole life and records it in its session marker; every other session follows `claudeCompactWindow`. Removing
+   * it gives no more sessions a window; the ones that have one keep it. Off by default.
+   */
+  claudeCompactWindowTrial: Schema.optionalKey(CompactWindowTrial),
   /** How long a warm session stays with nobody using it before it stops. Default 10 min. */
   /** How long after a Claude Code turn its idle session's prompt cache is kept warm; 0 turns it off. Default 1 h (one ping). */
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),

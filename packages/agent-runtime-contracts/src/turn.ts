@@ -100,6 +100,10 @@ export const ExternalTurnInput = Schema.Struct({
   ),
   /** The account that session was created under; a different account starts a fresh session (its profile lacks it). */
   sessionAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The compaction window the stored session was given when it opened (`claudeCompactWindowTrial`); it keeps it for life. */
+  sessionCompactWindow: Schema.optionalKey(Count),
+  /** The compaction window drawn for a session this turn opens; a turn that only resumes `sessionId` never uses it. */
+  newCompactWindow: Schema.optionalKey(Count),
   /**
    * The model alias the stored session was opened with, when the marker recorded one: a CLI that refuses `--model` on a
    * resume (Vibe) keeps running that alias, so a turn that selects none reports and stores this one instead of claiming

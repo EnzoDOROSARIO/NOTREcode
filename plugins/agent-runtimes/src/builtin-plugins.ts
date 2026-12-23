@@ -68,6 +68,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     claudePruneTools: config.claudePruneTools,
     claudeNonessentialTraffic: config.claudeNonessentialTraffic,
     ...compactWindow,
+    ...(config.claudeCompactWindowTrial === undefined ? {} : { claudeCompactWindowTrial: config.claudeCompactWindowTrial }),
     ...idleLimit,
     ...cacheWarm,
     ...pinLimit,

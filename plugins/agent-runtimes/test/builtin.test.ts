@@ -106,6 +106,15 @@ describe('the agent-runtimes entry', () => {
     assert.throws(() => decode({ claudeCompactWindow: 50_000 }), undefined, undefined, 'Claude Code ignores a window under 100k')
   })
 
+  it('compares compaction windows only when a trial names a model and windows Claude Code accepts', () => {
+    const decode = Schema.decodeUnknownSync(AgentRuntimesConfig)
+    const trial = { model: 'claude-opus-5-6', windows: [200_000, 233_000] }
+    assert.isUndefined(decode({}).claudeCompactWindowTrial, 'off by default')
+    assert.deepStrictEqual(decode({ claudeCompactWindowTrial: trial }).claudeCompactWindowTrial, { ...trial, windows: [200_000, 233_000] })
+    assert.throws(() => decode({ claudeCompactWindowTrial: { ...trial, windows: [200_000, 50_000] } }), undefined, undefined, 'ignored under 100k')
+    assert.throws(() => decode({ claudeCompactWindowTrial: { ...trial, windows: [] } }), undefined, undefined, 'nothing to give')
+  })
+
   /** A turn a restart cut off stays failed for a person's Retry unless the installation opts into one automatic resume. */
   it('leaves a lost turn for Retry by default, and takes only manual or auto', () => {
     const decode = Schema.decodeUnknownSync(AgentRuntimesConfig)
