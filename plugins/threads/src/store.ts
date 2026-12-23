@@ -889,8 +889,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         sql`UPDATE threads SET archived_at = ${input.archivedAt === null ? null : sql`COALESCE(archived_at, ${input.archivedAt})`}, updated_at = ${input.at} WHERE id = ${input.thread} RETURNING ${threadFields}`,
       ),
 
-    /** Assigns the next per-thread seq in the same statement as the insert, so two writers can never share one. */
-    appendMessage: (draft: NewMessage) =>
+    /**
+     * Assigns the next per-thread seq in the same statement as the insert, so two writers can never share one.
+     * `committed` runs once the outermost transaction commits, even when the writer is interrupted right then.
+     */
+    appendMessage: (draft: NewMessage, committed: (appended: { readonly message: Message; readonly thread: Thread }) => Effect.Effect<void>) =>
       Effect.gen(function* () {
         const current = yield* getThread(draft.thread)
         if (current.archivedAt !== null) return yield* threadArchived(draft.thread)
@@ -907,8 +910,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const thread = yield* updateThread(draft.thread, sql`UPDATE threads SET updated_at = ${draft.at} WHERE id = ${draft.thread} RETURNING ${threadFields}`)
         if (!inserted) return yield* Effect.die('INSERT … RETURNING returned no row')
         yield* indexEntries(entriesOfMessage({ ...draft, parts: inserted.parts }))
+        yield* sql.afterCommit(committed({ message: inserted, thread }))
 
-        return { message: inserted, thread }
+        return inserted
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /** Records (or replaces) the parent of a thread. */

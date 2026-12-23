@@ -383,6 +383,16 @@ export const makePortableThreadsPlugin = (
             cursor = page.next
           }
         })
+      /**
+       * Runs a write under the write order, except inside its caller's transaction. That caller already holds the
+       * database, which the permit's holder may be waiting for: waiting for the permit there would stop both for good.
+       * Holding the database is an order of its own.
+       */
+      const inWriteOrder = <A, E, R>(write: Effect.Effect<A, E, R>) =>
+        Effect.flatMap(
+          Effect.serviceOption(sql.transactionService),
+          Option.match({ onNone: () => Semaphore.withPermit(live.writes)(write), onSome: () => write }),
+        )
       const changeThread = <E>(change: (at: number) => Effect.Effect<Thread, E>) =>
         Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
 
@@ -1306,7 +1316,7 @@ export const makePortableThreadsPlugin = (
               // Provenance comes from the authenticated invocation; the input has no field for it.
               const invocation = yield* CurrentInvocation
               const onBehalfOf = invocation.participant.onBehalfOf
-              const appended = yield* store.appendMessage({
+              const draft = {
                 id: WallClock.randomId(),
                 thread: input.thread,
                 parts: input.parts,
@@ -1315,12 +1325,12 @@ export const makePortableThreadsPlugin = (
                 chain: onBehalfOf === undefined ? null : delegationChain(onBehalfOf).map(toRef),
                 correlationId: invocation.correlationId,
                 at: yield* Clock.currentTimeMillis,
-              })
-              yield* live.bus.publish(messagesTopic, appended.message)
-              yield* live.bus.publish(threadsTopic, appended.thread)
+              }
 
-              return appended.message
-            }).pipe(Semaphore.withPermit(live.writes)),
+              return yield* store.appendMessage(draft, appended =>
+                Effect.andThen(live.bus.publish(messagesTopic, appended.message), Effect.asVoid(live.bus.publish(threadsTopic, appended.thread))),
+              )
+            }).pipe(inWriteOrder),
         }),
         contribute(messagesList).impl({
           name: 'sqlite',
