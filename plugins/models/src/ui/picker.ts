@@ -1530,19 +1530,23 @@ export const PickerNoDeps = PickerDef.make({
         Settled: () => undefined,
       },
       view: popover =>
-        h.div.attr('id', 'model-picker-layer').children(
-          popover.portal(h.dialog)?.children(
-            popover.backdrop(h.div.class(styles.layer)),
-            popover.positioner(h.div.class(styles.positioner)).children(
-              popover
-                .popup(h.div)
-                .attr('id', 'model-picker')
-                .class(styles.panel)
-                .attr('aria-label', 'Model')
-                .children(...panes()),
+        // No box of its own, as the seat: a box would take the control row's gap and move the chip as the picker opens.
+        h.div
+          .attr('id', 'model-picker-layer')
+          .class(styles.seat)
+          .children(
+            popover.portal(h.dialog)?.children(
+              popover.backdrop(h.div.class(styles.layer)),
+              popover.positioner(h.div.class(styles.positioner)).children(
+                popover
+                  .popup(h.div)
+                  .attr('id', 'model-picker')
+                  .class(styles.panel)
+                  .attr('aria-label', 'Model')
+                  .children(...panes()),
+              ),
             ),
           ),
-        ),
     })
     return h.span.class(styles.seat).children(chip, popover)
   },
