@@ -29,8 +29,8 @@ import { QueueConfRules } from './conf.ts'
  * Every location comes from the environment, nothing names a machine:
  *   LANDER_DEPLOY_REPO     jj checkout or bare repo main@origin is read from (required)
  *   LANDER_DEPLOY_FLEET    folder holding landq.sh, for the running-batch check (required)
- *   LANDER_DEPLOY_HOSTS    space separated `name[,ssh=<alias>][,dest=<path>|,cmd=bash <path>]`; else the `host` lines of
- *                          LANDQ_CONFIG minus its `never=` hosts
+ *   LANDER_DEPLOY_HOSTS    space separated `name[,ssh=<alias>][,dest=<path>|,cmd=bash <path>]`, `ssh=local` for this host;
+ *                          else the `host` lines of LANDQ_CONFIG minus its `never=` hosts
  *   LANDER_DEPLOY_LOCK     the lock a running gate holds on its host (default /tmp/land-git.lock)
  */
 
@@ -118,7 +118,9 @@ const exec = Effect.fnUntraced(function* (command: string, args: ReadonlyArray<s
   ).pipe(Effect.orElseSucceed(() => ({ code: 127, stdout: '' })))
 })
 
-const ssh = (host: string, command: string, stdin?: string) => exec('ssh', [...sshOptions, host, command], stdin === undefined ? {} : { stdin })
+/** One command on a lander; `ssh=local` is this host itself. */
+const ssh = (host: string, command: string, stdin?: string) =>
+  exec(host === 'local' ? 'bash' : 'ssh', host === 'local' ? ['-c', command] : [...sshOptions, host, command], stdin === undefined ? {} : { stdin })
 
 export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

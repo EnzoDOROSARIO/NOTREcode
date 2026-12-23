@@ -23,9 +23,9 @@ const fixture = (input: { readonly source: string; readonly remote: string }) =>
     const bin = path.join(dir, 'bin')
     yield* fs.makeDirectory(bin)
     yield* fs.writeFileString(path.join(dir, 'source.sh'), input.source)
-    yield* fs.writeFileString(path.join(dir, 'remote.sh'), input.remote)
+    yield* fs.writeFileString(path.join(dir, 'land-git.sh'), input.remote)
     yield* fs.writeFileString(path.join(bin, 'jj'), `#!/usr/bin/env bash\ncat '${path.join(dir, 'source.sh')}'\n`)
-    // ssh <opts…> <host> <command>: `true` answers for every host but "down"; the sha256 command hashes remote.sh.
+    // ssh <opts…> <host> <command>: `true` answers for every host but "down"; the sha256 command hashes land-git.sh.
     yield* fs.writeFileString(
       path.join(bin, 'ssh'),
       [
@@ -33,7 +33,7 @@ const fixture = (input: { readonly source: string; readonly remote: string }) =>
         `echo "$*" >>'${path.join(dir, 'ssh.log')}'`,
         'host=${@: -2:1}; cmd=${@: -1}',
         '[ "$host" = down ] && exit 255',
-        `case "$cmd" in *sha256*) if command -v sha256sum >/dev/null; then sha256sum '${path.join(dir, 'remote.sh')}'; else shasum -a 256 '${path.join(dir, 'remote.sh')}'; fi ;; true) exit 0 ;; *) exit 1 ;; esac`,
+        `case "$cmd" in *sha256*) if command -v sha256sum >/dev/null; then sha256sum '${path.join(dir, 'land-git.sh')}'; else shasum -a 256 '${path.join(dir, 'land-git.sh')}'; fi ;; true) exit 0 ;; *) exit 1 ;; esac`,
       ].join('\n'),
     )
     yield* fs.chmod(path.join(bin, 'jj'), 0o755)
@@ -61,7 +61,7 @@ const fixture = (input: { readonly source: string; readonly remote: string }) =>
       )
     const sshLog = fs.readFileString(path.join(dir, 'ssh.log')).pipe(Effect.orElseSucceed(() => ''))
 
-    return { run, start, sshLog }
+    return { run, start, sshLog, remoteFile: path.join(dir, 'land-git.sh') }
   })
 
 /** One lander on this machine: the stub ssh runs its command here, so the copy, the compare and the rename are real. */
@@ -212,6 +212,19 @@ describe('deploy-lander', () => {
         const answer = yield* stale.start(['--drift'], 'old,dest=/l/land-git.sh')
         assert.strictEqual(answer.code, 3)
         assert.match(answer.stdout, /skip old: land-git\.sh [0-9a-f]{12} != main [0-9a-f]{12}/u)
+      }),
+    ),
+  )
+
+  // The planted fault: `ssh=local` handed to ssh as a host name.
+  it.effect('--drift reads a lander with ssh=local on this host, without ssh', () =>
+    live(
+      Effect.gen(function* () {
+        const f = yield* fixture({ source: 'true\n', remote: 'true\n' })
+        const result = yield* f.run(['--drift'], `here,ssh=local,dest=${f.remoteFile}`)
+        assert.strictEqual(result.code, 0, result.stderr)
+        assert.match(result.stdout, /\nok here\n$/u)
+        assert.strictEqual(yield* f.sshLog, '')
       }),
     ),
   )

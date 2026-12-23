@@ -309,6 +309,31 @@ describe('fleet launcher drift check and probe', () => {
   )
 })
 
+describe('fleet launcher on the host it lands on', () => {
+  // The planted fault: a lander with `ssh=local` still asked over ssh reads `unreachable` instead of its own lander.conf.
+  it.live('asks a lander with ssh=local in its own shell, never over ssh', () =>
+    run(
+      Effect.gen(function* () {
+        const { fs, path, fleet, config, ledger } = yield* scratch
+        const conf = path.join(fleet, 'lander.conf')
+        yield* fs.writeFileString(conf, `echo read >'${path.join(fleet, 'conf-was-read')}'\n`)
+        const here = { name: 'here', ssh: 'local', config: conf, command: 'bash /here/land-git.sh' }
+        const steps = yield* makeLandingHostSteps({
+          config: { ...config, landGitDrift: false, landers: ['here'], hosts: new Map([['here', here]]) },
+          ledger,
+          pid: '4242',
+          hostname: 'queue-host',
+        })
+        assert.isTrue(Option.isNone(yield* steps.ports.chooseFirst(7, 'l-x', Option.none(), [])))
+        assert.strictEqual(yield* fs.readFileString(path.join(fleet, 'conf-was-read')), 'read\n')
+        const details = (yield* ledger.rows).map(row => row.detail)
+        assert.strictEqual(details.length, 1)
+        assert.match(details[0] ?? '', /^lander here skipped: missing-config:LANDER_/u)
+      }),
+    ),
+  )
+})
+
 describe('fleet launcher notre versions', () => {
   const probated = (fleet: { m1: string; cachy: string }) =>
     `probated\t${'2'.repeat(40)}\t2026-12-17 23:00:00\tok\nm1\t${fleet.m1}\t2026-12-17 23:01:00\tok\ncachy\t${fleet.cachy}\t2026-12-17 23:02:00\tok\n`

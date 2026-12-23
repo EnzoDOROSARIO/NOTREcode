@@ -28,7 +28,8 @@ import { makeLandingVerdicts } from './landing-verdicts.ts'
  * first and second lanes' lander choice and the files `status` reads (`lander`, `lander.skipped`, `lander2`), each
  * lane's batch with its post-record steps (main-check and retake hooks, the lander's known reds, flakes and gate records,
  * the mirror), the mirror pushed to a failover lander, the main sha the guard keys on, legacy intake, held-excuse expiry
- * and the R5b affinity. Every host is reached over ssh with the queue's options; nothing runs a gate on this host.
+ * and the R5b affinity. A host is reached over ssh with the queue's options, and `ssh=local` names this host itself: its
+ * gates run here, without a connection.
  */
 
 type Ledger = HostLedger
@@ -265,10 +266,12 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false))
   const log = (text: string) => fs.writeFileString(logFile, `${text}\n`, { flag: 'a' }).pipe(Effect.ignore)
   const hostOf = (name: string): QueueHost => config.hosts.get(name) ?? { name, ssh: name, config: '', command: '' }
-  const landerOf = (name: string): LanderHost => ({ name, config: hostOf(name).config, command: hostOf(name).command, local: false })
+  const isLocal = (name: string) => hostOf(name).ssh === 'local'
+  const landerOf = (name: string): LanderHost => ({ name, config: hostOf(name).config, command: hostOf(name).command, local: isLocal(name) })
 
-  /** `rssh`: one script on a lander, over ssh. */
-  const remote = (host: string, script: string) => local(capture('ssh', ['-o', 'ConnectTimeout=8', ...sshOptions, hostOf(host).ssh, script]))
+  /** `rssh`: one script on a lander, over ssh, or in this host's own shell. */
+  const remote = (host: string, script: string) =>
+    local(isLocal(host) ? capture('bash', ['-c', script]) : capture('ssh', ['-o', 'ConnectTimeout=8', ...sshOptions, hostOf(host).ssh, script]))
   /**
    * A composition-side read (clone facts, a probe, `ls-remote`): abandoned at its window, its reason in `land-queue.log`,
    * so a stuck host or ssh can never hold the turn that composes the next batch.
@@ -285,7 +288,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   /** The same ssh as `remote`, bounded: none once the read window passes. */
   const remoteRead = (what: string, host: string, script: string) => readWithReason({ what: `${what} on ${host}`, effect: remote(host, script) })
   /** `rpath`: an scp/rsync/git location on that lander. */
-  const rpath = (host: string, file: string) => `${hostOf(host).ssh}:${file}`
+  const rpath = (host: string, file: string) => (isLocal(host) ? file : `${hostOf(host).ssh}:${file}`)
   const henv = (host: string, key: string) =>
     Effect.map(read(queueFile(`probe/${host}.env`)), text =>
       Option.getOrElse(
@@ -337,13 +340,15 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     requirePush: config.requirePush,
     transport: {
       reachable: target =>
-        Effect.map(
-          readWithReason({
-            what: `reachable ${target.name}`,
-            effect: local(capture('ssh', ['-o', 'ConnectTimeout=5', ...sshOptions, hostOf(target.name).ssh, 'true'])),
-          }),
-          answer => Option.exists(answer, said => said.ok),
-        ),
+        isLocal(target.name)
+          ? Effect.succeed(true)
+          : Effect.map(
+              readWithReason({
+                what: `reachable ${target.name}`,
+                effect: local(capture('ssh', ['-o', 'ConnectTimeout=5', ...sshOptions, hostOf(target.name).ssh, 'true'])),
+              }),
+              answer => Option.exists(answer, said => said.ok),
+            ),
       run: (target, script) =>
         Effect.map(
           readWithReason({ what: `probe ${target.name}`, effect: remote(target.name, `bash -lc ${quoted(script)}`) }),
@@ -672,10 +677,15 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       return yield* effect.pipe(Effect.ensuring(fs.remove(lock, { recursive: true }).pipe(Effect.ignore)))
     })
 
+  /** `scp` and `rsync` copy between two plain paths as well; a lander on this host may keep its state in the queue's own files. */
   const scp = (from: string, to: string) =>
-    readWithReason({ what: `copy ${to}`, effect: local(capture('scp', ['-q', '-o', 'ConnectTimeout=8', from, to])) }).pipe(Effect.asVoid)
+    from === to
+      ? Effect.void
+      : readWithReason({ what: `copy ${to}`, effect: local(capture('scp', ['-q', '-o', 'ConnectTimeout=8', from, to])) }).pipe(Effect.asVoid)
   const rsync = (from: string, to: string) =>
-    readWithReason({ what: `mirror ${to}`, effect: local(capture('rsync', ['-a', '--timeout=30', `${from}/`, `${to}/`])) }).pipe(Effect.asVoid)
+    from === to
+      ? Effect.void
+      : readWithReason({ what: `mirror ${to}`, effect: local(capture('rsync', ['-a', '--timeout=30', `${from}/`, `${to}/`])) }).pipe(Effect.asVoid)
 
   /** `sync_state_from`: the test map from a healthy lander, gate logs, known reds, flakes and gate records from the runner. */
   const syncFrom = (runner: string) =>
@@ -787,7 +797,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           stack: { candidates, lines: config.limits.stackLines },
           verdicts: makeLandingVerdicts({ ledger, guard: config.guard.on ? Option.some(guard) : Option.none(), main, spare: config.spare.includes(lander) }),
           lane: number,
-          host: { name: lander, config: host.config, command: host.command, ssh: host.ssh, local: false },
+          host: { name: lander, config: host.config, command: host.command, ssh: host.ssh, local: isLocal(lander) },
           limits: {
             budget: config.limits.maxSelected,
             pollSeconds: config.limits.poll,
@@ -800,14 +810,16 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           remote: clone => rpath(lander, clone),
           appendRemote: (file, text) =>
             local(
-              capture('bash', [
-                '-c',
-                'printf "%s" "$1" | ssh -o ConnectTimeout=8 -o BatchMode=yes "$2" "cat >> \'$3\'"',
-                'landq-records',
-                text,
-                host.ssh,
-                file,
-              ]),
+              isLocal(lander)
+                ? capture('bash', ['-c', 'printf "%s" "$1" >> "$2"', 'landq-records', text, file])
+                : capture('bash', [
+                    '-c',
+                    'printf "%s" "$1" | ssh -o ConnectTimeout=8 -o BatchMode=yes "$2" "cat >> \'$3\'"',
+                    'landq-records',
+                    text,
+                    host.ssh,
+                    file,
+                  ]),
             ).pipe(Effect.asVoid),
           logFile,
           spareFailed: config.spare.includes(lander) ? Option.some((why: string) => spareFailed(lander, why)) : Option.none(),
