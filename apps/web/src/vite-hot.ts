@@ -29,6 +29,8 @@ import type { Plugin } from 'vite'
 
 const hotClientPath = '/@notrecode/hot'
 const resolvedHotClientPath = '\0notrecode-hot-client'
+/** What `isComponent` looks for, as text. */
+const componentCall = /\b(?:make|pipe|provide)\b/u
 const scriptFile = /\.[cm]?[jt]sx?$/u
 
 const hotClient = `
@@ -216,10 +218,17 @@ export const viteHot = (): Plugin => {
     },
     resolveId: id => (id === hotClientPath ? resolvedHotClientPath : undefined),
     load: id => (id === resolvedHotClientPath ? hotClient : undefined),
-    transform(code, id, options) {
-      if (!partial || options?.ssr === true) return undefined
-      const next = hotTransform(code, id)
-      return next === undefined ? undefined : { code: next, map: null }
+    // A component is made by `.make(…)`, `.pipe(…)` or `.provide(…)`: a module with none of those words is never parsed.
+    transform: {
+      filter: {
+        id: { include: /\.[cm]?[jt]sx?(?:\?|$)/u, exclude: /\/node_modules\//u },
+        code: { include: componentCall, exclude: 'import.meta.hot' },
+      },
+      handler(code, id, options) {
+        if (!partial || options?.ssr === true) return undefined
+        const next = hotTransform(code, id)
+        return next === undefined ? undefined : { code: next, map: null }
+      },
     },
     transformIndexHtml: () => [{ tag: 'script', attrs: { type: 'module', src: hotClientPath }, injectTo: 'head' }],
   }

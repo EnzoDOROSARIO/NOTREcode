@@ -58,7 +58,7 @@ export const sandboxViteConfig = (options: {
       resolveId: id => (id === 'notrecode:scene-index' ? `\0${id}` : null),
       load: id => (id === '\0notrecode:scene-index' ? sceneIndexModule(options.index) : null),
     },
-    StylesheetSources.extractor(),
+    StylesheetSources.plugin(StylesheetSources.extractor()),
   ],
   build: {
     // Every caller takes the files from the build's result; a folder on disk would only be left behind in the checkout.

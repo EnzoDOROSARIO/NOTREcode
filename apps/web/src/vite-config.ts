@@ -32,6 +32,19 @@ export class StylesheetSources {
   static readonly extractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
 
   /**
+   * The extractor as a build or the dev server lists it. YumCSS answers `null` for every module under `node_modules` and
+   * every id that is not one of its virtual ones, but declares no hook `filter`, so the bundler called into JavaScript,
+   * module text included, for each of them. The filters name what it answers; its handlers stay as they are.
+   */
+  static readonly plugin = (extractor: ReturnType<typeof StylesheetSources.extractor>) =>
+    ({
+      ...extractor,
+      resolveId: { filter: { id: /^yumcss:/u }, handler: extractor.resolveId },
+      load: { filter: { id: /^\0yumcss:/u }, handler: extractor.load },
+      transform: { filter: { id: { exclude: /node_modules/u } }, handler: extractor.transform },
+    }) satisfies Plugin
+
+  /**
    * YumCSS rescans its sources from `handleHotUpdate`, which Vite 8 calls for a changed file only: a style file created
    * while the dev server ran stayed out of its cached file list, so the classes it defined shipped no rules until a
    * restart. Vite calls `watchChange` for a created or deleted file too, and its watcher sees only the files the page
@@ -209,14 +222,17 @@ const narrowEffectUiBarrels = (): Plugin => ({
   name: 'notrecode:narrow-effect-ui-barrels',
   apply: 'build',
   enforce: 'pre',
-  resolveId(source, importer) {
-    if (importer === undefined || importer.includes('/node_modules/') || !narrowedBarrels.has(source)) return null
-    return `${narrowedPrefix}${source}`
+  // The filters keep every other import and module of the graph in rolldown, without a call into JavaScript for each.
+  resolveId: {
+    filter: { id: [...narrowedBarrels.keys()].map(barrel => new RegExp(`^${barrel}$`, 'u')) },
+    handler: (source, importer) => (importer === undefined || importer.includes('/node_modules/') ? null : `${narrowedPrefix}${source}`),
   },
-  load(id) {
-    if (!id.startsWith(narrowedPrefix)) return null
-    const barrel = id.slice(narrowedPrefix.length)
-    return (narrowedBarrels.get(barrel) ?? []).map(name => `export * as ${name} from '${barrel}/${name}'`).join('\n')
+  load: {
+    filter: { id: /^\0notrecode:narrow\//u },
+    handler(id) {
+      const barrel = id.slice(narrowedPrefix.length)
+      return (narrowedBarrels.get(barrel) ?? []).map(name => `export * as ${name} from '${barrel}/${name}'`).join('\n')
+    },
   },
 })
 
@@ -412,7 +428,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       pluginModuleSchema(),
       ...(env[uiSourcesEnv] === '0' ? [] : [UiSourceStamp.plugin({ root: repositoryRoot })]),
       viteHot(),
-      extractor,
+      StylesheetSources.plugin(extractor),
       StylesheetSources.discovery(extractor),
       stylesheetContentHash(),
       preloadBootChunks(),
