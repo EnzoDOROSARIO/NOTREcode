@@ -69,7 +69,7 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: triggersSources.id,
-    cli: { capabilities: [] },
+    cli: { capabilities: ['ai-accounts'] },
     render: {
       _tag: 'Table',
       columns: [

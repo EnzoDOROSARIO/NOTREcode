@@ -9,6 +9,8 @@ import { runKind, runsGet, runsStart } from '@notrecode/runs'
 import { type Runtime, runtimeInfo, type Secrets } from '@notrecode/runtime'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Option, Path, Ref, Schema, type Scope, Stdio, Stream, Terminal } from 'effect'
+import { capabilities } from '../src/capabilities.ts'
+import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import { callGenerated } from '../src/exposed/call.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { type Contributors, manifestFile } from '../src/exposed/manifest-file.ts'
@@ -527,6 +529,56 @@ describe('narrowed one-shot query boot', () => {
           assert.deepStrictEqual(seen, all)
         }),
       )
+    }),
+  )
+})
+
+/**
+ * Commands that start without a plugin taking part in them, on purpose: operation → why its answer stays right. A command
+ * that is not here names every optional plugin it needs in its exposure's `cli.capabilities`, or names none and starts all.
+ */
+const startsWithout = new Map([
+  ['vcs.snapshot.release', 'code-intel only stops the language servers of its own process, and a one-shot command has started none'],
+])
+
+describe('the optional plugins a command names', () => {
+  /** What takes part in each of `operations`, as this boot planned it. */
+  const participants = (operations: ReadonlyArray<string>) => (services: { readonly kernel: KernelShape }) =>
+    Effect.map(
+      Effect.forEach(operations, id =>
+        services.kernel.operation(id).pipe(
+          Effect.flatMap(operation => services.kernel.explain(operation)),
+          Effect.map(plan => [id, [plan.impl.winner, ...plan.steps.map(step => step.contribution)]] as const),
+          Effect.orElseSucceed(() => [id, []] as const),
+        ),
+      ),
+      entries => new Map<string, ReadonlyArray<string>>(entries),
+    )
+
+  live('cover every plugin that takes part in it, so a quick start never answers or records less', () =>
+    Effect.gen(function* () {
+      const claims = new Map<string, Array<string>>()
+      for (const { operation, cli } of builtinOperations) {
+        const claimed = cli?.capabilities
+        if (claimed !== undefined) claims.set(claimed.join(), [...(claims.get(claimed.join()) ?? []), operation])
+      }
+      const whole = yield* withCliRuntime(participants([...claims.values()].flat()))
+
+      const lost: Record<string, ReadonlyArray<string>> = {}
+      const needless = new Set(startsWithout.keys())
+      for (const [claim, operations] of claims) {
+        const named = claim.split(',')
+        const quick = yield* withCliRuntime(participants(operations), { capabilities: capabilities.filter(each => named.includes(each)) })
+        for (const operation of operations) {
+          const missing = (whole.get(operation) ?? []).filter(each => !(quick.get(operation) ?? []).includes(each))
+          if (missing.length === 0) continue
+          if (!startsWithout.has(operation)) lost[operation] = missing
+          else needless.delete(operation)
+        }
+      }
+
+      assert.deepStrictEqual(lost, {}, 'these commands start without a plugin that takes part in them: name it in `cli.capabilities` of their exposure')
+      assert.deepStrictEqual([...needless], [], 'these exceptions are no longer needed')
     }),
   )
 })

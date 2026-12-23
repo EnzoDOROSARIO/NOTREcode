@@ -55,7 +55,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'threads.rename',
-    cli: { capabilities: [], positional: [threadArgument('thread'), 'title'] },
+    cli: { capabilities: ['sessions'], positional: [threadArgument('thread'), 'title'] },
     render: { _tag: 'Text', lines: ['{id}\t{title}'] },
   },
 
@@ -100,7 +100,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'threads.facts',
-    cli: { capabilities: [] },
+    cli: { capabilities: ['processes', 'ai-accounts'] },
     render: {
       _tag: 'Text',
       lines: [
@@ -162,7 +162,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'threads.purge',
-    cli: { capabilities: [], positional: ['threads'] },
+    cli: { capabilities: ['sessions'], positional: ['threads'] },
     render: { _tag: 'Text', lines: ['purged {purged|count}[[, skipped {skipped|count}]]'] },
   },
 
