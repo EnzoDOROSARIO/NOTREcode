@@ -563,6 +563,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
     getThread,
 
+    /** The threads whose exact id is one of `ids`, in one read; an id no row has is absent. */
+    threadsOf: (ids: ReadonlyArray<string>) =>
+      ids.length === 0 ? Effect.succeed<ReadonlyArray<Thread>>([]) : threads(sql`SELECT ${threadFields} FROM threads WHERE ${sql.in('id', ids)}`),
+
     resolveThread,
 
     /** Where `participant` last read `thread`; nothing when never. */

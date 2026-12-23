@@ -1,13 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
-import { threadsCreate } from '@notrecode/threads/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect } from 'effect'
 import { workspaceLabels } from '../src/workspace-labels.ts'
 
 /**
- * The VCS graph names a workspace a thread owns by its thread's title, read through `threads.get` so the graph never
+ * The VCS graph names a workspace a thread owns by its thread's title, read through `threads.titles` so the graph never
  * imports the threads plugin's logic: a `thread-<id>` workspace gets the thread's title, an id prefix resolves to the
  * same thread, and a name no thread matches falls back to a short id with the whole workspace name kept for its tooltip.
  */
@@ -36,6 +38,42 @@ describe('workspace labels', () => {
         { name: `thread-${gone}`, label: '4fbbaf05', thread: null },
         'a thread that is gone leaves a short id, never the long raw name',
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  // 2026-12-23: a repository with a hundred thread workspaces cost every graph read a hundred `threads.get`, one by one.
+  it.effect('names more workspaces than one read takes without a read per thread', () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      const counting = definePlugin({
+        id: 'counted-reads',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsGet).around({
+            name: 'counted-reads',
+            band: 'outermost',
+            wrap: next => input =>
+              Effect.suspend(() => {
+                asked.push(input.thread)
+                return next(input)
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([threadsPlugin, counting])
+      const threads = yield* Effect.forEach(
+        Array.from({ length: 101 }, (_, index) => `Work ${index}`),
+        title => kernel.invoke(threadsCreate, { title }),
+      )
+      asked.length = 0
+
+      const labels = yield* workspaceLabels({ kernel, names: threads.map(thread => `thread-${thread.id}`) })
+
+      assert.deepStrictEqual(
+        [...labels.values()],
+        threads.map(thread => ({ name: `thread-${thread.id}`, label: thread.title, thread: thread.id })),
+      )
+      assert.deepStrictEqual(asked, [])
     }).pipe(Effect.provide(database)),
   )
 })

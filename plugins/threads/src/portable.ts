@@ -98,6 +98,7 @@ import { ReplayIndex } from './replay-index.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
+import { readThreads } from './read-threads.ts'
 import { makeStore, migrations, type ThreadsStore } from './store.ts'
 import type { makeMessageArchive, MessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
@@ -539,56 +540,45 @@ export const makePortableThreadsPlugin = (
             }),
         }),
         contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
-        // Through `threads.get`, so a paired server's or a shared thread reads as it does alone: one call for a page's
-        // references instead of one per reference queued behind the server's other work.
+        // One call for a page's references instead of one per reference queued behind the server's other work.
         contribute(threadsTitles).impl({
           name: 'threads.get',
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
-              const read = yield* Effect.forEach(
-                [...new Set(input.threads)],
-                ref =>
-                  kernel.invoke(threadsGet, { thread: ref }).pipe(
-                    Effect.map(thread => ({
-                      ref,
-                      id: thread.id,
-                      title: thread.title,
-                      project: thread.project,
-                      createdBy: thread.createdBy,
-                      updatedAt: thread.updatedAt,
-                    })),
-                    Effect.option,
-                  ),
-                { concurrency: 8 },
-              )
+              const read = yield* readThreads({ store, kernel, refs: input.threads })
 
-              return { threads: read.flatMap(found => (Option.isSome(found) ? [found.value] : [])) }
+              return {
+                threads: read.flatMap(entry =>
+                  entry._tag === 'found'
+                    ? [
+                        {
+                          ref: entry.ref,
+                          id: entry.thread.id,
+                          title: entry.thread.title,
+                          project: entry.thread.project,
+                          createdBy: entry.thread.createdBy,
+                          updatedAt: entry.thread.updatedAt,
+                        },
+                      ]
+                    : [],
+                ),
+              }
             }).pipe(Effect.withSpan('threads titles read', { attributes: { threads: input.threads.length } })),
         }),
-        // Through `threads.get`, so a paired server's or a shared thread reads as it does alone: one call for the
-        // threads a list names but holds none of instead of one per thread queued behind the server's other work.
+        // One call for the threads a list names but holds none of instead of one per thread.
         contribute(threadsMany).impl({
           name: 'threads.get',
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
-              const read = yield* Effect.forEach(
-                [...new Set(input.threads)],
-                id =>
-                  kernel.invoke(threadsGet, { thread: id }).pipe(
-                    Effect.map(thread => ({ _tag: 'found' as const, thread })),
-                    Effect.catchTag('ThreadNotFound', () => Effect.succeed({ _tag: 'missing' as const, id })),
-                    Effect.catch(() => Effect.succeed({ _tag: 'skipped' as const })),
-                  ),
-                { concurrency: 8 },
-              )
+              const read = yield* readThreads({ store, kernel, refs: input.threads })
 
               return {
                 threads: read.flatMap(entry => (entry._tag === 'found' ? [entry.thread] : [])),
-                missing: read.flatMap(entry => (entry._tag === 'missing' ? [entry.id] : [])),
+                missing: read.flatMap(entry => (entry._tag === 'missing' ? [entry.ref] : [])),
               }
             }).pipe(Effect.withSpan('threads many read', { attributes: { threads: input.threads.length } })),
         }),
