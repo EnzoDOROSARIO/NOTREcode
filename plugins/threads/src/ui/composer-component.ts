@@ -218,6 +218,8 @@ const ComposerDef = Html.component({
  */
 export const receive = (model: Pick<ComposerModel, 'facts' | 'draft' | 'echoes'>, facts: ComposerFacts) => {
   if (replacesDraft(model.facts, facts)) return { facts, draft: facts.draft, echoes: [] }
+  // A draw that repeats the last drawn draft says nothing new: what was typed since is still on its way up.
+  if (facts.draft === model.facts.draft) return { facts, draft: model.draft, echoes: model.echoes }
   const field = adoptDrawn({ drawn: facts.draft, field: model.draft, echoes: model.echoes })
   return { facts, draft: field.field, echoes: field.echoes }
 }

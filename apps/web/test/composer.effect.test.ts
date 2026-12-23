@@ -278,8 +278,21 @@ describe('the draft the thread view draws back', () => {
   })
 
   it('any other draft — a command typed it, a send cleared it — replaces the field', () => {
-    assert.strictEqual(receive(model, facts({ draft: '' })).draft, '')
+    assert.strictEqual(receive(model, facts({ draft: '', draftReplaces: 1 })).draft, '')
     assert.strictEqual(receive(model, facts({ draft: 'from a command' })).draft, 'from a command')
+  })
+
+  // A busy machine: the thread view learned another fact before it heard of the keys, and drew its old draft with it.
+  it('another fact drawn with the draft from before the keys leaves what was typed', () => {
+    const next = receive(model, facts({ busy: true }))
+    assert.strictEqual(next.draft, 'ab')
+    assert.deepStrictEqual(next.echoes, ['a', 'ab'], 'the keys are still to be drawn back')
+  })
+
+  it('a word typed and taken back is not brought back by the draws in between', () => {
+    const typed = { facts: facts({ draft: 'a' }), draft: 'a', echoes: ['ab', 'a'] }
+    const unrelated = receive(typed, facts({ draft: 'a', busy: true }))
+    assert.strictEqual(receive({ ...typed, ...unrelated }, facts({ draft: 'ab', busy: true })).draft, 'a')
   })
 
   it.effect('a drawn draft reaches the field without a remount', () =>
