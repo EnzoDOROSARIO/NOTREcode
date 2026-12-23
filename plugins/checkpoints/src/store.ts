@@ -173,8 +173,16 @@ export const makeStore = (sql: SqlClient.SqlClient, retention: { readonly maxPer
                 SELECT id FROM checkpoints WHERE thread_id = ${input.checkpoint.threadId} ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ${retention.maxPerThread}
               ) RETURNING id`
             if (dropped.length === 0) return
-            yield* sql`DELETE FROM checkpoint_files WHERE checkpoint_id IN ${sql.in(dropped.map(row => row.id))}`
-            yield* sql`DELETE FROM checkpoint_blobs WHERE hash NOT IN (SELECT hash FROM checkpoint_files)`
+            const ids = sql.in(dropped.map(row => row.id))
+            // Only what a dropped checkpoint held can have lost its last user, and most of that is unchanged in this one. A
+            // JJ checkpoint holds no file at all, so a thread past its limit then asks neither table anything more.
+            const released = yield* sql<{ readonly hash: string }>`SELECT DISTINCT hash FROM checkpoint_files WHERE checkpoint_id IN ${ids}
+              AND hash NOT IN (SELECT hash FROM checkpoint_files WHERE checkpoint_id = ${input.checkpoint.id})`
+            yield* sql`DELETE FROM checkpoint_files WHERE checkpoint_id IN ${ids}`
+            if (released.length === 0) return
+            const hashes = JSON.stringify(released.map(row => row.hash))
+            yield* sql`DELETE FROM checkpoint_blobs WHERE hash IN (SELECT value FROM json_each(${hashes})
+              EXCEPT SELECT hash FROM checkpoint_files WHERE hash IN (SELECT value FROM json_each(${hashes})))`
           }),
         )
         .pipe(Effect.as(input.checkpoint), Effect.catchTag('SqlError', failStorage)),
