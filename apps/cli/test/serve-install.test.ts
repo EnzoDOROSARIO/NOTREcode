@@ -461,7 +461,11 @@ describe.skipIf(withoutBun)(`the built release binary installs itself (bun: ${bu
           const units = path.join(root, 'units')
           yield* fs.makeDirectory(home, { recursive: true })
 
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], { cwd: project })
+          // `--no-web`: the claim is about the unit and the binary's boot, and the embedded UI has its own proof
+          // (`build-web-assets.system.test.ts`), so this build skips the web build it would never serve.
+          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget, '--no-web'], {
+            cwd: project,
+          })
           assert.strictEqual(built.exitCode, 0, built.stderr)
           const binary = path.join(dist, `notre-${hostTarget}`)
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, HOME: home, NO_COLOR: '1' }

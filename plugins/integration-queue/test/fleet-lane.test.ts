@@ -204,7 +204,8 @@ const appears = (file: string, seconds: number) =>
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-describe('fleet lane', () => {
+/** Concurrent: each case has its own root, repositories, queue and gate, and spends its time waiting on that gate. */
+describe.concurrent('fleet lane', () => {
   it('builds the gate command as the shell does, and turns pushed records READY to PUSHED', () => {
     const host = { name: 'h', config: '/c', command: 'bash /b/land-git.sh', ssh: 'h', local: false }
     const command = LaneGate.command({ token: 't1', host, mode: 'alone', branches: ['l-a', 'l-b'] })

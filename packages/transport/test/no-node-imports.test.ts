@@ -72,6 +72,9 @@ const adapters = [
   "plugins/dsh-compat/test/policy-linux.system.test.ts: require('fs",
   // The worker's `-e` program counts the entries of the workspace it runs in: `require("fs")` is the child's import.
   'plugins/fleet/test/exec.test.ts: require("fs',
+  // The unwritable-directory test's `-e` program holds its run open until the test writes the release file, which it polls
+  // for: `require("fs")` is the child's import, not this file's.
+  'plugins/fleet/test/exec.test.ts: require("fs',
   // The setup test's two `-e` programs write and read `node_modules/.ready` in the snapshot, because an installed
   // dependency is what a setup program exists to produce; `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/exec.test.ts: require('fs",
