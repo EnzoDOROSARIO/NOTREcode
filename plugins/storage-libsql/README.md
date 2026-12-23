@@ -20,7 +20,8 @@ local({ storageDrivers: [libsqlDriver] }) // and `{ "storage": { "driver": "libs
 1. The same SQLite dialect and file format: a home migrated under `sqlite` opens under `libsql` with its `_migrations`
    ledger, so no migration runs twice, and the reverse. Switching drivers is one setting, not a data migration.
 2. The same pragmas as the SQLite driver (WAL, a 5 s busy timeout, foreign keys on, `storage.sqlite.synchronous`), on one
-   connection, because libSQL pools connections and a pragma reaches only the connection that ran it.
+   connection, because libSQL pools connections and a pragma reaches only the connection that ran it. How often the log
+   is copied into the database stays libSQL's own (every 1,000 pages, no limit by time).
 3. A BLOB reads back as the `Uint8Array` it was written as. libSQL itself returns an `ArrayBuffer`; the driver converts it,
    because the port's suite (`@notrecode/storage/testing`) requires what the SQLite clients return.
 4. A read-only open is refused with `LibsqlReadonlyUnsupported`, naming `storage.driver sqlite` as the fix: libSQL opens a

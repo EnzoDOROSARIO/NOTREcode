@@ -1,7 +1,19 @@
-import { Effect, Layer } from 'effect'
+import { Clock, type Duration, Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { StorageOpenOptions } from './index.ts'
-import type { SqliteSynchronous } from './settings.ts'
+
+/**
+ * Copies the log into the database every `every`, which forces it to the disk: a power cut then loses about that much at
+ * most, however slowly the log fills. SQLite does nothing when no commit is waiting, so an idle database writes nothing.
+ * On the real clock, because the limit is about real power cuts: a test that moves its clock by a year would run this a
+ * million times. A copy that fails is tried again at the next turn, and by the size limit.
+ */
+const copyLog = (sql: SqlClient.SqlClient, every: Duration.Input) =>
+  Effect.sleep(every).pipe(
+    Effect.andThen(Effect.ignore(sql`PRAGMA wal_checkpoint(PASSIVE)`)),
+    Effect.forever,
+    Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+  )
 
 /**
  * Foreign keys are off by default in SQLite; plugins that declare them expect them enforced.
@@ -14,20 +26,25 @@ import type { SqliteSynchronous } from './settings.ts'
  * `journal_size_limit`: SQLite never shrinks the WAL file on its own, so one burst of writes while readers held back the
  * checkpoint left a home's log at 4 GB for good. With a limit, the first write after a checkpoint truncates it back.
  * The limit is 64 MiB.
+ *
+ * `wal_autocheckpoint`: a checkpoint writes each page changed since the last one back to its scattered place, and macOS
+ * writes at least 16 KB for each 4 KB page. SQLite's 1000 pages did that some 18 times a minute on a busy server. With
+ * 8000 (a 32 MB log) a page changed often goes back once: the same 8,000 commits wrote 264 MB instead of 538 MB, and
+ * took half the time (m1 mini, 2026-12-24). `copyLog` adds a limit of 30 s. With both, 60 commits a second cost 126 MB a
+ * minute instead of 234, and 10 a second about the same as before (33 and 30).
  */
-const withPragmas = <E, R>(client: Layer.Layer<SqlClient.SqlClient, E, R>, synchronous: SqliteSynchronous = 'normal') =>
+const withPragmas = <E, R>(client: Layer.Layer<SqlClient.SqlClient, E, R>, options: StorageOpenOptions) =>
   Layer.provideMerge(
     Layer.effectDiscard(
-      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-        Effect.all(
-          [
-            sql`PRAGMA foreign_keys = ON`,
-            synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`,
-            sql`PRAGMA journal_size_limit = 67108864`,
-          ],
-          { discard: true },
-        ),
-      ),
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`PRAGMA foreign_keys = ON`
+        yield* options.synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`
+        yield* sql`PRAGMA journal_size_limit = 67108864`
+        yield* sql`PRAGMA wal_autocheckpoint = 8000`
+        // FULL has every commit on the disk already, and a read-only connection cannot copy.
+        if (options.synchronous !== 'full' && options.readonly !== true) yield* Effect.forkScoped(copyLog(sql, options.copyLogEvery ?? '30 seconds'))
+      }),
     ),
     client,
   )
@@ -37,7 +54,7 @@ const bun = (options: StorageOpenOptions) =>
   Layer.unwrap(
     Effect.promise(() => import('@effect/sql-sqlite-bun')).pipe(
       Effect.map(module =>
-        withPragmas(module.SqliteClient.layer({ filename: options.filename, busyTimeout: '5 seconds', readonly: options.readonly }), options.synchronous),
+        withPragmas(module.SqliteClient.layer({ filename: options.filename, busyTimeout: '5 seconds', readonly: options.readonly }), options),
       ),
     ),
   )
@@ -59,7 +76,7 @@ const node = (options: StorageOpenOptions) =>
             busyRetry: options.busyWait ?? '15 seconds',
             readonly: options.readonly,
           }),
-          options.synchronous,
+          options,
         ),
       ),
     ),

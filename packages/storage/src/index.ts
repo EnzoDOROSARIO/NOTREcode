@@ -269,6 +269,8 @@ export interface StorageOpenOptions {
   readonly resolveSecret?: ((ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown>) | undefined
   /** How long a statement keeps retrying while another connection holds the write lock before it fails with SQLITE_BUSY. */
   readonly busyWait?: Duration.Input | undefined
+  /** The longest a commit waits in the log before it is copied into the database and forced to the disk (30 s). */
+  readonly copyLogEvery?: Duration.Input | undefined
 }
 
 /**

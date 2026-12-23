@@ -1,12 +1,13 @@
 import { Schema } from 'effect'
 
 /**
- * How a commit reaches the disk. `normal` (default): the WAL is synced at checkpoints, so an app crash loses nothing and
- * an OS crash or power loss can drop the last few writes. `full`: every commit syncs the WAL first.
+ * How a commit reaches the disk. `normal` (default): the WAL is synced at checkpoints (32 MB of log or 30 s, whichever
+ * comes first), so an app crash loses nothing and an OS crash or power loss can drop the writes since the last one.
+ * `full`: every commit syncs the WAL first.
  */
 export const SqliteSynchronous = Schema.Literals(['normal', 'full']).annotate({
   description:
-    'normal (default): an app crash loses nothing, an OS crash or power loss can drop the last few writes. full: syncs every commit, slower on every write.',
+    'normal (default): an app crash loses nothing. The log is forced to the disk at 32 MB or after 30 seconds with new writes, whichever comes first, so an OS crash or power loss can drop about the last 30 seconds. full: syncs every commit, slower on every write.',
 })
 export type SqliteSynchronous = typeof SqliteSynchronous.Type
 
