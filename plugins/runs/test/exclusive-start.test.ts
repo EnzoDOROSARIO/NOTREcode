@@ -1,9 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { awaitEvent, RunScope, runKind } from '../src/authoring.ts'
-import { runsFence, runsGet, runsLease, runsSignal, runsStart } from '../src/index.ts'
+import { runsBody } from '../src/contracts.ts'
+import { runsFence, runsGet, runsKinds, runsLease, runsSignal, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /**
@@ -108,6 +110,86 @@ describe('runs.start with an exclusive key', () => {
         assert.strictEqual(next.runId, 'pass-2')
       }),
     ),
+  )
+
+  it.effect('a start that asked for no drive answers a pass still queued and leaves it to its own starter', () =>
+    session(kernel =>
+      Effect.gen(function* () {
+        const deferred = (runId: string) => kernel.invoke(runsStart, { kind: parkedKind, input: {}, runId, exclusiveKey: 'turn:thread', deferDrive: true })
+        assert.strictEqual((yield* deferred('pass-1')).state, 'queued')
+        const second = yield* deferred('pass-2')
+        assert.deepInclude(second, { runId: 'pass-1', state: 'queued' }, 'the queued pass answers, and nobody drove it')
+        assert.strictEqual((yield* kernel.invoke(runsStart, { kind: parkedKind, input: {}, runId: 'pass-1' })).state, 'waiting', 'its starter drives it')
+      }),
+    ),
+  )
+
+  it.live('a queued run another process takes between a caller reading it and claiming it is driven once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const drives: Array<string> = []
+      const reached = { starter: yield* Deferred.make<void>(), late: yield* Deferred.make<void>() }
+      const release = yield* Deferred.make<void>()
+      const counted = (by: 'starter' | 'late') =>
+        definePlugin({
+          id: 'fixture-counted',
+          version: '1.0.0',
+          setup: Effect.succeed(
+            runKind({
+              kind: 'fixture.counted',
+              description: 'Records the process that drives it, then waits for the test.',
+              input: Schema.Struct({}),
+              output: Output,
+              startOperation: null,
+              repinOnDrift: true,
+              run: () =>
+                Effect.gen(function* () {
+                  drives.push(by)
+                  yield* Deferred.succeed(reached[by], undefined)
+                  yield* Deferred.await(release)
+
+                  return { ok: true }
+                }),
+            }),
+          ),
+        })
+      // The run depends on a plugin the late caller lacks, so that one asks for the kinds between its read and its claim.
+      const extra = definePlugin({
+        id: 'fixture-extra',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(runsBody).around({ name: 'extra', wrap: next => input => next(input) })]),
+      })
+      const pass = { kind: 'fixture.counted', input: {}, runId: 'pass-1' }
+      const starter = yield* bootKernel({ db: dirs.db, plugins: [counted('starter'), extra] })
+      yield* starter.invoke(runsStart, { ...pass, deferDrive: true })
+      const scope = yield* Effect.scope
+      const asks: Array<Fiber.Fiber<unknown, unknown> | undefined> = []
+      const between = definePlugin({
+        id: 'fixture-between',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsKinds).around({
+            name: 'between',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                // The first ask is `runs.start` checking the kind, before it reads the run.
+                asks.push(asks.length === 1 ? yield* Effect.forkIn(starter.invoke(runsStart, pass), scope) : undefined)
+                if (asks.length === 2) yield* Deferred.await(reached.starter)
+
+                return yield* next(input)
+              }),
+          }),
+        ]),
+      })
+      const late = yield* bootKernel({ db: dirs.db, plugins: [counted('late'), between] })
+      const answer = yield* Effect.forkChild(late.invoke(runsStart, pass))
+      yield* Effect.raceFirst(Fiber.await(answer), Deferred.await(reached.late))
+      assert.deepStrictEqual(drives, ['starter'])
+      assert.strictEqual((yield* Fiber.join(answer)).state, 'running', 'the late caller is answered with the run the other drives')
+      assert.isDefined(asks[1], 'the starter took the run after the late caller read it')
+      yield* Deferred.succeed(release, undefined)
+      if (asks[1] !== undefined) yield* Fiber.join(asks[1])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('a parked pass woken while a newer pass is driven yields to it: cancelled as superseded, never a journal error', () =>

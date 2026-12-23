@@ -1276,7 +1276,7 @@ describe('a warm Claude Code turn across a server crash', () => {
         Effect.timeout('15 seconds'),
       )
       const recovered = yield* session(
-        { ...options, maxRedrives: 0 },
+        { ...options, runs: { maxRedrives: 0 } },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           yield* kernel.invoke(runsRecover, {}).pipe(Effect.timeoutOption('15 seconds'))

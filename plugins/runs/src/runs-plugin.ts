@@ -1119,7 +1119,8 @@ const makeEngine = (options: {
   /**
    * Claims the run, applies `event` and pending signals, then drives it if it is running. `steal: false` leaves a
    * `running` run alone: another driver (here or in another process) owns it and drains signals at its next boundary.
-   * `respectLease` (recovery) answers `Leased` while another process's lease on it is live. `redrive` (recovery only)
+   * `respectLease` (recovery) answers `Leased` while another process's lease on it is live. A `queued` run is taken by one
+   * caller only: its starter and the lapse sweep of another process may both come for it. `redrive` (recovery only)
    * counts this drive against the run's cap first, so a run that keeps dying across restarts cannot loop forever.
    */
   const advanceOrLeased = (
@@ -1169,8 +1170,12 @@ const makeEngine = (options: {
       const lostDependencies = Option.isSome(decision) && decision.value._tag === 'Stop' ? decision.value.removed : []
       if (lostDependencies.length > 0 && request.redrive !== true && Option.isSome(drift)) return yield* Effect.fail(drift.value)
       const rePin = request.rePin || Option.isSome(drift)
-      const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: request.respectLease === true })
-      if (Option.isNone(claimed)) return { _tag: 'Leased', owner: row.owner ?? 'unknown', until: row.lease_until ?? 0 } satisfies Advanced
+      const respectLease = request.respectLease === true || (!request.steal && state === 'queued')
+      const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease })
+      if (Option.isNone(claimed)) {
+        if (request.respectLease !== true) return advanced(summary(yield* load(runId)))
+        return { _tag: 'Leased', owner: row.owner ?? 'unknown', until: row.lease_until ?? 0 } satisfies Advanced
+      }
       const epoch = claimed.value
       // Interrupted or done, the drive gives the run up at once; only a crash leaves the lease to lapse.
       yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
@@ -2053,6 +2058,9 @@ const makeEngine = (options: {
         input.exclusiveKey === undefined || Option.isSome(yield* journal.loadRun(runId))
           ? Option.none<string>()
           : yield* journal.liveExclusive(input.exclusiveKey)
+      // The holder has a starter of its own, perhaps in another process that has yet to drive the row it just wrote. A
+      // caller that asked for no drive gives it none: a second claim there would run the holder's body twice.
+      if (input.deferDrive === true && Option.isSome(holder)) return summary(yield* load(holder.value))
       // A run started as a child (`parentRunId`) can settle on this very drive, and its parent parks on a `child` wait:
       // this is the one settle path outside `exclusiveAdvance`, so it notifies the parent here, after the child's lock.
       const settled = yield* kick(Option.getOrElse(holder, () => runId))
@@ -2265,16 +2273,31 @@ const makeEngine = (options: {
     })
   }
 
+  /** Resumes a stranded run; a turn that never started takes one of this process's slots first, as a started one does (`maxRunningTurns`). */
+  const resumeInSlot = (row: RunRow) =>
+    Effect.gen(function* () {
+      if (row.state !== 'queued' || options.drivers.slots.limit === undefined || !(yield* isTurnKind(row.kind)))
+        return yield* Effect.asVoid(resumeStranded(row))
+      yield* RunSlots.withSlot({
+        pool: options.drivers.slots,
+        runId: row.run_id,
+        createdAt: row.created_at,
+        use: Effect.asVoid(resumeStranded(row)),
+        onGone: Effect.void,
+      })
+    })
+
   /**
    * A run whose driving process ended while this one runs: its lease lapsed after this process booted, or its drive
-   * released the lease without settling it, so no boot recovery saw it. A runtime that owns recovery resumes it (the
-   * recovery watch's leases first, once their deadline and grace passed); any other leaves it to the live server or the
-   * next boot instead of failing it.
+   * released the lease without settling it, so no boot recovery saw it. A `queued` run whose starter ended before it drove
+   * it is one too: left alone it holds its exclusive key, and every later start joins a run nobody drives. A runtime that
+   * owns recovery resumes it (the recovery watch's leases first, once their deadline and grace passed); any other leaves
+   * it to the live server or the next boot instead of failing it.
    */
   const settleLapsed = (now: number) =>
     Effect.gen(function* () {
       if (!options.recoversRuns || options.drivers.handingOver) return
-      const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, limit: 100 })
+      const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, graceMillis: leaseMillis, limit: 100 })
       const leftToRecovery = (runId: string) => {
         const awaiting = options.drivers.awaitingRecovery.get(runId)
         if (awaiting === undefined) return false
@@ -2287,10 +2310,15 @@ const makeEngine = (options: {
         return false
       }
       yield* Effect.forEach(
-        lapsed.filter(row => !options.drivers.recovering.has(row.run_id) && !leftToRecovery(row.run_id)),
+        lapsed.filter(
+          row =>
+            !options.drivers.recovering.has(row.run_id) &&
+            !leftToRecovery(row.run_id) &&
+            !RunSlots.isWaiting({ pool: options.drivers.slots, runId: row.run_id }),
+        ),
         row =>
           Effect.forkScoped(
-            resumeStranded(row).pipe(
+            resumeInSlot(row).pipe(
               Effect.catchCause(cause =>
                 Effect.logWarning(`run ${row.run_id} lost its driver and could not be resumed; run it again with \`notre runs resume ${row.run_id}\``, cause),
               ),

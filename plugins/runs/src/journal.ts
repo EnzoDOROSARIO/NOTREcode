@@ -684,13 +684,17 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       ),
 
     /**
-     * Running runs whose driver is gone: its lease lapsed in `(since, at]`, or it released its lease without settling
-     * (a process that stopped while running). A live lease is never listed.
+     * Runs whose driver is gone: its lease lapsed in `(since, at]`, or it released its lease without settling (a process
+     * that stopped while running). A `queued` run no drive ever claimed has no lease, so it counts from its last write:
+     * its starter had `graceMillis` to drive it. A live lease is never listed.
      */
-    lapsedRuns: (options: { readonly since: number; readonly at: number; readonly limit: number }) =>
+    lapsedRuns: (options: { readonly since: number; readonly at: number; readonly graceMillis: number; readonly limit: number }) =>
       query('lapsedRuns')(
         Effect.flatMap(
-          sql`SELECT * FROM runs WHERE state = 'running' AND (owner IS NULL OR lease_until IS NULL OR (lease_until > ${options.since} AND lease_until <= ${options.at})) ORDER BY run_id LIMIT ${options.limit}`,
+          sql`SELECT * FROM runs WHERE state IN ('queued', 'running')
+              AND (((owner IS NULL OR lease_until IS NULL) AND (state = 'running' OR updated_at <= ${options.at - options.graceMillis}))
+                OR (lease_until > ${options.since} AND lease_until <= ${options.at}))
+              ORDER BY run_id LIMIT ${options.limit}`,
           decodeRuns,
         ),
       ),

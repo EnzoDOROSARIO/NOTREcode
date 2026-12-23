@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { runsGet, runsPlugin } from '@notrecode/runs'
+import { runsGet, runsPlugin, type RunsOptions } from '@notrecode/runs'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
@@ -70,14 +70,14 @@ const agentLoop = builtin({
   plugins: () => [agentLoopPlugin()],
 })
 
-/** The run engine with another redrive cap, in place of the built-in entry. */
-const runsCappedAt = (maxRedrives: number) =>
+/** The run engine with a test's own options (a redrive cap, a short lease), in place of the built-in entry. */
+const runsWith = (options: RunsOptions) =>
   builtin({
     id: 'runs',
-    description: 'The run engine with a redrive cap a test sets.',
+    description: 'The run engine with the options a test sets.',
     enabledByDefault: true,
     config: NoConfig,
-    plugins: () => [runsPlugin({ maxRedrives })],
+    plugins: () => [runsPlugin(options)],
   })
 
 /** A fresh installation home and workspace directory, with the fake CLIs beside them. */
@@ -192,8 +192,8 @@ export interface SessionOptions {
    * without spawning anything else. Unset keeps the real one.
    */
   readonly spawner?: (real: ChildProcessSpawner.ChildProcessSpawner['Service']) => ChildProcessSpawner.ChildProcessSpawner['Service']
-  /** How many restarts may redrive one run before recovery fails it; the plugin's default when unset. */
-  readonly maxRedrives?: number
+  /** The run engine's options (its redrive cap, its lease); the plugin's defaults when unset. */
+  readonly runs?: RunsOptions
 }
 
 /**
@@ -275,7 +275,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     for (const provider of options.providers ?? [])
       runtimes.push(withSpawner(externalAgentPlugin(provider.definition), Layer.merge(nodeServices, withProtocols(provider.protocols))))
   const plainChatRoot = options.plainChatRoot
-  const maxRedrives = options.maxRedrives
+  const runs = options.runs
   const chatting = (plugin: Plugin<RuntimeServices>): Plugin<RuntimeServices> =>
     plainChatRoot === undefined
       ? plugin
@@ -291,7 +291,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     // A turn here runs on a fixture workspace root and an approval policy the case may mount, so the tooling the default
     // ships (the queue, and the `workspace` and `tools` it requires) stays out of this boot.
     builtins: distribution => [
-      ...withoutToolingBuiltins(distribution).map(entry => (entry.id === 'runs' && maxRedrives !== undefined ? runsCappedAt(maxRedrives) : entry)),
+      ...withoutToolingBuiltins(distribution).map(entry => (entry.id === 'runs' && runs !== undefined ? runsWith(runs) : entry)),
       agentLoop,
     ],
     plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],

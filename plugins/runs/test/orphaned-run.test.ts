@@ -254,4 +254,26 @@ describe('a running run whose process ended', () => {
       assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.effect('a run its starter wrote down and never drove is run by the serving process, once its starter had a lease time for it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const pause = yield* pauseAtB
+      pause.state.armed = false
+      const server = yield* lifetime({ db, runs: { timerPollInterval: '1 second' }, plugins: [pause.plugin] })
+      const input = { kind: 'fixture.lines', input: { path: file, lines: ['A', 'B'] }, exclusiveKey: 'turn:thread', deferDrive: true }
+      // The other process ends between `runs.start` with `deferDrive` and its own drive of the row.
+      yield* Effect.scoped(Effect.flatMap(lifetime({ db, plugins: [pause.plugin] }), starter => starter.kernel.invoke(runsStart, { ...input, runId: 'run-1' })))
+      yield* TestClock.adjust('14 seconds')
+      assert.strictEqual((yield* server.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'queued', 'its starter still has time to drive it')
+      const done = yield* settled(server.kernel)
+      yield* TestClock.adjust('3 seconds')
+      yield* Fiber.join(done)
+      const run = yield* server.kernel.invoke(runsGet, { runId: 'run-1' })
+      assert.strictEqual(run.state, 'completed', run.reason ?? 'the run completed without a reason')
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
+      const next = yield* server.kernel.invoke(runsStart, { ...input, runId: 'run-2' })
+      assert.strictEqual(next.runId, 'run-2', 'the key is free again')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 })

@@ -6,6 +6,7 @@ import { RunScope, runKind } from '../src/authoring.ts'
 import { runsCancel, runsGet, runsList, runsStart } from '../src/index.ts'
 import { RunsConfig, runsOptionsOf } from '../src/settings.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
+import { TestClock } from 'effect/testing'
 
 /**
  * `maxRunningTurns` caps how many agent turns (runs of a kind `agent.run` starts) this machine drives at once: 30
@@ -116,6 +117,28 @@ describe('maxRunningTurns setting', () => {
 })
 
 describe('runs over the turn cap', () => {
+  it.effect('a turn that waits longer than a lease for its slot still waits, and one left by a process that ended waits for a slot too', () =>
+    session(1, (kernel, gate) =>
+      Effect.gen(function* () {
+        const first = yield* gate('turn-1')
+        const one = yield* startTurn(kernel, 'turn-1')
+        yield* Deferred.await(first.reached)
+        const two = yield* startTurn(kernel, 'turn-2')
+        yield* until(kernel, 'turn-2', waitingForSlot)
+        // Written down and never driven, as a process that ended between the two leaves it.
+        yield* kernel.invoke(runsStart, { kind: turnKind, input: {}, runId: 'turn-3', deferDrive: true })
+        yield* TestClock.adjust('2 minutes')
+        yield* until(kernel, 'turn-3', waitingForSlot)
+        assert.isTrue(waitingForSlot(yield* kernel.invoke(runsGet, { runId: 'turn-2' })), 'the cap holds')
+
+        yield* Deferred.succeed(first.release, undefined)
+        yield* Fiber.join(one)
+        assert.strictEqual((yield* Fiber.join(two)).state, 'completed')
+        yield* until(kernel, 'turn-3', run => run.state === 'completed')
+      }),
+    ),
+  )
+
   it.live('a turn over the cap stays queued with its reason, then starts oldest first when a slot frees; other kinds never wait', () =>
     session(1, (kernel, gate) =>
       Effect.gen(function* () {

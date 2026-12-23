@@ -207,6 +207,14 @@ const activeRun = Effect.fn('active run')(function* (threadId: string, agent: st
 const sameExecution = (asked: NonNullable<TurnExecution>, recorded: TurnExecution) =>
   recorded !== undefined && recorded.workerId === asked.workerId && recorded.account === asked.account && recorded.model === asked.model
 
+/** The binding a journaled turn runs as; undefined when it recorded none. */
+const recordedExecution = Effect.fn('recorded execution')(function* (runId: string) {
+  const kernel = yield* Kernel
+  const detail = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+
+  return Option.getOrUndefined(decodeTurnInput(detail.input))?.execution
+})
+
 /** The state of a claimed turn: the journal's once it recorded the row, `queued` while it has not. */
 const claimedState = (runId: string) =>
   Effect.fn('claimed turn read')(function* () {
@@ -691,6 +699,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       })
       const kind = externalTurnKindOf(definition.id)
       const backgroundKind = `${kind}.background`
+      /** Held by the one turn of this agent the thread runs at a time, whichever server started it. A wake holds none: a turn folds it. */
+      const turnKeyOf = (threadId: string) => `${kind}:${threadId}`
       const keeperHome = (yield* CliLedger).home
       /**
        * The boot sweep, once `runs.recover` re-drove the runs this home left running (each settles from its keeper or its
@@ -1161,6 +1171,38 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // A fan-out child (`swarm.run`'s task, a delegated child) is journaled under the caller's run, as a native turn is:
           // without it `runs.children` misses this turn and the thread list cannot nest it under its coordinator.
           const parent = input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }
+          // The row is written before the turn is driven and before anyone is answered: a caller that does not wait reads
+          // `started` as a journaled turn, and a refusal fails this call instead of a forked start that only logs it. The
+          // claim above is this process's own, so the key settles a tie with another server of this home (`notre serve`
+          // and `notre daemon` both start a turn for the same message): the journal takes one, and the other joins it.
+          const journaled = yield* kernel
+            .invoke(runsStart, {
+              kind,
+              input: turn,
+              threadId: thread.id,
+              runId: claimed.runId,
+              exclusiveKey: turnKeyOf(thread.id),
+              deferDrive: true,
+              ...parent,
+            })
+            .pipe(
+              Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
+              Effect.onExit(exit =>
+                exit._tag === 'Success' && exit.value.runId === claimed.runId
+                  ? Effect.void
+                  : Effect.sync(() => {
+                      releaseClaim(thread.id, claimed.runId)
+                      stopOnRegister.delete(claimed.runId)
+                    }),
+              ),
+            )
+          if (journaled.runId !== claimed.runId) {
+            if (input.execution !== undefined) {
+              const recorded = yield* recordedExecution(journaled.runId)
+              if (!sameExecution(input.execution, recorded)) return yield* joinRefusal(journaled.runId, input.execution, recorded)
+            }
+            return { runId: journaled.runId, started: false, state: journaled.state, ...claimed.posted }
+          }
           const startRun = kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, ...parent }).pipe(
             Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
             // The claim lives until the journal owns the turn: recorded, this run needs no claim (activeRun finds it), and a
@@ -1170,19 +1212,6 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Effect.tap(run => (RunStates.isTerminal(run.state) ? Effect.forkIn(followUp(turn), forkScope) : Effect.void)),
           )
           if (input.wait !== true) {
-            // The run row is written before the answer: a caller that does not wait reads `started` as a journaled turn,
-            // so a refusal fails this call instead of a forked start that only logs it.
-            yield* kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, deferDrive: true, ...parent }).pipe(
-              Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
-              Effect.onExit(exit =>
-                exit._tag === 'Success'
-                  ? Effect.void
-                  : Effect.sync(() => {
-                      releaseClaim(thread.id, claimed.runId)
-                      stopOnRegister.delete(claimed.runId)
-                    }),
-              ),
-            )
             yield* Effect.forkIn(
               startRun.pipe(Effect.catchCause(cause => Effect.logWarning('external agent turn failed outside its run; inspect it with runs.get', cause))),
               forkScope,
