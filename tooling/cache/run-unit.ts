@@ -6,9 +6,9 @@ import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { Gates } from '../land/gates.ts'
 import { SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
-import { linksOf, listingOf } from './closure.ts'
+import { linksOf, listingOf, resolutionParts } from './closure.ts'
 import { installedIn, isInstalledPath } from './installed.ts'
-import { digest, readTree } from './inputs.ts'
+import { digest, readTree, type Tree } from './inputs.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
 import { harnessOnly, vitestEnv } from './tasks.ts'
 
@@ -172,8 +172,14 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const files = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
       const shelf = { stores: input.context.stores, trust: input.context.trust, trusted: input.context.trusted }
       const environment = { ...input.context.environment, ...pinned }
-      const project = yield* digest(['vitest project v4', ...(yield* toolchainOf(cwd)), ...envParts(vitestEnv(environment), environment)])
-      const projects: Scopes = frozenInstall === true ? [project] : [yield* ownScope({ cwd, project }), project]
+      const scopesOf = Effect.fn('cache unit scopes')(function* (at: Tree) {
+        const resolution = yield* resolutionParts({ cwd, tree: at })
+        const project = yield* digest(['vitest project v5', ...(yield* toolchainOf(cwd)), ...resolution, ...envParts(vitestEnv(environment), environment)])
+        const scopes: Scopes = frozenInstall === true ? [project] : [yield* ownScope({ cwd, project }), project]
+
+        return scopes
+      })
+      const projects = yield* scopesOf(tree)
       const listing = listingOf(tree)
       const links = yield* linksOf({ cwd, tree })
       const installed = yield* installedIn(cwd)
@@ -237,6 +243,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         ),
       )
       const after = yield* readTree(cwd)
+      const afterProjects = yield* scopesOf(after)
       const afterListing = listingOf(after)
       const afterLinks = yield* linksOf({ cwd, tree: after })
       const afterInstalled = yield* installedIn(cwd)
@@ -288,7 +295,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed })
         const [afterKey] = yield* Passes.passKeysOf({
           file,
-          projects,
+          projects: afterProjects,
           closure,
           tree: after,
           links: afterLinks,

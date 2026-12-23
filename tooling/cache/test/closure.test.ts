@@ -126,6 +126,25 @@ const unitKeyOf = (root: string, label: string) =>
   })
 
 describe('per-file test keys', () => {
+  it.effect('move with the manifest nearest to a loaded file, and with no other', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const repo = yield* repository
+        const key = testKey(repo.root, 'test/a.test.ts')
+        const before = yield* key
+        assert.isDefined(before)
+        yield* repo.write('packages/b/package.json', JSON.stringify({ name: 'b', exports: './src/other.ts' }))
+        assert.strictEqual(yield* key, before, 'a package the test never reaches moved its exports')
+        yield* repo.write('packages/a/src/package.json', JSON.stringify({ type: 'commonjs' }))
+        assert.notStrictEqual(yield* key, before, 'a nearer manifest took over')
+        yield* repo.remove('packages/a/src/package.json')
+        assert.strictEqual(yield* key, before)
+        yield* repo.write('package.json', JSON.stringify({ imports: { '#a': './packages/a/src/a.ts' } }))
+        assert.notStrictEqual(yield* key, before, 'the manifest of the test file itself changed')
+      }),
+    ).pipe(Effect.provide(layer)),
+  )
+
   it.effect(
     'follow a tracked symlink to the files behind it, and no pass is found once it leaves the checkout',
     () =>

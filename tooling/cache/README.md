@@ -45,7 +45,10 @@ ended and its passes are stored.
    the modules Vitest recorded, the files it read, the listing of every folder it listed and whether each path it probed
    exists (`tooling/vitest/trace-reads.ts`), plus the toolchain, the platform, the `NOTRECODE_*`/Node environment allowlist
    (`CI=1` and `NOTRECODE_HEAVY_QUEUE=off` in every keyed run, so a gate and its shard share one key) and the project's config
-   and global setup modules. A file that started a child process or a worker over the checkout is
+   and global setup modules. What decides which file an import reaches is in the key too, because no loaded file shows it: the
+   manifests nearest to every loaded file, the compiler options of every tsconfig (not its `include`), `pnpm-workspace.yaml`
+   and `.npmrc`. Aliases are in `vitest.config.ts`; Vitest's own module cache gets the same inputs from
+   `tooling/vitest/cache-key.ts`. A file that started a child process or a worker over the checkout is
    keyed by the whole tree, because no trace sees what a child reads. So is a file that loaded a module importing a bundler
    (it reads through a native addon) or that asks Vitest's main process for a value (`inject`: the shared web build). Files share a worker's modules, so what a shared
    module read while it loaded counts for every later file of that worker.

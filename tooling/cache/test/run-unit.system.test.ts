@@ -116,7 +116,8 @@ export default defineConfig({
 })
 `,
       )
-      yield* write('tooling/vitest/trace-reads.ts', yield* fs.readFileString(path.join(checkout, 'tooling/vitest/trace-reads.ts')))
+      for (const file of ['tooling/vitest/trace-reads.ts', 'tooling/gate-cache/fs-calls.ts'])
+        yield* write(file, yield* fs.readFileString(path.join(checkout, file)))
       for (const [file, text] of Object.entries(files)) yield* write(file, text)
       if ('behind/notes.txt' in files) yield* fs.symlink('behind', path.join(root, 'linked'))
       // The packages are links, and `.vitest` is the fixture's own: a run writes nothing into this checkout.
@@ -146,6 +147,46 @@ export default defineConfig({
 
     return { ...first, context, another: make }
   })
+
+const libManifest = (target: string) => `${JSON.stringify({ name: '@notrecode/lib', type: 'module', exports: { './value': target } })}\n`
+
+/** A pnpm workspace whose test imports a sibling package by name, compiled under this checkout's own module cache key. */
+const workspace = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const own = (file: string) => Effect.map(fs.readFileString(path.join(checkout, file)), text => [file, text] as const)
+  const copied = yield* Effect.forEach(['tooling/vitest/cache-key.ts', 'tooling/workspace-cycles/cycles.ts'], own)
+  const files = {
+    ...Object.fromEntries(copied),
+    'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
+    'tsconfig.base.json': '{"compilerOptions":{"strict":true}}\n',
+    'tsconfig.json': '{"extends":"./tsconfig.base.json","include":["packages"]}\n',
+    'tooling/audit/tsconfig.json': '{"extends":"../../tsconfig.base.json"}\n',
+    'packages/lib/package.json': libManifest('./src/value.ts'),
+    'packages/lib/src/value.ts': 'export const value = 1\n',
+    'packages/lib/src/other.ts': 'export const other = 1\n',
+    'packages/unused/package.json': '{"name":"@notrecode/unused"}\n',
+    'vitest.config.ts': `import { defineConfig } from 'vitest/config'
+import { CacheKey } from './tooling/vitest/cache-key.ts'
+const setupFiles = process.env.NOTRECODE_TRACE_READS === '1' ? ['./tooling/vitest/trace-reads.ts'] : []
+export default defineConfig({
+  cacheDir: 'node_modules/.vitest',
+  test: { experimental: { recordDependencies: true }, projects: [{ plugins: [CacheKey.plugin()], test: { name: 'unit', isolate: false, pool: 'threads', maxWorkers: 1, setupFiles, include: ['*.test.ts'] } }] },
+})
+`,
+    'plain.test.ts': lanes['plain.test.ts'],
+    'exported.test.ts': `import { expect, test } from 'vitest'\nimport { value } from '@notrecode/lib/value'\ntest('imports by name', () => expect(value).toBe(1))\n`,
+  }
+  const link = (root: string) =>
+    Effect.gen(function* () {
+      yield* fs.makeDirectory(path.join(root, 'node_modules/@notrecode'))
+      yield* fs.symlink('../../packages/lib', path.join(root, 'node_modules/@notrecode/lib'))
+    })
+  const repo = yield* fixture(files)
+  yield* link(repo.root)
+
+  return { ...repo, another: Effect.tap(repo.another, ({ root }) => link(root)) }
+})
 
 /** An installed package's file, in the fixture's own package folder. */
 const fake = 'node_modules/.pnpm/fake@1.0.0/node_modules/fake/index.txt'
@@ -303,6 +344,67 @@ describe('unit verdicts', () => {
         }),
       ).pipe(Effect.provide(layer)),
     // Three real Vitest runs over one file.
+    120_000,
+  )
+
+  it.effect(
+    'end when an import resolves elsewhere, though no file the test loaded changed',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const repo = yield* workspace
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([first.failed, first.stored], [[], 2], first.notes.join(' | '))
+          const gate = { ...repo.context, cwd: (yield* repo.another).root }
+          assert.deepStrictEqual(yield* missing(gate), [], 'the clean pass is stored and served')
+
+          const both = ['exported.test.ts', 'plain.test.ts']
+          const faults: ReadonlyArray<readonly [string, string | undefined, string, ReadonlyArray<string>]> = [
+            ['packages/lib/package.json', libManifest('./src/other.ts'), 'the export points at another file', ['exported.test.ts']],
+            ['packages/lib/package.json', '{"name":"@notrecode/lib","type":"module"}\n', 'the export is gone', ['exported.test.ts']],
+            ['packages/lib/src/package.json', '{"type":"commonjs"}\n', 'a nearer manifest appeared', ['exported.test.ts']],
+            ['packages/unused/package.json', '{"name":"@notrecode/unused","exports":{}}\n', 'a package no test reaches', []],
+            ['tsconfig.base.json', '{"compilerOptions":{"paths":{"@notrecode/lib/value":["./packages/lib/src/other.ts"]}}}\n', 'a compiler option', both],
+            ['tsconfig.json', '{"extends":"./tsconfig.base.json","include":["more"]}\n', 'only which files tsc checks', []],
+            ['pnpm-workspace.yaml', 'packages:\n  - packages/*\nshamefullyHoist: true\n', 'how pnpm lays packages out', both],
+            ['.npmrc', 'node-linker=hoisted\n', 'the same in npm settings', both],
+          ]
+          for (const [file, text, what, expected] of faults) {
+            const at = path.join(gate.cwd, file)
+            const before = yield* Effect.option(fs.readFileString(at))
+            yield* fs.writeFileString(at, text ?? '')
+            assert.deepStrictEqual(yield* missing(gate), expected, what)
+            if (before._tag === 'Some') yield* fs.writeFileString(at, before.value)
+            else yield* fs.remove(at)
+          }
+          assert.deepStrictEqual(yield* missing(gate), [], 'every fault was taken back')
+        }),
+      ).pipe(Effect.provide(layer)),
+    // One real Vitest run and ten tree reads.
+    120_000,
+  )
+
+  it.effect(
+    'are red where the export moved, also when Vitest compiled the importer before',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const repo = yield* workspace
+          // No verdict store in either run: what is left is Vitest's own cache of compiled modules.
+          const context: CacheContext = { ...repo.context, read: false }
+          const first = yield* runVitest({ context, filters: [] })
+          assert.deepStrictEqual([first.failed, first.ran], [[], 2], first.notes.join(' | '))
+          assert.isAbove((yield* fs.readDirectory(path.join(repo.root, 'node_modules/.vitest-cache'))).length, 2, 'the modules were kept')
+          yield* repo.write('packages/lib/package.json', libManifest('./src/other.ts'))
+          const second = yield* runVitest({ context, filters: [] })
+          assert.deepStrictEqual([[...second.failed], second.ran], [['exported.test.ts'], 2])
+        }),
+      ).pipe(Effect.provide(layer)),
+    // Two real Vitest runs.
     120_000,
   )
 

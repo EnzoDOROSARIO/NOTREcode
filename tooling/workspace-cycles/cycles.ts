@@ -118,8 +118,8 @@ const workspaceGlobs = (yaml: string): ReadonlyArray<string> => {
 
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(PackageManifest))
 
-/** The manifests of every workspace package under `root`, found through its pnpm-workspace.yaml. */
-const load = Effect.fn('workspace manifests load')(function* (root: string) {
+/** Where every workspace package under `root` keeps its manifest, found through its pnpm-workspace.yaml. */
+const manifestPathsOf = Effect.fn('workspace manifest paths')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const globs = workspaceGlobs(yield* fs.readFileString(path.join(root, 'pnpm-workspace.yaml')))
@@ -137,11 +137,18 @@ const load = Effect.fn('workspace manifests load')(function* (root: string) {
       : Effect.succeed(directories.map(directory => path.join(directory, segment)))
   const start = (): ReadonlyArray<string> => [root]
   const directories = yield* Effect.forEach(globs, glob => Effect.reduce(glob.split('/'), start, expand))
-  const manifestPaths = yield* Effect.filter(
+  return yield* Effect.filter(
     directories.flat().map(directory => path.join(directory, 'package.json')),
     manifestPath => fs.exists(manifestPath).pipe(Effect.orElseSucceed(() => false)),
   )
-  return yield* Effect.forEach(manifestPaths, manifestPath =>
+})
+
+/** The manifests of every workspace package under `root`. */
+const load = Effect.fn('workspace manifests load')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+
+  return yield* Effect.forEach(yield* manifestPathsOf(root), manifestPath =>
     Effect.map(Effect.flatMap(fs.readFileString(manifestPath), decodeManifest), (manifest): WorkspacePackage => ({
       ...manifest,
       directory: path.dirname(manifestPath),
@@ -152,6 +159,7 @@ const load = Effect.fn('workspace manifests load')(function* (root: string) {
 /** The workspace packages' dependency graph, as pnpm links it, and its cycles. */
 export class WorkspaceGraph {
   static readonly dependencyFields = dependencyFields
+  static readonly manifestPaths = manifestPathsOf
   static readonly load = load
   static readonly edges = edgesOf
   static readonly cycles = cyclesOf

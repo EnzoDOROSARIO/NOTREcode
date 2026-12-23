@@ -57,7 +57,7 @@ const splitClosures = (lines: ReadonlyArray<string>) => {
   return closures.filter(closure => closure.length > 0)
 }
 
-const indexKeyOf = (input: { readonly file: string; readonly project: string }) => digest(['vitest closures v4', input.project, input.file])
+const indexKeyOf = (input: { readonly file: string; readonly project: string }) => digest(['vitest closures v5', input.project, input.file])
 
 /**
  * Every closure any store lists for a file under any of its scopes: one index never hides another's. `projects` are the
@@ -116,12 +116,12 @@ const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
 
   const inputs = yield* digest([`${file} ${tree.get(file) ?? 'missing'}`, ...everything, ...parts])
   const [own, ...shared] = input.projects
-  const keyOf = (project: string) => digest(['vitest pass v5', project, inputs])
+  const keyOf = (project: string) => digest(['vitest pass v6', project, inputs])
 
   return [yield* keyOf(own), ...(yield* Effect.forEach(shared, keyOf))] as const
 })
 
-const redKeyOf = (key: string) => digest(['vitest red v4', key])
+const redKeyOf = (key: string) => digest(['vitest red v5', key])
 
 /**
  * The pass this tree already has for `file`; `None` as well when the same inputs once went red in a scope this caller

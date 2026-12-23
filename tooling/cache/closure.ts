@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import { type Links, TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { type Installed, isInstalledPath } from './installed.ts'
@@ -12,6 +12,9 @@ import { digest, type Tree } from './inputs.ts'
  * file loaded, the files main-check traced it reading, the listing of every folder it listed, and whether each path it
  * probed exists. The listing and the probes are what make a fixture the test reads through the FileSystem an input of
  * its pass without an import edge.
+ *
+ * Which file an import reaches is an input too, and no loaded file shows it: a package whose `exports` point elsewhere
+ * while the old target stays changed nothing the test loaded (`manifestsOf`, `resolutionParts`).
  */
 
 const knownFolders = new WeakMap<Tree, ReadonlySet<string>>()
@@ -30,6 +33,55 @@ const foldersOf = (tree: Tree) => {
 /** The tree's symlinks, read once per run. */
 export const linksOf = (input: { readonly cwd: string; readonly tree: Tree }) =>
   TrackedLinks.read({ cwd: input.cwd, tracked: [...input.tree].filter(([, id]) => id.startsWith('120000 ')).map(([link]) => link) })
+
+/**
+ * The manifests that decide how the given files are reached and what they reach: for each, every `package.json` place from
+ * its folder up to the nearest one that exists. The empty places count, because a manifest added there takes over.
+ */
+const manifestsOf = (tree: Tree, paths: Iterable<string>) => {
+  const places = new Set<string>()
+  const climbed = new Set<string>()
+  for (const file of paths) {
+    if (isInstalledPath(file)) continue
+    let folder = file
+    while (folder !== '') {
+      folder = folder.slice(0, Math.max(0, folder.lastIndexOf('/')))
+      if (climbed.has(folder)) break
+      climbed.add(folder)
+      const place = folder === '' ? 'package.json' : `${folder}/package.json`
+      places.add(place)
+      if (tree.has(place)) break
+    }
+  }
+
+  return places
+}
+
+const decodeObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
+
+/** A tsconfig without the fields that only name what `tsc` checks: an edited `include` says nothing about a test. */
+const compilerPart = (text: string) => {
+  const config = decodeObject(text)
+  if (config._tag === 'None') return text
+  const { include: _include, exclude: _exclude, files: _files, references: _references, ...rest } = config.value
+
+  return JSON.stringify(rest)
+}
+
+/**
+ * What decides an import for every test of the checkout: the compiler options (`paths`, `baseUrl`, …) and how pnpm lays
+ * packages out. The installed lockfile and `vitest.config.ts` with its modules are in the key already.
+ */
+export const resolutionParts = Effect.fn('cache resolution parts')(function* (input: { readonly cwd: string; readonly tree: Tree }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const configs = [...input.tree.keys()].filter(file => /(?:^|\/)tsconfig[^/]*\.json$/u.test(file)).sort()
+  const compiled = yield* Effect.forEach(configs, file =>
+    Effect.map(fs.readFileString(path.join(input.cwd, file)), text => `compiler ${file} ${compilerPart(text)}`),
+  )
+
+  return [...compiled, ...['pnpm-workspace.yaml', '.npmrc'].map(file => `layout ${file} ${input.tree.get(file) ?? 'missing'}`)]
+})
 
 /** The ids of one test file's closure: `<path> <mode> <blob>` for every file, plus a listing or a probe answer per path. */
 export const closureParts = Effect.fn('cache closure parts')(function* (input: {
@@ -50,6 +102,7 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   if (read === undefined || listed === undefined || probed === undefined) return undefined
   const paths = new Set([...read.paths, ...read.followed, ...listed.followed, ...probed.followed])
   const parts = [...paths].sort().map(path => `${path} ${input.tree.get(path) ?? 'missing'}`)
+  for (const place of [...manifestsOf(input.tree, paths)].sort()) parts.push(`manifest ${place} ${input.tree.get(place) ?? 'missing'}`)
   for (const folder of [...new Set(listed.paths)].sort()) parts.push(`listed ${folder} ${yield* input.listing(folder)}`)
 
   // The tracked tree calls every installed path missing: these say what is really there.
