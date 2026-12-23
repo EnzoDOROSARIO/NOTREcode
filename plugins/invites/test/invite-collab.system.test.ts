@@ -426,15 +426,30 @@ describe('web: two browsers, one invitation', () => {
           yield* waitForTimeline(owner, 'hello world')
           yield* waitForTimeline(owner, 'Bea')
 
-          // The guest's own ceiling: the credential its page holds reaches its thread, never the installation.
+          // The guest's own ceiling: the credential its page holds reaches its thread, never the installation. The session is
+          // bound to the origin the link opened, so its calls name that `Host`, as its page's do; Node's `fetch` cannot, and a
+          // refusal fetched in the page would count as a page error.
           const guestToken = yield* sessionTokenOf(guest)
+          const callAsGuest = (operation: string, body: typeof Schema.Json.Type) =>
+            Effect.promise(async () => {
+              const response = await guestContext.request.post(`${serve.url}/invoke/${operation}`, {
+                headers: { host: new URL(publicUrl).host, authorization: `Bearer ${guestToken}`, 'content-type': 'application/json' },
+                data: JSON.stringify(body),
+              })
+              return { status: response.status(), body: await response.text() }
+            })
+          const own = yield* callAsGuest('threads.get', { thread: thread.id })
+          assert.strictEqual(own.status, 200, `the guest reads its own thread (HTTP ${own.status}: ${own.body})`)
           for (const operation of ['threads.create', 'config.get', 'drafts.list']) {
-            const denied = yield* call({ url: serve.url, token: guestToken, operation, body: operation === 'threads.create' ? { title: 'x' } : {} })
+            const denied = yield* callAsGuest(operation, operation === 'threads.create' ? { title: 'x' } : {})
             assert.strictEqual(denied.status, 403, `the guest’s ${operation} is refused (HTTP ${denied.status}: ${denied.body})`)
             const refused = Schema.decodeUnknownSync(Refused)(denied.body)
             assert.include(refused.reason, 'not exposed', 'a guest sees the unexposed refusal, never a probe of what exists')
             assert.isTrue(refused.hint.length > 0, `the ${operation} refusal names a recovery path`)
           }
+          // Copied to another origin, the same token signs nobody in, not even for the thread it reads on its own.
+          const copied = yield* call({ url: serve.url, token: guestToken, operation: 'threads.get', body: { thread: thread.id } })
+          assert.strictEqual(copied.status, 401, `the guest token is no sign-in on another origin (HTTP ${copied.status}: ${copied.body})`)
           // The same calls as the owner, so the refusal above is the ceiling and not an unexposed operation.
           for (const operation of ['config.get', 'drafts.list']) {
             const allowed = yield* call({ url: serve.url, token: ownerToken, operation, body: {} })
@@ -453,7 +468,8 @@ describe('web: two browsers, one invitation', () => {
           yield* shoot(owner, 'invite-desktop-04-revoked.png')
           yield* waitFor(guest, '#login')
           yield* shoot(guest, 'invite-phone-04-revoked.png')
-          const guestAfter = yield* call({ url: serve.url, token: guestToken, operation: 'threads.get', body: { thread: thread.id } })
+          // On the guest's own origin, where the same call answered 200 before: this 401 is the revoke, not the origin.
+          const guestAfter = yield* callAsGuest('threads.get', { thread: thread.id })
           assert.strictEqual(guestAfter.status, 401, `the revoked guest token reaches nothing (HTTP ${guestAfter.status}: ${guestAfter.body})`)
           assert.strictEqual(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String })))(guestAfter.body)._tag, 'Unauthenticated')
 
