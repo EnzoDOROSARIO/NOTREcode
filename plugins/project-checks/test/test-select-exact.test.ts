@@ -25,6 +25,8 @@ const sources = new Map([
   ],
   ['plugins/manager/test/boot.test.ts', `import { files } from '../src/template.ts'\n`],
   ['plugins/manager/test/other.test.ts', `import { files } from '../src/template.ts'\n`],
+  // Finds the package's modules by a folder glob, which Vite lists where no trace sees it.
+  ['plugins/manager/test/glob.test.ts', `import { files } from '../src/template.ts'\nexport const all = import.meta.glob('../src/*.ts')\n`],
   // A check that spawns a child which reads every plugin README: the trace cannot see the child's reads.
   [
     'tooling/readmes/test/readmes.test.ts',
@@ -125,14 +127,14 @@ describe('exact selection', () => {
     }),
   )
 
-  it.effect('with a trace, an added module selects the loaders of its own folder, not of every folder above it', () =>
+  it.effect('with a trace, an added module selects the loaders of its own folder that glob, not every test that loaded a sibling', () =>
     Effect.gen(function* () {
-      expect(filesOf(yield* answerFor({ path: 'verification/bench/picker-open/open.ts', status: 'A', traced: true }))).not.toContain(
-        'verification/test/scratch.test.ts',
-      )
-      expect(filesOf(yield* answerFor({ path: 'plugins/manager/src/template-two.ts', status: 'A', traced: true }))).toContain(
-        'plugins/manager/test/boot.test.ts',
-      )
+      const added = (path: string, traced: boolean) => Effect.map(answerFor({ path, status: 'A', traced }), filesOf)
+      expect(yield* added('verification/bench/picker-open/open.ts', true)).not.toContain('verification/test/scratch.test.ts')
+      const traced = yield* added('plugins/manager/src/template-two.ts', true)
+      expect(traced).toContain('plugins/manager/test/glob.test.ts')
+      expect(traced).not.toContain('plugins/manager/test/boot.test.ts')
+      expect(yield* added('plugins/manager/src/template-two.ts', false), 'no trace says who lists the folder').toContain('plugins/manager/test/boot.test.ts')
     }),
   )
 

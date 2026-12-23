@@ -68,12 +68,12 @@ describe('read traces', () => {
         yield* fixture.write('pkg/fixture.txt', 'one\n')
         yield* fixture.write('uses-pkg.test.ts', testFile('p').replace('./p.ts', './pkg/p.ts'))
         // Two fixtures the trace cases below read: a file that lists the repository root (`e.test.ts`), and a file that
-        // loads `lib/` through a dynamic import.
+        // loads `lib/` through a folder glob.
         yield* fixture.write('e.test.ts', testFile('b'))
         yield* fixture.write('lib/one.ts', moduleFile('one', 1))
         yield* fixture.write(
           'lib.test.ts',
-          `import { expect, it } from 'vitest'\n\nit('loads the lib folder', async () => {\n  const module = await import('./lib/one.ts')\n  expect(module.one()).toBe(1)\n})\n`,
+          `import { expect, it } from 'vitest'\n\nit('loads the lib folder', async () => {\n  const modules = import.meta.glob('./lib/*.ts')\n  const module = await modules['./lib/one.ts']()\n  expect(module.one()).toBe(1)\n})\n`,
         )
         // A tracked symlink: `a.test.ts` read and listed the folder through it, so its trace never names `behind/`.
         yield* fixture.write('behind/notes.txt', 'one\n')
@@ -161,7 +161,7 @@ describe('read traces', () => {
   )
 
   it.live(
-    "answers an added module with its folder's loaders too: a folder Vite globs is listed in the main process, which no trace sees",
+    'answers an added module with the tests that glob its folder too: Vite lists it in the main process, which no trace sees',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

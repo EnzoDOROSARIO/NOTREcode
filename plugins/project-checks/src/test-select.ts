@@ -1045,19 +1045,29 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   return readers
 })
 
+/** A folder glob Vite expands in the main process, where no trace sees the listing: the call, not its name in a comment. */
+const globCall = /import\.meta\.glob\s*[(<]/
+
 /**
  * The unit files that load an added module's folder. Nothing recorded can import a file the base did not hold, so its
  * loaders are the importers the change modified (the record selects those) and whatever finds modules by folder — a
  * plugin index, a migrations list, a dynamic `import()` of a sibling. Those loaded a sibling at base: every unit file
- * that loaded a module in the nearest folder the record knows runs.
+ * that loaded a module in the nearest folder the record knows runs. With a trace, a folder listed through `fs` is answered
+ * by its listers, and only a glob the bundler expands in the main process is left: of those files, the ones that loaded a
+ * source with an `import.meta.glob`. One new module nothing imports selected 1,344 files before that (2026-12-24).
  */
-const folderLoaders = (input: { readonly root: string; readonly records: Recorded; readonly added: ReadonlyArray<string>; readonly traced: boolean }) => {
+const folderLoaders = Effect.fn('test-select folder loaders')(function* <R>(input: {
+  readonly root: string
+  readonly records: Recorded
+  readonly added: ReadonlyArray<string>
+  readonly traced: boolean
+  readonly text: (file: string) => Effect.Effect<string, never, R>
+}) {
   const selected = new Set<string>()
   for (const file of input.added) {
     const parts = file.split('/').slice(0, -1)
-    // With a trace, a folder listed through `fs` is answered by its listers; only a glob the bundler expands in the main
-    // process (`import.meta.glob`) is left, and it loaded a sibling at base. Walking up past the module's own folder put
-    // all 35 `verification/` unit files behind one new bench script (2026-12-13).
+    // A glob loaded a sibling at base: walking up past the module's own folder put all 35 `verification/` unit files behind
+    // one new bench script (2026-12-13).
     for (let depth = parts.length; depth >= (input.traced ? parts.length : 0); depth--) {
       const prefix = `${absolute(input.root, parts.slice(0, depth).join('/')).replace(/\/+$/, '')}/`
       const loaders = [...input.records].filter(([, loaded]) => [...loaded].some(module => module.startsWith(prefix) && ownModule(input.root, module)))
@@ -1066,8 +1076,17 @@ const folderLoaders = (input: { readonly root: string; readonly records: Recorde
       break
     }
   }
-  return [...selected]
-}
+  if (!input.traced || selected.size === 0) return [...selected]
+  const sourcesOf = (file: string) => [absolute(input.root, file), ...(input.records.get(file) ?? [])]
+  const globbing = new Set<string>()
+  yield* Effect.forEach(
+    new Set([...selected].flatMap(sourcesOf)),
+    source => Effect.map(input.text(source), text => (globCall.test(text) ? globbing.add(source) : undefined)),
+    { concurrency: 32, discard: true },
+  )
+
+  return [...selected].filter(file => sourcesOf(file).some(source => globbing.has(source)))
+})
 
 /**
  * Every path any record names: the test files it recorded, and the modules each one loaded, absolute. A modified path
@@ -1390,7 +1409,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
 
   const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)
   // Also with a trace: a folder `import.meta.glob` finds is listed by Vite in the main process, which no worker trace sees.
-  const loaders = folderLoaders({ root, records: records.value.files, added: newModules, traced: Option.isSome(traced) })
+  const loaders = yield* folderLoaders({ root, records: records.value.files, added: newModules, traced: Option.isSome(traced), text: input.text })
   const captures = changes.some(change => captureInput(change.path)) ? universe.filter(file => captureReaderPatterns.some(pattern => pattern.test(file))) : []
   // The web build checks read the modules Vite resolves from the page sources, not the modules they import: a change to
   // a view, a sandbox page or a plugin's scene declaration reaches them, a docs, CLI or plugin landing does not.
