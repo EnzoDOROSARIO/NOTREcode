@@ -94,8 +94,9 @@ const checkLine = Effect.fn('preflight line')(function* (input: { readonly root:
   if (reds.length > 0) {
     // Only a red line pays for main's answer, only for its red steps, and once per main.
     const steps = [...new Set(line.reds.map(QuickPreflight.stepOf))].sort().join(',')
-    const mains = yield* verdictOf({ tree: `${main}^{tree}`, file: `${main.slice(0, 12)}-main-${steps}.json`, args: ['--only', steps] })
-    reds = QuickPreflight.ownReds({ line: line.reds, main: mains.reds })
+    const mains = yield* verdictOf({ tree: `${main}^{tree}`, file: `${main.slice(0, 12)}-main-${steps}.json`, args: ['--only', steps] }).pipe(Effect.option)
+    if (Option.isNone(mains)) yield* Console.log(`${onto} could not be compared: a red below may be ${onto}'s own`)
+    reds = QuickPreflight.ownReds({ line: line.reds, main: Option.isSome(mains) ? mains.value.reds : [] })
     for (const red of line.reds.filter(each => !reds.includes(each))) yield* Console.error(`${onto} is red too: ${red}`)
   }
   for (const missing of QuickPreflight.uncovered(line.steps)) yield* Console.log(missing)
