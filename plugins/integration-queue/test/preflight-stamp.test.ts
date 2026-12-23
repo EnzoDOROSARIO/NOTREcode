@@ -133,6 +133,10 @@ describe('the enqueue preflight stamp', () => {
         // Green passes without a stamp, even where a missing stamp refuses.
         yield* repo.intake({ ...enforce, ...(yield* command('exit 0')) })
         assert.strictEqual(yield* repo.shadowLog, '')
+        // A green check's notices reach whoever enqueues, and the log.
+        const notices = yield* repo.intake(yield* command('echo "notice: the line deletes 1 file: a.txt"; echo "green l-line"; exit 0'))
+        assert.deepStrictEqual(notices, ['the line deletes 1 file: a.txt'])
+        assert.include(yield* repo.shadowLog, 'l-line notice: the line deletes 1 file: a.txt')
         // Exit 1 with nothing named, and a host that is down, say nothing about the line.
         yield* repo.intake(yield* command('exit 1'))
         yield* repo.intake(yield* command('exit 255'))

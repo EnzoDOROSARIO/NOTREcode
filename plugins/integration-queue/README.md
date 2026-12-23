@@ -320,7 +320,9 @@ Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (th
 `enqueue` also runs the preflight stamp step before it starts the consumer, the same `preflightIntake` the
 `landing.enqueue` operation runs (`src/landing-preflight.ts`): with `queue=` in landq.conf it resolves the branch's tip
 in the queue repo and treats a line whose merged tree has no fresh stamp as `would refuse: …` in `queue-ops.log`
-(`LANDQ_PREFLIGHT_STAMP=shadow`, the default), refuses it (`enforce`) or skips the check (`0`). Helpers stamp with
+(`LANDQ_PREFLIGHT_STAMP=shadow`, the default), refuses it (`enforce`) or skips the check (`0`). A check command's
+`notice: …` lines (files the line deletes or puts back to an older version) are printed and kept in the same log; they
+never refuse a line. Helpers stamp with
 `node --run test:remote -- preflight`.
 
 ### The flake decision (F1)

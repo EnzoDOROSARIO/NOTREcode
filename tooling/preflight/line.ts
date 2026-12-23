@@ -5,6 +5,7 @@ import { Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stre
 import { ChildProcess } from 'effect/process'
 import { MachineLock } from '../typecheck/machine-lock.ts'
 import { QuickPreflight } from './quick.ts'
+import { LineUndoes } from './undone.ts'
 
 /**
  * `node tooling/preflight/line.ts <branch> [--onto main]`: the quick preflight of a pushed branch as the landing would see it, run from a
@@ -15,6 +16,7 @@ import { QuickPreflight } from './quick.ts'
  * The enqueue calls it (`LANDQ_PREFLIGHT_COMMAND`). One line runs at a time. A verdict belongs to the merged tree and is
  * kept, so the same tree is never checked twice; one with a rule nobody judged is not reused. Exit: 0 green, 1 red
  * (one `red: <what>` line each), 2 not checked: a rule nobody judged, named on the last line, or the check could not run.
+ * A `notice: <what>` line names files the line deletes or puts back to an older version; it changes no exit code.
  *
  * It overwrites the checkout it runs in, so it refuses one that does not hold the file `.git/line-checkout`.
  */
@@ -64,6 +66,10 @@ const checkLine = Effect.fn('preflight line')(function* (input: { readonly root:
   const store = path.join(root, 'node_modules', '.cache', 'notrecode-gates', 'lines')
   yield* fs.makeDirectory(store, { recursive: true })
   const main = yield* must(root, 'git', 'rev-parse', `origin/${onto}`)
+  const tipSeconds = Number(yield* must(root, 'git', 'log', '-1', '--format=%ct', main))
+  const diff = yield* must(root, 'git', ...LineUndoes.diffArgs({ main, tree }))
+  const log = yield* must(root, 'git', ...LineUndoes.logArgs({ main, tipSeconds }))
+  for (const notice of LineUndoes.notices(LineUndoes.of({ diff, log }))) yield* Console.log(notice)
 
   /** The verdict of one tree on main: the stored one, else this checkout becomes that tree and is checked. */
   const verdictOf = Effect.fn('preflight tree')(function* (each: { readonly tree: string; readonly file: string; readonly args: ReadonlyArray<string> }) {
