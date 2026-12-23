@@ -43,7 +43,11 @@ const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray
       RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows, now: input.now ?? 0 }),
     )
     // Its first answer tells the list which threads it draws, so the list stops drawing them itself.
-    s.emitted(IslandEvents.RowsDrawn({ ids: input.rows.flatMap(row => (row.state === 'running' && row.threadId !== null ? [row.threadId] : [])) }))
+    s.emitted(
+      IslandEvents.RowsDrawn({
+        ids: input.rows.flatMap(row => (row.state === 'running' && row.threadId !== null && row.waitingOn === undefined ? [row.threadId] : [])),
+      }),
+    )
 
     return s
   })
@@ -73,8 +77,9 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  // Owner 2026-12-17: pointing at a subagent line showed the parent thread's card.
-  it.effect("pointing at a line names the subagent's own task, current step, model and account", () =>
+  // Owner 2026-12-17: pointing at a subagent line showed the parent thread's card. Owner 2026-12-23: then a dark tooltip,
+  // where every other row shows the hover card. The line asks the list for that card, by pointer and by keyboard.
+  it.effect("pointing at a line asks for the list's card with the subagent's own task, step, model and account", () =>
     Effect.gen(function* () {
       const mapping = child('cli-map', {
         source: 'cli',
@@ -85,7 +90,42 @@ describe('the running subagents under a thread row', () => {
         account: 'Claude Alex',
       })
       const s = yield* loaded({ working: true, rows: [mapping] })
-      s.expect(row('cli-map')).toHaveAttribute('data-tip', 'Map the plugin\nMap every route\nRun rg route\nhaiku · Claude Alex')
+      const said = {
+        id: 'child-cli-map',
+        thread: 'child-cli-map',
+        title: 'Map the plugin',
+        task: 'Map every route',
+        doing: 'Run rg route',
+        model: 'haiku',
+        account: 'Claude Alex',
+        startedAt: 1_000,
+      }
+      s.expect(row('cli-map')).toHaveAttribute('data-tip', false)
+      s.expect(row('cli-map')).toHaveAttribute('id', 'select-child-cli-map')
+      s.fire(Locator.attr('data-row-hover', 'child-cli-map'), 'mouseenter').emitted(IslandEvents.RowHovered({ phase: 'on', row: said }))
+      const answer = (rows: ReadonlyArray<TurnChild>) =>
+        s.subscription(Subscription.keyOf('subagents', 'parent'), RowSubagentsMessage.Loaded({ threadId: 'parent', working: true, rows, now: 1 }))
+      answer([mapping])
+      answer([{ ...mapping, current: 'Read routes.ts' }])
+      s.emitted(IslandEvents.RowHovered({ phase: 'changed', row: { ...said, doing: 'Read routes.ts' } }))
+      s.fire(Locator.attr('data-row-hover', 'child-cli-map'), 'mouseleave').emitted(
+        IslandEvents.RowHovered({ phase: 'off', row: { ...said, doing: 'Read routes.ts' } }),
+      )
+      s.focus(row('cli-map')).emitted(IslandEvents.RowHovered({ phase: 'on', row: { ...said, doing: 'Read routes.ts' } }))
+      // The line ends under the pointer: its card closes with it.
+      answer([])
+      s.emitted(IslandEvents.RowsDrawn({ ids: [] }), IslandEvents.RowHovered({ phase: 'off', row: { ...said, doing: 'Read routes.ts' } }))
+    }),
+  )
+
+  it.effect("a right click or a long press asks for the list's row menu; work with no thread has none", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded({ working: true, rows })
+      s.fire(Locator.attr('data-row-hover', 'child-apples'), 'contextmenu', { x: 12, y: 34 }).emitted(
+        IslandEvents.RowMenuAsked({ id: 'child-apples', x: 12, y: 34 }),
+      )
+      s.expect(Locator.attr('data-row-hover', 'child-apples')).toHaveAttribute('data-press-menu', '')
+      s.expect(Locator.attr('data-row-hover', 'cli-map')).toHaveAttribute('data-press-menu', false)
     }),
   )
 
@@ -120,12 +160,15 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  // Owner 2026-12-23: a child parked on a wake read as finished, or as working. It is live and says what it waits for.
-  it.effect('a parked child reads as waiting, with what it waits for, never as running', () =>
+  // Owner 2026-12-23: a child parked on a wake read as finished, or as working. Its thread is the list's to place, among
+  // its parent's waiting ones; only work with no thread of its own stays a line here, and says what it waits for.
+  it.effect('a parked child is left to the list; one with no thread stays a line and reads as waiting', () =>
     Effect.gen(function* () {
-      const s = yield* loaded({ working: true, rows: [child('parked', { waitingOn: '2 runs to finish' }), child('busy', {})] })
-      s.expect(row('parked')).toHaveAttribute('data-state', 'waiting')
-      s.expect(Locator.inside(row('parked'), Locator.attr('data-part', 'wait'))).toHaveText('· Waiting · 2 runs to finish')
+      const parked = { waitingOn: '2 runs to finish' }
+      const s = yield* loaded({ working: true, rows: [child('parked', parked), child('call', { ...parked, threadId: null }), child('busy', {})] })
+      s.expect(row('parked')).toBeAbsent()
+      s.expect(row('call')).toHaveAttribute('data-state', 'waiting')
+      s.expect(Locator.inside(row('call'), Locator.attr('data-part', 'wait'))).toHaveText('· Waiting · 2 runs to finish')
       s.expect(row('busy')).toHaveAttribute('data-state', 'running')
       s.expect(Locator.inside(row('busy'), Locator.attr('data-part', 'wait'))).toBeAbsent()
     }),

@@ -1315,7 +1315,7 @@ describe('the thread list row shows its creator', () => {
 })
 
 describe('the thread list row names its model', () => {
-  it.effect('scene: a row with a model shows its maker mark, its name only once Model names is on, and its account in the tip only', () =>
+  it.effect('scene: a row with a model shows its maker mark, its name only once Model names is on, and leaves its account to the card', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 1), thread('b', 1)], { facts: 'pending' })
       s.subscription(
@@ -1325,7 +1325,7 @@ describe('the thread list row names its model', () => {
         }),
       )
       const modelOf = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'row-model'))
-      s.expect(modelOf('a')).toHaveAttribute('data-tip', 'opencode-go/deepseek-v4.1-flash · opencode-go-mathias')
+      s.expect(modelOf('a')).toHaveAttribute('data-tip', false)
       // A routed model draws its route's mark, then its maker's.
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-provider', 'opencode'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'deepseek'))).toExist()
@@ -1538,6 +1538,134 @@ describe('the row hover card', () => {
       s.subscription(Subscription.keyOf('row-linger', 'a'), ThreadListMessage.ClosedRowCard())
       s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
     }),
+  )
+})
+
+describe('one hover card for every thread row (owner 2026-12-23)', () => {
+  /** A lead whose row an item draws lines under, with a subagent of its page nested by the list itself. */
+  const ledScene = (options: { readonly hover: boolean }) =>
+    Effect.gen(function* () {
+      yield* hoverIntent.loadPreviewCard
+      const before = pageRegistry.of()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
+      pageRegistry.provide({ ...before, hasItems: slot => slot === 'thread.row.children' })
+      const slotsBefore = slotSource()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(slotsBefore)))
+      pageSlots.provide({
+        ordered: slot => (slot === 'thread.row.children' ? [{ id: 'delegation.row' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      if (options.hover) s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
+      s.subscription(
+        Subscription.keyOf('facts', ['lead', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), state: 'working', subagents: 2 }] }),
+      )
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: [thread('nested', 2), thread('lined', 1)],
+          next: null,
+          facts: [
+            { ...fact('nested', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('lined', false), state: 'working', parent: 'lead' },
+          ],
+        }),
+      )
+      const item = slotItemChild('thread.row.children', 'delegation.row', { threadId: 'lead', active: 'true' })
+      const said = (event: IslandEvents) => s.childEmit(item, 'children:lead:delegation.row', event)
+      said(IslandEvents.RowsDrawn({ ids: ['lined'] }))
+      return { s, said }
+    })
+
+  const line = {
+    id: 'lined',
+    thread: 'lined',
+    title: 'Audit the sidebar',
+    task: 'Read every row and list what it hides',
+    doing: 'Run rg data-tip',
+    model: 'opencode-go/deepseek-v4.1-flash',
+    account: 'opencode-go-mathias',
+    startedAt: 4_000,
+  }
+
+  it.effect("a subagent's nested row opens the card by pointer and by keyboard, as its parent's does", () =>
+    Effect.gen(function* () {
+      const { s } = yield* ledScene({ hover: true })
+      s.fire(Locator.attr('data-row-hover', 'nested'), 'mouseenter')
+      s.subscription(Subscription.keyOf('row-rest', 'nested'), ThreadListMessage.RestedOnRow({ thread: 'nested' }))
+      s.expect(Locator.attr('data-row-card', 'nested')).toExist()
+      s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText(/Running · Using Bash/u)
+      s.fire(Locator.attr('data-row-hover', 'nested'), 'mouseleave')
+      s.subscription(Subscription.keyOf('row-linger', 'nested'), ThreadListMessage.ClosedRowCard())
+      s.expect(Locator.attr('data-row-card')).toBeAbsent()
+      s.focus(Locator.attr('id', 'select-nested'))
+      s.subscription(Subscription.keyOf('row-rest', 'nested'), ThreadListMessage.RestedOnRow({ thread: 'nested' }))
+      s.expect(Locator.attr('data-row-card', 'nested')).toExist()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a line another plugin draws under a row opens the same card, with its task and its step as it moves', () =>
+    Effect.gen(function* () {
+      const { s, said } = yield* ledScene({ hover: true })
+      said(IslandEvents.RowHovered({ phase: 'on', row: line }))
+      s.subscription(Subscription.keyOf('row-rest', 'lined'), ThreadListMessage.RestedOnRow({ thread: 'lined' }))
+      s.expect(Locator.attr('data-row-card', 'lined')).toExist()
+      s.expect(Locator.attr('data-part', 'row-card-title')).toHaveText('Audit the sidebar')
+      s.expect(Locator.attr('data-row-card-line', 'task')).toHaveText('Read every row and list what it hides')
+      s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText('Running · Run rg data-tip · 6s')
+      s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('deepseek-v4.1-flash · opencode-go-mathias')
+      s.expect(Locator.attr('data-row-card-line', 'usage')).toHaveText('Reading usage…')
+      said(IslandEvents.RowHovered({ phase: 'changed', row: { ...line, doing: 'Edit thread-list.ts' } }))
+      s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText('Running · Edit thread-list.ts · 6s')
+      said(IslandEvents.RowHovered({ phase: 'off', row: line }))
+      s.subscription(Subscription.keyOf('row-linger', 'lined'), ThreadListMessage.ClosedRowCard())
+      s.expect(Locator.attr('data-row-card')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('work with no thread of its own has a card too, and reads no usage', () =>
+    Effect.gen(function* () {
+      const { s, said } = yield* ledScene({ hover: true })
+      said(IslandEvents.RowHovered({ phase: 'on', row: { ...line, id: 'call-1', thread: null, model: 'haiku', account: '' } }))
+      s.subscription(Subscription.keyOf('row-rest', 'call-1'), ThreadListMessage.RestedOnRow({ thread: 'call-1' }))
+      s.expect(Locator.attr('data-row-card', 'call-1')).toExist()
+      s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('haiku')
+      s.expect(Locator.attr('data-row-card-line', 'usage')).toBeAbsent()
+      assert.isUndefined(s.subscriptions.find(key => key.startsWith('row-usage')))
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("a row says nothing in a text tooltip of its own: title, state, model and age are the card's", () =>
+    Effect.gen(function* () {
+      const { s } = yield* ledScene({ hover: true })
+      for (const id of ['lead', 'nested'])
+        for (const part of ['row-title', 'row-glyph']) {
+          const at = Locator.inside(Locator.attr('data-row-hover', id), Locator.attr('data-part', part))
+          s.expect(at).toHaveAttribute('data-tip', false)
+        }
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("a finger's row menu starts with the card, on a nested row and on a line; a mouse's does not", () =>
+    Effect.gen(function* () {
+      const touch = yield* ledScene({ hover: false })
+      touch.s.fire(Locator.attr('data-thread', 'nested'), 'contextmenu', { x: 0, y: 0 })
+      touch.s
+        .expect(Locator.inside(Locator.attr('data-row-menu-card', 'nested'), Locator.attr('data-row-card-line', 'state')))
+        .toHaveText(/Running · Using Bash/u)
+      touch.said(IslandEvents.RowMenuAsked({ id: 'lined', x: 0, y: 0 }))
+      touch.s.expect(Locator.attr('data-row-menu-card', 'lined')).toExist()
+      touch.s.expect(Locator.attr('data-row-menu-item', 'done')).toExist()
+      touch.s.expect(Locator.attr('data-row-menu-item', 'rename')).toBeAbsent()
+      const mouse = yield* ledScene({ hover: true })
+      mouse.said(IslandEvents.RowMenuAsked({ id: 'lined', x: 40, y: 50 }))
+      mouse.s.expect(Locator.attr('data-row-menu-item', 'done')).toExist()
+      mouse.s.expect(Locator.attr('data-row-menu-card')).toBeAbsent()
+    }).pipe(Effect.scoped),
   )
 })
 
@@ -2073,7 +2201,7 @@ describe('the thread list rows', () => {
       s.expect(Locator.inside(Locator.attr('data-thread', 'bg'), Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'background')
       const badge = Locator.inside(Locator.attr('data-thread', 'bg'), Locator.attr('data-part', 'row-background-jobs'))
       s.expect(badge).toHaveText('2')
-      s.expect(badge).toHaveAttribute('data-tip', 'Waiting · 2 background jobs')
+      s.expect(badge).toHaveAttribute('aria-label', 'Waiting · 2 background jobs')
     }),
   )
 

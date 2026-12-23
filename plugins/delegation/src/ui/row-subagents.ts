@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { HoveredRow, IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
@@ -25,15 +25,21 @@ import { ThreadSubagentsSource } from './thread-subagents-source.ts'
  * per row made a quiet page 356 calls in 5 min), and draws the kept answer at once on each mount, so a row the list
  * re-arranges never blinks or reads again; an idle row draws nothing and follows nothing.
  *
- * One parked on a wake, a person or its background jobs is live but does not work: its dot is quiet and its line says
- * what it waits for (owner 2026-12-23). The island tells the list which threads it draws (`RowsDrawn`), so the list draws
- * any other busy subagent itself: none is missing while this answer is late, and none is drawn twice.
+ * One parked on a wake, a person or its background jobs is live but does not work: its thread is the list's to place, as
+ * any waiting thread (owner 2026-12-23), and it is a line here only with no thread of its own. The island tells the list
+ * which threads it draws (`RowsDrawn`), so the list draws any other busy subagent itself: none is missing while this
+ * answer is late, and none is drawn twice. A line has no text tooltip: it asks for the list's own hover card and row menu
+ * (`RowHovered`, `RowMenuAsked`), as every other row (owner 2026-12-23).
  */
 
 export const RowSubagentsMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, working: Schema.Boolean, rows: Schema.Array(TurnChild), now: Schema.Number },
   Tick: { now: Schema.Number },
   Pressed: { id: Schema.String },
+  /** The pointer or keyboard focus came onto a line, or left it. */
+  Pointed: { id: Schema.String },
+  Left: { id: Schema.String },
+  MenuAsked: { id: Schema.String, x: Schema.Number, y: Schema.Number },
 })
 
 /** The row's thread and whether it works, with the answer the page already holds for it: drawn before anything answers. */
@@ -114,21 +120,28 @@ const Model = Schema.Struct({
   now: Schema.Number,
   /** The thread ids the list was last told this island draws; `null` before its first answer. */
   told: Schema.NullOr(Schema.Array(Schema.String)),
+  /** The line the pointer or keyboard focus is on, as the list's card was last told it; `null` for none. */
+  pointed: Schema.NullOr(HoveredRow),
 })
 
 const waitOf = (row: TurnChild) => (row.waitingOn === undefined ? '' : `Waiting · ${row.waitingOn}`)
 
-// The line sits inside its parent's row: pointing at it shows this subagent's own work, never the parent's card
-// (owner 2026-12-17).
-const tipOf = (row: TurnChild) =>
-  [
-    row.name,
-    row.task === row.name ? '' : row.task,
-    waitOf(row) || (row.current ?? row.result ?? ''),
-    [row.model === null ? '' : SubagentLabels.shortModel(row.model), row.account ?? ''].filter(Boolean).join(' · '),
-  ]
-    .filter(Boolean)
-    .join('\n')
+/** The id the list knows the line by: its thread's, else its own. */
+const rowId = (row: TurnChild) => row.threadId ?? row.id
+
+/** What the list's card shows of a line: this subagent's own work, never its parent's (owner 2026-12-17). */
+const hovered = (row: TurnChild): HoveredRow => ({
+  id: rowId(row),
+  thread: row.threadId,
+  title: row.name,
+  task: row.task === row.name ? '' : row.task,
+  doing: waitOf(row) || (row.current ?? ''),
+  model: row.model ?? '',
+  account: row.account ?? '',
+  startedAt: row.startedAt,
+})
+
+const sameHovered = Schema.toEquivalence(HoveredRow)
 
 /** Its age as a thread row gives one: `now`, then `1m`, `12m`, `3h`. */
 const age = (row: TurnChild, now: number) => TextKit.age({ now, at: row.startedAt, style: 'row' })
@@ -136,14 +149,25 @@ const age = (row: TurnChild, now: number) => TextKit.age({ now, at: row.startedA
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
 export const RowSubagentsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', working: false, rows: [], now: 0, told: null }).run(RecallRowSubagents.make()),
+  init: $ => $.set({ threadId: '', working: false, rows: [], now: 0, told: null, pointed: null }).run(RecallRowSubagents.make()),
   update: {
     Loaded: ($, { threadId, working, rows, now }) => {
-      const live = rows.filter(row => row.state === 'running')
+      const live = rows.filter(row => row.state === 'running' && (row.waitingOn === undefined || row.threadId === null))
       const ids = live.flatMap(row => (row.threadId === null ? [] : [row.threadId]))
-      const next = $.evolve({ threadId, working, rows: live, now, told: ids })
       const same = $.model.told !== null && $.model.told.length === ids.length && ids.every(id => $.model.told?.includes(id))
-      return same ? next : next.emit(IslandEvents.RowsDrawn({ ids }))
+      // An open card follows its line: its step as it moves, and it closes with a line that ended.
+      const before = $.model.pointed
+      const at = before === null ? undefined : live.find(row => rowId(row) === before.id)
+      const after = at === undefined ? null : hovered(at)
+      const card =
+        before === null
+          ? []
+          : after === null
+            ? [IslandEvents.RowHovered({ phase: 'off', row: before })]
+            : sameHovered(before, after)
+              ? []
+              : [IslandEvents.RowHovered({ phase: 'changed', row: after })]
+      return $.evolve({ threadId, working, rows: live, now, told: ids, pointed: after }).emit(...(same ? [] : [IslandEvents.RowsDrawn({ ids })]), ...card)
     },
     Tick: ($, { now }) => $.evolve({ now }),
     Pressed: ($, { id }) => {
@@ -154,6 +178,15 @@ export const RowSubagentsNoDeps = Def.make({
       const panel = SubagentLabels.panelOf(row) ?? { kind: 'thread', params: { threadId: $.model.threadId } }
       return $.emit(IslandEvents.OpenPanel(panel))
     },
+    Pointed: ($, { id }) => {
+      const row = $.model.rows.find(each => rowId(each) === id)
+      if (row === undefined) return $.evolve({})
+      const pointed = hovered(row)
+      return $.evolve({ pointed }).emit(IslandEvents.RowHovered({ phase: 'on', row: pointed }))
+    },
+    Left: ($, { id }) =>
+      $.model.pointed?.id === id ? $.evolve({ pointed: null }).emit(IslandEvents.RowHovered({ phase: 'off', row: $.model.pointed })) : $.evolve({}),
+    MenuAsked: ($, { id, x, y }) => $.emit(IslandEvents.RowMenuAsked({ id, x, y })),
   },
   subscriptions: ({ model }) => [
     // A row mounted idle learned of a subagent a minute late, once the list drew it again (owner 2026-12-14): the list now
@@ -170,43 +203,52 @@ export const RowSubagentsNoDeps = Def.make({
         .attr('aria-label', TextKit.plural({ count: rows.length, one: 'subagent' }))
         .children(
           ...rows.map(row =>
-            h.li.key(row.id).children(
-              h.button
-                .attr('type', 'button')
-                .class(classes(styles.row, phoneTargets))
-                .attr('data-row-subagent', row.id)
-                .attr('data-state', row.waitingOn === undefined ? row.state : 'waiting')
-                .attr('data-tip', tipOf(row))
-                .attr(
-                  'aria-label',
-                  `${row.name}, ${waitOf(row) || row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, started ${age(row, model.now)}: open it in a tab`,
-                )
-                .on('click', RowSubagentsMessage.Pressed({ id: row.id }))
-                .children(
-                  h.span.class(row.waitingOn === undefined ? styles.running : styles.waiting).attr('aria-hidden', 'true'),
-                  h.span.class(truncate).children(
-                    row.name,
-                    row.waitingOn !== undefined &&
-                      h.span
-                        .class(styles.wait)
-                        .attr('data-part', 'wait')
-                        .children(` · ${waitOf(row)}`),
+            h.li
+              .key(row.id)
+              .attr('id', `row-${rowId(row)}`)
+              .attr('data-row-hover', rowId(row))
+              // A phone's long press asks for the menu too (the shell's `row-press.ts`). Work with no thread has no actions.
+              .attr('data-press-menu', row.threadId === null ? undefined : '')
+              .on('mouseenter', RowSubagentsMessage.Pointed({ id: rowId(row) }))
+              .on('mouseleave', RowSubagentsMessage.Left({ id: rowId(row) }))
+              .on('contextmenu', ({ x, y }) => (row.threadId === null ? undefined : RowSubagentsMessage.MenuAsked({ id: row.threadId, x, y })), {
+                preventDefault: true,
+              })
+              .children(
+                h.button
+                  .attr('type', 'button')
+                  .attr('id', `select-${rowId(row)}`)
+                  .class(classes(styles.row, phoneTargets))
+                  .attr('data-row-subagent', row.id)
+                  .attr('data-state', row.waitingOn === undefined ? row.state : 'waiting')
+                  .attr(
+                    'aria-label',
+                    `${row.name}, ${waitOf(row) || row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, started ${age(row, model.now)}: open it in a tab`,
+                  )
+                  .on('click', RowSubagentsMessage.Pressed({ id: row.id }))
+                  .on('focus', ({ focusVisible }) => (focusVisible ? RowSubagentsMessage.Pointed({ id: rowId(row) }) : undefined))
+                  .on('blur', RowSubagentsMessage.Left({ id: rowId(row) }))
+                  .children(
+                    h.span.class(row.waitingOn === undefined ? styles.running : styles.waiting).attr('aria-hidden', 'true'),
+                    h.span.class(truncate).children(
+                      row.name,
+                      row.waitingOn !== undefined &&
+                        h.span
+                          .class(styles.wait)
+                          .attr('data-part', 'wait')
+                          .children(` · ${waitOf(row)}`),
+                    ),
+                    row.model === null
+                      ? h.span.attr('aria-hidden', 'true')
+                      : h.span
+                          .class(styles.model)
+                          .children(
+                            providerIcon(h, { agent: '', provider: '', model: row.model }),
+                            h.span.class(truncate).attr('data-part', 'model').children(SubagentLabels.shortModel(row.model)),
+                          ),
+                    h.span.class(styles.age).attr('data-part', 'age').children(age(row, model.now)),
                   ),
-                  row.model === null
-                    ? h.span.attr('aria-hidden', 'true')
-                    : h.span
-                        .class(styles.model)
-                        .children(
-                          providerIcon(h, { agent: '', provider: '', model: row.model }),
-                          h.span.class(truncate).attr('data-part', 'model').children(SubagentLabels.shortModel(row.model)),
-                        ),
-                  h.span
-                    .class(styles.age)
-                    .attr('data-part', 'age')
-                    .attr('data-tip', TextKit.timestamp({ at: row.startedAt }))
-                    .children(age(row, model.now)),
-                ),
-            ),
+              ),
           ),
         ),
     )

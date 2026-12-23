@@ -35,7 +35,7 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { HoveredRow, IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { providerIcon, routeIcons } from '@notrecode/web-plugin/provider-icon'
@@ -523,6 +523,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   SectionAsked: { event: IslandEvents },
   /** The item under an opened row (`thread.row.children`) said which subagent threads it draws now. */
   ChildrenDrawn: { parent: Schema.String, ids: Schema.Array(Schema.String) },
+  /** The pointer or keyboard focus came onto a row that item draws, its words moved, or it left: the list's one card. */
+  HoveredChild: { phase: Schema.Literals(['on', 'changed', 'off']), row: HoveredRow },
 })
 export type ThreadListMessage = typeof ThreadListMessage.Type
 
@@ -1579,6 +1581,19 @@ const knownThreads = (model: Pick<ActiveInput, 'threads' | 'childPages' | 'activ
   ...model.activeThreads,
 ]
 
+/** Whether the item under some row (`thread.row.children`) draws this thread, so its elements are the item's. */
+const itemDraws = (model: Pick<ActiveInput, 'childrenDrawn'>, threadId: string) => Object.values(model.childrenDrawn).some(ids => ids.includes(threadId))
+
+/** What the pointed row of such an item said of itself, while the card is that row's. */
+const hoveredChildOf = (model: { readonly hoveredChild: HoveredRow | null }, id: string) => (model.hoveredChild?.id === id ? model.hoveredChild : undefined)
+
+/** The thread whose card is drawn, over the list or at the head of a finger's row menu: its usage is read. `''` for none. */
+const cardThread = (model: { readonly hover: HoverIntent; readonly hoveredChild: HoveredRow | null; readonly canHover: boolean; readonly menu: string }) => {
+  if (model.hover.open === '') return model.canHover ? '' : model.menu
+  // Work with no thread of its own has no usage to read.
+  return hoveredChildOf(model, model.hover.open)?.thread === null ? '' : model.hover.open
+}
+
 /** What an opened row's subagents are drawn from. */
 type ChildRowsInput = Pick<
   ActiveInput,
@@ -2223,6 +2238,20 @@ const styles = {
     touch: { display: 'none' },
     phone: { display: 'none' },
   }),
+  /** The whole title, which the row may cut, on up to four lines. */
+  cardHead: css.class({ alignItems: 'flex-start' }),
+  cardTitle: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    overflowWrap: 'anywhere',
+    $raw: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '4' },
+  }),
+  cardTask: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    overflowWrap: 'anywhere',
+    $raw: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '3' },
+  }),
   // The title's button covers the whole row (its `::after`): a press on the logo or the age opens the row too, while the
   // chevron and the quick actions sit above it.
   select: css.class(selectBase, {
@@ -2694,6 +2723,15 @@ const styles = {
     fontSize: 'xs',
     textAlign: 'center',
   }),
+  /** The row's card over its actions, for a finger: as wide as the actions, a hairline under it. */
+  menuCard: css.class({
+    maxWidth: '300px',
+    marginBottom: 0.5,
+    paddingBlock: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
   menuSeparator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
   rowIcon: css.class({
     display: 'grid',
@@ -3081,6 +3119,8 @@ const ThreadListDef = Html.component({
     canHover: Schema.Boolean,
     /** The row the pointer or keyboard focus rests on, and the row whose hover card is open. */
     hover: HoverIntent,
+    /** What the last pointed row of a `thread.row.children` item says of itself: its card needs no thread the list read. */
+    hoveredChild: Schema.NullOr(HoveredRow),
     /** Each row's usage, read once its card opened; absent while reading, `null` unknown. */
     rowUsage: Schema.Record(Schema.String, Schema.NullOr(RowUsage)),
     filtersOpen: Schema.Boolean,
@@ -3237,6 +3277,7 @@ const makeThreadList = (compact: boolean) =>
           creatorPictures: {},
           canHover: false,
           hover: hoverIntent.idle,
+          hoveredChild: null,
           rowUsage: {},
           filtersOpen: false,
           expandedParents: readListFolds().expandedParents,
@@ -3351,10 +3392,10 @@ const makeThreadList = (compact: boolean) =>
         closed: () => ThreadListMessage.ClosedRowCard(),
         off: { item: thread => `[data-row-hover="${CSS.escape(thread)}"]`, left: thread => ThreadListMessage.LeftRow({ thread }) },
       }),
-      $.model.hover.open !== '' && ThreadRow.hostOf($.model.hover.open) === ''
+      cardThread($.model) !== '' && ThreadRow.hostOf(cardThread($.model)) === ''
         ? Subscription.make(
             'row-usage',
-            [$.model.hover.open, `${$.model.factsVersion}:${runStateOf($.model.activity, $.model.hover.open)}`] as const,
+            [cardThread($.model), `${$.model.factsVersion}:${runStateOf($.model.activity, cardThread($.model))}`] as const,
             readRowUsage,
           )
         : false,
@@ -3899,6 +3940,11 @@ const makeThreadList = (compact: boolean) =>
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
       PointedRow: ($, { thread }) => (!$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ hover: hoverIntent.pointed($.model.hover, thread) })),
+      HoveredChild: ($, { phase, row }) => {
+        if (!$.model.canHover || $.model.compact) return $.evolve({})
+        if (phase === 'off') return $.evolve({ hover: hoverIntent.left($.model.hover, row.id) })
+        return $.evolve({ hoveredChild: row, ...(phase === 'on' ? { hover: hoverIntent.pointed($.model.hover, row.id) } : {}) })
+      },
       LeftRow: ($, { thread }) => $.evolve({ hover: hoverIntent.left($.model.hover, thread) }),
       RestedOnRow: ($, { thread }) => $.evolve({ hover: hoverIntent.rested($.model.hover, thread) }),
       ClosedRowCard: $ => $.evolve({ hover: hoverIntent.closed() }),
@@ -4158,7 +4204,8 @@ const makeThreadList = (compact: boolean) =>
       // closes the menu: Escape puts the caret back on that ⋯ here. A press elsewhere leaves the focus where it went.
       ClosedRowMenu: ($, { focusBack }) => {
         const closed = $.evolve({ menu: '', submenu: '' })
-        return focusBack && $.model.menu !== '' ? closed.run(returnFocus($.model.menu)) : closed
+        // A line another plugin draws is not this component's to focus: the kit gives it back to the line, the menu's trigger.
+        return focusBack && $.model.menu !== '' && !itemDraws($.model, $.model.menu) ? closed.run(returnFocus($.model.menu)) : closed
       },
       OpenedSubmenu: ($, { submenu }) => $.evolve({ submenu }),
       ClosedSubmenu: $ => $.evolve({ submenu: '' }),
@@ -4266,15 +4313,7 @@ const makeThreadList = (compact: boolean) =>
         if (runState(thread.id) !== undefined) return stateChip(thread.id)
         const words = parkedWords(thread.id)
         if (words !== '') {
-          return [
-            h.span
-              .attr('data-part', 'row-glyph')
-              .attr('data-state', 'background')
-              .attr('data-tip', words)
-              .class(styles.glyph)
-              .attr('data-mark', '')
-              .children(words),
-          ]
+          return [h.span.attr('data-part', 'row-glyph').attr('data-state', 'background').class(styles.glyph).attr('data-mark', '').children(words)]
         }
         const facts = model.facts[thread.id]
         const state = stateOf(thread.id)
@@ -4287,7 +4326,6 @@ const makeThreadList = (compact: boolean) =>
           h.span
             .attr('data-part', 'row-glyph')
             .attr('data-state', done && state === 'idle' ? 'done' : state)
-            .attr('data-tip', said)
             .class(styles.glyph)
             .attr('data-mark', mark)
             .children(said),
@@ -4335,7 +4373,6 @@ const makeThreadList = (compact: boolean) =>
             .class(Ui.badgeTones.warning)
             .attr('data-part', 'row-background-jobs')
             .attr('aria-label', words)
-            .attr('data-tip', words)
             .children(h.span.class(iconMasks.terminal).attr('aria-hidden', 'true'), String(count)),
         ]
       }
@@ -4368,7 +4405,6 @@ const makeThreadList = (compact: boolean) =>
           h.span
             .class(styles.rowProjectIcon)
             .attr('data-part', 'row-project-icon')
-            .attr('data-tip', label)
             .children(ProjectMark.draw(h, { name: label, icon: model.icons[project], size: 'small' })),
         ]
       }
@@ -4381,7 +4417,6 @@ const makeThreadList = (compact: boolean) =>
           h.span
             .class(styles.detail)
             .attr('data-part', 'row-project')
-            .attr('data-tip', project)
             .children(
               h.span.class(classes(styles.glyph, styles.glyphSpacer)).attr('aria-hidden', 'true'),
               ...faceSpacer(thread),
@@ -4441,12 +4476,10 @@ const makeThreadList = (compact: boolean) =>
                 ...(model.modelLogos ? [providerIcon(h, { agent, provider: '', model: '' })] : []),
               ),
           ]
-        const account = model.facts[thread.id]?.account ?? ''
         return [
           h.span
             .class(slot)
             .attr('data-part', 'row-model')
-            .attr('data-tip', [model_, account].filter(each => each !== '').join(' · '))
             .children(
               ...(model.modelNames ? [h.span.class(classes(styles.modelName, truncate)).children(modelShortName(model_))] : []),
               ...(model.modelLogos ? routeIcons(h, { model: model_ }) : []),
@@ -4463,7 +4496,6 @@ const makeThreadList = (compact: boolean) =>
                 .attr('data-part', 'run-state')
                 .attr('data-state', state)
                 .attr('aria-label', state === 'running' ? 'A turn is running' : 'Waiting for you')
-                .attr('data-tip', state === 'running' ? 'A turn is running' : 'Waiting for you')
                 .class(styles.glyph)
                 .attr('data-mark', '')
                 .children(state),
@@ -4518,9 +4550,15 @@ const makeThreadList = (compact: boolean) =>
           onEmit: event =>
             event._tag === 'RowsDrawn'
               ? ThreadListMessage.ChildrenDrawn({ parent: threadId, ids: event.ids })
-              : event._tag === 'RunCommand' || event._tag === 'OpenPanel'
-                ? ThreadListMessage.SectionAsked({ event })
-                : undefined,
+              : event._tag === 'RowHovered'
+                ? ThreadListMessage.HoveredChild(event)
+                : event._tag === 'RowMenuAsked'
+                  ? knownThreads(model).some(each => each.id === event.id)
+                    ? ThreadListMessage.ToggledRowMenu({ threadId: event.id, at: { x: event.x, y: event.y } })
+                    : undefined
+                  : event._tag === 'RunCommand' || event._tag === 'OpenPanel'
+                    ? ThreadListMessage.SectionAsked({ event })
+                    : undefined,
         })
       }
 
@@ -5341,13 +5379,13 @@ const makeThreadList = (compact: boolean) =>
        */
       const rowMenu = () => {
         // A subagent an opened row paged in is drawn from that row's page, not the list's own.
-        const thread =
-          model.threads.find(each => each.id === model.menu) ??
-          model.hits.find(hit => hit.thread.id === model.menu)?.thread ??
-          Object.values(model.childPages)
-            .flatMap(page => page.threads)
-            .find(each => each.id === model.menu)
-        const plan = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
+        const thread = knownThreads(model).find(each => each.id === model.menu) ?? model.hits.find(hit => hit.thread.id === model.menu)?.thread
+        const onItem = itemDraws(model, model.menu)
+        const full = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
+        // A name is edited in the list's own row: a line another plugin draws has no field for it.
+        const plan = full === null || !onItem ? full : { ...full, main: full.main.filter(item => item.value !== 'rename') }
+        // A finger opens no hover card: its long press shows the card's words over the actions (iOS' context-menu preview).
+        const head = thread === undefined || model.canHover ? [] : cardBody(thread.id, thread, undefined)
         const shortcuts =
           plan === null
             ? {}
@@ -5410,7 +5448,7 @@ const makeThreadList = (compact: boolean) =>
           props: {
             open: plan !== null,
             id: 'thread-row-menu',
-            triggerId: plan === null ? null : `row-actions-${model.menu}`,
+            triggerId: plan === null ? null : onItem ? `select-${model.menu}` : `row-actions-${model.menu}`,
             // A right click opens it where the pointer is, as a desktop context menu does; the ⋯ and the keyboard, under the ⋯.
             ...(menuPoint === null ? {} : { anchor: { x: menuPoint.x, y: menuPoint.y, width: 0, height: 0 } }),
             items:
@@ -5430,7 +5468,18 @@ const makeThreadList = (compact: boolean) =>
               menu
                 .popup(h.div.class(classes(styles.menuPopup, popupHeight)))
                 .attr('aria-label', thread === undefined ? 'Thread actions' : `Actions for ${thread.title}`)
+                .attr('aria-describedby', head.length === 0 ? undefined : 'thread-row-menu-card')
                 .children(
+                  ...(head.length === 0
+                    ? []
+                    : [
+                        h.div
+                          .class(styles.menuCard)
+                          .attr('id', 'thread-row-menu-card')
+                          .attr('role', 'presentation')
+                          .attr('data-row-menu-card', model.menu)
+                          .children(...head),
+                      ]),
                   ...(plan === null
                     ? []
                     : [
@@ -5447,26 +5496,61 @@ const makeThreadList = (compact: boolean) =>
         })
       }
 
-      /**
-       * The row's hover card (owner 2026-12-15): the machine, model, account, turn, usage and project of the row the
-       * pointer or keyboard focus rested on, placed beside the sidebar by the kit's `PreviewCard`. The row itself is the
-       * anchor; opening and closing ride the shared hover intent (`@notrecode/web-plugin/hover-intent`), so a passing pointer shows nothing.
-       */
-      const rowCard = () => {
-        const thread = model.threads.find(each => each.id === model.hover.open)
-        if (thread === undefined) return null
-        const facts = model.facts[thread.id]
-        const lives = ThreadRow.hostOf(thread.id)
-        const machine = lives === '' ? (facts?.host ?? '') : lives
+      /** What the card says of a row: its glyph and whole title, then its lines. The hover card and a finger's row menu draw it. */
+      const cardBody = (id: string, thread: Thread | undefined, live: HoveredRow | undefined) => {
+        const facts = model.facts[id]
+        const lives = ThreadRow.hostOf(id)
         const lines = rowCardLines({
           thread,
+          live,
           facts,
-          machine,
-          offline: offline(thread.id),
-          usage: model.rowUsage[thread.id],
+          machine: lives === '' ? (facts?.host ?? '') : lives,
+          offline: offline(id),
+          usage: model.rowUsage[id],
           remote: lives !== '',
           now: model.now,
         })
+        const glyph =
+          thread === undefined
+            ? [h.span.attr('data-part', 'row-glyph').attr('data-state', 'working').class(styles.glyph).attr('data-mark', '').children('Running')]
+            : glyphOf(thread)
+        return [
+          h.div.class(classes(hoverCard.head, styles.cardHead)).children(
+            ...glyph,
+            h.span
+              .class(classes(hoverCard.title, styles.cardTitle))
+              .attr('data-part', 'row-card-title')
+              .children(live?.title ?? thread?.title ?? ''),
+          ),
+          ...lines.map(line =>
+            h.div
+              .class(classes(hoverCard.line, line.part === 'usage' && hoverCard.foot))
+              .attr('data-row-card-line', line.part)
+              .attr('data-tone', line.tone)
+              .children(
+                line.glyph === 'maker'
+                  ? providerIcon(h, { agent: '', provider: (line.tip ?? '').split('/')[0] ?? '', model: line.tip ?? '' })
+                  : h.span.class(classes(iconMasks[line.glyph], hoverCard.lineGlyph)).attr('data-line-glyph', '').attr('aria-hidden', 'true'),
+                h.span
+                  .class(line.part === 'task' ? styles.cardTask : truncate)
+                  .attr('data-tip', line.tip)
+                  .children(line.value),
+              ),
+          ),
+        ]
+      }
+
+      /**
+       * The hover card of every row (owner 2026-12-15): the machine, model, account, turn, usage and project of the row the
+       * pointer or keyboard focus rested on, placed beside the sidebar by the kit's `PreviewCard`. The row itself is the
+       * anchor; opening and closing ride the shared hover intent (`@notrecode/web-plugin/hover-intent`), so a passing pointer shows nothing.
+       * A subagent's row has the same card, nested here or drawn by the item under its parent (owner 2026-12-23: it had a tooltip).
+       */
+      const rowCard = () => {
+        const id = model.hover.open
+        const thread = knownThreads(model).find(each => each.id === id)
+        const live = itemDraws(model, id) || thread === undefined ? hoveredChildOf(model, id) : undefined
+        if (id === '' || (thread === undefined && live === undefined)) return null
         const PreviewCard = hoverIntent.previewCard()
         if (PreviewCard === undefined) return null
         const open = !model.compact && model.menu === '' && model.renaming === null && !model.selecting
@@ -5496,21 +5580,7 @@ const makeThreadList = (compact: boolean) =>
                   card
                     .popup(h.div.class(classes(hoverCard.popup, styles.rowCard)))
                     .attr('data-row-card', model.hover.open)
-                    .children(
-                      h.div.class(hoverCard.head).children(...glyphOf(thread), h.span.class(classes(hoverCard.title, truncate)).children(thread.title)),
-                      ...lines.map(line =>
-                        h.div
-                          .class(classes(hoverCard.line, line.part === 'usage' && hoverCard.foot))
-                          .attr('data-row-card-line', line.part)
-                          .attr('data-tone', line.tone)
-                          .children(
-                            line.glyph === 'maker'
-                              ? providerIcon(h, { agent: '', provider: (line.tip ?? '').split('/')[0] ?? '', model: line.tip ?? '' })
-                              : h.span.class(classes(iconMasks[line.glyph], hoverCard.lineGlyph)).attr('data-line-glyph', '').attr('aria-hidden', 'true'),
-                            h.span.class(truncate).attr('data-tip', line.tip).children(line.value),
-                          ),
-                      ),
-                    ),
+                    .children(...cardBody(id, thread, live)),
                 ),
               ),
             ),
@@ -5656,15 +5726,12 @@ const makeThreadList = (compact: boolean) =>
                         h.span
                           .class(classes(styles.projectDot, viewToneOf(thread.project).solid))
                           .attr('data-part', 'row-project-dot')
-                          .attr('data-tip', thread.project)
                           .attr('aria-hidden', 'true'),
                       ]
                     : []),
                   h.span
                     .class(classes(styles.title, truncate, titleTone(thread.id)))
                     .attr('data-part', 'row-title')
-                    .attr('data-tip', thread.title)
-                    .attr('data-tip-when', 'cut')
                     .children(thread.title),
                   ...backgroundJobBadge(thread),
                   ...Option.toArray(
@@ -5674,14 +5741,7 @@ const makeThreadList = (compact: boolean) =>
                   ),
                   // A thread another installation hosts says so beside its title: the word carries it, the colour does not.
                   ...(isRemoteThread(thread.id)
-                    ? [
-                        h.span
-                          .attr('data-part', 'remote')
-                          .attr('aria-label', 'On another installation')
-                          .attr('data-tip', 'On another installation')
-                          .class(styles.remote)
-                          .children('remote'),
-                      ]
+                    ? [h.span.attr('data-part', 'remote').attr('aria-label', 'On another installation').class(styles.remote).children('remote')]
                     : []),
                   ...rowBadges(thread.id),
                 ),
@@ -5832,10 +5892,7 @@ const makeThreadList = (compact: boolean) =>
                         // A paired machine that did not answer: the row says so in words, not only in its muted colour.
                         ...(offline(thread.id) ? [h.span.class(styles.hostOffline).attr('data-part', 'row-offline').children('offline')] : []),
                         ...modelMark(thread),
-                        h.span
-                          .class(styles.age)
-                          .attr('data-tip', TextKit.timestamp({ at: thread.updatedAt }))
-                          .children(TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' })),
+                        h.span.class(styles.age).children(TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' })),
                       ),
                       rowTools(thread),
                     ]),

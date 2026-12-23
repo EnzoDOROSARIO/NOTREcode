@@ -29,6 +29,22 @@ export class IslandInstance extends Context.Service<
   }
 >()('notrecode/web/IslandInstance') {}
 
+/** A row an item draws in its host's list, as the host's hover card shows it: what runs, at what, on which model. */
+export const HoveredRow = Schema.Struct({
+  /** The row's own id: its thread's, or the item's for work with no thread of its own. */
+  id: Schema.String,
+  thread: Schema.NullOr(Schema.String),
+  title: Schema.String,
+  /** What it was asked, `''` when the title says it already. */
+  task: Schema.String,
+  /** What it does now, `''` when unknown. */
+  doing: Schema.String,
+  model: Schema.String,
+  account: Schema.String,
+  startedAt: Schema.Number,
+})
+export type HoveredRow = typeof HoveredRow.Type
+
 /**
  * What an island asks of the page that hosts it: open a panel (`OpenPanel`), or name its own tab (`TitleChanged`: the
  * panel's title, kept with the layout and shown on its tab and its rail entry; `''` gives the kind's title back).
@@ -117,6 +133,14 @@ export const IslandEvents = UiSchema.TaggedEnum({
    * and one the item does not know, or an item that is late or off, hides none.
    */
   RowsDrawn: { ids: Schema.Array(Schema.String) },
+  /**
+   * The pointer or keyboard focus came onto a row such an item draws (`on`), its words moved while it stayed there
+   * (`changed`), or it left (`off`): the host opens its own hover card for it, so every row of a list has the one card.
+   * The item gives the row the elements the card is placed by: `row-<id>`, its button `select-<id>`, `data-row-hover`.
+   */
+  RowHovered: { phase: Schema.Literals(['on', 'changed', 'off']), row: HoveredRow },
+  /** A right click, the menu key or a phone's long press on such a row: the host opens its own row menu for that thread. */
+  RowMenuAsked: { id: Schema.String, x: Schema.Number, y: Schema.Number },
   /**
    * The page's first-run card (`shell.first-run`): `open` while it still holds the starter tasks back
    * (`thread.composer`'s `firstRun`), and `dismissed` once the person skipped it, so a remount keeps it away.

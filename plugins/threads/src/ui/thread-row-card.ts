@@ -1,4 +1,5 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import type { HoveredRow } from '@notrecode/web-plugin'
 import { Schema } from 'effect'
 import type { Thread } from '../contracts.ts'
 import type { ThreadFacts } from '../facts-contracts.ts'
@@ -24,22 +25,38 @@ export const RowUsage = Schema.Struct({
 export type RowUsage = typeof RowUsage.Type
 
 /** The glyph a line leads with: a page mask, or the model maker's mark. */
-type RowCardGlyph = 'activity' | 'bot' | 'maker' | 'chart' | 'folder'
+type RowCardGlyph = 'activity' | 'target' | 'bot' | 'maker' | 'chart' | 'folder'
 
 /** How the state line reads at a glance: the row's own state colours. */
 type RowCardTone = 'running' | 'waiting' | 'failed' | 'done' | 'idle'
 
 interface RowCardLine {
   /** Which line it is: the card's `data-row-card-line`. */
-  readonly part: 'state' | 'children' | 'model' | 'where' | 'usage'
+  readonly part: 'task' | 'state' | 'children' | 'model' | 'where' | 'usage'
   readonly glyph: RowCardGlyph
   readonly value: string
   readonly tip?: string
   readonly tone?: RowCardTone
 }
 
+/** The latest step of a line drawn from delegation's own watch: newer than the thread's facts, and there without a thread. */
+const liveLine = (live: HoveredRow, now: number): RowCardLine => ({
+  part: 'state',
+  glyph: 'activity',
+  tone: 'running',
+  value: ['Running', ...(live.doing === '' ? [] : [live.doing]), TextKit.elapsed({ since: live.startedAt, now })].join(' · '),
+  tip: `Started ${TextKit.timestamp({ at: live.startedAt })}`,
+})
+
 const turnLine = (input: { readonly facts: ThreadFacts | undefined; readonly updatedAt: number; readonly now: number }): RowCardLine => {
-  const line = (tone: RowCardTone, words: ReadonlyArray<string>): RowCardLine => ({ part: 'state', glyph: 'activity', tone, value: words.join(' · ') })
+  const line = (tone: RowCardTone, words: ReadonlyArray<string>): RowCardLine => ({
+    part: 'state',
+    glyph: 'activity',
+    tone,
+    value: words.join(' · '),
+    // The row gives an age and no tooltip (owner 2026-12-23): the exact time is here.
+    tip: TextKit.timestamp({ at: input.facts?.endedAt ?? input.updatedAt }),
+  })
   const startedAt = input.facts?.startedAt ?? null
   const endedAt = input.facts?.endedAt ?? null
   const since = startedAt === null ? [] : [TextKit.elapsed({ since: startedAt, now: input.now })]
@@ -68,9 +85,8 @@ const childrenLine = (facts: ThreadFacts | undefined): ReadonlyArray<RowCardLine
 }
 
 /** The model the last turn ran, its maker's prefix left to the mark, and the account it was routed to. */
-const modelLine = (facts: ThreadFacts | undefined): ReadonlyArray<RowCardLine> => {
-  const model = facts?.model ?? ''
-  const account = facts?.account ?? ''
+const modelLine = (route: { readonly model: string; readonly account: string }): ReadonlyArray<RowCardLine> => {
+  const { model, account } = route
   const name = model.slice(model.indexOf('/') + 1)
   const ran = [...(name === '' ? [] : [name]), ...(account === '' ? [] : [account])]
   if (ran.length === 0) return []
@@ -95,7 +111,10 @@ const usageLine = (input: { readonly usage: RowUsage | null | undefined; readonl
 }
 
 export const rowCardLines = (input: {
-  readonly thread: Thread
+  /** `undefined` for work with no thread of its own, or one the list has not read: its live line says what it can. */
+  readonly thread: Thread | undefined
+  /** What a line another plugin draws under a row said of itself (`RowHovered`). */
+  readonly live?: HoveredRow | undefined
   readonly facts: ThreadFacts | undefined
   readonly machine: string
   readonly offline: boolean
@@ -105,16 +124,29 @@ export const rowCardLines = (input: {
   readonly now: number
 }): ReadonlyArray<RowCardLine> => {
   const machine = input.machine === '' ? [] : [input.offline ? `${input.machine} (offline)` : input.machine]
+  const { live, thread, facts } = input
+  const stalled = facts !== undefined && ThreadSections.stalled({ state: facts.state, facts })
+  const state =
+    live !== undefined && !stalled
+      ? [liveLine(live, input.now)]
+      : thread === undefined
+        ? []
+        : [turnLine({ facts, updatedAt: thread.updatedAt, now: input.now })]
   return [
-    turnLine({ facts: input.facts, updatedAt: input.thread.updatedAt, now: input.now }),
-    ...childrenLine(input.facts),
-    ...modelLine(input.facts),
-    {
-      part: 'where',
-      glyph: 'folder',
-      value: [ThreadRow.projectLabel(input.thread.project), ...machine].join(' · '),
-      ...(input.thread.project === null ? {} : { tip: input.thread.project }),
-    },
-    ...usageLine({ usage: input.usage, remote: input.remote, machine: input.machine }),
+    ...(live === undefined || live.task === '' ? [] : [{ part: 'task', glyph: 'target', value: live.task } satisfies RowCardLine]),
+    ...state,
+    ...childrenLine(facts),
+    ...modelLine({ model: live?.model || (facts?.model ?? ''), account: live?.account || (facts?.account ?? '') }),
+    ...(thread === undefined
+      ? []
+      : [
+          {
+            part: 'where',
+            glyph: 'folder',
+            value: [ThreadRow.projectLabel(thread.project), ...machine].join(' · '),
+            ...(thread.project === null ? {} : { tip: thread.project }),
+          } satisfies RowCardLine,
+          ...usageLine({ usage: input.usage, remote: input.remote, machine: input.machine }),
+        ]),
   ]
 }
