@@ -10,7 +10,8 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
-import { runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { RunStates, runsWatch } from '@notrecode/runs/contracts'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
@@ -81,13 +82,12 @@ const scriptedAgent = [
 ]
 
 const session = <A, E>(input: { readonly home: string; readonly children: Ref.Ref<ReadonlyArray<string>> }, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+  // Only what these cases call: a boot of every built-in imports the whole distribution first.
+  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [
-      ...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation' && entry.id !== 'workspace'),
-      ...scriptedAgent,
-    ],
+    builtins: distribution => [...booted.entries(distribution), ...scriptedAgent],
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       delegationPlugin({ stagger: { enabled: false } }),
@@ -96,7 +96,7 @@ const session = <A, E>(input: { readonly home: string; readonly children: Ref.Re
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...process.env, NOTRECODE_HOME: input.home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
 }
 
 const alice = human('alice', { correlationId: 'test' })
