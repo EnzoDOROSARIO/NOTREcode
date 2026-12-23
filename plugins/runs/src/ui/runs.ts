@@ -97,9 +97,7 @@ export const RunsMessage = UiSchema.TaggedEnum({
   ClickedOpen: { runId: Schema.String },
   /** The run has a stored trace: the shell opens it in Settings › Traces. */
   OpenedTrace: { traceId: Schema.String },
-  /** The store kept nothing at all while the run ran: tracing was off (or the trace store is newer than the run). */
-  TraceAbsent: { runId: Schema.String },
-  /** Tracing is on — the store holds spans — and none of them belongs to this run: pruned by retention, or another process. */
+  /** Tracing is on and the store holds no span of this run: pruned by retention, recorded by another process, or tracing was off then. */
   TraceMissing: { runId: Schema.String },
   TraceFailed: { message: Schema.String, tag: Schema.String },
   Refreshed: {},
@@ -148,8 +146,8 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
 /**
  * The trace a run recorded: the newest trace its own spans name it in, else the newest trace of its thread inside the run's
  * lifetime — which is how the Traces panel finds a run whose spans carry the thread but not the id (a turn driven by
- * another process, or on a pin from before tracing was on). `TraceAbsent` stays the one honest "tracing was off": a store
- * that kept nothing at all.
+ * another process, or on a pin from before tracing was on). A store that answers never means "tracing was off": the panel's
+ * own reads are traced too, so it is never empty for long. Only a server that serves no `traces.list` says that.
  */
 export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/LoadRunTrace', {
   args: {
@@ -180,10 +178,8 @@ export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/L
           const ofThread = input.threadId === null ? [] : yield* tracesOf({ thread: input.threadId, since: input.since, limit: traceWindow })
           const [own] = ofThread.filter(trace => trace.startedAt <= input.until)
           if (own !== undefined) return RunsMessage.OpenedTrace({ traceId: own.traceId })
-          // Nothing of this run: which truth it is depends on whether the store holds spans at all.
-          const [any] = yield* tracesOf({ limit: 1 })
 
-          return any === undefined ? RunsMessage.TraceAbsent({ runId: input.runId }) : RunsMessage.TraceMissing({ runId: input.runId })
+          return RunsMessage.TraceMissing({ runId: input.runId })
         })
       return (input: { readonly runId: string; readonly threadId: string | null; readonly since: number; readonly until: number }) =>
         traceOf(input).pipe(
@@ -378,12 +374,7 @@ export const RunsNoDeps = RunsDef.make({
       )
     },
     OpenedTrace: ($, { traceId }) => $.evolve({ busy: false, notice: '' }).emit(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: traceId } })),
-    TraceAbsent: ($, { runId }) =>
-      $.evolve({
-        busy: false,
-        notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${runId}.)`,
-      }),
-    // Tracing is on and the store holds spans; this run's are not among them. Never the turn-it-on line, which would be a lie.
+    // The store answered, so tracing is on; this run's spans are not in it. Never the turn-it-on line, which would be a lie.
     TraceMissing: ($, { runId }) =>
       $.evolve({
         busy: false,

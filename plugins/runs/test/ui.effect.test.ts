@@ -178,18 +178,6 @@ describe('Runs on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a run whose trace was never recorded says so, and navigates nowhere', () =>
-    Effect.gen(function* () {
-      const s = yield* opened()
-      s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
-        .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
-        .expectExact(traceOf('run_aaaaaaaa'))
-        .resolve(LoadRunTrace, RunsMessage.TraceAbsent({ runId: 'run_aaaaaaaa' }))
-        .expect(Locator.attr('data-runs-notice'))
-        .toHaveText(/Tracing was off while this run ran: Settings › Traces turns it on/)
-    }),
-  )
-
   it.effect('scene: a run the trace store kept no span of says so, and never that tracing was off', () =>
     Effect.gen(function* () {
       const s = yield* opened()

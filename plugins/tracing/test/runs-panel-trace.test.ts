@@ -23,8 +23,8 @@ import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
  * The Runs panel's "open this run's trace", against the real trace store: a run's spans are looked up the way the Traces
  * panel finds them, so a run whose spans carry its thread and its lifetime but not its run id — the shape a turn has in a
  * real installation, where `run.id` sits on `runs.drive` and every span the run's own work recorded has none — opens the
- * trace of its thread instead of claiming tracing was off. The one honest "tracing was off" is a store that kept nothing
- * at all.
+ * trace of its thread instead of claiming tracing was off. The one honest "tracing was off" is a server that serves no
+ * trace store.
  */
 
 /** The thread the run drives and its spans are scoped to. */
@@ -107,10 +107,21 @@ describe('opening a run’s trace from the Runs panel', () => {
     }).pipe(Effect.provide(services)),
   )
 
-  it.effect('a run the store kept nothing of still says tracing was off while it ran', () =>
+  it.effect('a run the store kept nothing of says so, whether or not the panel’s own reads are stored yet', () =>
     Effect.gen(function* () {
       const runId = yield* startedRun
       const kernel = yield* makeKernel([makeTracingPlugin({ store: {} }), runsPlugin(), noopTurn])
+      const play = yield* open(kernel)
+      yield* play.expect(Locator.attr('data-run', runId)).toExist()
+      yield* play.click(Locator.attr('data-run-open', runId))
+      yield* play.expect(Locator.attr('data-runs-notice')).toHaveText(/The store kept no span of this run, and tracing is on/)
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.effect('with no trace store at all, the panel says tracing was off while the run ran', () =>
+    Effect.gen(function* () {
+      const runId = yield* startedRun
+      const kernel = yield* makeKernel([runsPlugin(), noopTurn])
       const play = yield* open(kernel)
       yield* play.expect(Locator.attr('data-run', runId)).toExist()
       yield* play.click(Locator.attr('data-run-open', runId))
