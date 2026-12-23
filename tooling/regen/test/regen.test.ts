@@ -1,4 +1,8 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Effect, Path } from 'effect'
+import { tasks } from '../../cache/tasks.ts'
+import { GateCache } from '../../gate-cache/cache.ts'
 import { cacheInputsOf, generated, generatedPaths, isConflicted } from '../generated.ts'
 
 /** The conflict a jj merge writes into a generated file, in its default diff style. */
@@ -68,8 +72,10 @@ describe('the generated list', () => {
       'apps/cli/src/replaces.gen.ts',
       'apps/tui/src/app/screens.gen.ts',
       'apps/web/src/web/asked-operations.gen.ts',
+      'apps/web/src/web/lent-members.gen.ts',
       'apps/web/src/web/page-routes.gen.ts',
       'apps/web/src/web/plugin-islands.gen.ts',
+      'apps/web/src/web/plugin-web-api.gen.ts',
       'apps/web/src/web/theme-decorations.gen.ts',
       'apps/web/src/web/web-clients.gen.ts',
       'docs/reference/commands.md',
@@ -128,6 +134,47 @@ describe('the generated list', () => {
       generated.filter(entry => entry.inputs.includes('plugins/*/package.json')).map(entry => entry.name),
       ['packages/sdk', 'docs/reference', 'cli-alias-levels', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'distribution-loaders', 'plugin-contracts'],
     )
+  })
+
+  it('owns each generated path in exactly one generator, so a hand edit to any of them reruns its own check', () => {
+    assert.deepStrictEqual(generated.flatMap(entry => entry.paths).sort(), [...generatedPaths].sort())
+  })
+
+  it('reruns a registry reader when the distribution or a profile changes which built-ins a boot loads', () => {
+    for (const name of ['packages/sdk', 'docs/reference', 'cli-exposed', 'plugin-islands', 'plugin-surfaces', 'distribution-loaders']) {
+      const inputs = generated.find(entry => entry.name === name)?.inputs ?? []
+      for (const input of ['packages/runtime/distribution.json', 'packages/runtime/profiles/*.json']) assert.include(inputs, input, name)
+    }
+  })
+
+  it.effect('selects the pages docs/reference reads outside docs/src, so a broken link in one is never skipped', () =>
+    Effect.gen(function* () {
+      const root = (yield* Path.Path).resolve(import.meta.dirname, '../../..')
+      const files = yield* GateCache.inputsOf({ root, globs: generated.find(entry => entry.name === 'docs/reference')?.inputs ?? [] })
+      for (const page of [
+        'README.md',
+        'PRINCIPLES.md',
+        'AGENTS.md',
+        'docs/README.md',
+        'docs/start/quick-start.md',
+        'docs/guide/channels.md',
+        'docs/guide/hello-plugin/src/plugin.ts',
+        'docs/catalog/threads.md',
+        'plugins/threads/README.md',
+        'packages/kernel/README.md',
+        'apps/cli/README.md',
+      ])
+        assert.include(files, page)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it('keeps every input under a root of the cached regen-check task, whose key is asked first', () => {
+    const roots = tasks.find(task => task.name === 'regen-check')?.roots ?? []
+    // A file at the top of the repository is an input of every task; `**/package.json` is each root's own manifests.
+    const outside = generated
+      .flatMap(entry => entry.inputs)
+      .filter(input => input.includes('/') && !input.startsWith('**/') && !roots.some(root => input.startsWith(`${root}/`)))
+    assert.deepStrictEqual(outside, [])
   })
 
   it('includes generator implementations and dependency pins in every cache key', () => {

@@ -21,6 +21,12 @@ the same key as its last green run ([`tooling/gate-cache`](../gate-cache/README.
 instead of booting the registry again: 7.1 s of gate becomes under a second when nothing moved. A changed input always
 reruns it, and a red run is never recorded, so the skip never hides a stale file.
 
+An input nobody declared is the one way a wrong file passes, so three tests in [`test/regen.test.ts`](test/regen.test.ts)
+hold the table: every generated path has one owner, a registry reader names the distribution and its profiles, and every
+input lies under a root of the cached `regen-check` task (`tooling/cache/tasks.ts`), which is asked before the generators.
+Still open: `docs/reference` also fails on a link to a missing file, and deleting a linked file that is no input itself (a
+screenshot, a recording, a plan) does not rerun it.
+
 ## The list
 
 [`generated.ts`](generated.ts) is the only place a generated path is declared. It is data: `generatedPaths` is what the

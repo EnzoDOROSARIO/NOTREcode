@@ -1,7 +1,6 @@
 import { registryInputs } from '../gate-cache/inputs.ts'
 import { aliasLevelsFile } from './alias-levels.ts'
 import { researchIndexFile } from './research-index.ts'
-import { askedOperationsFile, kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
 import { contractLoadersFile } from '../plugin-contracts/generate.ts'
@@ -11,6 +10,7 @@ import {
   cliPlacementsFile,
   docsReferenceFiles,
   marketplaceFile,
+  pluginIslandFiles,
   pnpmLockFile,
   sdkOperationsFile,
 } from '@notrecode/runtime-contracts/generated-paths'
@@ -45,6 +45,26 @@ export interface Generated {
   readonly cwd?: 'root' | 'checkout'
 }
 
+/**
+ * The pages `docs/src/main.ts check` reads: a broken link, an unknown `notre` command or a malformed catalog page in any
+ * of them is a red check, so each is an input. The guide folder is whole because its pages include example sources.
+ */
+const docsPages = [
+  'README.md',
+  'PRINCIPLES.md',
+  'AGENTS.md',
+  '.gitignore',
+  'docs/README.md',
+  'docs/start/*.md',
+  'docs/guide/**',
+  'docs/test/hello-plugin.system.test.ts',
+  'docs/catalog/*.md',
+  'apps/*/README.md',
+  'packages/*/README.md',
+  'plugins/*/README.md',
+  'plugins/*/features.json',
+]
+
 export const generated: ReadonlyArray<Generated> = [
   {
     name: 'pnpm-lock',
@@ -64,7 +84,7 @@ export const generated: ReadonlyArray<Generated> = [
   {
     name: 'docs/reference',
     paths: docsReferenceFiles,
-    inputs: [...registryInputs, 'apps/tui/src/**/*.ts', 'docs/src/**/*.ts'],
+    inputs: [...registryInputs, 'apps/tui/src/**/*.ts', 'docs/src/**/*.ts', ...docsPages],
     regenerate: root => ['node', 'docs/src/main.ts', 'reference', '--reference-dir', `${root}/docs/reference`],
     verify: root => ['node', 'docs/src/main.ts', 'check', '--reference-dir', `${root}/docs/reference`],
   },
@@ -79,9 +99,16 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'plugin-islands',
-    paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile, askedOperationsFile],
+    paths: pluginIslandFiles,
     // The distribution decides which plugin packages the tables hold, so a build that ships a different set reruns this.
-    inputs: ['plugins/*/package.json', 'packages/*/package.json', 'packages/runtime/distribution.json', 'packages/runtime/profiles/*.json'],
+    // The modules the page lends a prebuilt island are a table of `@notrecode/web-plugin`.
+    inputs: [
+      'plugins/*/package.json',
+      'packages/*/package.json',
+      'packages/runtime/distribution.json',
+      'packages/runtime/profiles/*.json',
+      'packages/web-plugin/src/shared-modules.ts',
+    ],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
     verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],
   },
@@ -92,8 +119,10 @@ export const generated: ReadonlyArray<Generated> = [
     // An app that declares a manifest contributes rows too (`apps/tui`'s `notre tui`), so its package and sources count.
     inputs: [
       'plugins/*/package.json',
+      'plugins/*/notrecode.plugin.json',
       'plugins/*/src/**/*.ts',
       'apps/*/package.json',
+      'apps/*/notrecode.plugin.json',
       'apps/*/src/**/*.ts',
       'packages/runtime/src/**/*.ts',
       'packages/runtime/distribution.json',
@@ -113,7 +142,14 @@ export const generated: ReadonlyArray<Generated> = [
     // The core's plugin loader table: which packages a built-in entry loads, answered by the distribution manifest.
     name: 'distribution-loaders',
     paths: [pluginLoadersFile],
-    inputs: ['packages/runtime/src/**/*.ts', 'packages/runtime/distribution.json', 'packages/runtime/profiles/*.json', 'plugins/*/package.json'],
+    inputs: [
+      'packages/runtime/src/**/*.ts',
+      'packages/runtime/distribution.json',
+      'packages/runtime/profiles/*.json',
+      'apps/*/package.json',
+      'packages/*/package.json',
+      'plugins/*/package.json',
+    ],
     regenerate: root => ['node', 'tooling/composition/loaders.ts', root],
     verify: root => ['node', 'tooling/composition/loaders.ts', root, '--check'],
   },

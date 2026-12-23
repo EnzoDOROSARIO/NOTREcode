@@ -14,7 +14,19 @@ export const kitSourcesFile = 'plugins/ui-kit/src/kit-sources.gen.ts'
 export const pageRoutesFile = 'apps/web/src/web/page-routes.gen.ts'
 export const webClientsFile = 'apps/web/src/web/web-clients.gen.ts'
 export const askedOperationsFile = 'apps/web/src/web/asked-operations.gen.ts'
-const pluginIslandFiles = [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile, webClientsFile, askedOperationsFile] as const
+export const pluginWebApiFile = 'apps/web/src/web/plugin-web-api.gen.ts'
+export const lentMembersFile = 'apps/web/src/web/lent-members.gen.ts'
+/** Every file `tooling/plugin-islands` writes: its writer, its `regen` row and the generated paths read this one list. */
+export const pluginIslandFiles = [
+  pluginIslandsFile,
+  themeDecorationsFile,
+  kitSourcesFile,
+  askedOperationsFile,
+  pluginWebApiFile,
+  lentMembersFile,
+  pageRoutesFile,
+  webClientsFile,
+] as const
 export const surfaceFiles = [
   'apps/cli/src/contributed.gen.ts',
   'apps/cli/src/contributed-syntax.gen.ts',

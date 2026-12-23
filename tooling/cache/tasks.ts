@@ -32,9 +32,10 @@ export const tasks: ReadonlyArray<Task> = [
     env: nodeEnv,
   },
   {
+    // The roots of every generator's inputs: the research notes and the workflow CircleCI's copy is made from included.
     name: 'regen-check',
     command: ['node', '--run', 'regen', '--', '--check'],
-    roots: ['packages', 'apps', 'plugins', 'docs', 'verification', 'tooling', ...generatedPaths],
+    roots: ['packages', 'apps', 'plugins', 'docs', 'verification', 'tooling', 'research', '.github', ...generatedPaths],
     env: nodeEnv,
   },
 ]

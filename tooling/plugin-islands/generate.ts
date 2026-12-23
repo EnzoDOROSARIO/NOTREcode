@@ -2,8 +2,10 @@ import { LentModules } from '../../packages/web-plugin/src/shared-modules.ts'
 import {
   askedOperationsFile,
   kitSourcesFile,
+  lentMembersFile,
   pageRoutesFile,
   pluginIslandsFile,
+  pluginWebApiFile,
   themeDecorationsFile,
   webClientsFile,
 } from '@notrecode/runtime-contracts/generated-paths'
@@ -25,9 +27,7 @@ const webClientExport = /^\.\/web-client\/[a-zA-Z0-9_-]+$/
 /** The one subpath a plugin declares the operations a question may run under (`@notrecode/web-plugin/asked-operations`). */
 const askedOperationsExport = /^\.\/asked-operations$/
 
-export { askedOperationsFile, kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile, webClientsFile }
-export const pluginWebApiFile = 'apps/web/src/web/plugin-web-api.gen.ts'
-export const lentMembersFile = 'apps/web/src/web/lent-members.gen.ts'
+export { askedOperationsFile, kitSourcesFile, lentMembersFile, pageRoutesFile, pluginIslandsFile, pluginWebApiFile, themeDecorationsFile, webClientsFile }
 
 /**
  * Every `<package>/<subpath>` a package of `folders` (default `plugins`) exports under the subpaths `pattern` matches,

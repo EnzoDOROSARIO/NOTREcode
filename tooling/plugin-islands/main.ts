@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import type { pluginIslandFiles } from '@notrecode/runtime-contracts/generated-paths'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { readDistribution } from '../composition/distribution.ts'
 import {
@@ -32,17 +33,19 @@ const program = Effect.gen(function* () {
     Effect.catchTag('InvalidDistribution', error => Effect.fail(new IslandTableStale({ message: error.message }))),
   )
   const options = { root, distribution }
-  const outputs = [
-    [path.join(root, pluginIslandsFile), yield* renderPluginIslands(options)],
-    [path.join(root, themeDecorationsFile), yield* renderThemeDecorations(options)],
-    [path.join(root, kitSourcesFile), yield* renderKitSources(options)],
-    [path.join(root, askedOperationsFile), yield* renderAskedOperations(options)],
-    [path.join(root, pluginWebApiFile), renderPluginWebApi()],
-    [path.join(root, lentMembersFile), renderLentMembers()],
-    [path.join(root, pageRoutesFile), yield* renderPageRoutes(options)],
-    [path.join(root, webClientsFile), yield* renderWebClients(options)],
-  ] as const
-  for (const [file, generated] of outputs) {
+  // One row per declared file: `regen` hashes the same list, so a file written here and not listed there is a type error.
+  const outputs = {
+    [pluginIslandsFile]: yield* renderPluginIslands(options),
+    [themeDecorationsFile]: yield* renderThemeDecorations(options),
+    [kitSourcesFile]: yield* renderKitSources(options),
+    [askedOperationsFile]: yield* renderAskedOperations(options),
+    [pluginWebApiFile]: renderPluginWebApi(),
+    [lentMembersFile]: renderLentMembers(),
+    [pageRoutesFile]: yield* renderPageRoutes(options),
+    [webClientsFile]: yield* renderWebClients(options),
+  } satisfies Record<(typeof pluginIslandFiles)[number], string>
+  for (const [name, generated] of Object.entries(outputs)) {
+    const file = path.join(root, name)
     if (!args.includes('--check')) yield* fs.writeFileString(file, generated)
     else if ((yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))) !== generated)
       return yield* new IslandTableStale({ message: 'Island table stale; run node --run regen -- --only plugin-islands.' })

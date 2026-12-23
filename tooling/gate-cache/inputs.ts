@@ -10,9 +10,16 @@ export const registryInputs: ReadonlyArray<string> = [
   'package.json',
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
+  'apps/*/package.json',
   'apps/cli/src/**/*.ts',
   'plugins/*/package.json',
   'plugins/*/src/**/*.ts',
+  'plugins/*/src/**/*.json',
+  'plugins/*/registry/*.json',
   'packages/*/package.json',
   'packages/*/src/**/*.ts',
+  // Which built-ins a boot loads: `distribution-entries.ts` imports the first and `config.ts` a profile, so an edit of
+  // either adds or removes operations with no source file changed.
+  'packages/runtime/distribution.json',
+  'packages/runtime/profiles/*.json',
 ]

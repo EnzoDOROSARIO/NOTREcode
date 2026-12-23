@@ -84,7 +84,22 @@ const lintConfig = [...rootConfig, '.oxlintrc.json', 'knip.jsonc'] as const
 const fmtConfig = [...rootConfig, '.oxfmtrc.json'] as const
 
 /** What the generated outputs are generated from: a move that touches none of it leaves the tip's regeneration true. */
-const regeneratedFrom = ['packages', 'apps', 'plugins', 'docs', 'verification', 'tooling/regen', 'package.json', 'pnpm-lock.yaml'] as const
+const regeneratedFrom = [
+  'packages',
+  'apps',
+  'plugins',
+  'docs',
+  'verification',
+  'tooling',
+  'research',
+  '.github',
+  'README.md',
+  'PRINCIPLES.md',
+  'AGENTS.md',
+  '.gitignore',
+  'package.json',
+  'pnpm-lock.yaml',
+] as const
 
 /** The projects a verification map row and a `features.json` entry can name. */
 const registryTrees = ['apps', 'packages', 'plugins', 'verification'] as const
