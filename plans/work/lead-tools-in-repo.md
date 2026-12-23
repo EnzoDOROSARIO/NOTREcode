@@ -14,7 +14,8 @@ The 52 retired lead files are deleted, with no archive kept (owner's call). 2026
 `docs/incidents/README.md`, the quality-report rule (Plans 8) and the two 12-12 reports moved; S4 and S5 were already
 on main. 2026-12-22: S6 — a stale `packed-refs.lock` is the `git-lock` leftovers kind (removed only on a person's
 confirm) and a `git-lock` row in `notre doctor`; the lander's untracked package dirs were already repaired by
-`tooling/land-queue/land-git.sh`. Resume here: S7 lives in [integration-queue-step2](integration-queue-step2.md), S8 follows it.
+`tooling/land-queue/land-git.sh`. What still drives something from outside the repository is
+listed in [unversioned-scripts](unversioned-scripts.md). Resume here: S7 lives in [integration-queue-step2](integration-queue-step2.md), S8 follows it.
 
 `lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
 scripts, the helper rules and a pile of reports. Most of it already has a versioned home; what is left is drift. Three
@@ -135,4 +136,4 @@ the product's behavior.
 1. Does the fleet keep `landq.sh` as an escape hatch after S7, or delete it with the plan? (The decision at
    `plans/09-decisions.md:187` implies delete; the lead should confirm before S7.)
 2. Where do QA reports whose findings never get fixed go — `plans/17` only, or a per-surface file?
-3. `deploy-lander` reads `landq.conf`; config or `.notrecode/land-landers.json`? Pick one before S5.
+3. Answered: `deploy-lander` reads the `host` lines of `landq.conf`, and the queue runs it before each landing (2026-12-24).

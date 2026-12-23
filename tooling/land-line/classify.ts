@@ -8,7 +8,7 @@ import { Console, Effect, FileSystem, Schema, Stdio } from 'effect'
  *
  *   main        take main's side (size budgets)
  *   capture     take main's side of a picture or a capture stamp, a deletion included, and drop the line's stamps in
- *               that commit: the group reads stale, and main retakes it after the push (`land-queue/retake-main.sh`)
+ *               that commit: the group reads stale, and main retakes it after the push (`land-queue/retake-main.ts`)
  *   main-regen  take main's side, then regenerate once (generated files: research index, scene index, feature map,
  *               `*.gen.*`, any `/generated/` path such as the proof recordings in `plugins/<id>/artifacts/generated/`)
  *   lockfile    take main's `pnpm-lock.yaml`, then rebuild it from the merged manifests (`pnpm install --lockfile-only`): a

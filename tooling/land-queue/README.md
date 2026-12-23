@@ -297,7 +297,8 @@ red stack in halves until the culprit stands alone, and prints the same `LANDED`
 the push, the leases and the refusal notes are the ones NOTREcode uses. It needs git and bash on the lander, nothing of
 NOTREcode in the repository.
 
-1. On each lander, clone the repository, copy `land-project.sh` there and write its config:
+1. On each lander, clone the repository and write its config; the queue puts `land-project.sh` at the `cmd=` path itself
+   before its first landing there, or now with `notre landing install-scripts`:
    `node tooling/land-queue/setup-lander.ts --config <lander.conf> --clone <clone> --wt <worktree> --gates <folder> --gate-logs <folder> --checks "npm ci && npm test"`.
    The worktree is made at the first landing; ignored files such as `node_modules` stay in it between two gates.
 2. On the queue host, give the repository a queue of its own, never NOTREcode's folder:
@@ -315,18 +316,24 @@ NOTREcode's own checks. `test/land-project.test.ts` proves each of these on a sc
 
 ## Swap the lander
 
-The lander is any host with a clone (its own ssh alias to GitHub), Node 24 and pnpm. Configs first, then scripts:
+The lander is any host with a clone (its own ssh alias to GitHub), Node 24 and pnpm. Write its configs; the queue installs
+the scripts:
 
 ```sh
 scp tooling/land-queue/setup-lander.ts <host>:/tmp/setup-lander.ts && ssh <host> 'node /tmp/setup-lander.ts --config <conf> --clone <dir> …'   # its lander.conf
 node tooling/land-queue/setup-lander.ts --queue --config <dir of landq.sh>/landq.conf … --host <host>,config=<conf>,cmd='bash <bin>/land-git.sh'
+notre landing install-scripts --hosts <host>                                                   # or leave it to the next landing
 landq.sh landers                                                                               # can-land <host>
-scp tooling/land-queue/land-git.sh <host>:<bin>/land-git.sh.new && ssh <host> 'cp <bin>/land-git.sh <bin>/land-git.sh.bak-<tag>; mv <bin>/land-git.sh.new <bin>/land-git.sh'
 ```
+
+No script is copied by hand (owner, 2026-12-24: no unversioned script drives anything). Before each landing the consumer
+compares the hash of the land script on every lander, and of `landq.sh` beside landq.conf, with the versioned ones and
+installs what differs on hosts no landing holds; `notre landing scripts` says which host is out of date
+([the plugin README](../../plugins/integration-queue/README.md)).
 
 `land-git.sh` runs `shard-unit.ts`, `rerun-alone.ts` and `set-budgets.ts` from beside itself when they are there, else
 from the gated tree.
-Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/notrecode/cache.env`:
+Do not copy `~/.config/notrecode/cache.env`:
 a host without it gates uncached. A Linux lander cannot refresh the macOS-only TUI frames; its verdict says so.
 
 A lander without GNU `timeout` (macOS) writes its own to `land-timeout/` beside its known reds and puts it on the

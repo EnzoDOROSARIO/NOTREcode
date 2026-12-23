@@ -42,7 +42,7 @@ this folder run from that workspace's own `tooling/land-line`: `jj new` changes 
    [`set-budgets.ts`](set-budgets.ts); the lander runs the same script once per batch when two stacked lines both moved a
    budget against main alone ([tooling/land-shard](../land-shard/README.md#the-fleet-scripts-that-call-it)).
 7. **Leaves stale captures to main.** A line never retakes or refuses for a capture: after each push the queue runs
-   [`retake-main.sh`](../land-queue/retake-main.sh), which retakes every group `node --run captures:check` calls stale
+   [`retake-main.ts`](../land-queue/retake-main.ts), which retakes every group `node --run captures:check` calls stale
    on main and pushes the pictures and stamps as one `test(web): retake … on main` commit.
 8. **Pushes** the tip as `<bookmark>` and **enqueues** it (`landq.sh enqueue`, [tooling/land-queue](../land-queue/README.md)),
    through the same ledger intake as `landq.sh enqueue`, then returns: it never waits on the lander. `landq.sh wait <seq>`

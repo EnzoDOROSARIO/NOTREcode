@@ -354,6 +354,19 @@ once that batch is pushed, and it pushes without a second gate. Its row says so:
 - Red or out of time on top of the other batch: nobody is refused for it. The batch is gated again on main, and that
   verdict counts. The row then says `on main again without 3387, 3389: <why>`.
 
+The queue keeps its own scripts current on every host (`src/landing-scripts.ts`): the script each `host` line's `cmd=`
+runs, when it is `land-git.sh` or `land-project.sh`, and the copy of `landq.sh` beside landq.conf. Any other script in
+`cmd=` is that host's own and is left alone. Before each landing the consumer compares their hashes with the versioned
+files and installs what differs through `tooling/land-queue/deploy-lander.ts`: syntax check first, never on a host a
+landing holds, the old file kept beside the new one as `<script>.bak-<stamp>`. An install that fails is not tried again
+until the versioned script changes, unless no host is current; the landing goes to a current host meanwhile. `LANDQ_AUTO_DEPLOY=0` only compares.
+
+- `notre landing scripts` lists each host with its script: `current`, `outdated`, `missing`, `unreachable`, `unknown` or
+  `own`. It changes nothing.
+- `notre landing install-scripts [--hosts <name>]` installs now and names each host it skipped with the reason.
+
+To go back to an older script, set `LANDQ_AUTO_DEPLOY=0` for the consumer, then move the `.bak-<stamp>` file back.
+
 The consumer keeps itself on main the way the auto-deploy keeps the landers (`src/landing-checkout.ts`). Every
 `LANDQ_SELF_UPDATE_EVERY` seconds (60) it compares main@origin with the commit its checkout had when it started, also
 while nothing waits (a line that arrives then finds the move done), so a checkout moved by hand still leads to a fresh

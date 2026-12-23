@@ -1,0 +1,43 @@
+---
+work: plan
+id: vnscr1pt
+workstream: rcjhw814
+short: Unversioned scripts
+audience: internal
+---
+
+# Scripts outside the repository that still drive something
+
+Owner ask `^6rwndw2c` (2026-12-24): "we DONT EVER want to have "random" scripts that are not versioned driving stuff when it
+could just be done as plugins". The decision is in [09-decisions](../09-decisions.md). Read on every fleet host and on the
+orchestrator's machine on 2026-12-24, without changing anything there. No host has a crontab.
+
+Done: the landing scripts. The queue installs `land-git.sh`, `land-project.sh` and the `landq.sh` launcher on every host
+itself, which retires the hand-run `install-lander.sh`.
+
+## Items
+
+- [ ] Put the fleet job runner (`fj`: detached jobs that wait for a slot and give way to a landing) into the heavy-work queue plugin code, so agents stop running a loose copy in each host's scratch folder ^fjrvnner
+- [x] Point the queue's `retake_main` setting at `retake-main.ts` under node: it named the removed `.sh`, so every retake after a push failed since 16 December. Proven by the run after the push of 3282 on 24 December 2026, stopped after 6 minutes and commented out again: see `^retakeon` ^retakecf
+- [ ] Make `retake-main.ts` wait while a landing gate or main's check runs on its host, between two groups and before its push: today it checks neither ^retakeyd
+- [ ] Decide whether the retake commit goes through the queue: today it goes straight to main with pictures and stamps only, and a batch that is gating then gates again ^retakepb
+- [ ] Switch `retake_main` on again in landq.conf once the hot reload, composition, landing plan and sync lines are in, the queue is idle, and `^retakeyd` and `^retakepb` are done; its first run retakes everything stale since 16 December, about 30 s a group on m1 ^retakeon
+- [ ] Refuse or name a `retake_main` command whose script is gone, as `main_check` and `delete_landed` already are when the consumer starts ^retakeck
+- [ ] Write the shard host table from landq.conf or a flag of `setup-lander.ts`: it is edited by hand on each lander, and the copies disagree on workers and speed ^shardtbx
+- [ ] Prune old `.bak-` copies of the land script when a new one is installed, keeping the last few: over 30 sit on each lander ^bakprvne
+- [x] Not built: a line that shares only prose with the other lane running beside it (ask e111fc74; the lead closed it on 24 December as not worth it). Over the last 400 landings 13 of 186 waiting lines shared only prose, 188 of 4637 waiting minutes; ignoring generated files as well adds 24 lines and 431 minutes; 94 lines shared code ^prsewayt
+- [ ] Count again how often a gate repeats after the other lane pushed first (ask 8be59a12; approved in 4ad972f5, with no lane rule: the repeated gate already asks the signed keys of `tooling/cache` on a selection made again). The planted case is a line of its own, `l-plan-regate-case` (`tooling/land-queue/test/moved-main.system.test.ts`). After 100 landings: over 10 repeated lane 2 gates (5 on 24 December), look at the passes one `package.json` ends ^regatekz
+- [ ] Count again whether the "next push" for a line that lost its push is worth it (ask 1dbea83f; approved in mail 4931f26e). If it costs more than it saves, take it out ^nextpvsh
+  - Built and on main as 0b0edae90109, seq 3356, 24 December.
+  - When: after about 100 landings, counted from the consumer's first start on that commit or a later one, not from seq 3356.
+  - What to count: the lines that lost twice or more, the minutes the other lane waited, and the second gates that wait caused.
+  - Before it: 29 lines lost twice or more in the last 400 landings, 3 of them in the last 100.
+- [ ] Decide on the loose cleanup scripts in the landers' script folder (`gc-remote.sh`, `sweep-remote.sh`, `vibe-cleanup.sh`): nothing found starts them, so delete them, or move what is still needed into the leftovers plugin ^sweepbjn
+- [ ] Find where the thread server units and helpers on the Linux host come from (`notrecode-serve`, the busy inhibitor, the coordinator and live helpers under the product's old name, the VNC pair) and version the ones in use ^hstvnts0
+- [ ] Delete the executor-era scripts and old queue copies beside the thread workspaces, after a person confirms: no launch agent names them and their last writes are from 2 to 18 December ^deadmacs
+- [ ] Retire the lead's private folder (`land-runner.sh`, `land.sh`, `land-after.sh`, `deploy-lander`, `flash-seat.sh`, `cachyos-keeper.sh`, `clean-stale-pkgdirs.sh`, `after-lander-fixes.sh`) with the old queue entry points, R8 of [one-landing-path](one-landing-path.md) ^eadtxxs0
+- [ ] Run `tooling/land-queue/test/system-deadline-stub.sh` to its end in a test: `stub-watch.test.ts` only cuts it off, so its 23 checks run by hand alone (found with the 3280 restore fix, ask `^6rwndw2c`) ^stbrdwn2
+
+## Resume here
+
+Start with `^fjrvnner`, the only loose script agents run every day. The retake is off until `^retakeyd` and `^retakepb` are done.
