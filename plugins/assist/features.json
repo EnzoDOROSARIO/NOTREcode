@@ -133,7 +133,7 @@
         },
         {
           "kind": "system",
-          "file": "plugins/assist/test/revoked-helper.system.test.ts",
+          "file": "plugins/assist/test/revoked-helper.test.ts",
           "test": "is refused on its next call once another process revoked it"
         },
         {

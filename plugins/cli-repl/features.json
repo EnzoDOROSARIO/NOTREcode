@@ -30,7 +30,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "plugins/cli-repl/test/model-routes.system.test.ts",
+          "file": "plugins/cli-repl/test/model-routes.test.ts",
           "test": "a CLI id takes its runtime with it, and a native id moves the thread back to the native agent"
         }
       ]

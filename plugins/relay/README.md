@@ -274,7 +274,7 @@ loopback relay; Apple M4, load average ~30 from other agents, so wide spread), t
 
 An earlier quieter run: 9.0 before, 3.7 after.
 
-Peers: `plugins/relay/test/peers.system.test.ts` (two `startInstallation`s, one loopback relay: B publishes a `relay://`
+Peers: `plugins/relay/test/peers.test.ts` (two `startInstallation`s, one loopback relay: B publishes a `relay://`
 URL, A pairs with `relay.pair`, then posts to, lists and watches B's thread through the relay; the relay's frames hold no
 message text, operation name, route, participant did or signature; five more calls open no relay channel; a signed call
 accepted through the relay is refused as a replay on B's loopback route, because both peer apps of one installation
@@ -293,7 +293,7 @@ plugins/relay/test/pair-browser.system.test.ts deploy/test/relay.system.test.ts`
    did, swapped ephemeral key, wrong pairing secret, rekey in step (a non-ratcheting peer fails at record 2).
 2. `hub.test.ts`: only the key holder hosts, backlog bound, rate limit, frame size, full room.
 3. `qr.test.ts`: link fields round-trip, QR decoded by jsQR equals the link, relay URL mapping.
-4. `relay.system.test.ts` (Node relay, loopback): pairing end to end, `threads.list` over `relays://`, the relay's
+4. `relay.test.ts` (Node relay, loopback): pairing end to end, `threads.list` over `relays://`, the relay's
    frames hold no token, seed, pairing secret, title, operation name or `Hello`; `@admin` denied unless granted; a link
    pairs once; revocation closes the session and refuses the reconnect; frames replayed by the relay are refused.
 5. `expiry.test.ts`: the device lifetime is copied from the pairing and expires at that instant (`TestClock`), a device

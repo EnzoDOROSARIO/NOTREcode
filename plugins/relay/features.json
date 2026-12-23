@@ -106,12 +106,12 @@
       "proof": [
         {
           "kind": "system",
-          "file": "plugins/relay/test/relay.system.test.ts",
+          "file": "plugins/relay/test/relay.test.ts",
           "test": "a revoked device is cut off and refused on reconnect"
         },
         {
           "kind": "system",
-          "file": "plugins/relay/test/relay.system.test.ts",
+          "file": "plugins/relay/test/relay.test.ts",
           "test": "a paired device sees itself with devices.self and revokes itself; a caller that is no device is refused"
         },
         {
@@ -130,7 +130,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "plugins/relay/test/relay.system.test.ts",
+          "file": "plugins/relay/test/relay.test.ts",
           "test": "pairs a device, then a transport client calls threads.list through the relay; the relay sees only ciphertext"
         },
         {
@@ -178,7 +178,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "plugins/relay/test/peers.system.test.ts",
+          "file": "plugins/relay/test/peers.test.ts",
           "test": "A pairs with B through the relay, then posts, lists and watches B`s thread with no public URL; the relay sees only ciphertext"
         },
         {

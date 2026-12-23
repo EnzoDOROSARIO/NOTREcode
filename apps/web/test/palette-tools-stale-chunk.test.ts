@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ChunkLoadFailed } from '@notrecode/web-plugin/chunk-load'
 import { Effect, Exit } from 'effect'
-import { loadPaletteToolsFrom } from '../src/web/views/palette-tools.ts'
 
 /**
  * A build replaced under an open page: a file chip's Open in Files asked for the palette's tools body and its chunk
@@ -16,7 +15,11 @@ const stale = () => Promise.reject(new TypeError('Failed to fetch dynamically im
 describe('the palette tools body whose chunk is gone after a rebuild', () => {
   it.effect('fails as a reload the palette shows, not as a defect', () =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(loadPaletteToolsFrom(stale))
+      // The module keeps the body it loaded, and an earlier file in this worker may have loaded it: this page has its
+      // own copy. The query makes it another module to the loader; the path is a variable so the type checker reads none.
+      const freshPage = '../src/web/views/palette-tools.ts?stale-chunk'
+      const page: typeof import('../src/web/views/palette-tools.ts') = yield* Effect.promise(() => import(freshPage))
+      const exit = yield* Effect.exit(page.loadPaletteToolsFrom(stale))
       assert.isTrue(Exit.isFailure(exit))
       const failure = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
       assert.strictEqual(failure?._tag, 'Fail')

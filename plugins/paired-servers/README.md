@@ -19,7 +19,7 @@ servers add`), opened by name, and their threads listed beside this server's own
   `agent.run|steer|interrupt|events`, `usage.threadRoutes`, `presence.list` and `host.where` (no editor offered here) to that server over the same link, ids read back as `server:<name>/<id>`; streams
   resume from their cursor after a drop, a read gives up after 15 s, a write is never resent. Its model picker lists
   that machine's agents, models and accounts through `web.serverInvoke`, never this server's. Verify with
-  `pnpm exec vitest run --project system plugins/paired-servers/test/server-threads.system.test.ts apps/web/test/fleet-catalog.system.test.ts`.
+  `pnpm exec vitest run --project unit plugins/paired-servers/test/server-threads.test.ts apps/web/test/fleet-catalog.test.ts`.
 
 ## Configuration
 

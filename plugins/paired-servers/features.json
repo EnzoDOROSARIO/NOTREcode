@@ -10,12 +10,12 @@
       "proof": [
         {
           "kind": "system",
-          "file": "plugins/paired-servers/test/server-start.system.test.ts",
+          "file": "plugins/paired-servers/test/server-start.test.ts",
           "test": "asks the paired server what a folder there can start from, with the kept token"
         },
         {
           "kind": "system",
-          "file": "plugins/paired-servers/test/server-start.system.test.ts",
+          "file": "plugins/paired-servers/test/server-start.test.ts",
           "test": "starts a thread in a new workspace there, runs it and links to it signed in"
         },
         {
