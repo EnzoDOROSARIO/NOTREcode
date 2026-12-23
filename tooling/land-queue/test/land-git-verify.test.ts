@@ -11,7 +11,7 @@ describe.concurrent('land-git-verify', () => {
     "moves a local run's temp root onto the gate volume": { part: 'tmp', checks: 1 },
     'lands nothing on a precheck': { part: 'precheck', checks: 4 },
     'drops a known red that passed': { part: 'known', checks: 3 },
-    'caps its unit workers under load': { part: 'load', checks: 2 },
+    'caps its unit workers under load': { part: 'load', checks: 3 },
     'shards a selection by its own speed, and says so first': { part: 'shard', checks: 3 },
     'runs a bounded list without shards': { part: 'no-shard', checks: 2 },
     'retries a step the host killed once, then names the host and not the line': { part: 'host', checks: 6 },

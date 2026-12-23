@@ -315,7 +315,7 @@ const program = Effect.gen(function* () {
         missing[entry.name] = HostCommands.read((yield* Runner.capture({ command: 'sh', args: ['-c', HostCommands.probe()] })).stdout) ?? []
         // Only a record run asks: the gate's own shard on its lander would see its own gate here.
         if (record && (yield* landingHere)) return { workers: 0, why: 'landing' }
-        const sysctl = yield* Runner.capture({ command: 'sysctl', args: ['-n', 'vm.loadavg'] })
+        const sysctl = yield* Runner.capture({ command: 'env', args: ['LC_ALL=C', 'sysctl', '-n', 'vm.loadavg'] })
         let load = ''
         if (sysctl.code === 0) {
           const fields = sysctl.stdout.trim().split(/\s+/u).filter(Boolean)

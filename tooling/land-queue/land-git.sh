@@ -45,7 +45,7 @@ LOADNOTE=""
 load_cap() {
   local limit=${LANDER_LOAD_LIMIT:-16} cap=${LANDER_MAX_WORKERS_UNDER_LOAD:-} load
   [ -n "$cap" ] || return 0
-  load=$( (sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}') || cut -d' ' -f1 /proc/loadavg)
+  load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || LC_ALL=C sysctl -n vm.loadavg | awk '{print $2}') # LC_ALL: a French Mac says 9,5
   awk -v l="${load:-0}" -v m="$limit" 'BEGIN { exit !(l > m) }' || return 0
   [ "$cap" -lt "$MAX_WORKERS" ] && MAX_WORKERS=$cap
   export SHARD_LOCAL_MAX_WORKERS=$cap

@@ -55,10 +55,11 @@ const configKeys = [
 
 const usage = 'usage: rerun-alone.ts [--main] <tree> <out-log> <file>...'
 
-/** `load1 free-GB gate` on Linux and macOS; a Mac says no free memory it can count on, so it never skips itself for it. */
+/** `load1 free-GB gate` on Linux and macOS; a Mac says no free memory it can count on, so it never skips itself for it.
+ * `LC_ALL=C`: a French Mac writes its load `9,5`, which is no number and left the host order to chance. */
 const probeCommand = (lock: string) =>
   [
-    `l=$(cut -d" " -f1 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg | awk '{print $2}')`,
+    `l=$(cut -d" " -f1 /proc/loadavg 2>/dev/null || LC_ALL=C sysctl -n vm.loadavg | awk '{print $2}')`,
     `m=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 99)`,
     `g=0; kill -0 "$(cat ${lock}/pid 2>/dev/null)" 2>/dev/null && g=1`,
     `echo $l $m $g`,

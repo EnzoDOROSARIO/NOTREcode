@@ -120,8 +120,12 @@ fi
 
 if want load; then
 # A loaded host caps its unit workers when the config asks for it; an unloaded one, or no key, keeps its count.
+# A Mac in French writes 13,92, which awk compares as text: over any limit that starts with a 1 (m1, 2026-12-23).
+export LANG=fr_FR.UTF-8; unset LC_ALL LC_NUMERIC
 caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=-1 bash -c '. "$1"; eval "$QUICK"; load_cap; echo "$MAX_WORKERS $SHARD_LOCAL_MAX_WORKERS"' _ "$LG" 9>&-)
 check "load over the limit: two unit workers here and in the local shard" '[ "$caps" = "2 2" ]'
+note=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=-1 bash -c '. "$1"; eval "$QUICK"; load_cap; echo "$LOADNOTE"' _ "$LG" 9>&-)
+check "the verdict names the load as a number" 'echo "$note" | grep -Eq "^; load [0-9]+\.[0-9]+ over -1: 2 unit workers here$"'
 caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=100000 bash -c '. "$1"; eval "$QUICK"; load_cap; echo "$MAX_WORKERS ${SHARD_LOCAL_MAX_WORKERS:-none}"' _ "$LG" 9>&-)
 check "load under the limit: the configured count stays" '[ "$caps" = "4 none" ]'
 fi

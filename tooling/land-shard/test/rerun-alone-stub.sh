@@ -13,6 +13,8 @@ S=$(mktemp -d "${TMPDIR:-/tmp}/rerun-alone.XXXXXX"); trap 'rm -rf "$S"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 unset FAKE_HOST
+# A Mac in French writes its load 13,92.
+export LANG=fr_FR.UTF-8; unset LC_ALL LC_NUMERIC
 mkdir -p "$S/bin" "$S/hosts" "$S/tree/tooling/land-shard" && cp "$HERE/gate-clock.sh" "$S/tree/tooling/land-shard/"
 export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_REMOTE_ROOT=fleet/ci
 
