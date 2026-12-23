@@ -1574,6 +1574,76 @@ describe('a warm Claude Code turn across a server crash', () => {
     }),
   )
 
+  // 2026-12-17 to 12-23: a turn driven again after a restart re-read its keeper's lines from the turn's start, and each model
+  // call the first server had counted was counted again, up to 23 times.
+  live('a model call counted before the server stopped is not counted again by the next server', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', {
+        FAKE_CLI_SPAWNS: files.spawns,
+        FAKE_WARM_GATE: files.gate,
+        FAKE_WARM_LATE_GATE: files.report,
+        FAKE_WARM_INPUTS: files.inputs,
+      })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const usageOf = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+
+          return usage.groups.find(entry => entry.key === threadId)
+        })
+      const crashed = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'usage across a restart' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* kernel.invoke(agentSteer, { runId, text: 'STEER this one ends LATE', mode: 'next-step' })
+          yield* fs.readFileString(files.inputs).pipe(
+            Effect.map(text => text.split('\n').filter(Boolean)),
+            Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: lines => lines.length === 2 }),
+            Effect.timeout('15 seconds'),
+          )
+          // The first message's result is out and counted; the steer's waits while this server leaves.
+          yield* fs.writeFileString(files.gate, '')
+          const counted = yield* usageOf(thread.id).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: group => group !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          assert.include(KeeperTurns.handOver(), runId)
+          yield* Fiber.interrupt(drive)
+
+          return { threadId: thread.id, runId, counted }
+        }),
+      )
+      assert.deepInclude(crashed.counted, { calls: 1, inputTokens: 10, outputTokens: 5 })
+      yield* fs.writeFileString(files.report, '')
+      const resumed = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const run = yield* kernel.invoke(runsResume, { runId: crashed.runId }).pipe(Effect.timeout('30 seconds'))
+
+          return { run, usage: yield* usageOf(crashed.threadId) }
+        }),
+      )
+      assert.strictEqual(resumed.run.state, 'completed', resumed.run.reason ?? '')
+      assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'the turn went on with the same claude')
+      assert.deepInclude(resumed.usage, { calls: 2, inputTokens: 20, outputTokens: 10 }, 'two results, each counted once')
+    }),
+  )
+
   live('a wake pending when the server stopped is followed by the next server', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

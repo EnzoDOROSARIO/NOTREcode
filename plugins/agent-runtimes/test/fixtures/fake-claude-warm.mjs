@@ -6,6 +6,8 @@
 // FAKE_CLI_SPAWNS=<file>  one line per start: the pid and the arguments (a resume shows as `--resume <id>`)
 // FAKE_WARM_PROFILES=<file> one line per start: the profile it runs in (`CLAUDE_CONFIG_DIR`, `default` when unset)
 // FAKE_WARM_GATE=<file>   when set, each result waits until this file exists (a turn held running)
+// FAKE_WARM_LATE_GATE=<file> the result of a message containing LATE waits until this file exists, so a turn of several
+//                         messages can stop between two results
 // FAKE_WARM_START_GATE=<file> when set, each read message stays queued until this file exists (nothing printed for it yet)
 // FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
 // FAKE_WARM_SUBAGENT_GATE=<file> a message containing SUBAGENT launches a background subagent (`Agent` call, then its
@@ -170,6 +172,7 @@ const next = async () => {
   // Once its lines are out: a pipe keeps what `process.exit` would drop.
   if (text.includes('EXITS') && resumed < 0) return process.stdout.write('', () => process.exit(0))
   await opened()
+  if (text.includes('LATE')) await gated(process.env.FAKE_WARM_LATE_GATE)
   if (turn.aborted) return
   if (process.env.FAKE_WARM_LEDGER !== undefined) {
     ledger.inputTokens += 10
