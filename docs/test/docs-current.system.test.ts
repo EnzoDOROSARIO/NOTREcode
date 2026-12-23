@@ -22,8 +22,8 @@ const run = (args: ReadonlyArray<string>) =>
   )
 
 describe('docs:check', () => {
-  // Nine `notre` boots (a default `plugins list`, then the registry, tools, exposure, commands, settings, plugins and profiles
-  // with every built-in on) in parallel: seconds.
+  // One process that boots every built-in once and answers the registry, tools, exposure, commands, settings, plugins and
+  // profiles from it: seconds.
   it.live(
     'generates the reference, the catalog pages and every link from the registry, with no page checked in to diff',
     () =>

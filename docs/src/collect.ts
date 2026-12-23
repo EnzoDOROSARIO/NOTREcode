@@ -1,6 +1,7 @@
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { answers, answersFolder, type AnswerName } from './answers.ts'
 
 /**
  * The registry as `notre` itself publishes it. Every reference page is generated from these outputs of the real CLI
@@ -101,70 +102,6 @@ class CollectFailed extends Schema.TaggedError<CollectFailed>()('CollectFailed',
 /** Machine-specific paths a value may mention (the scratch home): replaced, so the pages are the same on every machine. */
 const scrub = (text: string, home: string) => text.split(home).join('<home>')
 
-/**
- * One `notre` invocation on a fresh, empty installation (no project, no account, empty environment), so the output
- * depends on the checkout only. The node binary is absolute: a PATH lookup can stall under Nix shims.
- */
-const notre = <S extends Schema.Top>(options: {
-  readonly repo: string
-  readonly args: ReadonlyArray<string>
-  readonly schema: S
-  /** Where Node keeps the modules it compiled: shared by one collection's calls, whose homes are all new. */
-  readonly compileCache: string
-  /** Written to `<home>/config.json` before the call: the catalog boots with every built-in switched on. */
-  readonly config?: string
-}) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const host = yield* Host
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-' }))
-      if (options.config !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), options.config)
-      const command = `notre ${options.args.join(' ')}`
-      // The JSON goes to a file, not a pipe: on a loaded host the piped read stopped pulling after 64 KiB, so the child
-      // blocked on its write forever (land gate on m1, 2026-12-20, a full receive queue on both hung boots).
-      const output = path.join(home, 'stdout.json')
-      const handle = yield* spawner.spawn(
-        ChildProcess.make('/bin/sh', ['-c', 'exec "$@" > "$0"', output, host.execPath, path.join(options.repo, 'apps/cli/src/main.ts'), ...options.args], {
-          cwd: home,
-          stdin: 'ignore',
-          stdout: 'ignore',
-          env: { NOTRECODE_HOME: home, HOME: home, NO_COLOR: '1', NODE_COMPILE_CACHE: options.compileCache },
-          extendEnv: false,
-        }),
-      )
-      const stderr = yield* Stream.mkString(Stream.decodeText(handle.stderr))
-      const code = yield* handle.exitCode
-      const stdout = yield* fs.readFileString(output)
-      const failed = (message: string) =>
-        new CollectFailed({
-          command,
-          message,
-          hint: `Run \`node apps/cli/src/main.ts ${options.args.join(' ')}\` in the checkout, fix what it reports, then rebuild the docs.`,
-        })
-      if (code !== 0) return yield* failed(`exited ${code}: ${stderr.trim().split('\n').slice(-3).join(' | ').slice(0, 400)}`)
-      return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(options.schema))(scrub(stdout, home)).pipe(
-        Effect.mapError(error => failed(error.message.slice(0, 400))),
-      )
-    }),
-  ).pipe(
-    // A boot takes seconds; one that is still silent after two minutes is stuck, not slow.
-    Effect.timeoutOrElse({
-      duration: '120 seconds',
-      orElse: () =>
-        Effect.fail(
-          new CollectFailed({
-            command: `notre ${options.args.join(' ')}`,
-            message: 'did not finish within 120 s',
-            hint: `Run \`node apps/cli/src/main.ts ${options.args.join(' ')}\` in an empty NOTRECODE_HOME to see where it stops.`,
-          }),
-        ),
-    }),
-    Effect.withSpan('docs collect', { attributes: { command: options.args.slice(0, 2).join(' ') } }),
-  )
-
 /** A built-in as `notre plugins list --json` shows it: its switch state and the operations it registers. */
 export const ListedPlugin = Schema.Struct({
   id: Schema.String,
@@ -188,9 +125,76 @@ const BuiltinProfile = Schema.Struct({
 })
 type BuiltinProfile = typeof BuiltinProfile.Type
 
+/**
+ * Every answer of one fresh, empty installation (no project, no account, empty environment), so the output depends on the
+ * checkout only: one process boots once and writes them (`installation.ts`). The node binary is absolute: a PATH lookup
+ * can stall under Nix shims.
+ */
+const readInstallation = (repo: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-' }))
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(host.execPath, [path.join(repo, 'docs/src/installation.ts')], {
+        cwd: home,
+        stdin: 'ignore',
+        stdout: 'ignore',
+        env: { NOTRECODE_HOME: home, HOME: home, NO_COLOR: '1' },
+        extendEnv: false,
+      }),
+    )
+    const stderr = yield* Stream.mkString(Stream.decodeText(handle.stderr))
+    const code = yield* handle.exitCode
+    if (code !== 0)
+      return yield* new CollectFailed({
+        command: 'docs/src/installation.ts',
+        message: `exited ${code}: ${stderr.trim().split('\n').slice(-3).join(' | ').slice(0, 400)}`,
+        hint: 'Run the command it names (or `node apps/cli/src/main.ts plugins list`) in the checkout, fix what it reports, then rebuild the docs.',
+      })
+    const read = <S extends Schema.Top>(name: AnswerName | 'defaults', schema: S) =>
+      Effect.flatMap(fs.readFileString(path.join(home, answersFolder, `${name}.json`)), text =>
+        Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(scrub(text, home)).pipe(
+          Effect.mapError(error => {
+            const command = name === 'defaults' ? 'node docs/src/installation.ts' : `notre ${answers[name].join(' ')}`
+            return new CollectFailed({ command, message: error.message.slice(0, 400), hint: `Make \`${command}\` answer what docs/src/collect.ts reads.` })
+          }),
+        ),
+      )
+
+    return yield* Effect.all({
+      defaults: read('defaults', Schema.Array(Schema.String)),
+      operations: read('operations', Schema.Array(Operation)),
+      contracts: read('contracts', ContractManifest),
+      exposures: read('exposures', Schema.Array(ExposureEntry)),
+      all: read('all', ToolsList),
+      commands: read('commands', Schema.Array(Command)),
+      config: read('config', ConfigRegistry),
+      plugins: read('plugins', Schema.Array(ListedPlugin)),
+      profiles: read('profiles', Schema.Struct({ profiles: Schema.Array(BuiltinProfile) })),
+    })
+  }).pipe(
+    Effect.scoped,
+    // The boot takes seconds; one that is still silent after two minutes is stuck, not slow.
+    Effect.timeoutOrElse({
+      duration: '120 seconds',
+      orElse: () =>
+        Effect.fail(
+          new CollectFailed({
+            command: 'docs/src/installation.ts',
+            message: 'did not finish within 120 s',
+            hint: 'Run `node <checkout>/docs/src/installation.ts` from an empty directory, with HOME and NOTRECODE_HOME set to it, to see where it stops.',
+          }),
+        ),
+    }),
+    Effect.withSpan('docs collect'),
+  )
+
 export interface CatalogRegistry {
-  /** The built-ins on a default installation: `status` is what a fresh install runs. */
-  readonly defaults: ReadonlyArray<ListedPlugin>
+  /** The ids of the built-ins a fresh installation loads. */
+  readonly defaults: ReadonlyArray<string>
   /** The built-ins with every switch on, so an off-by-default plugin still lists its operations. */
   readonly enabled: ReadonlyArray<ListedPlugin>
   /** `notre ops --json` merged with `operations.contracts` and `tools.list { scope: 'all' }` on a boot with every built-in on: the kind of each operation, streams and subscriptions included. */
@@ -230,12 +234,6 @@ export const exposedOf = (sources: { readonly exposures: ReadonlyArray<ExposureE
   return { tools: sources.all.tools.filter(tool => marked.has(tool.operation)), resources: sources.all.resources }
 }
 
-/** The built-ins a default installation runs, with every switch on: the boot the reference and the catalog describe. */
-const allBuiltinsConfig = (plugins: ReadonlyArray<ListedPlugin>) =>
-  JSON.stringify({
-    plugins: { builtin: Object.fromEntries(plugins.filter(plugin => plugin.kind === 'builtin').map(plugin => [plugin.id, { enabled: true }])) },
-  })
-
 interface Installation {
   /** The reference: every contract, classification, command and setting, as the real `notre` serves them. */
   readonly registry: Registry
@@ -244,38 +242,12 @@ interface Installation {
 }
 
 /**
- * One installation read through the real CLI: a default `plugins`, then everything else with every built-in switched on,
- * so the reference documents what the software can do and not only what a fresh install loads (`checks.run`,
- * `questions.ask`, `runs.storage`, the layout presets, … are off by default).
+ * One installation read through the real CLI's commands with every built-in switched on, so the reference documents what
+ * the software can do and not only what a fresh install loads (`checks.run`, `questions.ask`, `runs.storage`, the layout
+ * presets, … are off by default).
  */
 export const collectInstallation = (repo: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    // The CLI keeps its compile cache in its home, so every new home compiled the same sources again. The first call
-    // fills this one and the calls after it read it; Node keys each entry by the file's content.
-    const compileCache = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-compile-' })
-    const defaults = yield* notre({ repo, compileCache, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin) })
-    const boot = allBuiltinsConfig(defaults)
-    const on = yield* Effect.all(
-      {
-        operations: notre({ repo, compileCache, args: ['ops', '--json'], schema: Schema.Array(Operation), config: boot }),
-        contracts: notre({ repo, compileCache, args: ['ops', 'run', 'operations.contracts', '{}', '--json'], schema: ContractManifest, config: boot }),
-        exposures: notre({ repo, compileCache, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry), config: boot }),
-        all: notre({ repo, compileCache, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config: boot }),
-        commands: notre({ repo, compileCache, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config: boot }),
-        config: notre({ repo, compileCache, args: ['config', 'schema', '--json'], schema: ConfigRegistry }),
-        plugins: notre({ repo, compileCache, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config: boot }),
-        profiles: notre({
-          repo,
-          compileCache,
-          args: ['ops', 'run', 'profiles.list', '{}', '--json'],
-          schema: Schema.Struct({ profiles: Schema.Array(BuiltinProfile) }),
-        }),
-      },
-      // Each call has its own home, so they run side by side.
-      { concurrency: 'unbounded' },
-    )
-
+  Effect.map(readInstallation(repo), (on): Installation => {
     const registry: Registry = {
       operations: publishedOperations({ staticOperations: on.operations, contracts: on.contracts.operations, all: on.all }),
       exposures: on.exposures,
@@ -284,13 +256,19 @@ export const collectInstallation = (repo: string) =>
       commands: on.commands,
       config: on.config,
     }
-    const catalog: CatalogRegistry = {
-      defaults: defaults.filter(plugin => plugin.kind === 'builtin'),
-      enabled: on.plugins.filter(plugin => plugin.kind === 'builtin'),
-      operations: registry.operations,
-      tools: on.all,
-      commands: on.commands,
-      profiles: on.profiles.profiles.filter(profile => profile.source === 'builtin'),
+    const enabled = on.plugins.filter(plugin => plugin.kind === 'builtin')
+    // Switched on is not loaded: an entry this build only lists (`web` in the CLI) loads on no installation of it.
+    const loads = new Set(enabled.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : [])))
+
+    return {
+      registry,
+      catalog: {
+        defaults: on.defaults.filter(id => loads.has(id)),
+        enabled,
+        operations: registry.operations,
+        tools: on.all,
+        commands: on.commands,
+        profiles: on.profiles.profiles.filter(profile => profile.source === 'builtin'),
+      },
     }
-    return { registry, catalog } satisfies Installation
-  }).pipe(Effect.scoped)
+  })

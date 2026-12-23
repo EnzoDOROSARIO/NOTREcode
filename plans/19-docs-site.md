@@ -161,7 +161,8 @@ Total ≈5–7 working days; phases 0–2 alone (≈2 days) are the minimum that
 ## What stays from the current generator
 
 1. `docs/src/collect.ts`: the registry read from the real `notre` JSON (`ops --json`, `tools.list`, `tools.exposed`,
-   `guide commands --json`, `config schema --json`) on a scratch installation — unchanged.
+   `guide commands --json`, `config schema --json`) on a scratch installation; the commands run in one process on one
+   boot (`docs/src/installation.ts`), not one process each.
 2. `docs/src/reference.ts`: the operations/commands/config tables and the per-operation JSON Schema files — same text,
    new container.
 3. `docs/reference/*.md` generated and git-ignored, and `node --run docs:check` (`regen --check`) failing when the

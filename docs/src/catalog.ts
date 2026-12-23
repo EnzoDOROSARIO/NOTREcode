@@ -122,7 +122,7 @@ const commandsByOperation = (commands: ReadonlyArray<Command>) => {
 
 /** The catalog data from the two registries: one row per built-in, sorted, with its operations and settings. */
 const data = (options: { readonly registry: Registry; readonly catalog: CatalogRegistry }): CatalogData => {
-  const defaults = new Map(options.catalog.defaults.map(plugin => [plugin.id, plugin.status === 'enabled'] as const))
+  const defaults = new Set(options.catalog.defaults)
   const kinds = new Map(options.catalog.operations.map(operation => [operation.id, operation] as const))
   const tools = new Map(options.catalog.tools.tools.map(tool => [tool.operation, tool] as const))
   const commands = commandsByOperation(options.catalog.commands)
@@ -133,7 +133,7 @@ const data = (options: { readonly registry: Registry; readonly catalog: CatalogR
       id: plugin.id,
       description: plugin.description,
       version: plugin.version,
-      enabledByDefault: defaults.get(plugin.id) ?? false,
+      enabledByDefault: defaults.has(plugin.id),
       permissions: [...plugin.permissions].sort(byString),
       operations: [...new Set(plugin.exposes)].sort(byString).map(id => {
         const tool = tools.get(id)

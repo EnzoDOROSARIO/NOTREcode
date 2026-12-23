@@ -13,8 +13,8 @@ it ([plans/19-docs-site.md](../plans/19-docs-site.md)); `docs/src` is the data l
    `operations.ts`, `pnpm-lock.yaml`); `node --run regen -- --only docs/reference` is the fast half, without the Astro
    build. A generated file holding conflict markers is regenerated, never merged.
 3. `pnpm run docs:build` refreshes `docs/reference/` from the registry, writes the Starlight content tree and runs
-   `astro build` into `docs/site/dist/` (about 25 s here: ten `notre` boots in parallel, then 9 s of Astro for 137 pages
-   and the Pagefind index).
+   `astro build` into `docs/site/dist/` (one boot of the CLI with every built-in on answers all it reads, then Astro renders the pages and
+   the Pagefind index).
 4. `pnpm run docs:check` is the CI gate, without building: CI generates `docs/reference/` first
    (`node docs/src/main.ts reference`), then `regen --check` runs every generated file's own check, so it fails when a
    committed generated file is stale (the SDK's `operations.ts`, `pnpm-lock.yaml`, the surface tables), and it fails when
