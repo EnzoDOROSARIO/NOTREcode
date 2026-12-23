@@ -44,6 +44,25 @@ describe('merge-record', () => {
   })
 })
 
+/** `node --run t` keeps the fleet's map and this checkout's own runs in one record. */
+describe('merge-record, a map and the runs of the checkout that uses it', () => {
+  const rows = (at: number, deps: ReadonlyArray<string>) => ({
+    projects: { unit: { modules: [...deps], files: { 'a.test.ts': { at, deps: deps.map((_, index) => index) } } } },
+  })
+  const united = (into: ReturnType<typeof rows>, from: ReturnType<typeof rows>) => {
+    const unit = mergeRecord({ into, from, unite: true }).record.projects['unit']
+    return unit?.files['a.test.ts']?.deps.map(at => unit.modules[at])
+  }
+
+  it('keeps the modules of both rows when the run is later: an import added here, and one a failed load never reached', () => {
+    expect(united(rows(1, ['a.test.ts', 'a.ts']), rows(2, ['a.test.ts', 'new.ts']))).toStrictEqual(['a.test.ts', 'a.ts', 'new.ts'])
+  })
+
+  it('keeps the map row alone when it is the later one', () => {
+    expect(united(rows(2, ['a.test.ts', 'a.ts']), rows(1, ['a.test.ts', 'old.ts']))).toStrictEqual(['a.test.ts', 'a.ts'])
+  })
+})
+
 /**
  * main-check installs a fresh map over the lander's, which holds the rows gates folded in while the full run was going:
  * a file landed after the fresh run's sha would lose its row and run on every gate again. Only rows stamped after the

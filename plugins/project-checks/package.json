@@ -11,6 +11,7 @@
     "./function-carry": "./src/function-carry.ts",
     "./tracked-links": "./src/tracked-links.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./test-budget": "./src/test-budget.ts",
     "./test-select": "./src/test-select.ts",
     "./tree-guards": "./src/tree-guards.ts",
     "./ui/results-card": "./src/ui/results-card.ts"

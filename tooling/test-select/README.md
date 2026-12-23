@@ -204,6 +204,32 @@ They were tree guards until 2026-12-08, which cost the landed gate their 43 reco
 `web-build-readers`, and every other landing leaves them to main-check's whole unit project after the push. A page source
 no record names is still `unrecorded-input` and runs the whole project, which covers them too.
 
+## After an edit: `node --run t`
+
+```sh
+node --run t                                       # the unit tests your edit affects
+node --run t -- plugins/usage/test/usage-sort.test.ts   # these files or folders
+node --run t -- --base 'fork_point(@ | main@origin)'    # your whole stack instead of the last revision
+```
+
+`t.ts` asks the same selector as everything below, and differs from a landing's run in three ways:
+
+- **It brings the map.** `fleet-map.ts` copies the map main-check keeps on the landers (`~/fleet/test-map`) from the first
+  configured fleet worker that answers, asks again after an hour, and prints which commit it is from and how old it is.
+  `NOTRECODE_TEST_MAP` names another place: a folder, or `<ssh target>:<folder>`. With no map it says why and follows the
+  import graph, which cannot see a file a test reads without importing it.
+- **It leaves the tree guards to the gate**, unless one loads an edited module of its own package, and with them every
+  test the map names only because it read 100 or more source files as text; it prints how many. One whose own file you
+  edited still runs. `node --run tree:check` runs the tree rules.
+- **It runs the closest files up to a cap** (`--budget`, 20 recorded seconds, each file counting 1 s more) and counts the
+  ones it left out.
+
+The last line and the exit code are the verdict, and after an edit the last line always counts the affected files the run
+left to the landing gate, also when it is green. `t: PASS` with exit 0 means every other affected unit file ran. Exit 3 is
+`PARTIAL, NOT A FULL PASS` or `NOTHING RAN`: files over the cap, a system file (named, never run), a selection without the
+map, or no edit. Exit 1 is a red test, 2 bad usage, 75 a place in the heavy queue. `node --run` turns every code but 0 into
+1, so read the last line; `node tooling/test-select/t.ts` keeps them.
+
 ## Usage
 
 ```sh

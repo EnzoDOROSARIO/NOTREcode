@@ -3,7 +3,6 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Cause, Clock, Config, Console, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
@@ -31,7 +30,8 @@ import {
   type UnconnectedWorker,
 } from './shards.ts'
 import { inventory } from './inventory.ts'
-import { joinTimeoutMsOf, parseJoinTimeoutSeconds, parseRemoteWorkers, type RemoteWorker, withoutPaused } from './worker.ts'
+import { configuredWorkers } from './configured.ts'
+import { joinTimeoutMsOf, type RemoteWorker, withoutPaused } from './worker.ts'
 
 /** The workspace's file list as the snapshot's own file: NUL-separated paths, untracked (`.gitignore`). */
 const remoteTreeFile = '.notrecode/test-remote-files'
@@ -214,15 +214,9 @@ const program = Effect.gen(function* () {
   const testFiles = plan === undefined ? request.files : plan.files
   const shardTimeoutOverride = shardTimeoutSeconds(yield* Config.String('NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS').pipe(Config.withDefault('')))
   const configured = yield* Config.all({
-    workers: Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
-    worker: Config.String('NOTRECODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
-    ssh: Config.String('NOTRECODE_TEST_REMOTE_SSH').pipe(Config.withDefault('')),
-    notrecodeHome: Config.String('NOTRECODE_HOME').pipe(Config.withDefault('')),
-    userHome: Config.String('HOME').pipe(Config.withDefault('')),
     // A test run needs its snapshot and one node_modules tree, not the room fleet's general 8 GB floor keeps for any job.
     minFreeDiskMb: Config.Number('NOTRECODE_TEST_REMOTE_MIN_FREE_DISK_MB').pipe(Config.withDefault(4096)),
     allowLocal: Config.String('NOTRECODE_TEST_REMOTE_ALLOW_LOCAL').pipe(Config.withDefault('')),
-    joinTimeoutSeconds: Config.String('NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS').pipe(Config.withDefault('')),
     // The recording switch (golden rule 9) travels with the shard; what it rewrites comes back through fleet.exec's edits.
     screenshots: Config.String('NOTRECODE_SCREENSHOTS').pipe(Config.withDefault('')),
     commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
@@ -230,24 +224,7 @@ const program = Effect.gen(function* () {
     workerBusyGiveUpMs: Config.Number('NOTRECODE_TEST_REMOTE_BUSY_GIVE_UP_MS').pipe(Config.withDefault(90_000)),
   })
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: configured.allowLocal })
-  // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
-  const workersFile = path.join(root, '.notrecode/test-workers.json')
-  const file = (yield* fs.exists(workersFile)) ? yield* fs.readFileString(workersFile) : undefined
-  // A fresh jj workspace has no `.notrecode/`, so the same list may live once per user under the installation home.
-  const home = installationHomeOf({
-    env: { NOTRECODE_HOME: configured.notrecodeHome, HOME: configured.userHome },
-    path,
-  })
-  const userWorkersFile = home === undefined ? undefined : path.join(home, 'test-workers.json')
-  const userFile = userWorkersFile !== undefined && (yield* fs.exists(userWorkersFile)) ? yield* fs.readFileString(userWorkersFile) : undefined
-  const parsed = parseRemoteWorkers({
-    workers: configured.workers,
-    worker: configured.worker,
-    ssh: configured.ssh,
-    file,
-    userFile,
-    joinTimeoutSeconds: parseJoinTimeoutSeconds(configured.joinTimeoutSeconds),
-  })
+  const { parsed, home } = yield* configuredWorkers(root)
   if (parsed._tag === 'Unconfigured') {
     return yield* runHere({ request, reason: parsed.message, workersTried: [], contextHint: parsed.hint, allowLocal, root })
   }

@@ -41,8 +41,16 @@ const recordedSince = (record: DependencyRecord): Option.Option<number> => {
  * `into` with every file row of `from` it lacks, the modules re-interned into `into`'s list; the files taken, sorted.
  * With `newer`, only rows stamped after `into`'s own run started are taken, and none when `into` has no stamped row (it
  * cannot tell a newer row from a stale one then).
+ *
+ * With `unite`, a row both have keeps the modules of both when `from`'s is the later one (`tooling/test-select/t.ts`: a
+ * checkout's own run knows an import the fleet's map does not, and a run that failed while loading knows fewer).
  */
-export const mergeRecord = (input: { readonly into: DependencyRecord; readonly from: DependencyRecord; readonly newer?: boolean | undefined }) => {
+export const mergeRecord = (input: {
+  readonly into: DependencyRecord
+  readonly from: DependencyRecord
+  readonly newer?: boolean | undefined
+  readonly unite?: boolean | undefined
+}) => {
   const taken: Array<string> = []
   const since = input.newer === true ? recordedSince(input.into) : Option.none()
   const keeps = (at: number | undefined) => input.newer !== true || (Option.isSome(since) && at !== undefined && at > since.value)
@@ -60,9 +68,11 @@ export const mergeRecord = (input: { readonly into: DependencyRecord; readonly f
     }
     const files = { ...project.files }
     for (const [file, row] of Object.entries(source.files)) {
-      if (file in files) continue
+      const known = files[file]
+      if (known !== undefined && (input.unite !== true || (row.at ?? 0) <= (known.at ?? 0))) continue
       if (!keeps(row.at)) continue
-      const deps = row.deps.flatMap(at => Option.toArray(Option.fromUndefinedOr(source.modules[at])).map(intern))
+      const loaded = row.deps.flatMap(at => Option.toArray(Option.fromUndefinedOr(source.modules[at])).map(intern))
+      const deps = [...new Set([...(known?.deps ?? []), ...loaded])]
       files[file] = row.at === undefined ? { deps } : { at: row.at, deps }
       taken.push(`${name}:${file}`)
     }
@@ -82,7 +92,7 @@ export const mergeResults = (input: { readonly into: Results; readonly from: Res
   })),
 })
 
-const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(DependencyRecord))
+export const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(DependencyRecord))
 const decodeResults = Schema.decodeUnknownOption(Schema.fromJsonString(Results))
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
