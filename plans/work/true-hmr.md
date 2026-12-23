@@ -131,7 +131,7 @@ failing-first (unit when the cause is in-process, system when it needs a real se
 | P3 | (round 1, hmr-break2) Each swap leaves one more `<link rel=modulepreload>` and its listeners; heap +0.3 MB per swap | `apps/web/test/served-hot-reload-swaps.system.test.ts` "ten web view swaps keep the preload links and listeners flat, and the chunk heap within its stated bound" (red 207 → 236 links before the fix) | `fix(web): release the preload hints a swapped view replaces` |
 | R4 | (round 2, hmr-break3) 5 kernel+launcher save bursts in 5 s gave 2 takeovers: a core save made after the old server handed over and before its successor watched reached neither server | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a kernel save made while the successor still boots is not lost" | `fix(serve): a core save made while a --hot successor boots is not lost` — the old server stamps the successor's start (`NOTRECODE_HOT_SINCE`); once its watchers are live the successor hands over again for any core file saved since, and a handover waits until the server has bound |
 | R4b | (own find, R4 fix) A server whose successor died (at boot, or rolled back) stayed marked handed over and ignored every later core save, the one that fixes the crash included | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a server whose successor died keeps watching core saves" | `fix(serve): a --hot server whose successor died watches core saves again` — `serve.restart` watches the successor it started: gone while this server still holds the address, it publishes `servingAgain`; `--hot` clears its mark and serves the core changes made since the handover began |
-| R4c | (own find, R4 fix) A core file deleted during a handover was missed: the successor compared mtimes only | same file, "a core file deleted while the successor still boots" | same revision — the handing-over server leaves its core paths in `<home>/cache/hot/core-paths.json`; a path gone from that set counts as a change |
+| R4c | (own find, R4 fix) A core file deleted during a handover was missed: the successor compared mtimes only | same file, "a core file deleted while the successor still boots" | same revision — the handing-over server leaves its core paths in `<home>/cache/hot/handed-over.json`; a path gone from that set counts as a change |
 | R8 | (round 2, hmr-break3) Plan error, not a code bug: an asking CLI turn never runs under a keeper, so "re-attaches through the keeper" cannot pass; observed: approval recorded once by the successor, run completed once, the CLI child alive | `apps/cli/test/serve-takeover.system.test.ts` "keeps an asking Claude Code turn parked on an approval" | criterion rewritten (§ Breaker round 2) |
 | P4 | (round 1, hmr-break2) A web syntax error logged only "web build failed", nothing named the file or reached the person | `apps/web/test/served-hot-reload-views.system.test.ts` "a web view saved with a syntax error" | `fix(web): a --hot web build that fails names the file and line…` |
 | B5 | (round 3, hmr-break6) A built-in saved while a core edit's successor booted (after it imported that built-in, before its watchers were live) was lost: the successor replayed core saves only and served the stale code until the next save (~1 s window on the M4) | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a built-in saved while the successor still boots is served by that successor" (the successor is held at the watcher module's import by a gate) | `fix(serve): a built-in saved while a --hot successor boots is served` — once its watchers are live the successor reloads every built-in whose server code was saved since `NOTRECODE_HOT_SINCE` (a core save still hands over once more instead) |
@@ -223,10 +223,15 @@ B8 cause: the launcher's entry imports `./plugin.ts` inside `load`, so `ui-metad
 `resolveBuiltins` (`Effect.promise`), and its throw is a defect. `swap` caught only failures, so the defect ended the
 package-watch fiber and every watch with it, unreported, and the restore never ran.
 
-Follow-ups (not breaks yet): a same-bytes save still reloads; one unexplained mtime bump reloaded; heap ~1.8 MB per reload
-over ~38 reloads with a second hot server on the same saves (plan says 0.2 MB); deleting `ui-metadata.ts` gives no `hot:`
-line or health entry and its restore reloaded twice with the same stamp; `run/web/assets` only grows (733 → 2791 files, 163 MB) and the gzip
-cache grows with it; build-swap drops every modulepreload hint, even on a CSS-only swap.
+Follow-ups the round noted, none of them a break, closed 2026-12-23:
+
+| Follow-up | Outcome | Guard |
+| --- | --- | --- |
+| A save with the same bytes reloads; one unexplained mtime bump reloaded | fixed: a save whose files hash to what runs reloads nothing, whatever moved the file time | `served-hot-reload-plugins.system.test.ts` "a save with the bytes that run reloads nothing…" |
+| Deleting `ui-metadata.ts` gives no `hot:` line or health entry, and its restore reloads twice | fixed: a file the package imports and no longer finds is reported, the version that serves stays, and putting the file back answers it | same file, "deleting a file a built-in imports…"; `packages/plugin-host/test/closure.test.ts` |
+| `run/web/assets` only grows (733 → 2791 files, 163 MB) and the gzip cache with it | fixed: a file goes once none of the last 20 builds held it, counted across server restarts | `apps/web/test/old-assets.test.ts`, `plugins/web-app/test/assets-once.test.ts` |
+| Heap ~1.8 MB per reload over ~38 reloads, with a second hot server on the same saves | not worth it: seen once; two heap snapshots 49 reloads apart give 0.2 MB (§ Memory under `--hot`), and a server 64 MB over its baseline hands over | the memory-bound takeover tests |
+| build-swap drops every modulepreload hint, even on a CSS-only swap | no code: a hint starts a fetch, and removing it neither unloads the module nor cancels the fetch, so the drop costs nothing; keeping hints would bring back P3's growth | `served-hot-reload-swaps.system.test.ts` |
 
 Round 5 web fixes (l-hmr-guardrails, M4, Vite 8.4.1 / Rolldown 1.3.4):
 
@@ -251,7 +256,8 @@ Built (`packages/runtime/src/hot-typecheck.ts`): each batch of hot saves queues 
 queued packages together (`tooling/typecheck/main.ts`, deduped, one check at a time) and keeps one `hot:types <package>`
 health entry per package (first error with file, line, column and code, then "and N more"; the hint names the scoped
 `node --run typecheck`). A clean check marks it recovered and says "type-checks again". The save is served either way.
-Core and web-only saves are not checked yet. Proof: views system test "a view saved with a type error", red without the
+Core and web saves are checked the same way (`a373fd45f13`), and a server that
+hands over leaves its unfinished checks and open type errors to the next one. Proof: views system test "a view saved with a type error", red without the
 wiring (`.tmp/hmr-mem/2026-12-20/tc-test-red.txt`), green in 29 s on the M4.
 
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
@@ -341,20 +347,22 @@ Owner: "with --hot on, why does memory grow ~200 MB and never go back down; is t
 | Web view swap bugs | model carry, stylesheet swap, preload release and build errors have their tests (P1, P2, R3, P3, P4 above) |
 | Module-level state in a reloaded built-in (Risk 1 above) | known and still documented: a fresh module keeps a fresh copy; a per-plugin `hot: false` marker remains an option, not landed here |
 
-## Round 5 open items (2026-12-20, after `l-hmr-guardrails` and `l-hmr-typecheck` landed)
+## Round 5 items (opened 2026-12-20, all closed 2026-12-23)
 
 `l-hmr-guardrails` is land 2507 (`e59f7345095`, 16:08:51) and `l-hmr-typecheck` is land 2410 in megaland `8a5dbe8847f`
-(18:32:58). Together they carry W-A, W-B2, F1, W-B1, B8 and the report-only type check (rows above). What round 5 found
-and is not closed:
+(18:32:58). Together they carry W-A, W-B2, F1, W-B1, B8 and the report-only type check (rows above). What else round 5 found:
 
 | # | State | Where it is |
 | --- | --- | --- |
 | B8 | fixed: a defect in `swap` is caught (`catchCause` in `hot-plugins.ts`), so one package's throw no longer ends every watch; guard: `served-hot-reload-plugins.system.test.ts` (a lazily imported file that throws) | landed with `l-hmr-guardrails` |
 | B9 | decided, no code: the successor retries its bind every 10 ms for up to 10 s (`server.ts`, `Schedule.spaced('10 millis')`) after the old listener closes, and the plan rejects `SO_REUSEPORT` (macOS ENOTSUP, Linux shares a port between homes), so a `/health` poll can land in that <10 ms gap: 7 of 1,024 polls over 7 takeovers, 0 of 450 in the other run. Clients retry (the page reconnects); nothing to fix, so the candidate is closed as the handover window | this row |
-| W-S3 | open ask `^hs3r4exp`: yumcss 0.2.2 `exportedLiterals` skips `export { x } from`, so a style constant through a barrel is never extracted, even cold. Needs a patch of the dependency (no `patches/yumcss` yet) plus a transform-memo case | `plans/work/asks.md` |
-| W-B3 | open ask `^hwb3hintz`: deleting a view fails the build with a hint that names the generated `plugin-islands.gen.ts` instead of the deleted file; `describeBuildError` (`apps/web/src/build.ts`) is untested, so the fix starts with a failing-first unit test on the real error text | `plans/work/asks.md` |
-| Core and web-only type checks | open ask `^htc0rewb`: `hot-typecheck` queues built-in plugin packages only; a core save hands over, and an `apps/web/src` save builds but is never checked. Wiring both needs the core edit to enqueue its package before the handover and the CLI web watcher to report through the same checker | `plans/work/asks.md` |
-| `l-hot-indicator` (land-queue entry 2488) | open, not this workstream's: thread `8d8a32ab` owns the status chip that shows `--hot` and where its web rebuild stands; nudged 2026-12-20 | `landing entry 2488` |
+| An update moves the checkout while a reload runs | fixed: an update waits for the running reload, at most 30 s | `packages/runtime/test/hot-gate.test.ts` |
+| A successor's start time stayed in its environment, so a `--hot` server an agent started under it handed over at boot | fixed: the successor takes it out as it reads it | `apps/cli/test/serve-successor-environment.test.ts` |
+| A restart the page asked for, or a reload through the relay, opened the thread at its newest message | fixed: both save the reading place first, as every other reload does | `apps/web/test/build-skew-restart.system.test.ts` |
+| W-S3 | landed: yumcss 0.2.3 extracts a style constant through a barrel, and the transform memo follows re-exports (`18b4c8000ad`, `a3a7ed417ca`) | `apps/web/test/transform-memo.test.ts` |
+| W-B3 | landed: the failure names the deleted file (`7eb84c607fb`) | `apps/web/test/build-error.test.ts` |
+| Core and web-only type checks | landed (`a373fd45f13`); type errors survive the handover a core save starts | `packages/runtime/test/hot-typecheck.test.ts` |
+| `l-hot-indicator` | landed: the status bar shows `--hot` and where its web rebuild stands (`dedceebddd9`) | `VISION.md`, the `notre serve --hot` status item |
 
 ## A reload says what it replaced (2026-12-23)
 
@@ -366,12 +374,9 @@ and is not closed:
 
 ## Resume here
 
-Resume here: every slice is landed on main and each one has its guard there; what is left of HMR is the round-5 open items
-table above (two asks, one decided candidate, one tile line another thread owns). S7 landed: `notre serve` defaults hot on
-a source checkout with `--no-hot` (`ywmvqmr`, the explicit flag kept through takeover and `serve.restart`), `serve --profile
-<name>` boots the profile `serve install` writes into the unit (`oqpostst`), and B7 is fixed by watching directories
-non-recursively (`quystmyx`). Rounds 1–4: B1–B7, P1–P4, R3–R4c fixed and landed; round 5: B8, W-A, W-B1, W-B2, F1 landed
-in `l-hmr-guardrails`, W-S2b not reproduced, B9 decided, W-S3/W-B3/core-and-web type checks open as asks.
+Resume here: nothing is left to build. Every slice, breaker finding and round-5 item has its outcome above. Switching the
+fleet hosts to a source checkout is the owner's call (ask `^5qktndj4`), and the installed app taking landed changes without
+a restart is thread e27ecadc's line, not a row of this plan.
 
 | Slice | Status on main | Guard |
 | --- | --- | --- |

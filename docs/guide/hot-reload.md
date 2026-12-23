@@ -59,14 +59,22 @@ package's entry afresh through Vite's module runner with every bare import left 
 server's kernel and Effect; each plugin it makes is versioned `<version>+hot.<content hash>`, `loadPlugin` answers the new
 module, and the configuration is applied again with `strict`. The pid, every connection and every run stay; a turn in
 flight finishes on the generation it pinned. An edit that does not import, or whose setup fails, keeps the version that
-serves and shows in `notre health list` (`hot:<package>`, with the file to fix); the next save that loads answers it.
+serves and shows in `notre health list` (`hot:<package>`, with the file to fix). The next save that loads answers it, and so does putting the edit back or a
+server started since. A save that changes no byte reloads nothing. Deleting a file the package imports is reported the same
+way, and the version that serves stays until the file is back or nothing imports it.
+
+A saved plugin, core package or web view is type-checked in the background. An error never holds the save back: it is a
+`hot:` line and a `hot:types <package>` entry in `notre health list`, which the next clean check answers. A server that
+hands over leaves its unfinished checks and open type errors to the next one. An update that moves the checkout waits for
+a running reload first, at most 30 seconds.
 
 The web UI follows under the same setting (`apps/cli/src/hot-web.ts`): a child runs the production web build in watch mode
 into the directory the server serves (`NOTRECODE_WEB_DIST`, else `apps/web/dist`). The chunks of the last 20 builds stay
 there, counted across server restarts (`apps/web/src/old-assets.ts`), so an open page still loads the build it was drawn
-from; an older page swaps onto the served build or offers Reload to update. Each completed build refreshes the kernel generation, the web-app re-reads its assets, and an open page that sees a generation after its
-first checks the served build and swaps the views that changed in place (`build-swap.ts`), or offers Reload to update
-when the shell changed. A file under `src/` that a package's server code never imports (a view) reloads no server code:
+from; an older page swaps onto the served build or offers Reload to update. Each completed build refreshes the kernel
+generation, the web-app re-reads its assets, and an open page that sees a generation after its first checks the served
+build and swaps the views that changed in place (`build-swap.ts`), or offers Reload to update when the shell changed. A
+reload keeps the open thread at the place it was read. A file under `src/` that a package's server code never imports (a view) reloads no server code:
 the watcher follows each package's relative import graph from its entry.
 
 Only a new process can serve a core edit: with hot reload on, a save in a package that is not a built-in plugin
