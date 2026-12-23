@@ -6,7 +6,7 @@ import { type TreeFile, treeRule } from '../rule.ts'
 const sourceRoots = /^(?:apps|packages|plugins|tooling|deploy|poc|docs|verification)\//u
 const module = /\.tsx?$/u
 
-/** One module specifier a file writes: a static import, a re-export or a literal `import()`. */
+/** One module specifier a file writes: a static import, a re-export, a literal `import()` or a type's `import('x')`. */
 interface ImportFact {
   readonly specifier: string
   /** The line its string sits on, which differs from the statement's in a clause that spans lines. */
@@ -27,11 +27,13 @@ const namesNothing =
   /\bexport(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)*(?:type(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)*)?\{(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)*\}/u
 /** A string or template that holds an escape, whose value the raw text does not give. */
 const escaped = /^['"`][^]*\\/u
+/** `import(`: a lazy import, a type position, or text that only looks like one. */
+const importCall = /\bimport\s*\(/gu
 
 /**
  * Read from the parser's module record: building the syntax tree of every file costs several times the parse itself, and
- * this rule reads every module of the repository. The record leaves out `export {} from 'x'` and gives the raw text of a
- * lazy import's string, so a file that may hold either form reads those two from its tree.
+ * this rule reads every module of the repository. The record leaves out `export {} from 'x'` and a type's `import('x')`,
+ * and gives the raw text of a lazy import's string, so a file that may hold one of the three reads them from its tree.
  */
 const importsIn = (file: TreeFile): ReadonlyArray<ImportFact> => {
   // A file without either keyword cannot import anything.
@@ -64,7 +66,8 @@ const importsIn = (file: TreeFile): ReadonlyArray<ImportFact> => {
     const [source] = statement.entries.flatMap(entry => (entry.moduleRequest === null ? [] : [entry.moduleRequest]))
     if (source !== undefined) record({ start: statement.start, source, typeOnly: typeOnly(statement, statement.entries), dynamic: false })
   }
-  let needsTree = namesNothing.test(file.text)
+  // The record lists every lazy import, so one `import(` more than it holds may be a type position.
+  let needsTree = namesNothing.test(file.text) || (file.text.match(importCall)?.length ?? 0) > dynamicImports.length
   for (const call of dynamicImports) {
     const raw = file.text.slice(call.moduleRequest.start, call.moduleRequest.end)
     const literal = stringLiteral.exec(raw)
@@ -83,6 +86,9 @@ const importsIn = (file: TreeFile): ReadonlyArray<ImportFact> => {
         const template = source.type === 'TemplateLiteral' && source.expressions.length === 0 ? source.quasis[0]?.value.cooked : undefined
         const value = source.type === 'Literal' ? source.value : template
         if (typeof value === 'string') record({ start, source: { value, start: source.start }, typeOnly: false, dynamic: true })
+      },
+      TSImportType: ({ source, start }) => {
+        record({ start, source, typeOnly: true, dynamic: false })
       },
     }).visit(parseOnce(file.path, file.text).program)
   return found.toSorted((left, right) => left.start - right.start).map(({ start: _start, ...fact }) => fact)

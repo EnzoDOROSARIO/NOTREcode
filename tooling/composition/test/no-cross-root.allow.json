@@ -199,6 +199,11 @@
     "tooling/vitest/load-sensitive.ts → ../../packages/runtime-contracts/src/text.ts",
     "tooling/whats-new/test/draft.test.ts → ../../../plugins/plugin-manager/src/whats-new.ts",
     "tooling/vitest/database-template.ts → ../../packages/storage/src/database-template.ts",
-    "tooling/vitest/database-template.ts → ../../packages/storage/src/fresh-database.ts"
+    "tooling/vitest/database-template.ts → ../../packages/storage/src/fresh-database.ts",
+    "packages/cli-plugin/src/testing-tui-registry.ts → ../../../apps/tui/test/tui-boot.ts",
+    "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/src/app/model.ts",
+    "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/src/app/timeline.ts",
+    "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/test/harness.ts",
+    "packages/cli-plugin/src/testing-tui.ts → ../../../apps/tui/test/tui-boot.ts"
   ]
 }

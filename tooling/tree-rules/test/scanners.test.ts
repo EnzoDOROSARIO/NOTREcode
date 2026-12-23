@@ -121,8 +121,16 @@ describe('what a file imports', () => {
     )
   })
 
-  // The compiler refuses `import a = require()` here (`erasableSyntaxOnly`), and a type position loads nothing.
-  it('leaves out a type position, a require call and import = require', () => {
-    assert.deepStrictEqual(read(`type A = import('no').A\ntype B = typeof import('no')\nconst c = require('no')\nimport d = require('no')`), [])
+  it('reads a type position as a type-only import, beside a lazy import and look-alikes', () => {
+    assert.deepStrictEqual(read(`type A = import('a').A\ntype B = typeof import(\n  'b'\n)\nconst c = () => import('c') // import('no')`), [
+      'a:1/1 type',
+      'b:3/2 type',
+      'c:5/5 lazy',
+    ])
+  })
+
+  // The compiler refuses `import a = require()` here (`erasableSyntaxOnly`).
+  it('leaves out a require call and import = require', () => {
+    assert.deepStrictEqual(read(`const c = require('no')\nimport d = require('no')`), [])
   })
 })
