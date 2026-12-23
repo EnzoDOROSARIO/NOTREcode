@@ -58,6 +58,20 @@ export const LanderTriage = {
 
     return { pass: true, notes }
   },
+  /**
+   * Whether the floor's own triage ends the gate while the rest still runs: a new red that failed again alone on two hosts
+   * (the rest runs beside the rerun, so one host's word is not enough) and that no derived repair would clear.
+   */
+  refusesEarly: (input: {
+    readonly newIds: ReadonlyArray<string>
+    readonly untriaged: boolean
+    readonly rerunWhere: string
+    readonly readsGenerated: (file: string) => boolean
+  }) => {
+    const hosts = new Set((input.rerunWhere.split(' (')[0] ?? '').split(',').filter(host => host !== '' && host !== 'none'))
+
+    return !input.untriaged && hosts.size > 1 && input.newIds.some(id => !input.readsGenerated(id.split(' > ')[0] ?? id))
+  },
   flakeRows: (input: { readonly time: string; readonly members: ReadonlyArray<string>; readonly flaky: ReadonlyArray<string> }) =>
     input.flaky
       .filter(id => id !== '')

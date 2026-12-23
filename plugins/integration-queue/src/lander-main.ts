@@ -204,6 +204,18 @@ const triageVerdict = Effect.fn('lander triage verdict')(function* (input: { rea
   })
 })
 
+const triageEarly = Effect.fn('lander early triage')(function* (gates: string) {
+  const fs = yield* FileSystem.FileSystem
+  const file = (name: string) => gateFile({ gates, name })
+
+  return LanderTriage.refusesEarly({
+    newIds: yield* readLines(yield* file('floor.new')),
+    untriaged: yield* fs.exists(yield* file('floor.untriaged')),
+    rerunWhere: LanderTriage.rerunWhere(yield* readLog(yield* file('floor.rerunwhere'))),
+    readsGenerated: LanderDerived.readsGenerated,
+  })
+})
+
 const derivedOwned = Effect.fn('lander derived owned')(function* (gates: string) {
   const fs = yield* FileSystem.FileSystem
   const rcs = Object.fromEntries(
@@ -696,6 +708,11 @@ const program = Effect.gen(function* () {
 
     return yield* new LanderRefused({ gate: second, hint: 'Fix the new reds the gate names, or quarantine a flaky test.' })
   }
+  if (command === 'triage-early') {
+    if (yield* triageEarly(first)) return
+
+    return yield* new LanderRefused({ gate: 'floor', hint: 'No red of the floor refuses the line yet: the rest runs on.' })
+  }
   if (command === 'derived-owned') {
     if (yield* derivedOwned(first)) return
 
@@ -796,7 +813,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, deadline-cut, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-first, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, deadline-cut, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

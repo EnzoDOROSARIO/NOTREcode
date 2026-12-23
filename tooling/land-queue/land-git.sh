@@ -341,6 +341,8 @@ regate_rerun_steps() { # the steps a refusal has to see again, comma-separated
   for n in typecheck lint fmt regen map features tests system; do
     if [ -f "$G/$n.killed" ] || [ -f "$G/$n.untested" ] || [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then out="${out:+$out,}$n"; fi
   done
+  # A gate the floor's red ended early never ran the rest of its files: `rest` is no step a re-gate knows, so the next gate is whole.
+  [ -f "$G/tests.refused" ] && out="$out,rest"
   echo "$out"
 }
 
@@ -503,6 +505,7 @@ extra_done() {
 # main", and l-dock-sidebar-menu landed a red in a file the rest held.
 floor_then_rest() {
   local floor rc
+  : >"$G/shards.none"  # no shard uses the fleet folders: a rerun of the early triage may ship there
   floor_first "$1"; floor=$?
   [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
   phase rest
@@ -664,7 +667,10 @@ map_age_note() { lander map-age-note "$W" "$LANDER_TEST_MAP" "${LAND_MAP_STALE:-
 
 known_reds() { known_reds_start "$1"; known_reds_wait; known_reds_read; } # known_reds <ids> → $G/reds.main (ids red on origin/main)
 known_reds_running() { [ -n "${MAIN_RERUN:-}" ] && kill -0 "$MAIN_RERUN" 2>/dev/null; }
-known_reds_wait() { while known_reds_running && [ ! -f "$G/landq.deadline" ]; do sleep 1; done; }
+known_reds_wait() { while known_reds_running && ! triage_over; do sleep 1; done; }
+# triage_over: nothing waits for a rerun any more, at the queue's deadline, or for the early triage (floor_triage) once a
+# static red refuses the line anyway.
+triage_over() { [ -f "$G/landq.deadline" ] || { [ -n "${FLOOR_TRIAGING:-}" ] && [ -f "$G/floor.stop" ]; }; }
 known_reds_read() { lander kr-main-reds "$KR" "$G/main-record.txt" >"$G/reds.main"; }
 # known_reds_drop: nobody needs this rerun's answer, and a busy worktree would leave the next gate's reds unchecked. Its
 # tests stop now; a checkout or install finishes first (a cut one leaves the worktree broken) and starts no test after it.
@@ -739,7 +745,7 @@ known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (i
   [ "${LAND_KNOWN_FLAKES:-1}" = off ] && return 0
   [ -f "$FLAKES" ] || return 0
   cut=$(date -v-"${FLAKE_DAYS}"d '+%F' 2>/dev/null || date -d "${FLAKE_DAYS} days ago" '+%F' 2>/dev/null) || return 0
-  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS $(cat "$G/floor.files" 2>/dev/null)
+  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS $(cat "$G/floor.files" "$G/floor.early" 2>/dev/null)
 }
 
 # F1's decision, shadow only (2026-12-14): the gate's own vitest run and its rerun each leave vitest's JSON report beside
@@ -749,7 +755,7 @@ known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (i
 FLAKE_DECISION=${LAND_FLAKE_DECISION:-plugins/integration-queue/src/flake-decision-main.ts}
 flake_shadow() { # flake_shadow <gate> <first report> [<retry report>] → one line: the verdict, or why there is none
   local n=$1 first=$2 retry=${3:-} out rc
-  local -a args=(decide --kind "$n" --first "$first")
+  local -a args=(decide --kind "${n/#floor/tests}" --first "$first")
   [ -f "$first" ] || { echo "skipped: the $n run wrote no vitest JSON (sharded, served from the cache, or rerun alone)"; return 0; }
   [ -f "$retry" ] && args+=(--retry "$retry")
   args+=(--quarantine tooling/quarantine/quarantine.json --platform "$(uname -s | tr '[:upper:]' '[:lower:]')")
@@ -772,7 +778,7 @@ stop_rerun() { # stop_rerun <pid>: the rerun alone and everything it started
   for t in $(proc_tree "$p"); do kill -TERM "$t" 2>/dev/null; done
   kill_group "$p"; wait "$p" 2>/dev/null
 }
-triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
+triage() { # triage <gate> (tests|system, or floor while the tests step still runs), after it failed: reds on main do not count; the rest reruns alone once — a pass
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
   local n=$1 files rr
@@ -786,6 +792,10 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   local answered reds; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null); reds=$(grep -c '^red ' "$G/main-record.txt" 2>/dev/null)
   [ "${answered:-0}" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record (${reds:-0} red on main)"
   lander triage-new "$G" "$n"
+  # What the early triage saw pass alone is answered and recorded: no second rerun, no second row.
+  if [ "$n" = tests ] && [ -s "$G/floor.flaky" ]; then
+    grep -vxF -f "$G/floor.flaky" "$G/tests.new" >"$G/tests.new.left"; mv "$G/tests.new.left" "$G/tests.new"
+  fi
   : >"$G/$n.flaky"
   known_flaky "$n"
   if [ -s "$G/$n.flaky" ]; then
@@ -793,7 +803,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   fi
   if [ -s "$G/$n.new" ] && [ -n "${TRIAGE_SKIP:-}" ]; then
     TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not rerun alone, $TRIAGE_SKIP refuses the line anyway"
-  elif [ -s "$G/$n.new" ] && [ -f "$G/landq.deadline" ]; then
+  elif [ -s "$G/$n.new" ] && triage_over; then
     # 2026-12-22: past the queue's deadline a rerun alone (up to 30 min) outlived the lane's wait, so the queue killed
     # gates whose every step had ended and requeued their lines. The deadline skips the rerun, never the red: what main's
     # record and flakes.txt did not excuse above stays red, and the refusal says it was not triaged.
@@ -807,7 +817,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     # 2026-12-07 (previous version: land-git.sh.bak-rerunhost): the unit rerun runs on the least-loaded shard host, up to
     # two tries, and a test is new red only when it failed on every try (rerun-alone.ts, versioned in
     # tooling/land-shard): rerun here, beside every gate at once, files that pass alone bounced lines.
-    if [ "$n" = tests ] && [ -f "$RERUN_ALONE" ]; then
+    if [ "$n" != system ] && [ -f "$RERUN_ALONE" ]; then
       node "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1 &
     else
       echo "RERAN lander" >"$G/$n.rerunwhere"
@@ -819,7 +829,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     # The rerun on main goes beside it (2026-12-23: one waited for the other in 25 of 196 gates, 55 s after the slowest step
     # at the median). Whichever answers first ends the triage when it excuses every red; a refusal needs both answers.
     local rerun=$! main_asked=${MAIN_RERUN:-} excused=0
-    while kill -0 "$rerun" 2>/dev/null && [ ! -f "$G/landq.deadline" ]; do
+    while kill -0 "$rerun" 2>/dev/null && ! triage_over; do
       if [ -n "$main_asked" ] && ! known_reds_running; then
         main_asked=""; drop_main_reds "$n"
         [ -s "$G/$n.new" ] || { excused=1; break; }
@@ -864,6 +874,65 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   fi
   echo $(( $(date +%s) - triage_start )) >"$G/$n.triage.secs"
   return 0
+}
+
+# floor_triage: triages the red floor while the rest still runs. The floor holds 8 of 10 new unit reds (222 gates refused
+# for one, 2026-12-19 to 2026-12-23), yet its red waited for the rest and only then for its reruns: 3156 knew it 131 s into
+# the step and refused 150 s later. Only a red that is new to main, failed again alone on two hosts and is not the derived
+# repair's ends the gate ($G/floor.refuses): one main already has, or one that passes alone, never stops the rest (#2044).
+# It stays in the gate's own process group, so the queue's kill takes it like any triage. LAND_EARLY_TRIAGE=0 turns it off.
+floor_triage() {
+  local n rc
+  [ "${LAND_EARLY_TRIAGE:-1}" = 1 ] && [ -z "$FLOOR_TRIAGE" ] && [ ! -f "$G/tests.rc" ] && [ ! -f "$G/landq.deadline" ] || return 0
+  rc=$(cat "$G/tests.floor.rc" 2>/dev/null || cat "$G/floor.early.rc" 2>/dev/null)
+  [ "${rc:-0}" != 0 ] || return 0
+  floor_static_red && return 0
+  FLOOR_TRIAGE=none; host_death floor && return 0
+  set +m
+  (
+    TESTNOTE="" TRIAGE_SKIP="" MAIN_RERUN="" FLOOR_TRIAGING=1
+    # A shard may be running in the folder a rerun elsewhere would ship its tree to: rerun-alone.ts waits for its install.
+    export RERUN_SHARDS=$G/shards RERUN_SHARDS_OVER=$G/tests.rc:$G/shards.none
+    triage floor
+    printf '%s' "$TESTNOTE" >"$G/floor.note"
+    lander triage-early "$G" >/dev/null 2>&1 && : >"$G/floor.refuses"
+    : >"$G/floor.triaged"
+  ) >"$G/floor-triage.log" 2>&1 &
+  FLOOR_TRIAGE=$!
+  set -m
+}
+floor_static_red() { # → 0 when a step no repair clears is red: the line is refused whatever the floor's reruns say
+  local n
+  for n in typecheck lint; do [ -f "$G/$n.rc" ] && [ "$(cat "$G/$n.rc")" != 0 ] && ! host_death "$n" && return 0; done
+  return 1
+}
+# floor_refuse: ends the test steps a confirmed new red of the floor makes pointless; the static steps end on their own, so
+# one refusal still names their reds.
+floor_refuse() {
+  local p; : >"$G/tests.refused"
+  STOPNOTE="${STOPNOTE:-}; stopped at the floor's new red $(( $(date +%s) - $(cat "$G/tests.start") ))s after the tests started"
+  [ -f "$G/tests.rc" ] || { p=$SP_tests; kill_group "$p"; }
+  if [ ! -f "$G/system.rc" ] && [ ! -f "$G/system.untested" ]; then echo tests >"$G/system.killed"; p=$SP_system; kill_group "$p"; UNTESTEDNOTE="$UNTESTEDNOTE; the system files did not finish"; fi
+}
+# floor_refused_log: the step's log after floor_refuse, as after a deadline: the floor's, and the reds the rest had finished.
+floor_refused_log() {
+  [ -f "$G/tests.rc" ] && return 0
+  local logs=("$G/tests.log") f
+  for f in "$G"/shards/*.log "$G"/shards/*.log.batch; do [ -f "$f" ] && logs+=("$f"); done
+  lander deadline-cut "$G" tests "${logs[@]}" >"$G/tests.cut" 2>"$G/tests.cut.err" || cp "$G/floor.log" "$G/tests.log"
+  echo 1 >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
+  # First in the detail, which the ledger cuts at its end: an author who reads one red must not take it for the whole list.
+  grep -vxF -f <(lander ran-files "$G/tests.log") "$G/extra.files" >"$G/tests.notrun"
+  local n; n=$(grep -c . "$G/tests.notrun")
+  UNTESTEDNOTE="$UNTESTEDNOTE; stopped early, NOT every red: $n unit file(s) did not run ($(head -5 "$G/tests.notrun" | tr '\n' ' ' | sed 's/ $//')$([ "$n" -gt 5 ] && echo " and $((n - 5)) more in tests.notrun"))"
+}
+# floor_refused_triage: sorts every red the step saw without a rerun; the floor's confirmed ones refuse, the others are named.
+floor_refused_triage() {
+  local other
+  TRIAGE_SKIP="the floor's new red" triage tests
+  other=$(grep -vxF -f "$G/floor.new" "$G/tests.new" | sed 's/ > .*//' | sort -u | tr '\n' ' ')
+  [ -z "$other" ] || TESTNOTE="$TESTNOTE; tests: also red, not rerun: $other"
+  cp "$G/floor.new" "$G/tests.new"; cat "$G/floor.flaky" >>"$G/tests.flaky"; cp "$G/floor.rerunwhere" "$G/tests.rerunwhere"
 }
 
 # A package directory the tree deleted keeps its ignored content behind: `git clean -fd` never removes a file git ignores,
@@ -1191,8 +1260,12 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
           kill_group "$p"
           STOPNOTE="${STOPNOTE:-}; stopped at $red after $(cat "$G/$red.secs" 2>/dev/null)s, $n not waited for"
         done
+        : >"$G/floor.stop"
         break
       fi
+      floor_triage
+      [ -n "$FLOOR_TRIAGE" ] && [ ! -f "$G/floor.stop" ] && floor_static_red && : >"$G/floor.stop"
+      [ -f "$G/floor.triaged" ] && [ -f "$G/floor.refuses" ] && [ ! -f "$G/tests.refused" ] && floor_refuse
       # Out of time is not a refusal: what already passed counts and the rest is main-check's (see DEADLINE above).
       # The queue can ask for the same answer (it writes $G/landq.deadline before its own budget kill), so its kill never
       # becomes a requeue of the same job.
@@ -1208,14 +1281,18 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
         p=$SP_system; kill_group "$p"
       fi
       pending=""
-      for n in typecheck lint fmt regen map features tests system; do [ -f "$G/$n.rc" ] || [ -f "$G/$n.untested" ] || pending="$pending $n"; done
+      for n in typecheck lint fmt regen map features tests system; do
+        [ -f "$G/$n.rc" ] || [ -f "$G/$n.untested" ] || { [ -f "$G/tests.refused" ] && case $n in tests | system) true ;; *) false ;; esac } || pending="$pending $n"
+      done
+      # The tests ended first: the triage under way still answers for the floor, and may still save the system step's rest.
+      case ${FLOOR_TRIAGE:-none} in none) ;; *) [ -f "$G/floor.triaged" ] || ! kill -0 "$FLOOR_TRIAGE" 2>/dev/null || pending="$pending floor" ;; esac
       [ -z "$pending" ] && break
       sleep 1
     done
     wait
   }
-  TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
-  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused
+  FLOOR_TRIAGE=""; TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
+  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused "$G/shards.none"
   REGATE_MODE=full; REGATENOTE=""
   if regate_on && [ ${#MEMBERS[@]} = 1 ]; then
     eval "$(regate plan --branch "${MEMBERS[0]}" --main origin/main 2>"$G/regate.err")"
@@ -1300,7 +1377,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   done
   # A step the host killed is retried once here, before a red test run is triaged (a killed shard's "failures" are the
   # host's, not the line's), and a second death names the host: the queue requeues instead of refusing (2026-12-10).
-  for n in $(lander host-retry-steps "$G"); do host_retry "$n" || true; done
+  [ -f "$G/tests.refused" ] && floor_refused_log
+  for n in $(lander host-retry-steps "$G"); do [ "$n" = tests ] && [ -f "$G/tests.refused" ] && continue; host_retry "$n" || true; done
   # Before the verdict: whatever a step left running under this tree is ended here, never carried into the next landing.
   sweep_gate_children >/dev/null 2>&1
   [ -s "$G/sweep.log" ] && STOPNOTE="$STOPNOTE; $(cat "$G/sweep.log")"
@@ -1327,7 +1405,12 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # record and flakes.txt still sort the test reds the refusal names. LAND_TRIAGE_SKIP=off reruns every time.
   TRIAGE_SKIP=$(triage_skip_step)
   phase steps-end
-  [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && triage tests
+  if [ -f "$G/floor.triaged" ] && [ ! -f "$G/floor.stop" ]; then
+    TESTNOTE="$TESTNOTE$(cat "$G/floor.note")"
+    MAIN_RERUN=$(cat "$G/main-rerun.pid" 2>/dev/null)  # a rerun on main it left running, which the next triage waits for
+  fi
+  if [ -f "$G/tests.refused" ]; then floor_refused_triage
+  elif [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ]; then triage tests; fi
   # The deadline stopped the system plan's rest after a green floor. As for the unit rest, a file that finished red before
   # the cut counts and is triaged (orchestrator, 2026-12-22); only the files it did not finish go to the deferred run. The floor
   # ran first into the same system.log, so the log holds both.
@@ -1424,7 +1507,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing system.deferred reds.main main-record.txt tests.host shards.out red-first.err floor.cache.err'
+GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

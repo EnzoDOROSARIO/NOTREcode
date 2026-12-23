@@ -22,13 +22,15 @@ while [ $# -gt 0 ]; do case $1 in -n) shift ;; -o | -p) shift 2 ;; *) break ;; e
 target=$1; shift; home=$FAKE_ROOT/hosts/$target
 [ -f "$home/load" ] || exit 255
 case "$*" in *loadavg*) echo "$(cat "$home/load") 20"; exit 0 ;; esac
-cd "$home" && FAKE_HOST=$(cat "$home/name") HOME=$home bash -c "$*"
+# Its own process group (set -m), as on a real host: killing the client's group reaches nothing over there.
+cd "$home" && set -m && { FAKE_HOST=$(cat "$home/name") HOME=$home bash -c "$*" & } && wait $!
 EOF
 cat >"$S/bin/rsync" <<'EOF'
 #!/usr/bin/env bash
 args=(); while [ $# -gt 0 ]; do case $1 in -e | --exclude) shift 2 ;; -*) shift ;; *) args+=("$1"); shift ;; esac; done
 src=${args[0]}; dest=${args[1]}
 case $dest in *:*) t=${dest%%:*}; [ -f "$FAKE_ROOT/hosts/$t/load" ] || exit 255; dest=$FAKE_ROOT/hosts/$t/${dest#*:} ;; esac
+echo "$dest" >>"$FAKE_ROOT/rsyncs"
 mkdir -p "$dest" && cp -Rf "$src"/. "$dest"/
 EOF
 cat >"$S/bin/pnpm" <<'EOF'
@@ -38,6 +40,7 @@ host=${FAKE_HOST:-local}
 files=()
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }; for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
 echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
+[ -e "$FAKE_ROOT/runs-forever-$host" ] && { echo $$ >"$FAKE_ROOT/forever.pid"; while :; do sleep 0.2; done; }
 reds=()
 for f in "${files[@]}"; do
   if grep -qxF "$host $f" "$FAKE_ROOT/rules" 2>/dev/null; then echo " ❯ |unit| $f (1 test | 1 failed) 3ms"; reds+=("$f"); else echo " ✓ |unit| $f (1 test) 3ms"; fi
@@ -96,6 +99,47 @@ rm "$S/dies-local"
 check "no completed run: exit 75" '[ "$rc" = 75 ]'
 check "and the log names no test" '! grep -q FAIL "$S/r4.log"'
 host wsl-box wsl-box@wsl-box 2; host build-box me@build-box 1
+
+# 4b. While the gate's shards run, their folder is theirs: nothing is shipped there, and a host counts once its shard runs.
+until_ok() { local n=$(($1 * 10)); while [ "$n" -gt 0 ]; do eval "$2" && return 0; sleep 0.1; n=$((n - 1)); done; return 1; }
+shipped() { grep -qs . "$S/rsyncs"; }
+beside() { : >"$S/calls"; rm -rf "$S/shards" "$S/over" "$S/rsyncs" "$S/ans"; mkdir -p "$S/shards"; printf 'local a.test.ts\nbuild-box a.test.ts\n' >"$S/rules"
+  ( RERUN_SHARDS=$S/shards RERUN_SHARDS_OVER=$S/over RERUN_SHARDS_WAIT=${WAIT:-120} node "$RA" "$S/tree" "$S/r4b.log" a.test.ts >"$S/ans.tmp"; mv "$S/ans.tmp" "$S/ans" ) & }
+beside; until_ok 20 'grep -q "^local" "$S/calls"'
+check "a shard still installing: nothing is shipped into its folder and no answer yet" '! shipped && [ ! -e "$S/ans" ]'
+printf 'Progress: done\n' >"$S/shards/build-box.log"; printf '\n\033[1m\033[46m RUN \033[49m\033[22m v5 fleet\n' >"$S/shards/build-box.log.batch"
+check "its shard runs: the second try goes there, still shipping nothing" 'until_ok 20 "[ -e $S/ans ]" && [ "$(cat "$S/ans")" = "RERAN m1,build-box" ] && ! shipped'
+beside; until_ok 20 'grep -q "^local" "$S/calls"'; : >"$S/over"
+check "the tests step ended without a shard there: the tree is shipped as always" 'until_ok 20 "[ -e $S/ans ]" && [ "$(cat "$S/ans")" = "RERAN m1,build-box" ] && shipped'
+# The wait ends without the tests step: a dead shard's host is no try, another host or this one answers.
+beside; : >"$S/shards/build-box.failed"; until_ok 20 'grep -q "^local" "$S/calls"'
+check "one shard failed, the other still installs: no answer yet" '! shipped && [ ! -e "$S/ans" ]'
+printf ' RUN  v5\n' >"$S/shards/wsl-box.log"; printf 'local a.test.ts\nwsl-box a.test.ts\n' >"$S/rules"
+check "the second try goes to the host whose shard runs" 'until_ok 20 "[ -e $S/ans ]" && [ "$(cat "$S/ans")" = "RERAN m1,wsl-box" ] && ! shipped'
+beside; : >"$S/shards/build-box.failed"; : >"$S/shards/wsl-box.failed"
+check "every shard failed: the second try runs here, nothing is shipped" 'until_ok 20 "[ -e $S/ans ]" && grep -qx "RERAN m1,m1.*" "$S/ans" && ! shipped'
+WAIT=1; beside; unset WAIT
+check "a shard that shows no test in time holds nothing: the second try runs here" 'until_ok 20 "[ -e $S/ans ]" && grep -qx "RERAN m1,m1.*" "$S/ans" && ! shipped'
+
+# 4c. A killed ssh client ends the run it started over there, which would hold the folder the next gate ships to.
+touch "$S/runs-forever-build-box"; rm -f "$S/forever.pid"
+node "$RA" "$S/tree" "$S/r4c.log" a.test.ts >/dev/null 2>&1 & ra=$!
+until_ok 20 '[ -s "$S/forever.pid" ]'
+over_there=$(cat "$S/forever.pid"); client=$(pgrep -f "$S/bin/ssh .*vitest run" | head -1)
+check "the run is alive while its client is" '[ -n "$client" ] && kill -0 "$over_there"'
+kill -KILL "$client"
+check "it ends once the client is gone" 'until_ok 20 "! kill -0 $over_there 2>/dev/null"'
+rm -f "$S/runs-forever-build-box"; wait "$ra"
+# The run's first process ends first, which must not stop the sweep before the others: Vitest's workers would live on.
+# Straight on withClient: under `timeout`, which passes TERM to its whole group, the case would hide that.
+kids_cmd=$(node --input-type=module -e "import { Runner } from '$HERE/runner.ts'; console.log(Runner.withClient(process.argv[1]))" \
+  'bash -c '"'"'for i in $(seq 60); do sleep 97 & echo $!; done >"$S/kids.tmp"; mv "$S/kids.tmp" "$S/kids"; wait'"'")
+export S
+bash -c 'set -m; { bash -c "$0" & } && wait $!' "$kids_cmd" & client=$!
+until_ok 20 '[ -s "$S/kids" ]'; kill -KILL "$client"
+kids_left() { local p n=0; while read -r p; do kill -0 "$p" 2>/dev/null && n=$((n + 1)); done <"$S/kids"; echo "$n"; }
+check "none of a run's 60 children outlives the client" '[ "$(grep -c . "$S/kids")" = 60 ] && until_ok 5 "[ \"\$(kids_left)\" = 0 ]"'
+xargs kill -TERM <"$S/kids" 2>/dev/null
 
 # 5. The lander's triage: a flake passes, a real red refuses, and both say where they reran.
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t

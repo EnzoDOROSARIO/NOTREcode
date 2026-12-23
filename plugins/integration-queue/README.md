@@ -453,6 +453,9 @@ floor-split <gates dir> <guards> <changed> <test file>...
 red-first <gates dir> <gate logs> <results.json> <count>
                        move the files most likely red (near a changed path, or red in earlier gates) to the front of
                        `floor.files` and print them in order; every file still runs
+triage-early <gates dir>
+                       exit 0 when the floor's own triage may refuse the line while the rest still runs: a red new to main that
+                       failed again alone on two hosts and reads no generated file; else 1 (`LAND_EARLY_TRIAGE=0` skips it)
 ```
 
 ## The post-merge backstop (X1)

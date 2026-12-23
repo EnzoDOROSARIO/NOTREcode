@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, Fiber, FileSystem, Stdio } from 'effect'
+import { Clock, Console, Effect, Fiber, FileSystem, Stdio } from 'effect'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
 import { ShardPlan } from './shard-plan.ts'
@@ -19,6 +19,11 @@ import { ShardPlan } from './shard-plan.ts'
  * ranked by load1 / cores, skipping unreachable hosts and those under 2 GB free. They get `<tree>` by rsync into
  * `<SHARD_REMOTE_ROOT>/shard-lander` (or `RERUN_DIR`) and install from its lockfile: the folder the gate's own shard just
  * used, so both find nothing to do when that host had a shard.
+ *
+ * While the gate's shards still run (`$RERUN_SHARDS`, their log folder), that folder is theirs: a host counts as ready once
+ * its shard's log shows Vitest running, which means the same tree is installed there, and nothing is shipped before the
+ * tests step ended or ran no shard (a file of the `:`-separated `$RERUN_SHARDS_OVER` exists). A host whose shard failed,
+ * or ran no test within `$RERUN_SHARDS_WAIT` seconds (120), is no try.
  *
  * Prints one line, `RERAN <host>[,<host>]` (`RERAN none (<why>)` when no host completed a run). Exit 0: every file passed
  * on some try; 1: a test failed on every try; 75: no host completed a run (`<out-log>` then names no test, so the caller
@@ -108,6 +113,9 @@ const program = Effect.gen(function* () {
     return yield* new ToolExit({ code: 75 })
   }
 
+  const shards = yield* envString('RERUN_SHARDS', '')
+  const shardsOver = yield* envString('RERUN_SHARDS_OVER', '')
+  const shardsUntil = (yield* Clock.currentTimeMillis) + Number(yield* envString('RERUN_SHARDS_WAIT', '120')) * 1000
   const triesLimit = Number(yield* envString('RERUN_TRIES', '2'))
   const timeoutSeconds = Number(yield* envString('RERUN_TIMEOUT', '900'))
   const hasTimeout = yield* Runner.detectTimeout
@@ -156,8 +164,37 @@ const program = Effect.gen(function* () {
       }),
     )
 
-  /** Ships the tree and installs it there: 0, or 75 when the host cannot run it. */
+  const shardRuns = (host: Host) =>
+    Effect.forEach([`${shards}/${host.name}.log`, `${shards}/${host.name}.log.batch`], readText).pipe(
+      Effect.map(logs => logs.some(log => /^ RUN /mu.test(ShardPlan.stripAnsi(log)))),
+    )
+
+  /**
+   * The first of these hosts whose shard has the tree installed; `free` once no shard can use the folder any more. `lost`
+   * when every shard among them failed, or none ran a test in time: those hosts are no try, and the others or this one
+   * answer. Nothing is shipped then, since a slow shard may still be installing.
+   */
+  const awaitShard = (hosts: ReadonlyArray<Host>): Effect.Effect<Host | 'free' | 'lost', never, FileSystem.FileSystem> =>
+    Effect.gen(function* () {
+      const over = (yield* Effect.forEach(shardsOver.split(':'), exists)).includes(true)
+      const ready = yield* Effect.filter(hosts, shardRuns)
+      if (ready[0] !== undefined) return ready[0]
+      if (over || hosts.length === 0) return 'free'
+      const failed = yield* Effect.filter(hosts, host => exists(`${shards}/${host.name}.failed`))
+      if (failed.length === hosts.length || (yield* Clock.currentTimeMillis) > shardsUntil) return 'lost'
+      yield* Effect.sleep('500 millis')
+
+      return yield* awaitShard(hosts)
+    })
+
+  /** The tree installed there, by the gate's own shard or by this rerun: 0, or 75 when the host cannot run it. */
   const prepare = (host: Host) =>
+    shards === ''
+      ? ship(host)
+      : awaitShard([host]).pipe(Effect.flatMap(answer => (answer === 'free' ? ship(host) : Effect.succeed(answer === 'lost' ? 75 : 0))))
+
+  /** Ships the tree and installs it there. */
+  const ship = (host: Host) =>
     Effect.gen(function* () {
       const log = `${out}.prepare-${host.name}`
       const excludes = ['node_modules', '.git', 'dist', 'dist.next', 'dist.prev', '.tmp', '.runtime', '.turbo', '.alchemy', '*.tsbuildinfo']
@@ -201,7 +238,7 @@ const program = Effect.gen(function* () {
           args: rsshArgs(
             host.target,
             host.port,
-            `${rpath}; cd ${dir} && timeout ${String(timeoutSeconds)} pnpm exec vitest run --maxWorkers=1 ${runFiles.join(' ')}`,
+            Runner.withClient(`${rpath}; cd ${dir} && timeout ${String(timeoutSeconds)} pnpm exec vitest run --maxWorkers=1 ${runFiles.join(' ')}`),
           ),
           file: log,
         })
@@ -215,10 +252,11 @@ const program = Effect.gen(function* () {
         { concurrency: 'unbounded' },
       )
       const ranked = probes.flatMap(({ host }) => (host === undefined ? [] : [host])).toSorted((a, b) => a.score - b.score || a.name.localeCompare(b.name))
-      const best = ranked[0]
+      const first = shards === '' ? 'free' : yield* awaitShard(ranked)
+      const best = typeof first === 'string' ? ranked[0] : first
 
       return {
-        ranked,
+        ranked: best === undefined ? ranked : [best, ...ranked.filter(host => host !== best)],
         skipped: probes.flatMap(({ skip }) => (skip === undefined ? [] : [skip])).join(';'),
         prepared: best === undefined ? 75 : yield* prepare(best),
       }
