@@ -57,7 +57,7 @@ describe('landing leases', () => {
           assert.strictEqual(renewed._tag, 'Renewed')
           assert.deepStrictEqual(yield* kernel.invoke(landingPushTurn, { lease: 'L1', host: 'm1' }).pipe(withInvocation(worker)), { _tag: 'Granted', fence: 1 })
           const settled = yield* kernel
-            .invoke(landingSettle, { lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'pushed 0123456789ab', fence: 1 })
+            .invoke(landingSettle, { lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'pushed', detail: 'pushed 0123456789ab' }], fence: 1 })
             .pipe(withInvocation(worker))
           assert.deepStrictEqual(settled, { _tag: 'Settled' })
           assert.deepStrictEqual((yield* ledger).slice(2), ['1 a running batch of 1 on m1 (lease L1)', '1 a pushed pushed 0123456789ab'])

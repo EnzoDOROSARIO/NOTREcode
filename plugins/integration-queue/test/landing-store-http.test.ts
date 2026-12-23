@@ -39,7 +39,7 @@ describe('landing store (HTTP)', () => {
       remote.clock.now = 1_001
       const two = yield* store.claim({ host: 'cachyos', max: 2, leaseMillis: 1_000, seqs: [2, 1] })
       assert.deepStrictEqual(two._tag === 'Claimed' ? two.lines.map(line => line.branch) : two, ['a', 'b'])
-      assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'late', fence: 1 }), { _tag: 'Lost' })
+      assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'pushed', detail: 'late' }], fence: 1 }), { _tag: 'Lost' })
       assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
       const snapshot = yield* store.snapshot
       assert.deepStrictEqual(

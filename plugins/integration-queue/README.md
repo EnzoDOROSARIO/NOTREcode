@@ -68,12 +68,12 @@ The fleet setting `integration-queue.fleet.leases` chooses it. Where fleet hosts
 | `"local"`                                                                          | Leases in `leases.json` beside the ledger.                                            |
 | `{"url": "https://<worker>/queues/<name>", "token": "secret:LANDING_STORE_TOKEN"}` | The shared Cloudflare store; each host resolves the token from its own secrets store. |
 
-| Id                 | What                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `landing.claim`    | Claims up to `max` queued lines for one host on a lease of `leaseMillis` from the store's clock; an expired lease's lines come first. |
-| `landing.renew`    | Extends a live lease; `Lost` once it expired and its lines went back to the queue.                                                    |
-| `landing.pushTurn` | Takes the one push turn for a live lease and answers the fence its settle must carry; `Busy` names the lease holding it.              |
-| `landing.settle`   | Ends a lease with `pushed` (needs the current fence), `refused` or `host-failed` (queued again). `Fenced` or `Lost`: not this push.   |
+| Id                 | What                                                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `landing.claim`    | Claims up to `max` queued lines for one host on a lease of `leaseMillis` from the store's clock; an expired lease's lines come first.               |
+| `landing.renew`    | Extends a live lease; `Lost` once it expired and its lines went back to the queue.                                                                  |
+| `landing.pushTurn` | Takes the one push turn for a live lease and answers the fence its settle must carry; `Busy` names the lease holding it.                            |
+| `landing.settle`   | Ends a lease with its lines' ledger rows: `pushed` (needs the fence), `refused` or `host-failed` (queued again). `Fenced` or `Lost`: not this push. |
 
 All four are mutations, refused unless `leases` is set, and run only when the user or a landing worker asked.
 

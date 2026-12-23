@@ -1062,7 +1062,7 @@ export const landingPushTurn = defineOperation({
 export const landingSettle = defineOperation({
   id: 'landing.settle',
   kind: 'mutation',
-  description: `Ends a lease with its verdict: \`pushed\` (needs the current fence) and \`refused\` end its lines, \`host-failed\` queues them again. \`Fenced\` or \`Lost\` means another lease owns the push now: do not report the push as this host's. ${leaseNote}`,
+  description: `Ends a lease with the ledger rows of its lines, so a split batch can push some and refuse others: a line's last row decides it. \`pushed\` (needs the current fence) and \`refused\` end a line, \`host-failed\` queues it again, and so does a line without a row. \`Fenced\` or \`Lost\` means another lease owns the push now: do not report the push as this host's. ${leaseNote}`,
   input: Store.SettleInput,
   output: Store.SettleResult,
   error: LandingError,

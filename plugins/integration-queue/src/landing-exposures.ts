@@ -144,7 +144,7 @@ const pushTurnLines = {
 const settleLines = {
   _tag: 'Text',
   lines: [
-    { when: '{_tag|map:Settled=yes,*=}', lines: ['settled: the lease ended with its verdict'] },
+    { when: '{_tag|map:Settled=yes,*=}', lines: ['settled: the lease ended and each of its lines has its verdict'] },
     {
       when: '{_tag|map:Fenced=yes,*=}',
       lines: ['another lease owns the push now (fence {fence}): do not report this push as this host’s'],

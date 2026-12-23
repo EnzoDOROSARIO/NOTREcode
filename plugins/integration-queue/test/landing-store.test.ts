@@ -78,7 +78,9 @@ describe('landing store (local ledger)', () => {
         const busy = yield* store.pushTurn({ lease: 'L2', host: 'cachyos' })
         assert.deepStrictEqual(first, { _tag: 'Granted', fence: 1 })
         assert.deepStrictEqual(busy, { _tag: 'Busy', lease: 'L1', host: 'm1' })
-        assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'PUSHED abc', fence: 1 }), { _tag: 'Settled' })
+        assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED abc' }], fence: 1 }), {
+          _tag: 'Settled',
+        })
         assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
       }),
     ),
@@ -95,10 +97,12 @@ describe('landing store (local ledger)', () => {
         const retaken = yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 60_000 })
         assert.deepStrictEqual(retaken._tag === 'Claimed' ? [retaken.lease, retaken.lines.map(line => line.branch)] : retaken, ['L2', ['a']])
         assert.deepStrictEqual(yield* store.renew({ lease: 'L1', host: 'm1', leaseMillis: 60_000 }), { _tag: 'Lost' })
-        assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', verdict: 'pushed', detail: 'PUSHED x', fence: 1 }), { _tag: 'Lost' })
+        assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED x' }], fence: 1 }), {
+          _tag: 'Lost',
+        })
         // The expired holder's turn went with its lease: the new holder gets the next fence, never the old one.
         assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
-        assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', verdict: 'pushed', detail: 'PUSHED y', fence: 1 }), {
+        assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED y' }], fence: 1 }), {
           _tag: 'Fenced',
           fence: 2,
         })
@@ -128,13 +132,13 @@ describe('landing store (local ledger)', () => {
   it.effect('a refusal ends the lines, a host failure queues them for another host', () =>
     run(
       Effect.gen(function* () {
-        const { store } = yield* fixture
+        const { store, ledger } = yield* fixture
         yield* store.enqueue({ branch: 'a', by: 'me' })
         yield* store.enqueue({ branch: 'b', by: 'me' })
         yield* store.claim({ host: 'm1', max: 1, leaseMillis: 60_000 })
         yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 60_000 })
-        yield* store.settle({ lease: 'L1', host: 'm1', verdict: 'refused', detail: 'NOT_PUSHED gate=lint' })
-        yield* store.settle({ lease: 'L2', host: 'cachyos', verdict: 'host-failed', detail: 'ssh timeout' })
+        yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'refused', detail: 'NOT_PUSHED gate=lint' }] })
+        yield* store.settle({ lease: 'L2', host: 'cachyos', rows: [{ seq: 2, state: 'host-failed', detail: 'ssh timeout' }] })
         const snapshot = yield* store.snapshot
         assert.deepStrictEqual(
           snapshot.lines.map(line => [line.branch, line.state, line.detail]),
@@ -142,6 +146,48 @@ describe('landing store (local ledger)', () => {
         )
         assert.deepStrictEqual(snapshot.leases, [])
         assert.strictEqual((yield* store.enqueue({ branch: 'a', by: 'me' }))._tag, 'Queued')
+        // The failure keeps its own row: the rules that count host failures read it, not the requeue's words.
+        assert.include(
+          (yield* ledger).map(row => `${String(row.seq)} ${row.state} ${row.detail}`),
+          '2 host-failed ssh timeout',
+        )
+      }),
+    ),
+  )
+
+  // Planted fault: one verdict for the whole lease (the shape before) cannot say this, and would push the refused line.
+  it.effect('a split batch settles each line with its own rows, and a line nobody settled is queued again', () =>
+    run(
+      Effect.gen(function* () {
+        const { store, ledger } = yield* fixture
+        for (const branch of ['a', 'b', 'c', 'd']) yield* store.enqueue({ branch, by: 'me' })
+        yield* store.claim({ host: 'm1', max: 3, leaseMillis: 60_000 })
+        const rows = [
+          { seq: 1, state: 'running', detail: 'gating 1 line after a split' },
+          { seq: 1, state: 'pushed', detail: 'PUSHED abc' },
+          { seq: 2, state: 'refused', detail: 'NOT_PUSHED gate=lint' },
+          { seq: 4, state: 'refused', detail: 'a line another host may claim' },
+        ] as const
+        assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', rows }), { _tag: 'Fenced', fence: 0 }, 'a push needs the turn')
+        assert.deepStrictEqual(
+          (yield* store.snapshot).lines.map(line => line.state),
+          ['running', 'running', 'running', 'queued'],
+          'a fenced settle writes nothing, not even the refusal beside the push',
+        )
+        yield* store.pushTurn({ lease: 'L1', host: 'm1' })
+        assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', rows, fence: 1 }), { _tag: 'Settled' })
+        assert.deepStrictEqual(
+          (yield* store.snapshot).lines.map(line => [line.seq, line.state, line.detail]),
+          [
+            [3, 'queued', 'requeued: m1 gave the line back without a verdict'],
+            [4, 'queued', 'by=me'],
+          ],
+        )
+        assert.deepStrictEqual(
+          (yield* ledger).filter(row => row.seq === 1).map(row => row.state),
+          ['queued', 'running', 'running', 'pushed'],
+          'the ledger keeps every row the host wrote, in order',
+        )
       }),
     ),
   )

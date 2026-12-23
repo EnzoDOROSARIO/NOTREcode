@@ -52,7 +52,7 @@ command at the store's `now`, persists the new state and the ledger events, atom
 | `claim`     | host, leaseMillis, max, seqs?            | `Claimed{lease,lines,expiresAt}` or `Empty`                                |
 | `renew`     | lease, host, leaseMillis                 | `Renewed{expiresAt}` or `Lost`                                            |
 | `pushTurn`  | lease, host                              | `Granted{fence}`, `Busy{holder}` or `Lost`                                |
-| `settle`    | lease, host, verdict, detail, fence?     | `Settled`, `Lost` or `Fenced` (`pushed` needs the fence)                   |
+| `settle`    | lease, host, rows (seq, state, detail), fence? | `Settled`, `Lost` or `Fenced` (`pushed` needs the fence)                   |
 | `cancel`    | key (seq or branch), by                  | `Cancelled`, `NotQueued` or `Running`                                      |
 | `snapshot`  | —                                        | open lines, leases, push turn, fence                                      |
 
@@ -60,8 +60,12 @@ command at the store's `now`, persists the new state and the ledger events, atom
 `LaneRules.batch` (count cap, budget with the shared gate cost once, heavy lines alone; 6e762a32, 2026-12-20). Without
 `seqs` it takes the first `max` queued lines.
 
-Verdicts: `pushed` and `refused` end the lines; `host-failed` requeues them (another host tries). Every command first
-recovers expired leases. Commands and results are Effect Schemas: the HTTP adapter sends the same command JSON the local
+`settle` takes the ledger rows of the lease's lines, in order, so a batch the gate split can push some lines and refuse
+others in one step (`DECIDED` 2026-12-23, orchestrator's thread; the owner may veto: one verdict per lease could not say
+it). A line's last row decides it: `pushed` and `refused` end it, `host-failed` queues it again (another host tries), and
+so does a line with no row or one left `running`. A `pushed` row needs the fence, else nothing at all is written. The rows
+stay in the ledger as the host wrote them, so the rules that count host failures and kills read them from any host. Every
+command first recovers expired leases. Commands and results are Effect Schemas: the HTTP adapter sends the same command JSON the local
 adapter applies in-process, and both sides decode once.
 
 Adapters:

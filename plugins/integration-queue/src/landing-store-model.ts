@@ -10,9 +10,12 @@ import { Match, Schema } from 'effect'
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
-/** The states a store line can be in; the ledger's `LandingStatus` minus `host-failed`, which the store writes as a requeue. */
+/** The states a store line can be in; `host-failed` is a ledger row only: the store writes the requeue right after it. */
 const LineState = Schema.Literals(['queued', 'held', 'running', 'pushed', 'refused', 'cancelled'])
 type LineState = typeof LineState.Type
+
+/** What a ledger row can say of a line: its states, and `host-failed`, which the host-failure counts read. */
+type RowState = LineState | 'host-failed'
 
 const StoreLine = Schema.Struct({ seq: Seq, branch: Schema.String, state: LineState, detail: Schema.String })
 type StoreLine = typeof StoreLine.Type
@@ -39,7 +42,7 @@ export type StoreState = typeof StoreState.Type
 export interface StoreEvent {
   readonly seq: number
   readonly branch: string
-  readonly state: LineState
+  readonly state: RowState
   readonly detail: string
 }
 
@@ -47,7 +50,19 @@ export interface StoreEvent {
 const ledgerLine = (row: { readonly seq: number; readonly at: string; readonly branch: string; readonly state: string; readonly detail: string }) =>
   `${String(row.seq)}\t${row.at}\t${row.branch}\t${row.state}\t${row.detail.replace(/[\t\r\n]+/gu, ' ')}\n`
 
-const Verdict = Schema.Literals(['pushed', 'refused', 'host-failed'])
+/**
+ * One ledger row a worker recorded for a line of its lease, in its own words: a refusal names its test, a requeue its
+ * reason. The rules that count history (host failures, budget kills, conflicts) read these rows from any host.
+ */
+const SettledRow = Schema.Struct({
+  seq: Seq.annotate({ description: 'The line the row is about; a row for a line the lease does not hold is ignored.' }),
+  state: Schema.Literals(['queued', 'held', 'running', 'pushed', 'refused', 'host-failed']).annotate({
+    description: 'What the row says: `pushed` (needs the current fence) and `refused` end the line, `host-failed` queues it again.',
+  }),
+  detail: Schema.String.annotate({
+    description: 'One line the ledger keeps: the gate time, the first failing test, or why this host failed.',
+  }),
+})
 
 export const EnqueueInput = Schema.Struct({ branch: Schema.NonEmptyString, by: Schema.String })
 const leaseHostDescription = 'The host taking (or holding) the lease: its fleet name, as `landing.landers` lists it and the ledger records it.'
@@ -77,14 +92,13 @@ export const PushTurnInput = Schema.Struct({ lease: LeaseId, host: LeaseHost })
 export const SettleInput = Schema.Struct({
   lease: LeaseId,
   host: LeaseHost,
-  verdict: Verdict.annotate({
-    description: 'The outcome: `pushed` (needs the current fence) and `refused` end the lines, `host-failed` queues them again.',
+  rows: Schema.Array(SettledRow).annotate({
+    description: "The rows the ledger keeps, in order. A line's last row decides it; a held line with no row, or one left `running`, is queued again.",
   }),
-  detail: Schema.String.annotate({
-    description: 'One line the ledger keeps with the verdict: the gate time, the first failing test, or why this host failed.',
-  }),
-  /** The fence `pushTurn` granted: required for `pushed`. */
-  fence: Schema.optionalKey(Schema.Int.annotate({ description: 'The fence `landing.pushTurn` granted: required for `pushed`, refused when it moved.' })),
+  /** The fence `pushTurn` granted: required when a row says `pushed`. */
+  fence: Schema.optionalKey(
+    Schema.Int.annotate({ description: 'The fence `landing.pushTurn` granted: required when a row says `pushed`, refused when it moved.' }),
+  ),
 })
 export const CancelInput = Schema.Struct({ key: Schema.String, by: Schema.String })
 
@@ -127,7 +141,7 @@ export interface Step<A> {
   readonly result: A
 }
 
-const open = new Set<LineState>(['queued', 'held', 'running'])
+const isOpen = (state: RowState): state is 'queued' | 'held' | 'running' => state === 'queued' || state === 'held' || state === 'running'
 
 const leaseOf = (state: StoreState, lease: string, host: string) => state.book.leases.find(entry => entry.id === lease && entry.host === host)
 
@@ -137,7 +151,7 @@ const moveLines = (state: StoreState, moved: ReadonlyArray<StoreEvent>): StoreSt
   return state.lines.flatMap(line => {
     const event = next.get(line.seq)
     if (event === undefined) return [line]
-    return open.has(event.state) ? [{ ...line, state: event.state, detail: event.detail }] : []
+    return isOpen(event.state) ? [{ ...line, state: event.state, detail: event.detail }] : []
   })
 }
 
@@ -225,21 +239,31 @@ const pushTurn = (state: StoreState, input: typeof PushTurnInput.Type): Step<typ
   return { state: { ...state, book: { ...state.book, fence, push: { lease: input.lease, fence } } }, events: [], result: { _tag: 'Granted', fence } }
 }
 
+/** One line's settled rows: a host failure, a line left running and a line without a row all end in a requeue. */
+const settledRows = (line: StoreLine, host: string, rows: ReadonlyArray<typeof SettledRow.Type>): ReadonlyArray<StoreEvent> => {
+  const events = rows.filter(row => row.seq === line.seq).map(row => ({ seq: line.seq, branch: line.branch, state: row.state, detail: row.detail }))
+  const last = events.at(-1)
+  const requeued = (detail: string): StoreEvent => ({ seq: line.seq, branch: line.branch, state: 'queued', detail })
+  if (last === undefined || last.state === 'running') return [...events, requeued(`requeued: ${host} gave the line back without a verdict`)]
+  if (last.state === 'host-failed') return [...events, requeued(`requeued: ${host} failed: ${last.detail}`)]
+
+  return events
+}
+
 /**
- * The lease's verdict: `pushed` needs the live push turn at its fence, `refused` ends the lines, `host-failed` queues them
- * for another host. The lease and its turn end either way.
+ * The lease's end: each line it still runs takes its own rows, so a split batch pushes some, refuses one and queues the
+ * rest in one step. One `pushed` row needs the live push turn at its fence, else nothing is written. The lease and its
+ * turn end either way.
  */
 const settle = (state: StoreState, input: typeof SettleInput.Type): Step<typeof SettleResult.Type> => {
   const lease = leaseOf(state, input.lease, input.host)
   if (lease === undefined) return { state, events: [], result: { _tag: 'Lost' } }
   const held = state.book.push
   const holds = held !== null && held.lease === lease.id
-  if (input.verdict === 'pushed' && (!holds || input.fence !== held.fence)) {
+  if (input.rows.some(row => row.state === 'pushed') && (!holds || input.fence !== held.fence)) {
     return { state, events: [], result: { _tag: 'Fenced', fence: state.book.fence } }
   }
-  const next = (detail: string): Pick<StoreEvent, 'state' | 'detail'> =>
-    input.verdict === 'host-failed' ? { state: 'queued', detail: `requeued: ${input.host} failed: ${detail}` } : { state: input.verdict, detail }
-  const events = runningOf(state, lease.seqs).map(line => ({ seq: line.seq, branch: line.branch, ...next(input.detail) }))
+  const events = runningOf(state, lease.seqs).flatMap(line => settledRows(line, input.host, input.rows))
   const book: LeaseBook = { ...state.book, leases: state.book.leases.filter(entry => entry.id !== lease.id), push: holds ? null : held }
 
   return { state: { ...state, lines: moveLines(state, events), book }, events, result: { _tag: 'Settled' } }
