@@ -33,11 +33,15 @@ const Newest = Schema.Struct({ messages: Schema.Array(Schema.Struct({ seq: Schem
 
 const script = JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }])
 
-/** The page's socket, proxied so a test can cut it the moment the page reports its place. */
+/** The page's socket, proxied so a test can cut it the moment the page reports a place at or past the seq `cutFrom`. */
 interface Link {
-  cutOnSee: boolean
+  cutFrom: number
   cut: number
 }
+
+/** The seq a `threads.see` call reports, or 0 for any other message. */
+const reportedSeq = (message: string | Buffer) =>
+  typeof message === 'string' && message.includes('"operation":"threads.see",') ? Number(/"seq":(\d+)/.exec(message)?.[1] ?? 0) : 0
 
 const proxied = (page: Page, link: Link) =>
   Effect.promise(() =>
@@ -51,8 +55,8 @@ const proxied = (page: Page, link: Link) =>
         const server = ws.connectToServer()
         ws.onMessage(message => {
           // What a restart or a handoff does to a call in flight: the socket goes, the answer never comes.
-          if (link.cutOnSee && typeof message === 'string' && message.includes('"operation":"threads.see",')) {
-            link.cutOnSee = false
+          if (reportedSeq(message) >= link.cutFrom) {
+            link.cutFrom = Infinity
             link.cut += 1
             void ws.close({ code: 1011, reason: 'the server was handed over' })
             return
@@ -88,7 +92,7 @@ const threadOf = (page: Page) =>
     const turn = (text: string) =>
       invoke('messages.send', { thread, parts: [{ _tag: 'Text', text }] }).pipe(Effect.andThen(invoke('agent.run', { threadId: thread, wait: true })))
 
-    return { thread, turn, caughtUp }
+    return { thread, turn, newest, caughtUp }
   })
 
 const firstTurn = (page: Page) =>
@@ -131,13 +135,14 @@ describe('web: no "Since you left" while the reader stays', () => {
         Effect.gen(function* () {
           const { open, pageErrors, paths } = yield* openSession(script, { artifacts })
           const page = yield* open(desktop)
-          const link: Link = { cutOnSee: false, cut: 0 }
+          const link: Link = { cutFrom: Infinity, cut: 0 }
           yield* proxied(page, link)
           yield* Effect.promise(() => page.reload())
           yield* seeVisible(page, '#message-draft')
           const thread = yield* firstTurn(page)
 
-          link.cutOnSee = true
+          // The report of the answer, not the one of the person's own message just before it: nothing later reports for it.
+          link.cutFrom = (yield* thread.newest) + 2
           yield* thread.turn('Keep going')
           yield* seeText(page, '#messages', 'Second answer.')
           // The report follows the drawn answer, and the first one is always cut: the place catches up only by a second.

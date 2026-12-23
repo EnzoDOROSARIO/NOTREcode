@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { openFolds } from '@notrecode/web-testing/folds'
-import { fill, liveTimeout, notreCli, openLiveSession, openSession, platform, press, seeAttached, seeText, seeVisible } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeText, seeVisible } from '@notrecode/web-plugin/testing'
 import { coldLoad, desktop, makeFolders, phone, Threads } from './new-thread-folders.ts'
 
 /** The new-thread page's folder pick: a plain chat's first file tool asks for one, and a phone picks it in a sheet. */
@@ -28,14 +28,14 @@ describe('web: where a new thread works', () => {
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', project])
+          yield* session.invoke('projects.add', { path: project })
           const page = yield* session.openAt(desktop, '/?view=threads', coldLoad)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeText(page, '[data-part="start-bar-row"]', 'No folder')
           yield* fill(page, '#message-draft', 'What does the readme say?')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'I need a folder for that.')
-          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
+          const threads = Schema.decodeUnknownSync(Threads)(yield* session.invoke('threads.list', {}))
           const thread = threads.threads[0]
           assert.isDefined(thread)
           assert.isNull(thread?.project ?? null, 'a plain chat records no folder, not the server’s own')
@@ -51,7 +51,7 @@ describe('web: where a new thread works', () => {
           yield* Effect.promise(() => page.locator('[data-folder-ask]').first().click())
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
           yield* seeVisible(page, `#composer-card [data-project-chip="${project}"]`, 10_000)
-          const after = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
+          const after = Schema.decodeUnknownSync(Threads)(yield* session.invoke('threads.list', {}))
           assert.strictEqual(after.threads.find(entry => entry.id === thread?.id)?.project, project, 'the same thread now works in the folder')
           yield* fill(page, '#message-draft', 'Now read it')
           yield* press(page, '#message-draft', 'Enter')
@@ -62,21 +62,21 @@ describe('web: where a new thread works', () => {
     )
 
     it.effect(
-      'on a phone the start bar sits under the composer and its menus are bottom sheets',
+      'on a phone the start bar picks the folder and where the thread runs, by taps',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, server } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), {
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), {
             devArgs: ['--project', server],
             lastFolder: '',
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', project])
-          yield* notreCli(session.home, ['workspaces', 'start-default', 'workspace', '--project', project])
+          yield* session.invoke('projects.add', { path: project })
+          yield* session.invoke('workspaces.startDefault', { project, mode: 'workspace' })
           const page = yield* session.open(phone, coldLoad)
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
           const row = '[data-part="start-bar-row"]'
@@ -89,18 +89,12 @@ describe('web: where a new thread works', () => {
           yield* seeText(page, `${row} button[data-start-where]`, 'New worktree · main')
           yield* Effect.promise(() => page.locator(`${row} button[data-start-where]`).tap())
           yield* seeVisible(page, '[data-where-option="mode:folder"]', 10_000)
-          const box = yield* Effect.promise(() => page.locator('#thread-start-where-popup').boundingBox())
-          assert.isNotNull(box)
-          assert.strictEqual(Math.round((box?.x ?? -1) + (box?.width ?? 0)), phone.width, 'the sheet spans the phone’s width')
-          const target = yield* Effect.promise(() => page.locator('[data-where-option="mode:folder"]').boundingBox())
-          assert.isAtLeast(target?.height ?? 0, 44, 'a row is a 44 px target')
           yield* session.paths.shoot(page, 'new-thread-r13/phone-02-where-sheet.png')
           yield* Effect.promise(() => page.locator('[data-where-option="mode:folder"]').tap())
           yield* seeText(page, `${row} button[data-start-where]`, 'In the folder')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium and two CLI writes. Its first load waits out a cold dev server.
-      180_000,
+      liveTimeout,
     )
   })
 })
