@@ -88,3 +88,17 @@ it('a step selection keeps the named steps and hands oxlint the changed files wi
   ])
   expect(LintAll.selectSteps({ names: undefined, files: [] })).toEqual(LintAll.steps)
 })
+
+/** The landing gate's unit floor runs every tree guard beside the lint, so the lint need not run them a second time. */
+it('a lint beside the floor leaves the tree guards out of boundaries, names them, and keeps the other rule tests', () => {
+  const tests = ['tooling/plugin-boundaries/test/imports.test.ts', 'tooling/tree-rules/test/tree-rules.test.ts']
+  const split = LintAll.withoutGuards({ steps: LintAll.steps, tests })
+  expect(split.left).toEqual(['tooling/tree-rules/test/tree-rules.test.ts'])
+  expect(split.steps.find(step => step.name === 'boundaries')?.command).toEqual(['node_modules/.bin/vitest', 'run', '--project', 'unit', tests[0]])
+  expect(split.steps.filter(step => step.name !== 'boundaries')).toEqual(LintAll.steps.filter(step => step.name !== 'boundaries'))
+})
+
+it('a lint without the boundaries step leaves nothing to the floor', () => {
+  const steps = LintAll.selectSteps({ names: ['plans'], files: [] })
+  expect(LintAll.withoutGuards({ steps, tests: ['tooling/tree-rules/test/tree-rules.test.ts'] })).toEqual({ steps, left: [] })
+})

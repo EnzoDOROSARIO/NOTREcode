@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# lint-scope-stub.sh: the gate's lint scope depends on the line and main, never on the run (2907, 2026-12-22: the same
+# lint-scope-stub.sh [<land-git.sh>] [<part>...]: the gate's lint scope depends on the line and main, never on the run (2907, 2026-12-22: the same
 # line on the same main linted its changed files on one host and the whole tree on the other, where main's own red
 # refused it). The real gates() on a fake checkout: a planner that fails, and a regate, both keep the lint on the line's
 # changed files; only a toolchain change lints the whole tree; the gate note names the scope and why. Against the tree
 # before this change, a failed planner and a regate lint the whole tree and the note is silent.
 set -u
-LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
+PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
+LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
@@ -25,6 +26,7 @@ export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x" "$T/bin" && : >"$T/x/known-reds.txt"
 # PLANNER: fail (exit 1), a canned steps.sh, or `real` for the planner beside land-git.sh; PLAN: the regate plan. The whole lint is red (main's own cast elsewhere),
 # a lint on the changed files is green.
+export FLOOR_RAN=$T/floor-ran OWED_RED=$T/owed-red; echo 0 >"$FLOOR_RAN" # the exit code of a floor that ran the rule tests
 export CALLS=$T/calls PLAN=$T/plan PLANNER=$T/planner REAL_NODE=$(command -v node) REAL_PLANNER=$(dirname "$LG")/gate-steps-main.ts
 cat >"$T/bin/node" <<'EOF'
 #!/usr/bin/env bash
@@ -36,13 +38,16 @@ case "$*" in
   tooling/land-queue/gate-steps-main.ts*) [ "$(cat "$PLANNER")" = real ] && exec "$REAL_NODE" "$REAL_PLANNER" "${@:2}"
     [ -s "$PLANNER" ] || { echo "planner: cannot read the graph" >&2; exit 1; }; cat "$PLANNER"; echo plugins/a/src/a.ts >"${@: -1}"; exit 0 ;;
   "--run lint") echo "node $*" >>"$CALLS"; echo "apps/server/src/history.ts:424 no-as-cast (main's own)"; exit 1 ;;
-  tooling/lint-all/main.ts*) echo "node $* files=$(tr '\n' ' ' <"${@: -1}")" >>"$CALLS"; exit 0 ;;
+  tooling/lint-all/main.ts*) echo "node $* files=$(tr '\n' ' ' <"${@: -1}")" >>"$CALLS"
+    case "$*" in *--floor-runs-guards*) echo "lint: boundaries left to the unit floor: rules.test.ts" ;; esac; exit 0 ;;
+  "tooling/cache/main.ts vitest "*rules.test.ts) echo "node $*" >>"$CALLS"; [ ! -e "$OWED_RED" ]; exit ;;
 esac
 echo "node $*" >>"$CALLS"; exit 0
 EOF
 cat >"$T/bin/pnpm" <<'EOF'
 #!/usr/bin/env bash
-echo "pnpm $*" >>"$CALLS"; exit 0
+echo "pnpm $*" >>"$CALLS"
+case "$*" in *vitest*rules.test.ts*) [ -e "$OWED_RED" ] && { printf ' FAIL  |unit| rules.test.ts > a crossing import\n Test Files  1 failed (1)\n'; exit 1; } ;; esac; exit 0
 EOF
 chmod +x "$T/bin/"*
 line() { # line <file>...: the line under test changes these files on top of main
@@ -55,7 +60,9 @@ gate() { # gate [env...]: one gates() run of a batch of one; prints RC and GATET
   env "$@" PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(line); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
-    unit_tests() { echo 1 >"$G/tests.ran"; echo "unit_tests" >>"$CALLS"; }
+    unit_tests() { echo 1 >"$G/tests.ran"; echo "unit_tests" >>"$CALLS"; [ ! -e "$FLOOR_RAN" ] || { echo rules.test.ts >"$G/floor.early"; cat "$FLOOR_RAN" >"$G/tests.floor.rc"; }; }
+    # REPAIR: a step only a generator explains is red, and its repair commits a tree the floor never saw.
+    [ -z "${REPAIR:-}" ] || { derived_owned() { return 0; }; derived_fix() { git commit -q --allow-empty -m repair; DERIVEDNOTE="; repaired"; }; }
     gates; rc=$?
     printf "RC=%s\nGATETIME=%s\n" "$rc" "${GATETIME:-}"' _ "$LG" >"$T/out" 2>&1
 }
@@ -63,6 +70,7 @@ val() { sed -n "s/^$1=//p" "$T/out" | head -1; }
 called() { grep -qF -- "$1" "$CALLS"; }
 whole() { grep -qx "node --run lint" "$CALLS"; }
 
+if want failed; then
 line plugins/a/src/a.ts
 : >"$PLANNER"
 gate
@@ -79,6 +87,9 @@ line package.json plugins/a/src/a.ts
 gate
 check "planner failed on a toolchain change: the whole tree is linted" 'whole && val GATETIME | grep -qF "lint scope: whole tree (toolchain change; planner failed"'
 
+fi
+
+if want manifest; then
 # The planner itself reads the diff of the three version files: only a line about oxlint lints the whole tree.
 echo real >"$PLANNER"
 line package.json plugins/a/src/a.ts
@@ -92,8 +103,12 @@ echo '// "oxlint": "1.0.0"' >>package.json && git commit -qam oxlint
 gate
 check "a manifest line about oxlint: the whole tree is linted" 'whole && val GATETIME | grep -qF "lint scope: whole tree (planner ok)"'
 
-line plugins/a/src/a.ts
-printf "GATE_STEPS='typecheck lint fmt'\nGATE_LINT_STEPS='oxlint,cycles'\nGATE_LINT_SCOPED=1\nGATE_STEPS_NOTE='ts only'\n" >"$PLANNER"
+fi
+
+canned() { line plugins/a/src/a.ts
+printf "GATE_STEPS='typecheck lint fmt'\nGATE_LINT_STEPS='oxlint,cycles'\nGATE_LINT_SCOPED=1\nGATE_STEPS_NOTE='ts only'\n" >"$PLANNER"; }
+if want regate; then
+canned
 gate
 check "planner ok: its lint steps run on its files" 'called "node tooling/lint-all/main.ts --steps oxlint,cycles" && ! whole && val GATETIME | grep -qF "lint scope: 1 changed file(s) (planner ok)"'
 
@@ -114,6 +129,33 @@ check "regate: the lint keeps the planner's scope, not the whole tree" 'called "
 check "regate: the note says the scope came from a regate" 'val GATETIME | grep -qF "(regate, planner ok)"'
 check "regate: the planner's other steps do not narrow a regate" '! grep -q "steps: ts only" <<<"$(val GATETIME)"'
 
+check "regate that reuses the tests: no floor runs, so the lint keeps every rule test" '! called "--floor-runs-guards"'
+
+fi
+
+if want floor; then
+canned
+# The rule tests a floor runs are left to it, once per gate; one that no floor ran is run by the gate itself.
+: >"$PLAN"; owed() { grep -q "tooling/cache/main.ts vitest .*rules.test.ts" "$CALLS"; }
+gate
+check "a floor beside the lint: its rule tests are left to it and run once" 'called "--floor-runs-guards" && ! owed && [ "$(val RC)" = 0 ]'
+gate REPAIR=1
+check "a repair after that floor: they run again on the repaired tree" 'owed && [ "$(val RC)" = 0 ]'
+: >"$OWED_RED"
+gate REPAIR=1
+check "a rule the repair breaks refuses the line at lint" 'owed && [ "$(val RC)" != 0 ] && [ "$(cat "$G/lint.rc")" = 1 ]'
+rm "$OWED_RED"
+echo 124 >"$FLOOR_RAN"
+gate
+check "a floor cut half way whose red was excused holds nothing: they run" 'owed && [ "$(val RC)" = 0 ]'
+rm "$FLOOR_RAN"
+gate
+check "a floor that did not run them: the gate runs them itself" 'owed && [ "$(val RC)" = 0 ]'
+: >"$OWED_RED"
+gate
+check "red there refuses the line at lint" 'owed && [ "$(val RC)" != 0 ] && [ "$(cat "$G/lint.rc")" = 1 ]'
+fi
+
 [ "$fail" -gt 0 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$CALLS"; }
-echo "lint-scope-stub: $pass passed, $fail failed"
+echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

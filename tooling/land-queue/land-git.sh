@@ -530,6 +530,23 @@ floor_early() {
 # floor_wait → the early floor's answer; 0 when none started, 1 when it left no answer.
 floor_wait() { [ -n "${FLOOR_PID:-}" ] || return 0; wait "$FLOOR_PID"; return "$(cat "$G/floor.early.rc" 2>/dev/null || echo 1)"; }
 floor_count() { cat "$G/floor.early" "$G/floor.files" 2>/dev/null | sort -u | grep -c .; }
+# boundaries_owed <commit the floor ran on>: the guards the lint left to the floor (`--floor-runs-guards`) run here unless a
+# floor that ended green on this very tree holds them, and their red is the lint's. A floor that was red or cut may have
+# left a file unfinished, and a repair commit is a tree no floor saw, so both hold nothing. A gate its tests already
+# refuse owes nothing: it lands nothing.
+boundaries_owed() {
+  local left owed rc
+  left=$(sed -n 's/^lint: boundaries left to the unit floor: //p' "$G/lint.log" 2>/dev/null)
+  [ -n "$left" ] && [ ! -f "$G/tests.killed" ] && [ "$(cat "$G/tests.rc" 2>/dev/null)" = 0 ] || return 0
+  owed=$(printf '%s\n' $left)
+  [ "$(cat "$G/tests.floor.rc" 2>/dev/null)" = 0 ] && [ "$(git rev-parse HEAD)" = "$1" ] \
+    && owed=$(printf '%s\n' $left | grep -vxF -f <(cat "$G/floor.early" "$G/floor.files" 2>/dev/null))
+  [ -n "$owed" ] || return 0
+  echo "lint: no green unit floor holds them on this tree, so they run now:" $owed >>"$G/lint.log"
+  RUNTO=${LAND_OWED_LIMIT:-300} unit_run lint-owed $owed; rc=$?
+  cat "$G/lint-owed.log" >>"$G/lint.log" 2>/dev/null
+  [ "$rc" = 0 ] || echo "$rc" >"$G/lint.rc"
+}
 floor_late() { grep -vFx -f "$G/floor.early" "$G/floor.files" 2>/dev/null; } # the floor files the early floor does not hold
 # floor_first <runner>...: ends the floor, never deadline-cut → $G/tests.floor.rc: waits for the early floor, then runs with
 # `<runner> <name> <files>` what it did not hold; the files count in $G/tests.ran, and $G/tests.extra.start is the point
@@ -1565,7 +1582,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   STEPSNOTE="${GATE_STEPS_NOTE:+; steps: $GATE_STEPS_NOTE}; lint scope: $LINT_SCOPE"
   step_on() { case " $GATE_STEPS " in *" $1 "*) return 0 ;; esac; return 1; }
   step_skip() { echo "steps: skipped (${GATE_STEPS_NOTE:-no path it reads changed})" >"$G/$1.log"; echo 0 >"$G/$1.rc"; echo 0 >"$G/$1.secs"; }
-  scoped_lint() { node tooling/lint-all/main.ts --steps "$GATE_LINT_STEPS" --oxlint-files "$G/oxlint.files"; }
+  # The unit floor runs every tree guard beside this lint, so the lint's `boundaries` step leaves them to it (boundaries_owed).
+  scoped_lint() {
+    local floor=(); regate_runs tests && floor=(--floor-runs-guards)
+    node tooling/lint-all/main.ts --steps "$GATE_LINT_STEPS" ${floor[@]+"${floor[@]}"} --oxlint-files "$G/oxlint.files"
+  }
   # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
   # the bundle smoke plus the system files the stack changed.
   set -m  # each step is its own process group: fail_fast ends the slow ones as a group
@@ -1665,7 +1686,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   phase triaged
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
+  local floor_tree; floor_tree=$(git rev-parse HEAD)
   derived_owned && derived_fix
+  boundaries_owed "$floor_tree"
   phase gates-end
   # M3 (refusal-drop): every static step this gate ran red gets the comparison's answer logged beside the gate's own,
   # after the derived repair so it reads the logs the verdict reads. A pass means every finding was already on main's

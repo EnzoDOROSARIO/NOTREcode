@@ -469,6 +469,10 @@ slowest step. The selection and the cache plan read a copy of the record (`node_
 `LAND_TEST_RECORD`), because the floor writes Vitest's own beside them. `test/floor-early-stub.sh [<land-git.sh>]` proves the order and
 that a red in any part refuses.
 
+The lint of a gate on the changed files leaves its rule tests (`boundaries`) to that floor, so each runs once. Before the
+verdict, `boundaries_owed` runs every one that no green floor holds on the tree that lands: the floor did not run it, was
+red or cut, or a repair commit came after it. A red there refuses the line at lint.
+
 A changed test file that calls `skipIf` or `runIf` may skip the very case the line changed on the gating host, so it also
 runs on another host that answers: with the other shards' files, or alone beside the floor of a gate that does not shard.
 A red there refuses. When no other host runs it, the verdict's note names the file and leaves it to main-check, which

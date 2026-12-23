@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { treeGuardsIn } from '@notrecode/project-checks/tree-guards'
 import { Orchestrator } from '../test-remote/orchestrator.ts'
 
 /**
@@ -106,13 +107,42 @@ const selectSteps = (input: { readonly names: ReadonlyArray<string> | undefined;
     .filter(step => input.names === undefined || input.names.includes(step.name))
     .map(step => (step.name === 'oxlint' && input.files.length > 0 ? { ...step, command: [...step.command, ...input.files], mustReadFiles: false } : step))
 
-export const LintAll = { steps, runAll, summaryLine, selectSteps }
+/** The folders `lint:boundaries` tests (package.json). */
+const boundaryTests = ['tooling/plugin-boundaries/test', 'tooling/tree-rules/test'] as const
+
+/** What `lint:boundaries` prints when it leaves files to the gate's floor; land-git.sh reads the names after the colon. */
+const leftToFloor = 'lint: boundaries left to the unit floor:'
+
+/**
+ * `--floor-runs-guards`: the landing gate runs every tree guard in its unit floor beside this lint, so `boundaries` leaves
+ * them out. `tree-rules.test.ts` alone took 17 to 64 s here and 11 to 18 s more in the floor of the same gate (2026-12-23).
+ * The gate runs a file named here itself when its floor did not (`boundaries_owed`).
+ */
+const withoutGuards = (input: { readonly steps: ReadonlyArray<LintStep>; readonly tests: ReadonlyArray<string> }) => {
+  const left = input.steps.some(step => step.name === 'boundaries') ? treeGuardsIn(input.tests) : []
+  const kept = input.tests.filter(file => !left.includes(file))
+  if (left.length === 0 || kept.length === 0) return { steps: input.steps, left: [] }
+  const command = ['node_modules/.bin/vitest', 'run', '--project', 'unit', ...kept]
+
+  return { steps: input.steps.map(step => (step.name === 'boundaries' ? { ...step, command } : step)), left }
+}
+
+export const LintAll = { steps, runAll, summaryLine, selectSteps, withoutGuards, leftToFloor }
 
 /** The steps that read the whole tree: oxlint with no file list, and knip. The others are light. */
 const wholeTree = (selected: ReadonlyArray<LintStep>) =>
   selected.some(step => step.name === 'unused' || (step.name === 'oxlint' && step.mustReadFiles === true))
 
-/** `--steps <a,b>`, `--oxlint-files <file>` (one path per line) and `--allow-local`. */
+const testsOfBoundaries = Effect.fn('lint boundary tests')(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const listed = yield* Effect.forEach(boundaryTests, folder =>
+    fs.readDirectory(folder).pipe(Effect.map(names => names.filter(name => name.endsWith('.test.ts')).map(name => `${folder}/${name}`))),
+  )
+
+  return listed.flat().toSorted()
+})
+
+/** `--steps <a,b>`, `--oxlint-files <file>` (one path per line), `--floor-runs-guards` and `--allow-local`. */
 const stepsFromArgs = Effect.fn('lint steps select')(function* (args: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
   const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
@@ -129,7 +159,9 @@ const stepsFromArgs = Effect.fn('lint steps select')(function* (args: ReadonlyAr
 
 const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
-  const selected = yield* stepsFromArgs(args)
+  const named = yield* stepsFromArgs(args)
+  const split = args.includes('--floor-runs-guards') ? withoutGuards({ steps: named, tests: yield* testsOfBoundaries() }) : { steps: named, left: [] }
+  const selected = split.steps
   if (wholeTree(selected))
     yield* Orchestrator.refuseWholeRepo({
       cwd: (yield* Path.Path).resolve(import.meta.dirname, '..', '..'),
@@ -145,6 +177,7 @@ const program = Effect.gen(function* () {
   }
   // Each step's seconds, so a gate log says which step a narrowing would save (tooling/land-queue/gate-steps.ts).
   yield* Console.log(`lint steps: ${outcomes.map(outcome => `${outcome.name} ${(outcome.millis / 1000).toFixed(1)} s`).join(', ')}`)
+  if (split.left.length > 0) yield* Console.log(`${leftToFloor} ${split.left.join(' ')}`)
   const summary = summaryLine(outcomes)
   if (outcomes.every(outcome => outcome.code === 0)) return yield* Console.log(summary)
   yield* Console.error(summary)
