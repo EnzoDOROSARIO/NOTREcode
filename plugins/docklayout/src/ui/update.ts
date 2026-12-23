@@ -23,39 +23,12 @@ import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, lay
 /** The preset's `phone` condition: below it the layout shows one panel at a time with a switcher. */
 const phoneQuery = '(max-width: 767px)'
 
-/** The gap a revealed control keeps from its scroller's edge, so it never sits against the cut. */
-const revealInset = 4
-
-/**
- * Scrolls the control into view inside its own scroller, and only as far as it needs: a strip of tabs or a phone's
- * switcher moves, the page and the panel under it never do (`scrollIntoView` would move all three).
- */
-const revealInside = (element: HTMLElement) => {
-  const scroller = scrollableAround(element)
-  if (scroller === undefined) return
-  const bounds = scroller.getBoundingClientRect()
-  const box = element.getBoundingClientRect()
-  const nudge = (before: number, after: number) => (before < revealInset ? before - revealInset : after + revealInset)
-  if (scroller.scrollWidth > scroller.clientWidth) {
-    const over = nudge(box.left - bounds.left, box.right - bounds.right)
-    if (over !== 0) scroller.scrollLeft = Math.max(0, Math.min(scroller.scrollLeft + over, scroller.scrollWidth - scroller.clientWidth))
-  }
-  if (scroller.scrollHeight > scroller.clientHeight) {
-    const over = nudge(box.top - bounds.top, box.bottom - bounds.bottom)
-    if (over !== 0) scroller.scrollTop = Math.max(0, Math.min(scroller.scrollTop + over, scroller.scrollHeight - scroller.clientHeight))
-  }
-}
-
-/** The nearest ancestor of a control that hides part of itself and scrolls: a tab strip, a rail, a switcher. */
-const scrollableAround = (element: HTMLElement): HTMLElement | undefined => {
-  for (let node = element.parentElement; node !== null; node = node.parentElement) {
-    const hides = node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight
-    if (!hides) continue
-    const overflow = getComputedStyle(node)
-    if (/auto|scroll/u.test(overflow.overflowX) || /auto|scroll/u.test(overflow.overflowY)) return node
-  }
-  return undefined
-}
+/** Scrolls a control into view with the chunk that measures it; a chunk that does not load leaves the scroll where it is. */
+const revealInside = (element: HTMLElement) =>
+  Effect.tryPromise(() => import('../reveal.ts')).pipe(
+    Effect.map(reveal => reveal.revealInside(element)),
+    Effect.ignore,
+  )
 
 /**
  * Moves DOM focus to a selector; exported so a test can resolve the focus a tab activation runs. The control is
@@ -72,7 +45,7 @@ export const FocusSelector = Command.make(
       const element = document.querySelector(selector)
       if (element instanceof HTMLElement) {
         element.focus({ preventScroll: true })
-        revealInside(element)
+        yield* revealInside(element)
       }
       if (opened === undefined || !(element instanceof HTMLElement)) return LayoutMessage.FocusedElement()
       const firstField = yield* Effect.promise(() => import('../first-field.ts'))
@@ -84,9 +57,10 @@ export const FocusSelector = Command.make(
 
 /** Brings a control into view without taking the focus: a narrower window moves a strip's edge, not the keyboard. */
 const RevealSelector = Command.make('RevealSelector', { args: { selector: Schema.String } }, ({ selector }) =>
-  Effect.sync(() => {
+  Effect.gen(function* () {
     const element = document.querySelector(selector)
-    if (element instanceof HTMLElement) revealInside(element)
+    if (element instanceof HTMLElement) yield* revealInside(element)
+
     return LayoutMessage.FocusedElement()
   }),
 )
