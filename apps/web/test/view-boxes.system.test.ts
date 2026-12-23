@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation, jj } from '@notrecode/kernel-test/child'
+import { jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -25,6 +25,7 @@ import {
   waitStep,
   webmcpBrowser,
 } from '@notrecode/web-testing'
+import { door } from './fixtures/boxes.ts'
 import { panelsOf, stateOf } from './all-kinds-session.ts'
 
 /**
@@ -85,16 +86,6 @@ const makeFork = Effect.gen(function* () {
 
   return checkout
 })
-
-/** The dev server's door, as the page's own connection calls it. */
-const door = (page: Page) =>
-  Effect.gen(function* () {
-    const meta = (name: string) => Effect.promise(() => page.locator(`meta[name="${name}"]`).getAttribute('content'))
-    const server = (yield* meta('notrecode-server')) ?? ''
-    const token = (yield* meta('notrecode-token')) ?? ''
-
-    return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
-  })
 
 const openThreadId = (page: Page) =>
   Effect.promise(() => page.locator('[data-thread-panel]:visible').first().getAttribute('data-thread-panel')).pipe(Effect.map(id => id ?? ''))

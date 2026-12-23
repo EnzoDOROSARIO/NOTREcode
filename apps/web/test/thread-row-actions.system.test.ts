@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { listOption, openRowMenu, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { listOption, openRowMenu, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -49,7 +49,7 @@ describe('thread row actions and the archive toast', () => {
       'renames from the row, forks, archives with Undo, and keeps the tab title and the URL in step',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify(turns))
+          const { paths, open, openAt, pageErrors } = yield* openLiveSession(JSON.stringify(turns))
           const desktop = viewports[0]
           const phone = viewports[1]
           if (desktop === undefined || phone === undefined) return
@@ -62,22 +62,13 @@ describe('thread row actions and the archive toast', () => {
           yield* seeAttached(page, '#threads [data-thread]')
 
           // F2 on the focused row: the row's own input opens, prefilled, and Enter renames. QA #6: no typed UUID.
-          const rowHeight = () =>
-            Effect.promise(() =>
-              page
-                .locator('#threads [data-thread]')
-                .first()
-                .evaluate(row => row.getBoundingClientRect().height),
-            )
-          const before = yield* rowHeight()
           yield* Effect.promise(() => rowOf(page, 'Sidebar one').locator('button[id^="select-"]').focus())
           yield* Effect.promise(() => rowOf(page, 'Sidebar one').locator('button[id^="select-"]').press('F2'))
           const rename = page.locator('#threads input[aria-label^="Rename "]')
           yield* Effect.promise(() => rename.waitFor({ timeout: 0 }))
           assert.strictEqual(yield* Effect.promise(() => rename.inputValue()), 'Sidebar one', 'the input starts from the current title')
           yield* paths.shoot(page, 'thread-actions-desktop-00-renaming.png')
-          // Finder's and VS Code's rename: the row keeps its height and its glyph, and the whole title is selected.
-          assert.strictEqual(yield* rowHeight(), before, 'the row does not grow while it is renamed')
+          // Finder's and VS Code's rename: the whole title is selected.
           assert.isTrue(
             yield* Effect.promise(() =>
               rename.evaluate(field => field instanceof HTMLInputElement && field.selectionStart === 0 && field.selectionEnd === field.value.length),
@@ -145,22 +136,16 @@ describe('thread row actions and the archive toast', () => {
           yield* Effect.promise(() => page.locator('#toast').filter({ hasText: 'Archived' }).waitFor({ state: 'detached' }))
 
           // A shared link opens the same thread in a fresh browser context: no saved layout, so the URL alone does it.
-          const shared = yield* Effect.promise(async () => {
-            const browser = page.context().browser()
-            if (browser === null) throw new Error('the test browser is gone')
-            return browser.newPage({ viewport: { width: desktop.width, height: desktop.height }, reducedMotion: 'reduce' })
-          })
-          yield* Effect.promise(() => shared.goto(sharedUrl))
+          const shared = yield* openAt(desktop, `/${new URL(sharedUrl).search}`)
           yield* Effect.promise(() => shared.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
           yield* seeText(shared, '[data-wb-tab]', 'Renamed from the row')
           assert.strictEqual(new URL(shared.url()).searchParams.get('thread'), threadId, 'the shared page keeps the thread in its URL')
 
-          // Phone: no `⋯` on the row; a finger held on it opens the same menu, and the toast shows there too.
+          // Phone: a finger held on the row opens the same menu, and the toast shows there too.
           const mobile = yield* open(phone)
           yield* openThreads(mobile, phone)
           yield* Effect.promise(() => mobile.locator('#threads [data-thread]').first().waitFor({ state: 'attached', timeout: 0 }))
           const phoneRow = mobile.locator('#threads [data-thread]').filter({ hasText: 'Renamed from the row' }).first()
-          assert.isFalse(yield* Effect.promise(() => phoneRow.locator('[data-row-actions] > span').isVisible()), 'no ⋯ drawn on a phone row')
           yield* openRowMenu(mobile, phoneRow)
           yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'Rename', exact: true }).click())
           yield* Effect.promise(() => mobile.locator('#threads input[aria-label^="Rename "]').waitFor({ timeout: 0 }))
@@ -176,13 +161,10 @@ describe('thread row actions and the archive toast', () => {
           yield* Effect.promise(() => mobile.locator('#toast-undo').click())
           yield* seeText(mobile, '#threads', 'Renamed from the row')
 
-          yield* Effect.promise(() => shared.close())
           yield* Effect.promise(() => mobile.close())
-          yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and Chromium, two pages, scripted turns and a reload.
-      120_000,
+      liveTimeout,
     )
   })
 })

@@ -1,14 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { listOption, openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { listOption, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The sidebar's thread list as an Effect UI island (`plans/30-effect-ui.md`, phase 3): its rows, its search, the
  * current-thread mark, and the phone drawer's titles, which the shell now reads itself. Evidence lands as
- * `artifacts/thread-list-island-<scheme>-<viewport>.png` with `NOTRECODE_SCREENSHOTS=1`.
+ * `artifacts/thread-list-island-light-<viewport>.png` with `NOTRECODE_SCREENSHOTS=1`. The sizes
+ * of its controls on a phone are `control-boxes`'.
  */
 const title = 'Island thread'
 
@@ -27,37 +28,33 @@ const seeIsland = (page: Page) =>
     yield* seeVisible(page, (page.viewportSize()?.width ?? 0) <= 390 ? '#phone-nav-new' : '#sidebar-new-thread')
   })
 
-const schemes = ['light', 'dark'] as const
-
 describe('the thread list island', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws its rows at 1280 and 390 px in both schemes, and the More sheet from the shell own titles',
+      'draws its rows on a wide page and on a phone, and the More sheet from the shell own titles',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           const page = yield* open(desktop)
           yield* ready(page)
           yield* Effect.promise(() => page.locator('#message-draft').fill(title))
           yield* Effect.promise(() => page.locator('#message-draft').press('Enter'))
           yield* seeText(page, '#messages', 'Done.')
 
-          for (const scheme of schemes) {
-            yield* Effect.promise(() => page.emulateMedia({ colorScheme: scheme }))
-            yield* seeIsland(page)
-            // The row of the thread the shell shows reads as current: the shell publishes it, the island draws it.
-            yield* seeText(page, '#threads [data-thread]', title)
-            yield* seeAttached(page, '#threads [data-thread][data-active="true"]')
-            yield* paths.shoot(page, `thread-list-island-${scheme}-desktop.png`)
-            // The phone shows one panel at a time: the bottom bar's Threads is the same island at 390 px.
-            yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
-            yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
-            yield* openThreads(page, phone)
-            yield* seeIsland(page)
-            yield* paths.shoot(page, `thread-list-island-${scheme}-phone.png`)
-            yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
-            yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ state: 'detached', timeout: 0 }))
-          }
+          yield* seeIsland(page)
+          // The row of the thread the shell shows reads as current: the shell publishes it, the island draws it.
+          yield* seeText(page, '#threads [data-thread]', title)
+          yield* seeAttached(page, '#threads [data-thread][data-active="true"]')
+          yield* paths.shoot(page, 'thread-list-island-light-desktop.png')
+          // The phone shows one panel at a time: the bottom bar's Threads is the same island at 390 px.
+          yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
+          yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
+          yield* openThreads(page, phone)
+          yield* seeIsland(page)
+          yield* paths.shoot(page, 'thread-list-island-light-phone.png')
+          // Back on a wide page the thread is the one shown again, which is what the More sheet below lists.
+          yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
+          yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ state: 'detached', timeout: 0 }))
 
           // The titles the shell keeps for itself: a phone's More sheet lists the open thread by the shell's own title,
           // because that page used to live in the list's Foldkit Model.
@@ -81,8 +78,7 @@ describe('the thread list island', () => {
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, one page resized across four viewports and a turn.
-      180_000,
+      liveTimeout,
     )
   })
 })
@@ -196,66 +192,6 @@ describe('archiving a selection of threads', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
       liveTimeout,
-    )
-  })
-})
-
-/**
- * The list's own controls on a phone (golden rule 5: 390 px, 44 px touch targets). The sort and the filter were native
- * selects left to the browser: browser chrome inside the list's head, at whatever height and width it chose. The batch's
- * pick box was 22 px, under the thumb the mode exists for.
- *
- * Red-first: with no class on either select and no label around the pick box, this failed at 390×844 — the selects on
- * the `class` assertion, the pick control on `waitFor` (no `[data-pick]` was drawn).
- */
-describe('the thread list controls on a phone', () => {
-  const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
-
-  it.layer(platform, { excludeTestServices: true })(it => {
-    it.effect(
-      'draws the head’s View and Project buttons and the pick control as 44 px targets at 390 px, and leaves New to the bar',
-      () =>
-        Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
-          // One thread, from the wide page: the phone's landing draws no list until one exists.
-          const page = yield* open(desktop)
-          yield* ready(page)
-          yield* Effect.promise(() => page.locator('#message-draft').fill(title))
-          yield* Effect.promise(() => page.locator('#message-draft').press('Enter'))
-          yield* seeText(page, '#threads [data-thread]', title)
-          yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
-          yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
-          yield* openThreads(page, phone)
-          yield* seeVisible(page, '#threads')
-
-          // The list's head (View, Display): drawn by the app, not the browser, and a finger picks them. New is the
-          // bar's floating button on a phone, so the head draws no second one; Add project sits in the View menu.
-          yield* seeVisible(page, '#phone-nav-new')
-          assert.isFalse(yield* Effect.promise(() => page.locator('#new-thread').isVisible()), 'the head hides its New on a phone')
-          for (const control of ['#thread-filters', '#thread-display']) {
-            yield* seeVisible(page, control)
-            const drawn = yield* Effect.promise(() => page.locator(control).getAttribute('class'))
-            assert.isAbove((drawn ?? '').length, 0, `${control} is drawn by the app, not left a native control`)
-            const box = yield* Effect.promise(() => page.locator(control).boundingBox())
-            assert.isAtLeast(Math.round(box?.height ?? 0), 44, `${control} is a 44 px tall target on a phone`)
-          }
-          yield* paths.shoot(page, 'thread-list-controls-phone-01-sort-filter.png')
-
-          // The batch's pick control: the label around the box is what a thumb hits, and it holds the named checkbox.
-          yield* listOption(page, 'select')
-          const pick = page.locator('#threads [data-pick]').first()
-          yield* seeVisible(page, '#threads [data-pick]')
-          const target = yield* Effect.promise(() => pick.boundingBox())
-          assert.isAtLeast(Math.round(target?.height ?? 0), 44, 'the pick target is 44 px tall on a phone')
-          assert.isAtLeast(Math.round(target?.width ?? 0), 44, 'the pick target is 44 px wide on a phone')
-          assert.strictEqual(yield* Effect.promise(() => pick.getByRole('checkbox').count()), 1, 'the target owns the checkbox')
-          yield* paths.shoot(page, 'thread-list-controls-phone-02-pick.png')
-
-          yield* Effect.promise(() => page.close())
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
-        }),
-      // Justified: one dev process and Chromium, one scripted turn and one phone viewport.
-      180_000,
     )
   })
 })

@@ -51,7 +51,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/config.system.test.ts",
-          "test": "lists every Settings section in a vertical list, whole inside the dialog, at 1280 and 390 px"
+          "test": "lists every Settings section in a vertical list, filters and walks it, and opens each one; a phone goes back to the list"
         },
         {
           "kind": "screenshot",

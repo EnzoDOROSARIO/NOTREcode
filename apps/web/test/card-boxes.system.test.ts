@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation, jj } from '@notrecode/kernel-test/child'
+import { jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
@@ -17,6 +17,7 @@ import {
   shootInto,
   webmcpBrowser,
 } from '@notrecode/web-testing'
+import { areTouchTargets, boxOf, door, isSquareTarget, seeFirst } from './fixtures/boxes.ts'
 
 /**
  * The sizes and places of cards and panels whose content is checked in the test process (`checks-card`, `question-card`,
@@ -85,19 +86,6 @@ const makeProject = Effect.gen(function* () {
   return project
 })
 
-/** The dev server's door, as the page's own connection calls it. */
-const door = (page: Page) =>
-  Effect.gen(function* () {
-    const meta = (name: string) => Effect.promise(() => page.locator(`meta[name="${name}"]`).getAttribute('content'))
-    const server = (yield* meta('notrecode-server')) ?? ''
-    const token = (yield* meta('notrecode-token')) ?? ''
-
-    return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
-  })
-
-/** Waits for the first element of `selector` to be drawn: a cold dev server compiles a panel on its first open. */
-const seeVisible = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ timeout: 30_000 }))
-
 const clickOn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
 const openThreadId = (page: Page) =>
@@ -108,30 +96,6 @@ const showThread = (page: Page, thread: string) =>
     const here = yield* Effect.sync(() => page.url())
     yield* Effect.promise(() => page.goto(`${here.split('?')[0] ?? here}?thread=${encodeURIComponent(thread)}`))
     yield* seeAttached(page, '#connection[data-status="connected"]')
-  })
-
-const boxOf = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    yield* seeVisible(page, selector)
-    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
-
-    return box ?? (yield* Effect.die(new Error(`${selector} has no box`)))
-  })
-
-/** Every element of `selector` is at least 44 px high (half a pixel of rounding), and there are at least `least` of them. */
-const areTouchTargets = (page: Page, selector: string, least = 1) =>
-  Effect.gen(function* () {
-    yield* seeVisible(page, selector)
-    const heights = yield* Effect.promise(() => page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height)))
-    assert.isAtLeast(heights.length, least, `${selector} is drawn`)
-    for (const height of heights) assert.isAtLeast(height, 43.5, `${selector} is a 44 px target on a phone`)
-  })
-
-/** An icon button, whose width is a target too. */
-const isSquareTarget = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    yield* areTouchTargets(page, selector)
-    assert.isAtLeast((yield* boxOf(page, selector)).width, 43.5, `${selector} is 44 px wide on a phone`)
   })
 
 /** How far the conversation or the page reaches past its width. */
@@ -150,9 +114,9 @@ const staysInside = (page: Page, what: string) =>
 const showChecks = (page: Page, thread: string) =>
   Effect.gen(function* () {
     yield* showThread(page, thread)
-    yield* seeVisible(page, '[data-part="tool-head"]')
+    yield* seeFirst(page, '[data-part="tool-head"]')
     yield* clickOn(page, '[data-part="tool-head"]')
-    yield* seeVisible(page, '[data-checks-output="test"]')
+    yield* seeFirst(page, '[data-checks-output="test"]')
   })
 
 const workflowRow = '[data-workflow] button[aria-label^="Open thread: navigation"]'
@@ -262,7 +226,7 @@ describe('web: the boxes of cards checked in process', () => {
           yield* seeText(page, '[data-wb-center] [role="tab"][aria-selected="true"]', 'New thread')
           yield* fill(page, '#message-draft:visible', 'Ask me first')
           yield* press(page, '#message-draft:visible', 'Enter')
-          yield* seeVisible(page, '[data-question="open"]')
+          yield* seeFirst(page, '[data-question="open"]')
           const asking = yield* openThreadId(page)
           assert.notStrictEqual(asking, checked)
           yield* Effect.promise(() => page.frameLocator('[data-question] [aria-label="Choices"] iframe').first().locator('#v').waitFor({ timeout: 10_000 }))
@@ -279,8 +243,8 @@ describe('web: the boxes of cards checked in process', () => {
 
           yield* call('artifacts.put', { text: pageSource, mediaType: 'text/html', name: 'plan.html' })
           yield* paletteRow({ page, query: 'Open Deliverables', value: 'action:panel.open:deliverables' })
-          yield* seeVisible(page, '[data-artifact] [data-deliverable-open]')
-          yield* clickOn(page, '[data-artifact] [data-deliverable-open]')
+          yield* seeFirst(page, '[data-artifact] [aria-label="Preview plan.html"]')
+          yield* clickOn(page, '[data-artifact] [aria-label="Preview plan.html"]')
           const drawn = page.frameLocator('[data-deliverables-frame]').locator('#drawn')
           yield* Effect.promise(() => drawn.waitFor({ timeout: 10_000 }))
           assert.strictEqual(yield* Effect.promise(() => drawn.innerText()), 'drawn by the page', 'the frame ran its own script, sandboxed')
@@ -317,7 +281,7 @@ describe('web: the boxes of cards checked in process', () => {
           yield* areTouchTargets(small, '[data-checks-action]')
 
           yield* showThread(small, asking)
-          yield* seeVisible(small, '[data-question="open"]')
+          yield* seeFirst(small, '[data-question="open"]')
           // Two choices and a skip for each question at least.
           yield* areTouchTargets(small, '[data-question] button', 9)
 
@@ -342,20 +306,20 @@ describe('web: the boxes of cards checked in process', () => {
           yield* shoot(small, 'phone-light-02-steps.png')
 
           yield* paletteRow({ page: small, query: 'Open Prompts', value: 'action:panel.open:prompts' })
-          yield* seeVisible(small, '#prompts-list [data-prompt] [data-prompt-action="open"]')
+          yield* seeFirst(small, '#prompts-list [data-prompt] [data-prompt-action="open"]')
           yield* clickOn(small, '#prompts-list [data-prompt] [data-prompt-action="open"]')
           yield* isSquareTarget(small, '[data-prompt-action="copy"]')
           yield* isSquareTarget(small, '[data-prompt-action="remove"]')
 
           yield* paletteRow({ page: small, query: 'Open Spaces', value: 'action:panel.open:spaces' })
-          yield* seeVisible(small, `[data-page-open="${space.slug}/plan"]`)
+          yield* seeFirst(small, `[data-page-open="${space.slug}/plan"]`)
           yield* clickOn(small, `[data-page-open="${space.slug}/plan"]`)
           yield* areTouchTargets(small, '[data-page-save]')
           yield* areTouchTargets(small, '[data-page-history-open]')
 
           yield* paletteRow({ page: small, query: 'Open Best of', value: 'action:panel.open:best-of' })
           const open0 = `#best-of-list [data-batch="${batch.id}"] [data-best-of-action="open"]`
-          yield* seeVisible(small, open0)
+          yield* seeFirst(small, open0)
           yield* clickOn(small, open0)
           const first = yield* boxOf(small, `[data-best-of-detail="${batch.id}"] [data-candidate="0"]`)
           const second = yield* boxOf(small, `[data-best-of-detail="${batch.id}"] [data-candidate="1"]`)
