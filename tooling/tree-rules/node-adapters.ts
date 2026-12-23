@@ -390,6 +390,10 @@ export const processReaders: ReadonlyArray<string> = [
   // Tests run a tool's program in the test worker as its own start would run: the environment a start inherits, and the
   // exit code a program sets for its process, which is the worker's and is put back after each run.
   'tooling/vitest/run-program.ts',
+  // The system tests' Node children inherit the worker's environment: a setup file names the shared V8 compile cache there
+  // before a test starts one, and the global setup reads a caller's own `NODE_COMPILE_CACHE`; neither runs inside an Effect runtime.
+  'tooling/vitest/compile-cache.ts',
+  'tooling/vitest/compile-cache-global.ts',
   // The test config hands the acceptance run's bundle stamp to its `globalSetup`, which runs in the config's own process
   // (a worker's `env` never reaches it); no Effect runtime exists when the config is evaluated.
   'vitest.config.ts',

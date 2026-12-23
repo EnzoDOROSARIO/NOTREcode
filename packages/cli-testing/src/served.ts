@@ -10,6 +10,12 @@ declare module 'vitest' {
   }
 }
 
+/** The run's shared V8 compile cache (`tooling/vitest/compile-cache.ts`), for a child whose environment is built from nothing. */
+const sharedCompileCache = (): Readonly<Record<string, string>> => {
+  const directory = globalThis.process.env['NODE_COMPILE_CACHE']
+  return directory === undefined ? {} : { NODE_COMPILE_CACHE: directory }
+}
+
 /** `node <args>` as a child with piped outputs: the served proofs start a bundle, a launcher or a build through it. */
 export const spawnNode = Effect.fn('served child spawn')(function* (options: {
   readonly args: ReadonlyArray<string>
@@ -22,7 +28,7 @@ export const spawnNode = Effect.fn('served child spawn')(function* (options: {
   return yield* spawner.spawn(
     ChildProcess.make(globalThis.process.execPath, options.args, {
       cwd: options.cwd,
-      env: { ...options.env, NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '' },
+      env: { ...sharedCompileCache(), ...options.env, NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '' },
       extendEnv: false,
       stdin: options.stdin ?? 'ignore',
       stdout: 'pipe',
