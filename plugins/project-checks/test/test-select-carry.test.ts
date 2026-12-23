@@ -30,7 +30,7 @@ const before = [
   '',
   'export const settings = { retries: 3 }',
   '',
-  "export const registry = new Map([['a', helper]])",
+  "export const registry = collect([['a', helper]])",
   '',
 ].join('\n')
 
@@ -216,6 +216,35 @@ describe('function-level carry', () => {
     expect(Object.keys(twoModules(['src/a.ts'])?.bindings ?? {}).toSorted()).toStrictEqual(['limit', 'other'])
     expect(Object.keys(twoModules([])?.bindings ?? {})).toStrictEqual([])
     expect(Object.keys(twoModules(undefined)?.bindings ?? {}).toSorted()).toStrictEqual(['limit', 'other'])
+  })
+
+  it('a Map, a Set and a class effect builds are bindings while everything they are built from is', () => {
+    const skeleton = (text: string) => FunctionCarry.entityTable(parser, 'src/m.ts', text)?.skeleton
+    const lines = ["import { Schema, Context, Data } from 'effect'", "import { rows } from './rows.ts'"]
+    const moved = (from: string, to: string, extra: ReadonlyArray<string> = []) =>
+      skeleton([...lines, ...extra, from].join('\n')) !== skeleton([...lines, ...extra, to].join('\n'))
+
+    expect(moved("export const names = new Map([...rows, ['a', 'b']])", "export const names = new Map([...rows, ['a', 'c']])")).toBe(false)
+    expect(moved("const known = new Set(['a'])", "const known = new Set(['b'])")).toBe(false)
+    expect(
+      moved("export class Gone extends Schema.TaggedError<Gone>()('Gone', {}) {}", "export class Gone extends Schema.TaggedError<Gone>()('Left', {}) {}"),
+    ).toBe(false)
+    expect(moved("export class Store extends Context.Service<Store, {}>()('a') {}", "export class Store extends Context.Service<Store, {}>()('b') {}")).toBe(
+      false,
+    )
+    expect(
+      moved("class Failed extends Data.TaggedError('a')<{}> { readonly code = 1 }", "class Failed extends Data.TaggedError('a')<{}> { readonly code = 2 }"),
+    ).toBe(false)
+
+    // Each of these runs code of the checkout, or may throw, when the module loads.
+    expect(moved("const names = new Map(read('a'))", "const names = new Map(read('b'))")).toBe(true)
+    expect(moved("const names = new Map([['a', read('a')]])", "const names = new Map([['a', read('b')]])")).toBe(true)
+    expect(moved("const names = new Map([...read('a')])", "const names = new Map([...read('b')])")).toBe(true)
+    expect(moved("const names = new Map(['a'])", "const names = new Map(['b'])")).toBe(true)
+    expect(moved("const names = new Map([['a', 1]])", "const names = new Map([['a', 2]])", ['class Map { constructor() { start() } }'])).toBe(true)
+    expect(moved("class Mine extends Base('a') {}", "class Mine extends Base('b') {}")).toBe(true)
+    expect(moved("class Mine { static at = start('a') }", "class Mine { static at = start('b') }")).toBe(true)
+    expect(moved('const at = Context.get(rows, 1)', 'const at = Context.get(rows, 2)')).toBe(true)
   })
 
   it('a Schema or a lazy Effect value declared at top level is a binding; a call that runs code when the module loads is not', () => {

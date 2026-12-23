@@ -171,12 +171,15 @@ top comment is the definition.
   `tooling/vitest/trace-coverage.ts`, which takes V8's precise coverage per test file, maps every function that ran back
   through Vite's source map, and writes `node_modules/.vitest/coverage/<file>.json`: whether the file passed, and per
   module it loaded the blob hash plus what it observed (skeleton, called functions, the bindings its code read). The run
-  must isolate: with a shared module graph a file can call a closure another file created. Main-check records it with
-  the read traces (`tooling/land-shard/shard-unit.ts`, `SHARD_COVERAGE=0` opts out) and merges the folder into
-  `coverage.json` beside `reads.json`, each module record stored once.
+  must isolate: with a shared module graph a file can call a closure another file created. Isolating the whole project
+  takes several times as long as main-check has, so main-check records a slice after each verdict
+  (`main_check_coverage_seconds` in landq.conf, off by default) with `coverage-upkeep.ts`: `prune` drops the rows the
+  commits since the last check may have made untrue, `pick` takes the files without one that load the most modules, and
+  `fold` adds what `shard-unit.ts` recorded for them to `coverage.json` beside `reads.json`, each module record stored once.
 - **Cut.** A module is a skeleton (top-level statements that run at load, and its import list), bindings (inert
-  top-level declarations: imports, functions, method-only classes, consts of literals and functions, and consts built by
-  `Schema.*` or a lazy `Effect.*` from pure arguments) and functions, each hashed on its own text with nested functions and
+  top-level declarations: imports, functions, classes of methods and plain fields that extend nothing or a class `effect`
+  builds, consts of literals, functions, `new Map([…])` and `new Set([…])`, and consts built by `Schema.*` or a lazy
+  `Effect.*` from pure arguments) and functions, each hashed on its own text with nested functions and
   comments cut out. `Schema` and `Effect` count only as the named imports from `effect`, and `Effect.run*` is never
   pure: the rule trusts that building a schema or an Effect value runs no code of the module's own. A binding also
   records the local imports it reads at load, and a carry fails when head's bindings read one the recording did not (a
@@ -188,7 +191,7 @@ top comment is the definition.
 
 `coverageOf` reads a merged `coverage.json` beside the record, or the `coverage/` folder. Until main-check has written
 one, the selector answers exactly as before. What it still selects: a new import (it loads a
-module the recording never ran), a new or changed top-level call (`Schema.Struct(…)` runs at load), and an edit inside a
+module the recording never ran), a new or changed top-level call to the checkout's own code, and an edit inside a
 function the run called.
 
 ## A page source: the web bundle checks

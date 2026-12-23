@@ -5,9 +5,9 @@
  * A module is cut three ways, comments and type-only statements removed first:
  *
  * - its **bindings**: every top-level statement that only declares names and runs none of this checkout's code when the
- *   module loads (an import, a function or method-only class declaration, a `const` or `let` whose value is a literal,
- *   a function, a name already bound, a Schema or a lazy Effect built by `effect`'s constructors, or an object or array
- *   of those; see `pure`). Each binding is hashed by its statement's text with its functions cut out, and keeps how
+ *   module loads (an import, a function declaration, a class that only declares methods and plain fields and extends
+ *   nothing or a class `effect` builds, a `const` or `let` whose value is a literal, a function, a name already bound, a
+ *   Schema or a lazy Effect built by `effect`'s constructors, or an object, array, `Map` or `Set` of those; see `pure`). Each binding is hashed by its statement's text with its functions cut out, and keeps how
  *   many skeleton statements precede it (moving it across one changes what the module may read before it exists).
  * - its **skeleton**: every other top-level statement (what loading the module runs), in order, with its functions cut
  *   out, and the ordered list of modules it imports (a new import loads a module the recording never saw).
@@ -142,21 +142,31 @@ const typeOnly = (statement: Statement | Directive): boolean => {
 /**
  * The names a declaration's value may read while the module loads, and the imports it may call: every import and
  * function declaration (both bound before any statement runs) and every binding an earlier statement declared, so
- * reading one never throws; `trusted` maps the local names of `effect`'s `Schema` and `Effect` to which one they are.
+ * reading one never throws; `trusted` maps the local names of `effect`'s `Schema`, `Effect`, `Context` and `Data` to which
+ * one they are.
  */
 interface Scope {
   readonly known: (name: string) => boolean
-  readonly trusted: ReadonlyMap<string, 'Schema' | 'Effect'>
+  readonly trusted: ReadonlyMap<string, Trusted>
 }
+
+/** The modules of `effect` whose functions only build a value from what they are given. */
+const trustedModules = ['Schema', 'Effect', 'Context', 'Data'] as const
+type Trusted = (typeof trustedModules)[number]
 
 /** The methods of a Schema or an Effect value that only build another value (`pipe` only with built arguments). */
 const building = new Set(['pipe', 'annotate', 'annotations'])
 
 /** A `Schema.x` or `Effect.x` reference (no `Effect.run*`: running an effect runs code), with the root it names. */
-const trustedMember = (expression: Expression, scope: Scope): 'Schema' | 'Effect' | undefined => {
+const trustedMember = (expression: Expression, scope: Scope): Trusted | undefined => {
   if (expression.type !== 'MemberExpression' || expression.computed || expression.object.type !== 'Identifier') return undefined
   const root = scope.trusted.get(expression.object.name)
-  return root === 'Effect' && expression.property.name.startsWith('run') ? undefined : root
+  const name = expression.property.name
+  if (root === 'Effect' && name.startsWith('run')) return undefined
+  // The rest of these two reads or compares what it is handed, and may throw.
+  if (root === 'Context' && name !== 'Service' && name !== 'Reference') return undefined
+  if (root === 'Data' && !/^(?:Tagged)?(?:Error|Class)$/u.test(name)) return undefined
+  return root
 }
 
 /**
@@ -185,12 +195,46 @@ const buildingCall = (expression: Expression, scope: Scope): boolean => {
   return callee.property.name !== 'pipe' || expression.arguments.every(argument => argument.type !== 'SpreadElement' && built(argument, scope))
 }
 
+/**
+ * Whether a class extends one `effect` builds from pure arguments: `Schema.TaggedError<Self>()('Tag', { … })`,
+ * `Schema.Class<Self>('Id')({ … })`, `Context.Service<Self, Shape>()('id')`.
+ */
+const builtClass = (expression: Expression, scope: Scope): boolean =>
+  expression.type === 'CallExpression' &&
+  expression.arguments.every(argument => argument.type !== 'SpreadElement' && pure(argument, scope)) &&
+  (expression.callee.type === 'CallExpression' ? builtClass(expression.callee, scope) : trustedMember(expression.callee, scope) !== undefined)
+
+/**
+ * The elements of an array a `Map`, a `Set` or another array is built from: pure values, and spreads of a name already
+ * bound. Spreading runs the iterator of what the name holds, which the typecheck keeps iterable.
+ */
+const pureElements = (elements: ReadonlyArray<Expression | { readonly type: 'SpreadElement'; readonly argument: Expression } | null>, scope: Scope): boolean =>
+  elements.every(
+    element =>
+      element === null || (element.type === 'SpreadElement' ? element.argument.type === 'Identifier' && pure(element.argument, scope) : pure(element, scope)),
+  )
+
+/** `new Map([…])` and `new Set([…])` of pure elements, when the module does not declare or import a name of its own for them. */
+const collection = (expression: Expression, scope: Scope): boolean => {
+  if (expression.type !== 'NewExpression' || expression.callee.type !== 'Identifier') return false
+  const name = expression.callee.name
+  if ((name !== 'Map' && name !== 'Set') || scope.known(name)) return false
+  const [entries, ...rest] = expression.arguments
+  if (entries === undefined) return true
+  if (rest.length > 0 || entries.type !== 'ArrayExpression') return false
+  // A `Map` throws on an entry that is no pair, so each one is written out or comes from a spread the types vouch for.
+  return (
+    pureElements(entries.elements, scope) &&
+    (name === 'Set' || entries.elements.every(entry => entry?.type === 'ArrayExpression' || entry?.type === 'SpreadElement'))
+  )
+}
+
 /** A Schema or Effect value: a trusted member (`Schema.String`) or what a building call returns. */
 const built = (expression: Expression, scope: Scope): boolean => trustedMember(expression, scope) !== undefined || buildingCall(expression, scope)
 
 /**
  * A value whose evaluation runs none of this checkout's code and cannot throw: a literal, a function, a name `scope`
- * knows is bound, a Schema or Effect value, or an object or array of those.
+ * knows is bound, a Schema or Effect value, or an object, array, `Map` or `Set` of those.
  */
 const pure = (expression: Expression | null, scope: Scope): boolean => {
   if (expression === null) return true
@@ -211,13 +255,13 @@ const pure = (expression: Expression | null, scope: Scope): boolean => {
     case 'TSTypeAssertion':
       return pure(expression.expression, scope)
     case 'ArrayExpression':
-      return expression.elements.every(element => element === null || (element.type !== 'SpreadElement' && pure(element, scope)))
+      return pureElements(expression.elements, scope)
     case 'ObjectExpression':
       return expression.properties.every(
         property => property.type === 'Property' && !property.computed && property.kind === 'init' && pure(property.value, scope),
       )
     default:
-      return built(expression, scope)
+      return collection(expression, scope) || built(expression, scope)
   }
 }
 
@@ -251,10 +295,13 @@ const declares = (
       return declaration.id === null || declaration.body === null ? undefined : [[declaration.id.name, undefined]]
     case 'ClassDeclaration':
       return declaration.id !== null &&
-        declaration.superClass === null &&
+        (declaration.superClass === null || builtClass(declaration.superClass, scope)) &&
         declaration.decorators.length === 0 &&
         declaration.body.body.every(
-          member => (member.type === 'MethodDefinition' && !member.computed && member.decorators.length === 0) || member.type === 'TSIndexSignature',
+          member =>
+            (member.type === 'MethodDefinition' && !member.computed && member.decorators.length === 0) ||
+            (member.type === 'PropertyDefinition' && !member.computed && member.decorators.length === 0 && pure(member.value, scope)) ||
+            member.type === 'TSIndexSignature',
         )
         ? [[declaration.id.name, undefined]]
         : undefined
@@ -401,7 +448,7 @@ const entityTable = (parser: typeof import('oxc-parser') | undefined, path: stri
   // leave unbound while this module loads, so a binding reading one at load records it (`loads`).
   const hoisted = new Set<string>()
   const localImports = new Set<string>()
-  const trusted = new Map<string, 'Schema' | 'Effect'>()
+  const trusted = new Map<string, Trusted>()
   for (const statement of parsed.program.body) {
     const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
     if (declaration?.type === 'FunctionDeclaration' && declaration.id !== null && declaration.body !== null) hoisted.add(declaration.id.name)
@@ -411,7 +458,8 @@ const entityTable = (parser: typeof import('oxc-parser') | undefined, path: stri
       hoisted.add(specifier.local.name)
       if (local(declaration.source.value)) localImports.add(specifier.local.name)
       const imported = specifier.type === 'ImportSpecifier' ? moduleName(specifier.imported) : undefined
-      if (declaration.source.value === 'effect' && (imported === 'Schema' || imported === 'Effect')) trusted.set(specifier.local.name, imported)
+      const module = declaration.source.value === 'effect' ? trustedModules.find(name => name === imported) : undefined
+      if (module !== undefined) trusted.set(specifier.local.name, module)
     }
   }
   const scope: Scope = { known: name => hoisted.has(name) || bindings.has(name), trusted }
