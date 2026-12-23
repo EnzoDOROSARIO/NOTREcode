@@ -225,6 +225,15 @@ share one thread, finish no sooner, and are each charged for all of them, so the
 A change here must not lower reliability: shadow the old and new gate on the same revisions and require zero
 regressions only the old gate caught.
 
+### No test reaches a real password manager
+
+`vitest.config.ts` puts `tooling/vitest/no-vaults/` first on `PATH`: a program named `op`, `bw`, `pass`, `doppler`,
+`secret` and `gpg-connect-agent` that refuses and says why, so a served instance with `secret-vaults` on never asks the
+vault of the person who owns the machine. Put a fake in front when a case needs one
+(`plugins/secret-vaults/test/fake-vaults.ts`). `plugins/secret-vaults/test/host-vaults.test.ts` fails when a vault has no
+stand-in. Only `NOTRECODE_PASS_LIVE=1` runs without them, on a scratch key and store. Not covered: a case that hands a
+child a fixed `PATH` of its own, and the OS keyrings (`secret-tool`, macOS `security`).
+
 ### The nightly system run on main
 
 The landing gate runs the system files a change can reach, and a change to a widely loaded source (the CLI, for example) can
