@@ -10,6 +10,8 @@ SU=$(cd "$(dirname "${1:-$HERE/shard-unit.ts}")" && pwd)/$(basename "${1:-$HERE/
 S=$(mktemp -d "${TMPDIR:-/tmp}/shard-queue.XXXXXX"); trap 'if [ "${STUB_DEBUG:-0}" = 1 ]; then echo "kept $S" >&2; else rm -rf "$S"; fi' EXIT
 TIMEOUT=$(command -v timeout) # the real one: `$S/bin` puts a stub before it
 pass=0 fail=0
+# macOS pads what wc prints, and a padded number is not the number a check compares
+wc() { command wc "$@" | tr -d ' '; }
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 unset FAKE_HOST
 # A real shard's env reaches the tests it runs locally (main-check exports SHARD_RESERVE, SHARD_MIN_CAPACITY, LANDER_CONFIG):
@@ -199,6 +201,25 @@ early=$(grep -c . "$S/calls"); touch "$S/ship-goes"; wait "$slow"; : >"$S/never"
 check "still preparing: the run waits for it and sends nothing itself" 'all && [ "$early" = 0 ] && [ "$(grep -c . "$S/ships")" = 2 ]'
 echo git >"$S/hosts/emi@emi/lacks"; out=$S/run7f; : >"$S/ships"; run "$out"; rm "$S/hosts/emi@emi/lacks"
 check "a host without a needed program: named in the note, nothing sent there, the others run every file" 'all && grep -q "emi 2w failed-install (has no git on its PATH)" "$out/shards.note" && ! grep -q emi "$S/ships"'
+
+# 8. `--stored` (a gate): each host runs its batches through the verdict store's entry, shipped with the tree. Only the
+# shard on this host may sign. The fake entry notes its flags and hands the files to the fake runner.
+mkdir -p "$S/tree/tooling/cache"
+cat >"$S/tree/tooling/cache/main.ts" <<'EOF'
+import { spawnSync } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+appendFileSync(`${process.env.FAKE_ROOT}/stored`, `${process.env.FAKE_HOST ?? 'local'} ${args.filter(arg => !arg.endsWith('.test.ts')).join(' ')}\n`)
+process.exit(spawnSync(`${process.env.FAKE_ROOT}/bin/pnpm`, args, { stdio: 'inherit' }).status ?? 1)
+EOF
+out=$S/run7; : >"$S/calls"; : >"$S/stored"; node "$SU" "$S/tree" "$out" --stored 2>"$out.err"; rc6=$?
+check "stored: exit 0, every file once, every batch through the store" '[ "$rc6" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && [ "$(wc -l <"$S/stored")" -eq "$(wc -l <"$S/calls")" ]'
+check "stored: every batch trusts signed passes only and says its install was frozen" '! grep -v -- "vitest --trust signed --frozen-install" "$S/stored"'
+check "stored: a shard on another host never signs, and only that one" '[ "$(grep -vc "^local " "$S/stored")" -ge 1 ] && ! grep -v "^local " "$S/stored" | grep -v -- --unsigned && ! grep "^local " "$S/stored" | grep -- --unsigned'
+printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S/run7r; node "$SU" "$S/tree" "$out" --stored 2>/dev/null; rc7=$?; : >"$S/rules"
+check "stored: a red file still ends the run at 1, named in the log" '[ "$rc7" = 1 ] && grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
+: >"$S/stored"; node "$SU" "$S/tree" "$S/run8" --record --stored 2>"$S/run8.err"; rc8=$?
+check "a recording run refuses the store" '[ "$rc8" = 64 ] && grep -q "cannot be --stored" "$S/run8.err" && [ ! -s "$S/stored" ]'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

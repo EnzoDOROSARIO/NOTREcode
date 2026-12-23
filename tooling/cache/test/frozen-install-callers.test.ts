@@ -7,9 +7,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * `--frozen-install` lets a run's passes serve other checkouts, and the cache takes the caller's word for it. So the
  * callers are listed: each one installs `node_modules` from the frozen lockfile in the same run, before it passes the flag.
  */
-const callers = ['tooling/cache/worker.ts', 'tooling/land-queue/land-git.sh']
+const callers = ['tooling/cache/worker.ts', 'tooling/land-queue/land-git.sh', 'tooling/land-shard/shard-unit.ts']
 /** The flag's own definition, and what tests it. */
-const own = ['tooling/cache/main.ts', 'tooling/cache/test/']
+const own = ['tooling/cache/main.ts', 'tooling/cache/test/', 'tooling/land-shard/test/']
 
 describe('--frozen-install', () => {
   it.effect('is passed by the listed callers only', () =>

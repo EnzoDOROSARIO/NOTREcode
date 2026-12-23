@@ -7,6 +7,8 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 SU=$(cd "$(dirname "${1:-$HERE/shard-unit.ts}")" && pwd)/$(basename "${1:-$HERE/shard-unit.ts}")
 S=$(mktemp -d "${TMPDIR:-/tmp}/shard-reserve.XXXXXX"); trap 'if [ "${STUB_DEBUG:-0}" = 1 ]; then echo "kept $S" >&2; else rm -rf "$S"; fi' EXIT
 pass=0 fail=0
+# macOS pads what wc prints, and a padded number is not the number a check compares
+wc() { command wc "$@" | tr -d ' '; }
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 unset FAKE_HOST
 # A real shard's env reaches the tests it runs locally (main-check exports SHARD_RESERVE, SHARD_MIN_CAPACITY, LANDER_CONFIG):

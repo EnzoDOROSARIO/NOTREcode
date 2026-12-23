@@ -85,7 +85,7 @@ ended and its passes are stored.
    2026-12-23). A gate reuses its worktree between runs, so that nobody edits its `node_modules` and no test writes there is
    an assumption. The one thing checked is that a run refuses a pass when a path the test named under a package's
    `node_modules` was written since the run started; a changed package that is only imported is not seen.
-8. `--unsigned` (a run of code no gate has checked) never reads the signing key and writes beside the
+8. `--unsigned` (a run of code no gate has checked, a gate's shard on another host) never reads the signing key and writes beside the
    store, in `<dir>-unsigned`: those passes serve later runs without `--trust signed`, never a gate.
 
 One limit of that key, not claimed as covered: what a shared module reads inside a test and then keeps in memory is charged

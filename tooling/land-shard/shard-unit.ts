@@ -11,7 +11,7 @@ import { mergeRecordCaches } from './shard-record.ts'
 import { ShardSkips } from './shard-skips.ts'
 
 /**
- * `node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--record]` — the whole `unit` Vitest project
+ * `node tooling/land-shard/shard-unit.ts <tree> <out-dir> [--tag <name>] [--stored | --record]` — the whole `unit` Vitest project
  * of one checkout split across the fleet hosts in parallel and merged into `<out-dir>`:
  *   tests.log      every shard's output, one `=== shard <host>` header each
  *   shards.note    one line: per host, workers, files, install and run seconds, the end times and their spread, and the
@@ -50,6 +50,10 @@ import { ShardSkips } from './shard-skips.ts'
  * against SHARD_TOTAL_TIMEOUT (90 min for the whole run): a run still going then is ended and is no record. The split
  * reads each host's own times (`host-durations.json` beside SHARD_DURATIONS, written by every record run).
  *
+ * `--stored`, a gate's shards: each shard runs its files through the verdict store (`tooling/cache/run-unit.ts`), which
+ * serves what its host already passed and keeps what passes there. The caller vouches that it installed `<tree>` from the
+ * frozen lockfile. Without it, and with `--record`, a shard is plain Vitest: main-check is what checks the store.
+ *
  * Ported from `shard-unit.sh`: same config keys, host table, queue files, log/note formats and exit codes.
  */
 
@@ -66,7 +70,7 @@ const configKeys = [
   'LANDER_TEST_MAP',
 ]
 
-const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--prepare | --record [--record-age <seconds>]]'
+const usage = 'usage: shard-unit.ts <tree> <out-dir> [--tag <name>] [--prepare | --stored | --record [--record-age <seconds>]]'
 
 const promotion =
   '; command -v chrt >/dev/null && (s=$$; while kill -0 $s; do for p in $(ps -o pid= -s $s); do for t in /proc/$p/task/*; do chrt -o -p 0 ${t##*/}; renice -n 0 -p ${t##*/}; done; done; sleep 5; done) >/dev/null 2>&1 </dev/null & true'
@@ -150,6 +154,7 @@ const program = Effect.gen(function* () {
   let tag = 'lander'
   let record = false
   let prepare = false
+  let stored = false
   let recordAge: number | undefined
   let index = 2
   while (index < args.length) {
@@ -169,6 +174,9 @@ const program = Effect.gen(function* () {
     } else if (arg === '--prepare') {
       prepare = true
       index += 1
+    } else if (arg === '--stored') {
+      stored = true
+      index += 1
     } else if (arg === '--record-age') {
       const value = Number(args[index + 1])
       if (!Number.isInteger(value) || value < 0) {
@@ -183,6 +191,11 @@ const program = Effect.gen(function* () {
 
       return yield* new ToolExit({ code: 64 })
     }
+  }
+  if (stored && record) {
+    yield* Console.error('shard-unit: --record is the run that checks the verdict store, so it cannot be --stored: drop one of them')
+
+    return yield* new ToolExit({ code: 64 })
   }
 
   const out = path.resolve(outArg)
@@ -270,7 +283,13 @@ const program = Effect.gen(function* () {
   const totalTimeout = Number(yield* envString('SHARD_TOTAL_TIMEOUT', '5400'))
   const landLock = yield* envString('SHARD_LAND_LOCK', '/tmp/land-git.lock')
   const hasTimeout = yield* Runner.detectTimeout
-  const recordFlag = record ? '--experimental.recordDependencies' : ''
+  // Only the lander itself signs: a signing key is never used on a shard's copy of the tree (tooling/cache/README.md,
+  // "Provisioning a worker"), so a shard elsewhere reads that host's store and signs nothing.
+  const runner = stored ? 'node' : pnpm
+  const unitRun = (w: number, remote: boolean) =>
+    stored
+      ? ['tooling/cache/main.ts', 'vitest', '--trust', 'signed', '--frozen-install', ...(remote ? ['--unsigned'] : []), `--maxWorkers=${String(w)}`]
+      : ['exec', 'vitest', 'run', '--project', 'unit', `--maxWorkers=${String(w)}`, ...(record ? ['--experimental.recordDependencies', ...coverageFlags] : [])]
   const remoteDir = `${remoteRoot}/shard-${tag}`
   // The tree a prepared host holds. A run that ships there removes it first, so it never names a tree half replaced.
   const remoteId = `${remoteDir}.tree`
@@ -502,7 +521,7 @@ const program = Effect.gen(function* () {
         append: true,
       })
       if (queueCode !== 0) return false
-      const script = `${rpath}; cd ${remoteDir} && git init -q 2>/dev/null; timeout 900 pnpm install --frozen-lockfile --prefer-offline >../shard-${tag}.install.log 2>&1`
+      const script = `${rpath}; cd ${remoteDir} && git init -q 2>/dev/null; git add -A; timeout 900 pnpm install --frozen-lockfile --prefer-offline >../shard-${tag}.install.log 2>&1`
       const installCode = yield* Runner.toFile({
         command: 'ssh',
         args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script),
@@ -637,8 +656,8 @@ const program = Effect.gen(function* () {
       if (targets[h] === 'local') {
         const files = listContent.split(/\s+/u).filter(Boolean)
         rc = yield* Runner.toFile({
-          command: pnpm,
-          args: ['exec', 'vitest', 'run', '--project', 'unit', `--maxWorkers=${String(w)}`, ...(record ? ['--experimental.recordDependencies'] : []), ...files],
+          command: runner,
+          args: [...unitRun(w, false), ...files],
           cwd: tree,
           env: { NOTRECODE_TRACE_READS: trace },
           timeout: { seconds: batchTimeout, available: hasTimeout },
@@ -658,7 +677,7 @@ const program = Effect.gen(function* () {
         } else {
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
           const script = Runner.withClient(
-            `${rpath}; cd ${remoteDir} && NOTRECODE_TRACE_READS=${trace} timeout ${String(batchTimeout)} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} $(cat ${remoteList})`,
+            `${rpath}; cd ${remoteDir} && NOTRECODE_TRACE_READS=${trace} timeout ${String(batchTimeout)} ${stored ? 'node' : 'pnpm'} ${unitRun(w, true).join(' ')} $(cat ${remoteList})`,
           )
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
         }
@@ -749,7 +768,7 @@ const program = Effect.gen(function* () {
         state.files += taken.length
         state.freeAt = ended
         // The plan priced no away file, so a batch with one says nothing of the load.
-        if (away.length === 0) state.load = ShardPlan.measuredLoad({ load: state.load, expectedMs: claimed.ms, tookMs: ended - now - state.roundCost })
+        if (away.length === 0) state.load = ShardPlan.measuredLoad({ load: state.load, expectedMs: claimed.ms, tookMs: ended - now - state.roundCost, stored })
       }
       state.rounds = batch
       state.times = { install: installed - started, run: finished - installed, end: finished - start }
@@ -775,19 +794,7 @@ const program = Effect.gen(function* () {
         })
         rc = yield* Runner.toFile({
           command,
-          args: [
-            ...clock,
-            pnpm,
-            'exec',
-            'vitest',
-            'run',
-            '--project',
-            'unit',
-            `--maxWorkers=${String(w)}`,
-            ...(record ? ['--experimental.recordDependencies'] : []),
-            ...coverageFlags,
-            ...files,
-          ],
+          args: [...clock, runner, ...unitRun(w, false), ...files],
           cwd: tree,
           env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage, ...withoutShortcuts, ...GateClock.yieldEnv(landLock) },
           file: log,
@@ -809,9 +816,7 @@ const program = Effect.gen(function* () {
               },
             )
               .map(([name, value]) => `${name}=${value} `)
-              .join(
-                '',
-              )}${clock.join(' ')} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} ${coverageFlags.join(' ')} $(cat ${remoteList})`,
+              .join('')}${clock.join(' ')} ${stored ? 'node' : 'pnpm'} ${unitRun(w, true).join(' ')} $(cat ${remoteList})`,
           )
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
           if (record) {

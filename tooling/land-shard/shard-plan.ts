@@ -344,9 +344,10 @@ const complete = (input: { readonly log: string; readonly expected: number }): b
 
 /**
  * How many times its recorded times a host's files take now, from its last batch: a host busier than when it was recorded
- * gets less of the next one. A batch of a few seconds says nothing, and it stays between half and 4 times.
+ * gets less of the next one. A batch of a few seconds says nothing, and it stays between half and 4 times. With `stored`
+ * the batch may have been served instead of run, so a short one does not make its host fast.
  */
-const measuredLoad = (input: { readonly load: number; readonly expectedMs: number; readonly tookMs: number }) =>
-  input.expectedMs < 3000 ? input.load : Math.min(4, Math.max(0.5, (input.load * input.tookMs) / input.expectedMs))
+const measuredLoad = (input: { readonly load: number; readonly expectedMs: number; readonly tookMs: number; readonly stored: boolean }) =>
+  input.expectedMs < 3000 ? input.load : Math.min(4, Math.max(input.stored ? input.load : 0.5, (input.load * input.tookMs) / input.expectedMs))
 
 export const ShardPlan = { planQueue, claim, measuredLoad, listedFiles, planStatic, unfit, reserveSteps, retryHost, complete, stripAnsi, countNonEmptyLines }

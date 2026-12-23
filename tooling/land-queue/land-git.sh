@@ -694,7 +694,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
       phase shards
-      SHARD_PREPARED=$PREPARED SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
+      SHARD_PREPARED=$PREPARED SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander --stored >"$G/shards.out" 2>&1 &
       local shards=$!
       [ -z "$after" ] || { floor_first unit_run; floor=$?; : >"$after"; }
       wait "$shards"; rc=$?; phase shards-end

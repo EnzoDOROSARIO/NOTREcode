@@ -155,9 +155,13 @@ describe('the queue of a gate', () => {
   })
 
   it('a host whose files take longer than recorded gets less of the next round', () => {
-    assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 20_000, tookMs: 50_000 }), 2.5)
-    assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 1000, tookMs: 9000 }), 1)
-    assert.strictEqual(ShardPlan.measuredLoad({ load: 2, expectedMs: 10_000, tookMs: 90_000 }), 4)
+    assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 20_000, tookMs: 50_000, stored: false }), 2.5)
+    assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 1000, tookMs: 9000, stored: false }), 1)
+    assert.strictEqual(ShardPlan.measuredLoad({ load: 2, expectedMs: 10_000, tookMs: 90_000, stored: false }), 4)
+    assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 20_000, tookMs: 1000, stored: false }), 0.5)
+    // Served from the store: a short batch says nothing about the host, a long one still does.
+    assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 20_000, tookMs: 1000, stored: true }), 1)
+    assert.strictEqual(ShardPlan.measuredLoad({ load: 1, expectedMs: 20_000, tookMs: 50_000, stored: true }), 2.5)
     const files = Array.from({ length: 8 }, (_, at) => priced(`f${String(at)}`, 10, 10))
     const share = (load: number) => ShardPlan.claim({ files, hosts: [host('fast', { load }), host('slow')], host: 'fast', rounds: all }).files.length
     assert.deepStrictEqual([share(1), share(4)], [4, 1])
