@@ -137,6 +137,7 @@ const knownFlaky = Effect.fn('lander known flakes move')(function* (input: {
   if (moved.flaky.length === 0) return
   const flaky = yield* readLog(flakyFile)
   yield* replaceFile({ file: flakyFile, before: flaky, next: `${flaky}${moved.flaky.map(id => `${id}\n`).join('')}` })
+  yield* writeLines({ file: path.join(input.gates, `${input.gate}.known`), lines: moved.flaky })
   yield* replaceFile({ file: newFile, before, next: moved.newIds.map(id => `${id}\n`).join('') })
 })
 
@@ -157,13 +158,54 @@ const triageNew = Effect.fn('lander triage new reds')(function* (input: { readon
   yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.new` }), lines: LanderTriage.newReds({ failing, mainReds }) })
 })
 
-const triageRerun = Effect.fn('lander triage rerun split')(function* (input: { readonly gates: string; readonly gate: string; readonly rerunCode: number }) {
+/** The rerun alone's completed runs in their order (rerun-alone.ts writes each to `<log>.<number>-<host>`). */
+const rerunRuns = Effect.fn('lander rerun runs')(function* (input: { readonly gates: string; readonly gate: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const prefix = `${input.gate}-rerun.log.`
+  const runs = (yield* fs.readDirectory(input.gates)).flatMap(name => {
+    const [, order, host] = name.startsWith(prefix) ? (/^(\d+)-(.+)$/u.exec(name.slice(prefix.length)) ?? []) : []
+
+    return order === undefined || host === undefined || host.endsWith('.json') ? [] : [{ name, order: Number(order), host }]
+  })
+  const read = yield* Effect.forEach(
+    runs.toSorted((a, b) => a.order - b.order),
+    ({ name, host }) =>
+      gateFile({ gates: input.gates, name }).pipe(
+        Effect.flatMap(readLog),
+        Effect.map(log => ({ host, log })),
+      ),
+  )
+
+  return read
+    .filter(({ log }) => LanderTestLog.complete(log))
+    .map(({ host, log }) => ({ host, files: LanderTestLog.ranFiles(log), redIds: LanderTestLog.failingIds(log) }))
+})
+
+/** `triage-rerun <gates> <gate> <code> [<the line's test file>...]`: prints why a red another host passed stays the line's. */
+const triageRerun = Effect.fn('lander triage rerun split')(function* (input: {
+  readonly gates: string
+  readonly gate: string
+  readonly rerunCode: number
+  readonly tests: ReadonlyArray<string>
+}) {
   const rerunIds = yield* inTree(LanderTestLog.failingIds(yield* readLog(yield* gateFile({ gates: input.gates, name: `${input.gate}-rerun.log` }))))
   const newFile = yield* gateFile({ gates: input.gates, name: `${input.gate}.new` })
-  const split = LanderTriage.afterRerun({ newIds: yield* readLines(newFile), rerunIds, rerunCode: input.rerunCode })
+  const newIds = yield* readLines(newFile)
+  const split = LanderTriage.afterRerun({ newIds, rerunIds, rerunCode: input.rerunCode })
+  const host = LanderTriage.hostReds({ flaky: split.flaky, runs: yield* rerunRuns(input), tests: input.tests })
+  const stays = new Set([...split.newIds, ...host.own.map(red => red.id)])
   yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.rerun` }), lines: rerunIds })
-  yield* writeLines({ file: newFile, lines: split.newIds })
-  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` }), lines: split.flaky })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` }), lines: host.flaky })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.hostred` }), lines: host.hostRed.map(red => red.id) })
+  yield* writeLines({
+    file: yield* gateFile({ gates: input.gates, name: `${input.gate}.hostred.said` }),
+    lines: LanderTriage.hostRedLines(host.hostRed),
+  })
+  yield* writeLines({ file: newFile, lines: newIds.filter(id => stays.has(id)) })
+
+  return LanderTriage.hostRedTexts({ gate: input.gate, reds: host.own }).map(
+    text => `${text}: the line changed this file, so the other host's pass does not clear it`,
+  )
 })
 
 /** `triage-rerun <gates> <gate> cut`: the deadline stopped the rerun; prints the files it did not finish. */
@@ -189,7 +231,8 @@ const triageFlakes = Effect.fn('lander triage flakes record')(function* (input: 
 }) {
   const fs = yield* FileSystem.FileSystem
   const flaky = yield* readLines(yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` }))
-  const rows = LanderTriage.flakeRows({ time: input.time, members: input.members.split(','), flaky })
+  const known = yield* readLines(yield* gateFile({ gates: input.gates, name: `${input.gate}.known` }))
+  const rows = LanderTriage.flakeRows({ time: input.time, members: input.members.split(','), flaky, known })
   if (rows !== '') yield* fs.writeFileString(input.flakes, rows, { flag: 'a' })
 })
 
@@ -205,6 +248,7 @@ const triageVerdict = Effect.fn('lander triage verdict')(function* (input: { rea
     mainReds: yield* read('reds.main'),
     newIds: yield* read(`${input.gate}.new`),
     flaky: yield* read(`${input.gate}.flaky`),
+    hostRed: LanderTriage.saidHostReds((yield* read(`${input.gate}.hostred.said`)).join('\n')),
     strict: input.strict,
     rerunWhere,
   })
@@ -723,7 +767,8 @@ export const program = Effect.gen(function* () {
   if (command === 'known-flaky') return yield* knownFlaky({ flakes: first, gates: second, gate: third, cut: rest[0] ?? '', tests: rest.slice(1) })
   if (command === 'triage-new') return yield* triageNew({ gates: first, gate: second })
   if (command === 'triage-rerun' && third === 'cut') return yield* printLines(yield* triageCut({ gates: first, gate: second }))
-  if (command === 'triage-rerun') return yield* triageRerun({ gates: first, gate: second, rerunCode: Number.parseInt(third, 10) || 0 })
+  if (command === 'triage-rerun')
+    return yield* printLines(yield* triageRerun({ gates: first, gate: second, rerunCode: Number.parseInt(third, 10) || 0, tests: rest }))
   if (command === 'triage-flakes') return yield* triageFlakes({ gates: first, gate: second, flakes: third, time: rest[0] ?? '', members: rest[1] ?? '' })
   if (command === 'triage-verdict') {
     const verdict = yield* triageVerdict({ gates: first, gate: second, strict: third === '1' })

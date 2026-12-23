@@ -16,5 +16,6 @@ describe.concurrent('early triage', () => {
     "leaves a generated file's reader to the repair": { part: '6', checks: 2 },
     'ends the shards and names the red they had finished': { part: '7', checks: 4 },
     'ends itself when lint refuses the line anyway': { part: '8', checks: 2 },
+    'lands a floor red of one host, named for the queue': { part: '9', checks: 2 },
   })
 })

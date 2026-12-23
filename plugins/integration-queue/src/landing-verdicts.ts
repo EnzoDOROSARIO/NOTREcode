@@ -1,5 +1,6 @@
 import { Array, Effect, Option } from 'effect'
 import type { makeLandingGuard } from './landing-guard.ts'
+import { HostRedRules } from './landing-host-reds.ts'
 import type { HostLedger } from './landing-ledger.ts'
 
 /**
@@ -158,10 +159,11 @@ export const makeLandingVerdicts = (input: {
     readonly over: string
     readonly lander: string
   }) {
+    const hostReds = HostRedRules.of(batch.output)
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ledger order is batch order, and each decision reads the rows the previous one wrote
     for (const { seq, branch } of batch.lines) {
       const { kind, detail } = VerdictRules.of(batch.output, branch)
-      if (kind === 'PUSHED') yield* ledger.append(seq, branch, 'pushed', detail)
+      if (kind === 'PUSHED') yield* ledger.append(seq, branch, 'pushed', HostRedRules.detail(detail, hostReds))
       else if (kind === 'READY') {
         if (batch.pushWhy !== '') yield* ledger.append(seq, branch, 'queued', `verified commit not pushed: ${batch.pushWhy}; re-gating`)
         else yield* infra(seq, branch, 'READY from the lander with no push', batch.lander)

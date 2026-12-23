@@ -1,10 +1,13 @@
 /**
  * The fleet lander's known flakes (one-landing-path P16): flakes.txt rows are `<date> <time> line=<branches> <id>`. A new
  * red whose id was recorded on or after the cut day is a flake without the rerun; an id whose test file the line itself
- * edited is that line's red and still reruns.
+ * edited is that line's red and still reruns. A row of a flake that was excused that way (`line=known:<branches>`) renews
+ * nothing: only a rerun that passed does, so a test that is always red is rerun again after the window.
  */
 
-const flakeRow = /^([0-9]{4}-[0-9]{2}-[0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2} line=[^ ]* (.+)$/u
+export const knownMark = 'known:'
+
+const flakeRow = /^([0-9]{4}-[0-9]{2}-[0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2} line=(?!known:)[^ ]* (.+)$/u
 
 export const LanderFlakes = {
   recent: (input: { readonly flakes: string; readonly cut: string }) =>

@@ -3,12 +3,12 @@
 # failed again alone on two hosts ends the gate there (2026-12-23: 3156 knew its reds 131 s into the step and refused
 # 150 s later). A red main already has, or one that passes alone, stops nothing and hides nothing (#2044). Runs the real
 # gates() against a fake checkout, selector, shard and vitest; the rest waits for a file this stub writes, never a clock.
-# Each case is one whole gate, so the test runs the eight side by side. One process answers a stub's lander calls
+# Each case is one whole gate, so the test runs the nine side by side. One process answers a stub's lander calls
 # (warm-lander.sh); case 3 starts Node for each triage call.
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/fake-guards.sh"
 LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
-CASES=" ${*:2} "; [ "$CASES" = "  " ] && CASES=" 1 2 3 4 5 6 7 8 "
+CASES=" ${*:2} "; [ "$CASES" = "  " ] && CASES=" 1 2 3 4 5 6 7 8 9 "
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 export REAL_NODE; REAL_NODE=$(command -v node)
 . "$SETUPDIR/test/warm-lander.sh"
@@ -63,6 +63,7 @@ EOF
 # may ship is read after that wait, as rerun-alone.ts waits for it: the gate says so while this rerun starts.
 cat >"$T/rr.sh" <<'EOF'
 out=$2; shift 2; echo "$*" >>"$T/reruns"
+[ ! -e "$T/first.try" ] || { cp "$T/first.try" "$out.1-mac"; printf ' ✓ |unit| changed.test.ts (1 test) 5ms\n Test Files  1 passed (1)\n' >"$out.2-box"; }
 while [ ! -e "$T/go.alone" ]; do sleep 0.1; done
 (IFS=:; for over in $RERUN_SHARDS_OVER; do [ -e "$over" ] && echo free; done; true) >"$T/folder"
 rc=0; for f in "$@"; do grep -qx "$f" "$T/red.alone" && { [ $rc = 1 ] || echo "⎯⎯⎯ Failed Tests 1 ⎯⎯⎯"; echo " FAIL  |unit| $f > suite > holds"; rc=1; }; done >"$out"
@@ -170,6 +171,14 @@ case_8() {
   check "a lint red ends the early triage" 'until_ok 20 "[ -e $G/floor.triaged ]" && [ ! -e "$G/floor.refuses" ]'
   finish
   check "the refusal names lint and the red" 'grep -q "REDS=lint,tests" "$T/rc"'
+}
+
+# 9. The floor's red fails alone on this host and passes on the next: it lands, named once for the queue, and is no flake.
+case_9() {
+  printf '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  |unit| changed.test.ts > suite > holds\n Test Files  1 failed (1)\n' >"$T/first.try"
+  begin changed.test.ts "" mac,box; until_ok 40 '[ -e "$G/floor.triaged" ]'; finish
+  check "a host's red in the floor lands and reruns once" 'landed && [ "$(grep -c . "$T/reruns")" = 1 ]'
+  check "the queue reads it once, and flakes.txt does not" '[ "$(grep -cxF "HOST_RED mac box changed.test.ts > suite > holds" "$T/out")" = 1 ] && ! grep -q changed.test.ts "$T/x/flakes.txt" 2>/dev/null'
 }
 
 for n in $CASES; do "case_$n"; done

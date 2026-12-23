@@ -838,7 +838,7 @@ RERUN_ALONE=${LAND_RERUN_ALONE:-}
 # A known flake costs no rerun (2026-12-13, owner cut 9): the flake log already recorded this exact test id failing in a
 # gate and passing alone, so a line that did not touch that test file meets the same test again without paying the 30-120 s
 # rerun inside its gate (82 rerun events in three days; 14 refusals carried flaky>0). It is still written to flakes.txt
-# again, naming today's line, so it keeps being fixed or quarantined; only an id whose file the LINE changed, a tree guard
+# again, naming today's line (`line=known:<line>`, which renews no excuse), so it keeps being fixed or quarantined; only an id whose file the LINE changed, a tree guard
 # (the floor's guards read every file a line can change: agents-md's link check met lines dropping a linked README six times
 # in three days and was waved through as "known" each time), or a row older than LAND_FLAKE_DAYS (7), still reruns.
 # LAND_KNOWN_FLAKES=off restores the rerun-always behaviour.
@@ -881,6 +881,12 @@ stop_rerun() { # stop_rerun <pid>: the rerun alone and everything it started
   for t in $(proc_tree "$p"); do kill -TERM "$t" 2>/dev/null; done
   kill_group "$p"; wait "$p" 2>/dev/null
 }
+# own_test_files: the test files this line changed, and X.test.ts for a changed X-stub.sh. Not $TESTS, which also holds
+# the reds of the line's earlier refusals: a host's red would refuse such a line for ever. No diff: $TESTS, the strict answer.
+own_test_files() {
+  local changed; changed=$(git diff --name-only --no-renames "$BASE" HEAD 2>/dev/null) || { printf '%s\n' $TESTS; return; }
+  printf '%s\n' "$changed" | sed 's/-stub\.sh$/.test.ts/' | grep '\.test\.ts$' | sort -u
+}
 triage() { # triage <gate> (tests|system, or floor while the tests step still runs), after it failed: reds on main do not count; the rest reruns alone once — a pass
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
@@ -900,10 +906,10 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
   [ "${answered:-0}" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record (${reds:-0} red on main)"
   ask "$n" triage-new "$G" "$n" || { known_reds_drop; return 0; }
   # What the early triage saw pass alone is answered and recorded: no second rerun, no second row.
-  if [ "$n" = tests ] && [ -s "$G/floor.flaky" ]; then
-    grep -vxF -f "$G/floor.flaky" "$G/tests.new" >"$G/tests.new.left"; mv "$G/tests.new.left" "$G/tests.new"
+  if [ "$n" = tests ] && [ -s "$G/floor.flaky" -o -s "$G/floor.hostred" ]; then
+    grep -vxF -f <(cat "$G/floor.flaky" "$G/floor.hostred" 2>/dev/null) "$G/tests.new" >"$G/tests.new.left"; mv "$G/tests.new.left" "$G/tests.new"
   fi
-  : >"$G/$n.flaky"
+  : >"$G/$n.flaky"; rm -f "$G/$n.hostred" "$G/$n.hostred.said" "$G/$n.known"
   known_flaky "$n"
   if [ -s "$G/$n.flaky" ]; then
     TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.flaky" | tr -d ' ') known flake(s) in flakes.txt, no rerun"
@@ -957,15 +963,19 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
     else
       wait "$rerun"; rr=$?
       # Only what was rerun counts (a new id there is noise); a rerun that failed naming no test proves nothing passed.
-      ask "$n" triage-rerun "$G" "$n" "$rr"
+      # A red that fails alone on this host too and passes on the next is this host's, not a flake (2026-12-23: a stub that
+      # read the gate's own variables was excused for 7 days): named, never in flakes.txt, and it stays the red of a line
+      # that changed its file.
+      local own; own=$(ask "$n" triage-rerun "$G" "$n" "$rr" $(own_test_files))
+      [ -z "$own" ] || TESTNOTE="$TESTNOTE; $own"
+      cat "$G/$n.hostred.said" 2>/dev/null
       [ -s "$G/$n.new" ] && { known_reds_wait; drop_main_reds "$n"; }
     fi
   fi
   # Out of time, the rerun on main goes on: its answer reaches the known reds, so the next refusal or requeue has it.
   [ -f "$G/landq.deadline" ] || triage_capped || known_reds_drop
-  # Every flake is rewritten with today's line, whether the rerun proved it or flakes.txt already knew it: the entry keeps
-  # its owner and its date, so a flake nobody fixes still ages out of the window (and the unit suite still fails on an
-  # entry older than 14 days).
+  # Every flake is written with today's line, whether the rerun proved it or flakes.txt already knew it. Only the first
+  # kind excuses the next gates: a known one's row is marked, so a test that is always red reruns after the window.
   lander triage-flakes "$G" "$n" "$FLAKES" "$(date '+%F %T')" "$(IFS=,; echo "${MEMBERS[*]}")"
   # F1's shadow: the pair decides per failed test (a flake, a quarantine hit, already red on the base, this line's own
   # red) and its answer is logged beside the gate's own flaky=N — in this note, in the refusal line and in select.note.
@@ -1502,7 +1512,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     wait
   }
   FLOOR_TRIAGE=""; TRIAGE_SPENT=0; TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
-  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused "$G/shards.none" "$G/unit.cut"
+  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.hostred "$G"/*.hostred.said "$G"/*-rerun.log.* "$G"/*.known "$G"/*.killed "$G"/*.untested "$G"/*.reused "$G/shards.none" "$G/unit.cut"
   REGATE_MODE=full; REGATENOTE=""
   if regate_on && [ ${#MEMBERS[@]} = 1 ]; then
     eval "$(regate plan --branch "${MEMBERS[0]}" --main origin/main 2>"$G/regate.err")"
@@ -1620,6 +1630,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   phase steps-end
   if [ -f "$G/floor.triaged" ] && [ ! -f "$G/floor.stop" ]; then
     TESTNOTE="$TESTNOTE$(cat "$G/floor.note")"
+    cat "$G/floor.hostred.said" 2>/dev/null  # its own output went to floor-triage.log; the queue reads HOST_RED lines here
     MAIN_RERUN=$(cat "$G/main-rerun.pid" 2>/dev/null)  # a rerun on main it left running, which the next triage waits for
   fi
   if [ -f "$G/tests.refused" ]; then floor_refused_triage
@@ -1720,7 +1731,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

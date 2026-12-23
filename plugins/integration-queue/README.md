@@ -392,13 +392,15 @@ kr-rerun <known reds> <log> <test file>...
 kr-main-reds <known reds> <record answers>
                        the reds main owns: a red whose file main-check ran green is not one
 known-flaky <flakes> <gates dir> <gate> <cut day> [<test file>...]
-                       move `<gate>.new` ids flakes.txt recorded since the cut day to `<gate>.flaky`
+                       move `<gate>.new` ids flakes.txt recorded since the cut day to `<gate>.flaky` and `<gate>.known`
 triage-new <gates dir> <gate>
                        write `<gate>.new`: the `<gate>.failing` ids `reds.main` does not hold
-triage-rerun <gates dir> <gate> <rerun exit code>
-                       read `<gate>-rerun.log`: what failed again stays in `<gate>.new`, the rest goes to `<gate>.flaky`
+triage-rerun <gates dir> <gate> <rerun exit code> [<the line's test file>...]
+                       read `<gate>-rerun.log`: what failed again stays in `<gate>.new`, the rest goes to `<gate>.flaky`;
+                       what failed alone on one host and passed on the next goes to `<gate>.hostred`, or stays new and is
+                       printed when its file is one the line changed
 triage-flakes <gates dir> <gate> <flakes> <time> <line branches>
-                       append one flakes.txt row per `<gate>.flaky` id
+                       append one flakes.txt row per `<gate>.flaky` id, marked `line=known:…` when it was not rerun
 triage-verdict <gates dir> <gate> <strict 0|1>
                        print the notes of a gate triage passes; exit 1 when it does not pass
 triage-skip <gates dir>

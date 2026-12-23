@@ -13,6 +13,8 @@ import { callLander, startLander } from './call-program.ts'
 const known = 'apps/a.test.ts > a > red on main'
 const flake = 'apps/b.test.ts > b > flakes'
 const real = 'apps/c.test.ts > c > broken'
+const fileOf = (id: string) => id.split(' > ')[0] ?? id
+const red = (id: string) => ({ redOn: 'm1', passesOn: 'cachyos', id })
 
 const answered = ({ stdout, code }: { readonly stdout: string; readonly code: number }) => ({ stdout, code })
 const lander = (args: ReadonlyArray<string>) => Effect.map(callLander(args), answered)
@@ -40,38 +42,90 @@ describe('LanderTriage', () => {
     assert.deepStrictEqual(LanderTriage.afterRerun({ newIds: [real, flake], rerunIds: [], rerunCode: 0 }), { newIds: [], flaky: [real, flake] })
   })
 
+  it('keeps apart from the flakes what an earlier host saw fail alone, and what of it the line changed', () => {
+    const split = LanderTriage.hostReds({
+      flaky: [flake, real, known],
+      runs: [
+        { host: 'm1', files: ['apps/b.test.ts', fileOf(real), fileOf(known)], redIds: [real, known, 'apps/z.test.ts > gone'] },
+        { host: 'cachyos', files: [fileOf(real), fileOf(known)], redIds: [] },
+      ],
+      tests: [fileOf(real)],
+    })
+    assert.deepStrictEqual(split, { flaky: [flake], hostRed: [red(known)], own: [red(real)] })
+    assert.deepStrictEqual(
+      LanderTriage.verdict({
+        gate: 'tests',
+        failing: [known],
+        mainReds: [],
+        newIds: [],
+        flaky: [],
+        hostRed: [red(known)],
+        strict: false,
+        rerunWhere: 'm1,cachyos (skip emi unreachable)',
+      }),
+      { pass: true, notes: [`tests: HOST RED 1 fails alone on m1, passes on cachyos (${known}): no flake, fix it for that host`] },
+    )
+  })
+
+  it('answers per test: the last run with its file is the pass, whichever hosts other files needed', () => {
+    const file = fileOf(real)
+    const sort = (runs: Parameters<typeof LanderTriage.hostReds>[0]['runs']) => LanderTriage.hostReds({ flaky: [real], runs, tests: [] })
+    const m1Red = { host: 'm1', files: [file], redIds: [real] }
+    // Another file went on to a third host: this one passed on the second.
+    assert.deepStrictEqual(sort([m1Red, { host: 'cachyos', files: [file], redIds: [] }, { host: 'emi', files: ['apps/b.test.ts'], redIds: [] }]).hostRed, [
+      red(real),
+    ])
+    // cachyos skips the case, so m1 runs it again and it passes there: a flake, although the last run was elsewhere.
+    const skipped = [m1Red, { host: 'cachyos', files: [file], redIds: [] }, { host: 'm1', files: [file], redIds: [] }]
+    assert.deepStrictEqual(sort([...skipped, { host: 'cachyos', files: ['apps/b.test.ts'], redIds: [] }]), { flaky: [real], hostRed: [], own: [] })
+    // No run shows a pass: nothing says which host is at fault.
+    assert.deepStrictEqual(sort([m1Red]), { flaky: [real], hostRed: [], own: [] })
+  })
+
   it('passes a gate with no new red and names what it let through; strict reds refuse main’s own', () => {
     assert.deepStrictEqual(
-      LanderTriage.verdict({ gate: 'tests', failing: [known, flake], mainReds: [known], newIds: [], flaky: [flake], strict: false, rerunWhere: 'cachyos' }),
+      LanderTriage.verdict({
+        gate: 'tests',
+        failing: [known, flake],
+        mainReds: [known],
+        newIds: [],
+        flaky: [flake],
+        hostRed: [],
+        strict: false,
+        rerunWhere: 'cachyos',
+      }),
       {
         pass: true,
         notes: ['tests: 1 already red on main', `tests: FLAKY 1 passed alone on cachyos (${flake}), recorded in flakes.txt`],
       },
     )
     assert.deepStrictEqual(
-      LanderTriage.verdict({ gate: 'system', failing: [flake], mainReds: [], newIds: [], flaky: [flake], strict: false, rerunWhere: undefined }),
+      LanderTriage.verdict({ gate: 'system', failing: [flake], mainReds: [], newIds: [], flaky: [flake], hostRed: [], strict: false, rerunWhere: undefined }),
       {
         pass: true,
         notes: [`system: FLAKY 1 known in flakes.txt, not rerun (${flake}), recorded in flakes.txt`],
       },
     )
     assert.deepStrictEqual(
-      LanderTriage.verdict({ gate: 'tests', failing: [known], mainReds: [known], newIds: [], flaky: [], strict: true, rerunWhere: undefined }),
+      LanderTriage.verdict({ gate: 'tests', failing: [known], mainReds: [known], newIds: [], flaky: [], hostRed: [], strict: true, rerunWhere: undefined }),
       {
         pass: false,
         notes: [],
       },
     )
-    assert.deepStrictEqual(LanderTriage.verdict({ gate: 'tests', failing: [real], mainReds: [], newIds: [real], flaky: [], strict: false, rerunWhere: 'm1' }), {
-      pass: false,
-      notes: [],
-    })
+    assert.deepStrictEqual(
+      LanderTriage.verdict({ gate: 'tests', failing: [real], mainReds: [], newIds: [real], flaky: [], hostRed: [], strict: false, rerunWhere: 'm1' }),
+      {
+        pass: false,
+        notes: [],
+      },
+    )
   })
 
   it('writes one flakes.txt row per flake, naming the line', () => {
     assert.strictEqual(
-      LanderTriage.flakeRows({ time: '2026-12-18 12:00:00', members: ['l-a', 'l-b'], flaky: [flake, ''] }),
-      `2026-12-18 12:00:00 line=l-a,l-b ${flake}\n`,
+      LanderTriage.flakeRows({ time: '2026-12-18 12:00:00', members: ['l-a', 'l-b'], flaky: [flake, '', real], known: [real] }),
+      `2026-12-18 12:00:00 line=l-a,l-b ${flake}\n2026-12-18 12:00:00 line=known:l-a,l-b ${real}\n`,
     )
   })
 
@@ -156,6 +210,32 @@ describe('LanderTriage', () => {
         stdout: `tests: 1 already red on main\ntests: FLAKY 1 passed alone on cachyos (${flake}), recorded in flakes.txt\n`,
         code: 0,
       })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('triage-rerun reads each run in its order: red there is a host red, and a second try on the same host a flake', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-hostred-' })
+      const file = (name: string) => path.join(root, name)
+      const redLog = (id: string) => `⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  unit  ${id}\n Test Files  1 failed (1)\n`
+      yield* fs.makeDirectory(file('apps'))
+      yield* fs.writeFileString(file('apps/b.test.ts'), '')
+      yield* fs.writeFileString(file('apps/c.test.ts'), '')
+      yield* fs.writeFileString(file('tests-rerun.log'), ' Test Files  1 passed (1)\n')
+      yield* fs.writeFileString(file('tests-rerun.log.1-m1'), redLog(real))
+      const second = (host: string) => file(`tests-rerun.log.2-${host}`)
+      const rerun = Effect.fnUntraced(function* (host: string) {
+        yield* fs.writeFileString(file('tests.new'), `${real}\n${flake}\n`)
+        yield* fs.writeFileString(second(host), ' ✓ |unit| apps/c.test.ts (1 test) 5ms\n Test Files  1 passed (1)\n')
+        assert.deepStrictEqual(yield* startLander(['triage-rerun', root, 'tests', '0'], { cwd: root }).pipe(Effect.map(answered)), { stdout: '', code: 0 })
+        yield* fs.remove(second(host))
+
+        return [yield* fs.readFileString(file('tests.hostred')), yield* fs.readFileString(file('tests.flaky'))]
+      })
+      assert.deepStrictEqual(yield* rerun('cachyos'), [`${real}\n`, `${flake}\n`])
+      assert.deepStrictEqual(yield* rerun('m1'), ['', `${real}\n${flake}\n`])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

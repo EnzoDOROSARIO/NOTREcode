@@ -14,6 +14,7 @@ const flakes = [
   '2026-12-12 09:00:00 line=l-a,l-b apps/flaky.test.ts > flakes under load',
   '2026-12-17 10:00:00 line=l-c apps/flaky.test.ts > flakes under load',
   '2026-12-17 10:00:00 line=l-c apps/edited.test.ts > flakes too',
+  '2026-12-19 10:00:00 line=known:l-d apps/excused.test.ts > was not rerun',
   'not a flake row',
   '',
 ].join('\n')

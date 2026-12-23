@@ -220,6 +220,8 @@ export interface QueueConfig {
   readonly postMerge: { readonly mode: 'off' | 'shadow' | 'revert'; readonly every: number; readonly maxRedMinutes: number }
   /** The `main_check_leads` sessions, in rotation order for a post-merge incident's owner (`main-check` when none). */
   readonly leads: ReadonlyArray<string>
+  /** The `main_check_notify` log: one line per new red on main, and one per day for a red on one host only. */
+  readonly notify: Option.Option<string>
 }
 
 /** Why the queue cannot start, with the setup step that fixes it. */
@@ -311,6 +313,7 @@ const confKeys = new Set([
   'delete_landed_jj',
   'main_check',
   'main_check_leads',
+  'main_check_notify',
   'main_system_workers',
   'post_merge',
   'batch',
@@ -623,6 +626,7 @@ export class QueueConfigRules {
         maxRedMinutes: positive('LANDQ_POST_MERGE_RED_MINUTES', 30),
       },
       leads: words(Option.getOrElse(Option.fromNullishOr(keys.get('main_check_leads')), () => '')),
+      notify: Option.filter(Option.fromNullishOr(keys.get('main_check_notify')), found => found !== ''),
     }
   }
 

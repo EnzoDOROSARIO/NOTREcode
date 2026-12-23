@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Array, Effect, FileSystem, Option, type Path, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { makeLandingGuard } from '../src/landing-guard.ts'
+import { tellHostReds } from '../src/landing-host-reds.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 import { makeLandingVerdicts, TimeoutRules, VerdictRules } from '../src/landing-verdicts.ts'
 
@@ -73,6 +74,44 @@ describe('fleet verdicts', () => {
           (yield* ledger.rows).map(row => row.seq),
           [1, 2, 3, 4],
         )
+      }),
+    ),
+  )
+
+  it.effect('names a red of one host in the pushed row, inside its 300 characters', () =>
+    run(
+      Effect.gen(function* () {
+        const { verdicts, events } = yield* fixture(false)
+        const output = `HOST_RED m1 cachyos a.test.ts > holds\nHOST_RED m1 cachyos a.test.ts > holds\nHOST_RED m1 cachyos b.test.ts > holds\nVERDICT agent-imp-l-a PUSHED abc123 gate ${'z'.repeat(400)}\n`
+        yield* verdicts.record({ output, lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'm1' })
+        const [row = ''] = yield* events(1)
+        assert.isTrue(row.startsWith('pushed abc123 gate z'))
+        assert.isTrue(row.endsWith('; HOST RED 2 fails alone on m1, passes on cachyos: a.test.ts > holds'))
+        assert.strictEqual(row.length, 'pushed '.length + 300)
+      }),
+    ),
+  )
+
+  it.effect('writes a red of one host to the notify log once per test and day', () =>
+    run(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse('2026-12-23T13:05:00'))
+        const fs = yield* FileSystem.FileSystem
+        const file = `${yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-host-reds-' })}/main-red.log`
+        const tell = (output: string) => tellHostReds({ output, notify: Option.some(file) })
+        yield* fs.writeFileString(file, '12:59 MAIN-RED a.test.ts > holds after 23722530f793\n')
+        yield* tell('HOST_RED m1 cachyos a.test.ts > holds\nVERDICT agent-imp-l-a PUSHED abc\n')
+        yield* tell('HOST_RED m1 cachyos a.test.ts > holds\nHOST_RED m1 cachyos a.test.ts > holds twice\n')
+        yield* tell('VERDICT agent-imp-l-a PUSHED abc\n')
+        yield* TestClock.setTime(Date.parse('2026-12-24T09:00:00'))
+        yield* tell('HOST_RED m1 cachyos a.test.ts > holds\n')
+        assert.deepStrictEqual((yield* fs.readFileString(file)).split('\n'), [
+          '12:59 MAIN-RED a.test.ts > holds after 23722530f793',
+          '13:05 MAIN-RED (host m1) a.test.ts > holds passes on cachyos, 2026-12-23',
+          '13:05 MAIN-RED (host m1) a.test.ts > holds twice passes on cachyos, 2026-12-23',
+          '09:00 MAIN-RED (host m1) a.test.ts > holds passes on cachyos, 2026-12-24',
+          '',
+        ])
       }),
     ),
   )

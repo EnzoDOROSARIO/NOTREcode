@@ -7,6 +7,7 @@ import type { QueueConfig } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
 import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
+import { tellHostReds } from './landing-host-reds.ts'
 import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
@@ -713,6 +714,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   const afterRecord = (lander: string, gateOutput: string) =>
     Effect.gen(function* () {
       const pushed = gateOutput.includes(' PUSHED ')
+      yield* tellHostReds({ output: gateOutput, notify: config.notify }).pipe(Effect.ignore)
       if (pushed && Option.isSome(config.mainCheck)) yield* background(HookRules.command(config.mainCheck.value), 'main-check.log')
       if (pushed) yield* startDeferredSystem
       if (pushed && Option.isSome(config.retakeMain)) yield* background(config.retakeMain.value, 'retake-main.log')
