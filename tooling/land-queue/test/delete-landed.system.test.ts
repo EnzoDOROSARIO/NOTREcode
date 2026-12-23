@@ -205,6 +205,41 @@ describe('delete-landed', () => {
     ),
   )
 
+  // Planted faults: delete without the lease; know a moved branch by one wording of git; sweep the branch just kept, whose
+  // work main holds here.
+  for (const { moment, plant } of [
+    { moment: 'before the push reads origin', plant: 'receive-pack' },
+    { moment: 'while origin deletes', plant: 'update hook' },
+  ] as const)
+    it.effect(`keeps a branch pushed again after the listing, ${moment}, through the sweep too, and deletes the others`, () =>
+      live(
+        Effect.gen(function* () {
+          const { fs, path, root, seed, origin, git, run, heads, push } = yield* fixture
+          yield* push(['l-one', 'autofix-l-one'])
+          yield* git(seed, ['commit', '-q', '--allow-empty', '-m', 'again'])
+          const again = (yield* git(seed, ['rev-parse', 'HEAD'])).stdout.trim()
+          // Origin has the commit, on no branch: the plant moves l-one to it.
+          yield* git(seed, ['push', '-q', 'origin', 'HEAD:refs/later/again'])
+          const move = `update-ref refs/heads/l-one ${again}`
+          const file = plant === 'update hook' ? path.join(origin, 'hooks', 'update') : path.join(root, 'receive-pack')
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+          yield* fs.writeFileString(
+            file,
+            plant === 'update hook'
+              ? `#!/bin/sh\n[ "$1" != refs/heads/l-one ] || git ${move}\n`
+              : `#!/bin/sh\ngit --git-dir="$1" ${move}\nexec git receive-pack "$@"\n`,
+          )
+          yield* fs.chmod(file, 0o755)
+          if (plant === 'receive-pack') yield* git(seed, ['config', 'remote.origin.receivepack', file])
+          const outcome = yield* run(['origin', 'l-one'])
+          assert.strictEqual(outcome.exitCode, 0, outcome.stderr)
+          assert.deepStrictEqual(outcome.stdout.trim().split('\n'), ['DELETED autofix-l-one', 'KEPT l-one: pushed again since the landing'])
+          assert.deepStrictEqual(yield* heads(), ['l-one', 'main'])
+          assert.strictEqual((yield* git(origin, ['rev-parse', 'refs/heads/l-one'])).stdout.trim(), again)
+        }),
+      ),
+    )
+
   it.live('forgets the same local jj bookmarks once the remote side is clean, leaving other lines alone', () =>
     live(
       Effect.gen(function* () {

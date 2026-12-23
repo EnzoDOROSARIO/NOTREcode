@@ -790,6 +790,32 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     else yield* input.appendRemote(file, `${records.join('\n')}\n`)
   })
 
+  const deleteLandedBranches = Effect.fnUntraced(function* (output: string, lines: ReadonlyArray<BatchLine>) {
+    if (Option.isNone(input.deleteLanded)) return
+    const hook = input.deleteLanded.value
+    if (!(yield* fs.exists(hook.script).pipe(Effect.orElseSucceed(() => false)))) return
+    // Only what the push carried: a peer the stack dropped is requeued and still needs its branch.
+    const branches = lines.filter(line => VerdictRules.of(output, line.branch).kind === 'PUSHED').map(line => line.branch)
+    const open = (yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))).filter(
+      row => (row.state === 'queued' || row.state === 'held' || row.state === 'running') && !branches.includes(row.branch),
+    )
+    const code = yield* shell(
+      LaneGate.deleteLandedArgv({
+        script: hook.script,
+        repo: hook.repo,
+        log: hook.log,
+        jjRepo: hook.jjRepo,
+        keep: open.map(row => row.branch),
+        refused: yield* refusedLines,
+        replaced: hook.replaced,
+        branches,
+      }),
+    )
+    if (code === LaneGate.overBudgetExit)
+      yield* appendLog(`=== origin holds more branches than its budget; the last OVER_BUDGET line of ${hook.log} names them`)
+    else if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
+  })
+
   /** `lane_land`: the batch, start to verdicts; the trailer file when the shell's post-record steps should run. */
   const land = Effect.fn('landing lane')(
     function* (
@@ -939,32 +965,13 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         yield* closeCandidate(verified.pushed)
         if (ran.over !== '') yield* forget
         if (verified.code === 0) {
-          yield* appendRecords(output, true)
           yield* remove(verifyFails)
-          if (Option.isSome(input.deleteLanded) && (yield* fs.exists(input.deleteLanded.value.script).pipe(Effect.orElseSucceed(() => false)))) {
-            const hook = input.deleteLanded.value
-            // Only what the push carried: a peer the stack dropped is requeued and still needs its branch.
-            const branches = lines.filter(line => VerdictRules.of(verified.output, line.branch).kind === 'PUSHED').map(line => line.branch)
-            const open = (yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))).filter(
-              row => (row.state === 'queued' || row.state === 'held' || row.state === 'running') && !branches.includes(row.branch),
-            )
-            const code = yield* shell(
-              LaneGate.deleteLandedArgv({
-                script: hook.script,
-                repo: hook.repo,
-                log: hook.log,
-                jjRepo: hook.jjRepo,
-                keep: open.map(row => row.branch),
-                refused: yield* refusedLines,
-                replaced: hook.replaced,
-                branches,
-              }),
-            )
-            if (code === LaneGate.overBudgetExit)
-              yield* appendLog(`=== origin holds more branches than its budget; the last OVER_BUDGET line of ${hook.log} names them`)
-            else if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
-          }
-          result = yield* record(verified.output, lines, '', ran.over, trailer)
+          // The lines are on main: they read `pushed` now, not after GitHub deleted their branches and the lander took its records.
+          const [, , recorded] = yield* Effect.all(
+            [appendRecords(output, true), deleteLandedBranches(verified.output, lines), record(verified.output, lines, '', ran.over, trailer)],
+            { concurrency: 'unbounded' },
+          )
+          result = recorded
           break
         }
         if (verified.code === 2) {

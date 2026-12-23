@@ -64,6 +64,32 @@ describe('fleet lane decisions', () => {
       ),
     )
 
+  // Planted fault: record after the hook, and the hook never sees `pushed` (it gives up and the assertion fails).
+  it.live(
+    'a pushed line reads `pushed` while its branches are still being deleted',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const t = yield* fixture
+          const { fs, path, root, queue, lander, lane } = t
+          yield* t.repositories
+          yield* t.gate(scripts.green(t))
+          // Stands in for the hook: it ends once the ledger says `pushed`, or after 10 s.
+          const script = path.join(root, 'delete-landed.sh')
+          const seen = path.join(root, 'seen')
+          yield* fs.writeFileString(
+            script,
+            `for _ in $(seq 1 100); do grep -q '\tpushed\t' '${path.join(queue, 'ledger.tsv')}' && { : >'${seen}'; break; }; sleep 0.1; done\n`,
+          )
+          const log = path.join(root, 'delete-landed.log')
+          yield* (yield* lane({ deleteLanded: { script, repo: lander, log, jjRepo: '' } })).land('selected', [{ seq: 9, branch: 'l-a' }])
+          assert.isTrue(yield* fs.exists(seen), yield* fs.readFileString(log))
+        }),
+      ),
+    // The hook's own 10 s are over before the case ends, so a red says what failed instead of a timeout.
+    20_000,
+  )
+
   it.live('a lander that answers nothing is a host failure: probe forgotten, host down, batch requeued', () =>
     live(
       Effect.gen(function* () {
