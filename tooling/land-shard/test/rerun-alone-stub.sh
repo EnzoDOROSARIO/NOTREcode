@@ -198,12 +198,17 @@ triage_run() { # triage_run <line> <rules> → TESTNOTE / rc / new / flakes
 mkdir -p "$S/line-z"; echo "local a.test.ts" >"$S/line-z/skips"
 triage_run line-z $'build-box a.test.ts\nwsl-box a.test.ts\n' &
 triage_run line-x $'local a.test.ts\nlocal b.test.ts\n' &
+triage_run line-w '' &
 triage_run line-y $'local a.test.ts\nlocal b.test.ts\nbuild-box b.test.ts\n' &
 wait
 out=$(cat "$S/line-x/out")
 check "lander-only failures pass the gate" 'echo "$out" | grep -qx "RC=0"'
-check "the verdict note says where they passed alone" 'echo "$out" | grep -q "tests: FLAKY 2 passed alone on m1,build-box"'
-check "the flakes are written down" '[ "$(grep -c "line=line-x" "$S/home/fleet/flakes.txt")" = 2 ]'
+check "the verdict note names the host they are red on" 'echo "$out" | grep -q "tests: HOST RED 2 fails alone on m1, passes on build-box"'
+check "a host's red is never written down as a flake" '! grep -q "line=line-x" "$S/home/fleet/flakes.txt"'
+out=$(cat "$S/line-w/out")
+check "failures that pass alone here are flakes, and pass the gate" 'echo "$out" | grep -qx "RC=0"'
+check "the verdict note says where they passed alone" 'echo "$out" | grep -q "tests: FLAKY 2 passed alone on m1 "'
+check "the flakes are written down" '[ "$(grep -c "line=line-w" "$S/home/fleet/flakes.txt")" = 2 ]'
 out=$(cat "$S/line-y/out")
 check "a test red on both rerun hosts keeps the gate red" 'echo "$out" | grep -qx "RC=1"'
 check "only that test is new red" '[ "$(cat "$S/line-y/g/tests.new")" = "b.test.ts > it works" ]'
