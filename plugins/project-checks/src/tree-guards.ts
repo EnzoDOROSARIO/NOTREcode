@@ -27,16 +27,11 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/render-parity.test.ts',
   'apps/web/test/control-radius.test.ts',
   'apps/web/test/no-native-select.test.ts',
-  'apps/web/test/rail-icons.test.ts',
   // Running state is a still dot or a sweep on its words; the composer send progress is the one spinner (owner, 2026-12-16).
   'apps/web/test/running-mark-guard.test.ts',
   'apps/web/test/raw-token-debt.test.ts',
   'apps/web/test/shell-actions.test.ts',
   'apps/web/test/slot-catalog.test.ts',
-  // A view that tells a person to run a fix draws it as a Notice with the button (owner, 2026-12-19).
-  'packages/web-plugin/test/notice-convention.test.ts',
-  // The stylesheet rules on the recipes, without the quarantined build (2026-12-10: a raw :hover reached main).
-  'apps/web/test/stylesheet-rules.test.ts',
   'apps/web/test/theme-tokens.test.ts',
   // QA 2026-12-12 #4: the turn rail's narrow reset, read from the source YumCSS folds.
   'apps/web/test/turn-rail-narrow.test.ts',
@@ -56,8 +51,6 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/project-checks/test/markdown-conflict-markers.test.ts',
   // docs/research stays deleted: council rounds live outside the public repository (2026-12-13, PR #22 recreated it).
   'plugins/project-checks/test/no-docs-research.test.ts',
-  // A shipped source file or skill names no one person's account, machine or home path (2026-12-13).
-  'plugins/project-checks/test/no-owner-names.test.ts',
   // The old product name stays only in the allowlisted historical files (2026-12-13, rename sweep).
   'plugins/project-checks/test/no-old-product-name.test.ts',
   // Every test fleet coordinator takes the test free-disk floor: a tmpfs /tmp is under the production one (2026-12-09).
@@ -86,16 +79,14 @@ export const treeGuards: ReadonlyArray<string> = [
   // Test files share a migrated database only for plugins known to be ours: a new one outside plugins/ is named (2026-12-23).
   'tooling/composition/test/database-copy-plugins.test.ts',
   'tooling/antislop/test/rule-paths.test.ts',
-  // A migration rewrites an existing table only in batches: the draining serve shares the file (2026-12-20).
-  'tooling/migration-guard/test/heavy-migrations.test.ts',
   'tooling/obvious/test/settings.test.ts',
   'tooling/plugin-boundaries/test/cli-commands.test.ts',
   'tooling/quarantine/test/quarantine.test.ts',
   'tooling/test-leaks/test/serve-owner.test.ts',
   // Every guard that parses the sources, over one reading: vocabulary, tooltips, YumCSS bindings, panel params, hints,
-  // plugin boundaries and the composition guards G1, G2, G4, G5, G8, G10, G12, G14 and G15.
+  // plugin boundaries, glyphs, notices, hover and pane styles, URL state, owner names, heavy migrations and the
+  // composition guards G1, G2, G4, G5, G8, G10, G12, G14 and G15.
   'tooling/tree-rules/test/tree-rules.test.ts',
-  'tooling/url-state-check/test/url-state-check.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
   'tooling/workspace-cycles/test/ui-peer-declared.test.ts',
   'verification/test/feature-map.test.ts',

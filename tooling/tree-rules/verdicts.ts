@@ -1,4 +1,4 @@
-import { Array, Effect, type FileSystem, Path, Schema } from 'effect'
+import { Array, Effect, Schema } from 'effect'
 import { CompositionGuards } from '../composition/guards.ts'
 import { Tree } from '../composition/tree.ts'
 import { AllowedHints, HandEdits } from '../obvious/hints.ts'
@@ -6,34 +6,18 @@ import { AllowedCrossing, PluginImports } from '../plugin-boundaries/imports.ts'
 import { PluginWorkspace } from '../plugin-boundaries/workspace.ts'
 import type { TreeRule } from './rule.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
+import { glyphs } from './rules/glyphs.ts'
 import { imports } from './rules/imports.ts'
 import { islandParams, sharedReaders } from './rules/island-params.ts'
+import { migrations } from './rules/migrations.ts'
+import { notices } from './rules/notices.ts'
+import { ownerNames } from './rules/owner-names.ts'
+import { hoverRules, paneRecipes } from './rules/styles.ts'
+import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
-import { type TreeReading, TreeRules } from './tree.ts'
-
-/** One offence: the rule, the file to open and what is wrong there. */
-interface Red {
-  readonly rule: string
-  readonly file: string
-  readonly message: string
-}
-
-type Finding = Omit<Red, 'rule'>
-
-interface Judged {
-  readonly root: string
-  readonly tree: TreeReading
-}
-
-/**
- * One judgement over the reading: green is an empty list. The test file asserts each verdict and the command
- * (`main.ts`) prints them, so the two cannot disagree on what a rule refuses.
- */
-interface TreeVerdict {
-  readonly id: string
-  readonly title: string
-  readonly judge: (options: Judged) => Effect.Effect<ReadonlyArray<Finding>, unknown, FileSystem.FileSystem | Path.Path>
-}
+import { TreeRules } from './tree.ts'
+import { type Judged, lineVerdict, type Red, type TreeVerdict } from './verdict.ts'
+import { pageVerdicts } from './page-verdicts.ts'
 
 const readText = Effect.fn('tree verdict read')(function* (root: string, file: string) {
   const [read] = yield* Tree.read({ root, paths: [file] })
@@ -51,14 +35,6 @@ const bannedWords = (principles: string): ReadonlyArray<string> => {
   return rows.slice(1).flatMap(row => [...(row.split('|')[3] ?? '').matchAll(/`([^`]+)`/gu)].map(match => match[1] ?? ''))
 }
 
-/** A rule whose fact is already the offending lines (`file:line …`). */
-const lineVerdict = (rule: TreeRule<ReadonlyArray<string>>, title: string, advice = ''): TreeVerdict => ({
-  id: rule.id,
-  title,
-  judge: ({ tree }) =>
-    Effect.succeed([...tree.factsOf(rule)].flatMap(([file, lines]) => lines.map(line => ({ file, message: advice === '' ? line : `${line}: ${advice}` })))),
-})
-
 /** The fewest files a rule must have read: a scan that reached nothing would pass whatever the tree holds. */
 const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> = [
   [imports, 3000],
@@ -67,6 +43,13 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [cssBindings, 300],
   [nativeTitles, 300],
   [handEdits, 1000],
+  [glyphs, 1000],
+  [hoverRules, 200],
+  [migrations, 1000],
+  [notices, 50],
+  [ownerNames, 1000],
+  [paneRecipes, 1],
+  [urlState, 200],
 ]
 
 const reach: TreeVerdict = {
@@ -157,6 +140,29 @@ const boundaries: TreeVerdict = {
   }),
 }
 
+const grandfathered = 'tooling/migration-guard/heavy-migrations.allow.json'
+
+const heavy: TreeVerdict = {
+  id: migrations.id,
+  title: 'every migration in the tree is light, or grandfathered as already applied',
+  judge: Effect.fn('heavy migrations judge')(function* ({ root, tree }) {
+    const AllowFile = Schema.fromJsonString(Schema.Array(Schema.String))
+    const allowed = new Set(yield* Schema.decodeUnknownEffect(AllowFile)(yield* readText(root, grandfathered)))
+    const found = [...tree.factsOf(migrations).values()].flat().map(({ file, id, reason }) => ({ file, reason, key: `${file}#${id}` }))
+    const keys = new Set(found.map(({ key }) => key))
+
+    return [
+      ...found
+        .filter(({ key }) => !allowed.has(key))
+        .map(({ file, key, reason }) => ({
+          file,
+          message: `${key}: ${reason}. Rewrite an existing table with rewriteInBatches (@notrecode/storage), add instead of dropping or renaming, or mark a table that stays small with migration-guard-allow: <why>`,
+        })),
+      ...[...allowed].filter(key => !keys.has(key)).map(key => ({ file: grandfathered, message: `${key} is a migration the tree no longer flags: remove it` })),
+    ]
+  }),
+}
+
 /** The file a frozen key names: a module, or a package's manifest; the guard's frozen list when it names neither. */
 const fileOf = (options: { readonly key: string; readonly fallback: string }): string => {
   const named = /^[\w.@-]+(?:\/[\w.@-]+)+/u.exec(options.key)?.[0]
@@ -190,6 +196,8 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   hints,
   lineVerdict(errorHints, 'every tagged error carries a hint, or says why it cannot'),
   boundaries,
+  heavy,
+  ...pageVerdicts,
   ...CompositionGuards.all.map(frozen),
 ]
 

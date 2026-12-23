@@ -103,7 +103,7 @@ describe('the quick preflight', () => {
     assert.deepStrictEqual(QuickPreflight.uncovered([outcome('regen'), outcome('map')]), [slow])
     const rules = QuickPreflight.steps({ changed: ['plans/README.md'], deleted: [] }).find(step => step.name === 'rules')?.command ?? []
     assert.notInclude(rules, 'apps/cli/test/render-parity.test.ts')
-    assert.include(rules, 'apps/web/test/rail-icons.test.ts')
+    assert.include(rules, 'plugins/ui-kit/test/kit-reuse.test.ts')
     assert.notInclude(rules, 'tooling/tree-rules/test/tree-rules.test.ts')
   })
 

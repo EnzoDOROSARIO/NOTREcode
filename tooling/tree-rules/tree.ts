@@ -2,9 +2,15 @@ import { Effect, FileSystem, Path } from 'effect'
 import { Tree } from '../composition/tree.ts'
 import type { TreeRule } from './rule.ts'
 import { appLiterals, commentBlocks, coreExposure, frameSources, operationIds, systemBoots } from './rules/composition.ts'
+import { glyphs, maskNames } from './rules/glyphs.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { edges, imports } from './rules/imports.ts'
 import { islandParams } from './rules/island-params.ts'
+import { migrations } from './rules/migrations.ts'
+import { notices } from './rules/notices.ts'
+import { ownerNames } from './rules/owner-names.ts'
+import { hoverRules, paneRecipes } from './rules/styles.ts'
+import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
 
 const rules: ReadonlyArray<TreeRule> = [
@@ -22,10 +28,18 @@ const rules: ReadonlyArray<TreeRule> = [
   cssBindings,
   labels,
   nativeTitles,
+  glyphs,
+  maskNames,
+  hoverRules,
+  migrations,
+  notices,
+  ownerNames,
+  paneRecipes,
+  urlState,
 ]
 
 /** The directories the workspace keeps sources in. */
-const sourceRoots = ['apps', 'packages', 'plugins', 'tooling', 'deploy', 'poc', 'docs', 'verification'] as const
+const sourceRoots = ['apps', 'packages', 'plugins', 'packs', 'tooling', 'deploy', 'poc', 'docs', 'verification'] as const
 
 /** The tree one run read: every rule's facts, by path. */
 export interface TreeReading {
