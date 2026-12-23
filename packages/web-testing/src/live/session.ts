@@ -57,6 +57,8 @@ export interface LiveOptions {
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly artifacts?: string
   readonly lastFolder?: string
+  /** Chromium's own flags: read only when the same case runs in a real browser. */
+  readonly browserArgs?: ReadonlyArray<string>
 }
 
 /** What a server may read of this machine: where programs are, and the runner's own switches. No account, key or home. */
@@ -116,16 +118,15 @@ interface Interceptor {
   readonly beforeSyncRequest: (context: { readonly request: Request }) => SyncAnswer
 }
 
-/**
- * The document replaces the process's `fetch`, so the server's requests go through it too: they are no page's, and no
- * cross-origin rule holds for them. Nothing leaves this machine, and the page's own origin serves nothing.
- */
+const refused = (address: string) => new TypeError(`fetch failed: a live page is offline, so ${address} was not asked.`)
+
+/** The page's own requests: its origin serves nothing, and no other is asked. */
 const offline: Interceptor = {
   beforeAsyncRequest: async ({ request }) => {
-    const { hostname, origin } = new URL(request.url)
+    const { origin, protocol } = new URL(request.url)
+    if (protocol === 'data:' || protocol === 'blob:') return undefined
     if (origin === globalThis.location.origin) return new Response('', { status: 404 })
-    if (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]') return undefined
-    throw new TypeError(`fetch failed: a live page is offline, so ${request.url} was not asked.`)
+    throw refused(request.url)
   },
   beforeSyncRequest: ({ request }) => ({
     status: 404,
@@ -137,6 +138,32 @@ const offline: Interceptor = {
     body: null,
   }),
 }
+
+/** Node's own, read before any document replaces them. */
+const { fetch: nodeFetch, AbortController: NodeAbortController } = globalThis
+
+/** A signal Node's `fetch` takes: the server's code makes its own from the document's `AbortController`. */
+const nodeSignal = (signal: AbortSignal) => {
+  const controller = new NodeAbortController()
+  if (signal.aborted) controller.abort(signal.reason)
+  else signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
+  return controller.signal
+}
+
+/**
+ * The document replaces the process's `fetch`, and the server runs in the same process. A request for another origin is
+ * the server's: it leaves through Node's own `fetch`, because a page's drops the `Origin` a server may set and logs
+ * every refusal as the page's error. It reaches this machine only.
+ */
+const sortedFetch =
+  (pageFetch: typeof fetch): typeof fetch =>
+  async (input, init) => {
+    const address = new URL(input instanceof Request ? input.url : String(input), globalThis.location.href)
+    if (!address.protocol.startsWith('http') || address.origin === globalThis.location.origin) return pageFetch(input, init)
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname)) throw refused(address.href)
+    const signal = init?.signal
+    return nodeFetch(address.href, signal === undefined || signal === null ? init : { ...init, signal: nodeSignal(signal) })
+  }
 
 /** happy-dom's own window controls, there while the process has its document. */
 interface WindowControls {
@@ -202,10 +229,16 @@ const drawnHere = <R>(app: LiveApp<R>) =>
       Effect.sync(() => {
         const { fetch } = controls.settings
         const before = { ...fetch }
+        const pageFetch = globalThis.fetch
         Object.assign(fetch, { disableSameOriginPolicy: true, interceptor: offline })
-        return before
+        globalThis.fetch = sortedFetch(pageFetch)
+        return { before, pageFetch }
       }),
-      before => Effect.sync(() => Object.assign(controls.settings.fetch, before)),
+      ({ before, pageFetch }) =>
+        Effect.sync(() => {
+          Object.assign(controls.settings.fetch, before)
+          globalThis.fetch = pageFetch
+        }),
     )
 
     const devArgs = options.devArgs ?? []
