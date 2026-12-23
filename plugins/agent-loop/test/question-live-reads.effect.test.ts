@@ -112,7 +112,7 @@ const server = Effect.gen(function* () {
         }),
         '3 seconds',
       )
-    return Effect.succeed(id === 'threads.list' ? { threads: [], next: null, empty: [] } : { seen: [] })
+    return Effect.succeed(id === 'threads.titles' ? { threads: [] } : { seen: [] })
   }
   const client = KernelClient.of({
     participant: { id: 'person:alice', kind: 'human' },

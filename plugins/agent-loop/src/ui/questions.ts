@@ -4,7 +4,7 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { threadsList } from '@notrecode/threads/contracts'
+import { threadsTitles } from '@notrecode/threads/contracts'
 import { threadsSeenMany } from '@notrecode/threads/seen'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
@@ -19,7 +19,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Record, Schema, Stream } from 'effect'
+import { Array, Effect, Record, Schema, Stream } from 'effect'
 import { QuestionLine, QuestionNames, QuestionState } from '../question-board.ts'
 import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
@@ -149,22 +149,35 @@ export class ReadOpening extends Command.Service<ReadOpening>()('questions-islan
 /** The `questions.board` input of a panel's scope: one thread's, or the person's own list. */
 const boardInput = (thread: string) => (thread === '' ? {} : { threadId: thread })
 
-/** The board of one scope (a thread, or the person's own list) with the titles its rows name, read again as questions change. */
-const readBoard = ([thread]: readonly [string, number]) =>
+/** How many ids `threads.titles` takes in one call. */
+const titlesPerRead = 100
+
+/** The titles of the threads `board` names, and of the one the panel is pinned to: none when the read fails, and a row then names no thread. */
+const titlesOf = (client: KernelClient['Service'], board: typeof QuestionBoardSchema.Type, thread: string): Effect.Effect<ReadonlyArray<ThreadRef>> => {
+  const named = board.rows.flatMap(row => (row.threadId === null ? [] : [row.threadId]))
+  const threads = [...new Set(thread === '' ? named : [thread, ...named])].toSorted()
+  return Effect.forEach(Array.chunksOf(threads, titlesPerRead), chunk => client.invoke(threadsTitles, { threads: chunk }), { concurrency: 2 }).pipe(
+    Effect.map(pages => pages.flatMap(page => page.threads.map(each => ({ id: each.id, title: each.title })))),
+    Effect.orElseSucceed((): ReadonlyArray<ThreadRef> => []),
+  )
+}
+
+/**
+ * One `questions.board` read: the thread the panel is pinned to, or the person's own list, with the titles rows name.
+ * Only the threads the board names are read, on every write to a question: the first 200 of the whole list were, and a
+ * row asked in an older thread had no name.
+ */
+export const readBoard = (client: KernelClient['Service'], thread: string) =>
+  AnswerOverlay.drawnRead(client, questionsBoard, boardInput(thread)).pipe(
+    Effect.flatMap(board => Effect.map(titlesOf(client, board, thread), threads => ({ board, threads }))),
+    Effect.map(read => QuestionsMessage.Loaded({ ...read, now: WallClock.currentTimeMillis() })),
+  )
+
+/** The board of one scope (a thread, or the person's own list), read again as questions change (`readBoard`). */
+const followBoard = ([thread]: readonly [string, number]) =>
   LiveRead.follow({
     changes: questionChanges(thread),
-    read: KernelClient.use(client =>
-      Effect.all(
-        {
-          board: AnswerOverlay.drawnRead(client, questionsBoard, boardInput(thread)),
-          threads: client.invoke(threadsList, { includeArchived: true, limit: 200 }).pipe(
-            Effect.map(page => page.threads.map(each => ({ id: each.id, title: each.title }))),
-            Effect.orElseSucceed((): ReadonlyArray<ThreadRef> => []),
-          ),
-        },
-        { concurrency: 'unbounded' },
-      ),
-    ).pipe(Effect.map(read => QuestionsMessage.Loaded({ ...read, now: WallClock.currentTimeMillis() }))),
+    read: KernelClient.use(client => readBoard(client, thread)),
     failed: error => QuestionsMessage.Failed({ message: describeError(error) }),
   })
 
@@ -681,7 +694,7 @@ const answeredAtOf = (row: QuestionRow) => row.answeredAt ?? row.updatedAt ?? ro
 
 /** The Answered tab reads as a log: newest answer first, under Today, Yesterday, Previous 7 days, then each date. */
 const answeredDaysOf = (rows: ReadonlyArray<QuestionRow>, now: number) => {
-  const days = new Map<string, Array<QuestionRow>>()
+  const days = new Map<string, ReadonlyArray<QuestionRow>>()
   for (const row of rows.toSorted((left, right) => answeredAtOf(right) - answeredAtOf(left))) {
     const title = TextKit.dayGroup({ at: answeredAtOf(row), now })
     days.set(title, [...(days.get(title) ?? []), row])
@@ -835,7 +848,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
   subscriptions: $ => [
     Subscription.make('questionsUrl', questionsUrl.changes.pipe(Stream.map(values => QuestionsMessage.ReadUrl(values)))),
     Subscription.make('board', [$.model.url.thread] as const, watchBoard),
-    Subscription.make('boardRead', [$.model.url.thread, $.model.asked] as const, readBoard),
+    Subscription.make('boardRead', [$.model.url.thread, $.model.asked] as const, followBoard),
   ],
   view: (h, model) => {
     const error = model.error === '' ? model.readError : model.error
