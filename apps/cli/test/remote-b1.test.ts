@@ -94,9 +94,8 @@ describe('B1 config and usage commands keep their hand-written output', () => {
 })
 
 /**
- * The cases where local and server must print the same text. `config get` (every setting) and `config schema` list the
- * profile's built-ins: a one-shot command writes the capabilities it did not load as `enabled = false`, the server as
- * `enabled = true`, so those two compare the same text except for rows about which profile is loaded (asserted below).
+ * The cases where local and server must print the same text. `config get` (every setting) and `config schema` list what the
+ * running process loaded, so they are left out; a plugin's switch reads the same on both sides (asserted below).
  */
 const parityCases: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray<string> }> = [
   ...cases.filter(each => each.name !== 'b1-config-get' && each.name !== 'b1-config-schema' && each.name !== 'b1-config-get-missing'),
@@ -124,12 +123,11 @@ describe('B1 config and usage commands print the same with --remote-url', () => 
         assert.isFalse(remoteMissing.success, remoteMissing.output)
         assert.include(remoteMissing.failure?.message ?? '', 'no setting is named nope.nope')
 
-        // The server answers with the profile it runs, so the capability it loaded reads enabled while the one-shot
-        // command, which loaded only `config`, writes it disabled.
+        // The one-shot command loaded only `config`, yet it reports the default of the full profile, as the server does.
         const remoteCapability = yield* missing(['config', 'get', 'models.enabled', '--remote-url', parity.url])
         const localCapability = yield* missing(['config', 'get', 'models.enabled'])
         assert.include(remoteCapability.stdout, 'models.enabled = true')
-        assert.include(localCapability.stdout, 'models.enabled = false')
+        assert.strictEqual(localCapability.stdout, remoteCapability.stdout)
 
         // A write really happens on the server: this home sets a setting, the remote unset resets it there. (`tui.mouse`,
         // not `server.port`: a live-applying port setting would make the running server rebind mid-test.)
