@@ -1,5 +1,5 @@
 diff --git a/dist/SqliteClient.d.ts b/dist/SqliteClient.d.ts
-index b696eabb20ade8d0e6ee4ba09fb425212a7f5a7c..51afa79dc1130b0d3d336f40aeaab732a4691956 100644
+index b696eabb20a..51afa79dc11 100644
 --- a/dist/SqliteClient.d.ts
 +++ b/dist/SqliteClient.d.ts
 @@ -76,6 +76,7 @@ export interface SqliteClientConfig {
@@ -11,24 +11,52 @@ index b696eabb20ade8d0e6ee4ba09fb425212a7f5a7c..51afa79dc1130b0d3d336f40aeaab732
      readonly transformResultNames?: ((str: string) => string) | undefined;
      readonly transformQueryNames?: ((str: string) => string) | undefined;
 diff --git a/dist/SqliteClient.js b/dist/SqliteClient.js
-index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..26366e1c6cb581bd56575ef9b30e7165eb106f26 100644
+index 92ceaf7adde..c2892817347 100644
 --- a/dist/SqliteClient.js
 +++ b/dist/SqliteClient.js
-@@ -73,6 +73,13 @@ export const make = options => Effect.gen(function* () {
-     }), db => Effect.sync(() => db.close()));
-     setLoadExtensionEnabled(db, false);
-     const busyTimeout = Math.min(MAX_BUSY_TIMEOUT, Math.max(0, Math.round(Duration.toMillis(options.busyTimeout ?? Duration.seconds(5)))));
-+    // notrecode patch: `busyRetry` keeps retrying a statement that hit SQLITE_BUSY for that long, sleeping between
-+    // attempts, so a short `busyTimeout` bounds each synchronous (event-loop blocking) wait instead of the whole wait.
-+    const busyRetryMillis = options.busyRetry === undefined ? 0 : Math.max(0, Math.round(Duration.toMillis(options.busyRetry)));
-+    const retryBusy = effect => busyRetryMillis === 0 ? effect : Effect.flatMap(Clock.monotonicTimeNanos, start => Effect.retry(effect, {
-+      while: error => error.reason._tag === "LockTimeoutError" && Effect.map(Clock.monotonicTimeNanos, now => now - start < BigInt(busyRetryMillis) * NANOS_PER_MILLI),
-+      schedule: Schedule.min([Schedule.exponential("5 millis"), Schedule.spaced("100 millis")])
-+    }));
-     const exec = sql => Effect.try({
-       try: () => db.exec(sql),
-       catch: cause => new SqlError({
-@@ -92,7 +99,7 @@ export const make = options => Effect.gen(function* () {
+@@ -26,15 +26,18 @@ import { identity } from "effect/Function";
+ import * as Layer from "effect/Layer";
+ import * as Reactivity from "effect/reactivity/Reactivity";
+ import * as Schedule from "effect/Schedule";
++import * as Scope from "effect/Scope";
+ import * as Semaphore from "effect/Semaphore";
+ import * as Client from "effect/sql/SqlClient";
+ import { classifySqliteError, SqlError } from "effect/sql/SqlError";
+ import * as Statement from "effect/sql/Statement";
+ import * as Stream from "effect/Stream";
++import * as Tracer from "effect/Tracer";
+ import { backup as backupDatabase, DatabaseSync } from "node:sqlite";
+ const ATTR_DB_SYSTEM_NAME = "db.system.name";
+ const MAX_BUSY_TIMEOUT = 2_147_483_647;
+ const NANOS_PER_MILLI = /*#__PURE__*/BigInt(1_000_000);
++const longHoldMillis = 1_000;
+ /**
+  * Runtime type identifier used to mark Node `SqliteClient` values.
+  *
+@@ -59,6 +62,22 @@ export const SqliteClient = /*#__PURE__*/Context.Service("@effect/sql-sqlite-nod
+  * @since 4.0.0
+  */
+ export const make = options => Effect.gen(function* () {
++  // notrecode patch: `busyRetry` keeps retrying what hit SQLITE_BUSY for that long, sleeping between attempts, so a short
++  // `busyTimeout` bounds each synchronous (event-loop blocking) wait instead of the whole wait.
++  const busyRetryMillis = options.busyRetry === undefined ? 0 : Math.max(0, Math.round(Duration.toMillis(options.busyRetry)));
++  const isBusy = error => error?.reason?._tag === "LockTimeoutError";
++  const retryUntil = (effect, start, retries) => Effect.retry(effect, {
++    while: error => isBusy(error) && retries() && Effect.map(Clock.monotonicTimeNanos, now => now - start < BigInt(busyRetryMillis) * NANOS_PER_MILLI),
++    schedule: Schedule.min([Schedule.exponential("5 millis"), Schedule.spaced("25 millis")])
++  });
++  const retryInPlace = effect => busyRetryMillis === 0 ? effect : Effect.flatMap(Clock.monotonicTimeNanos, start => retryUntil(effect, start, () => true));
++  // The borrowed statement running now. Its first statement waits for another process's lock outside the connection
++  // (`borrower` below), so nothing else queues behind that wait; one that follows another in a batch cannot be replayed
++  // from the start and retries in place, as does everything run on a leased connection.
++  let borrowed;
++  const retryBusy = effect => Effect.suspend(() => borrowed !== undefined && borrowed.done === 0 ? Effect.tap(effect, () => Effect.sync(() => {
++    if (borrowed !== undefined) borrowed.done++;
++  })) : retryInPlace(effect));
+   const compiler = Statement.makeCompilerSqlite(options.transformQueryNames);
+   const transformRows = options.transformResultNames ? Statement.defaultTransforms(options.transformResultNames).array : undefined;
+   const makeConnection = Effect.gen(function* () {
+@@ -92,7 +111,7 @@ export const make = options => Effect.gen(function* () {
            reason: classifyError(cause, "Failed to configure database", "connect")
          })
        });
@@ -37,7 +65,7 @@ index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..26366e1c6cb581bd56575ef9b30e7165
        const remainingMillis = Effect.map(Clock.monotonicTimeNanos, now => Math.max(0, Number((deadline - now) / NANOS_PER_MILLI)));
        yield* remainingMillis.pipe(Effect.flatMap(remaining => exec(`PRAGMA busy_timeout = ${remaining}`)), Effect.andThen(enableWAL), Effect.retry({
          while: error => error.reason._tag === "LockTimeoutError" && Effect.map(remainingMillis, remaining => remaining > 0),
-@@ -113,7 +120,7 @@ export const make = options => Effect.gen(function* () {
+@@ -113,7 +132,7 @@ export const make = options => Effect.gen(function* () {
      });
      const runStatement = (statement, params, raw) => Effect.withFiber(fiber => {
        const useSafeIntegers = Context.get(fiber.context, Client.SafeIntegers);
@@ -46,7 +74,7 @@ index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..26366e1c6cb581bd56575ef9b30e7165
          try: () => {
            statement.setReadBigInts(useSafeIntegers);
            if (!raw || statement.columns().length > 0) {
-@@ -128,11 +135,11 @@ export const make = options => Effect.gen(function* () {
+@@ -128,11 +147,11 @@ export const make = options => Effect.gen(function* () {
          catch: cause => new SqlError({
            reason: classifyError(cause, "Failed to execute statement", "execute")
          })
@@ -60,7 +88,7 @@ index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..26366e1c6cb581bd56575ef9b30e7165
          try: () => {
            statement.setReadBigInts(useSafeIntegers);
            return statement.all(...params);
-@@ -140,11 +147,11 @@ export const make = options => Effect.gen(function* () {
+@@ -140,11 +159,11 @@ export const make = options => Effect.gen(function* () {
          catch: cause => new SqlError({
            reason: classifyError(cause, "Failed to execute statement", "execute")
          })
@@ -74,7 +102,7 @@ index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..26366e1c6cb581bd56575ef9b30e7165
          try: () => {
            statement.setReadBigInts(useSafeIntegers);
            statement.setReturnArrays(true);
-@@ -153,7 +160,7 @@ export const make = options => Effect.gen(function* () {
+@@ -153,7 +172,7 @@ export const make = options => Effect.gen(function* () {
          catch: cause => new SqlError({
            reason: classifyError(cause, "Failed to execute statement", "execute")
          })
@@ -83,7 +111,81 @@ index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..26366e1c6cb581bd56575ef9b30e7165
      });
      const run = (sql, params, raw = false) => Effect.flatMap(Cache.get(prepareCache, sql), s => runStatement(s, params, raw));
      const runValues = (sql, params) => Effect.acquireUseRelease(Cache.get(prepareCache, sql), statement => {
-@@ -259,9 +266,42 @@ export const layerConfig = config => Layer.effectContext(Config.unwrap(config).p
+@@ -163,6 +182,15 @@ export const make = options => Effect.gen(function* () {
+     const runValuesUnprepared = (sql, params) => Effect.flatMap(prepare(sql), statement => runStatementValuesUnprepared(statement, params));
+     return identity({
+       isTransaction: () => db.isTransaction,
++      probeWriteLock: Effect.try({
++        try: () => {
++          db.exec("BEGIN IMMEDIATE");
++          db.exec("ROLLBACK");
++        },
++        catch: cause => new SqlError({
++          reason: classifyError(cause, "Failed to begin transaction", "execute")
++        })
++      }),
+       execute(sql, params, transformRows) {
+         return transformRows ? Effect.map(run(sql, params), transformRows) : run(sql, params);
+       },
+@@ -211,17 +239,50 @@ export const make = options => Effect.gen(function* () {
+     });
+   });
+   const connection = yield* makeConnection;
+-  const {
+-    acquirer,
+-    borrower,
+-    isTransaction,
+-    onCommitFailure,
+-    transactionAcquirer
+-  } = Client.makeSqliteAcquirers({
++  const acquirers = Client.makeSqliteAcquirers({
+     connection: Effect.succeed(connection),
+     semaphore: yield* Semaphore.make(1),
+     isTransaction: conn => conn.isTransaction()
+   });
++  const {
++    acquirer,
++    isTransaction,
++    onCommitFailure
++  } = acquirers;
++  // notrecode patch: a wait for another process's write lock never holds the connection. What met the lock gives the
++  // connection back, waits its turn and tries again, so reads (which need no lock in WAL mode) keep answering. One waiter
++  // polls at a time: each attempt blocks the event loop for `busyTimeout`.
++  const lockTurn = yield* Semaphore.make(1);
++  const outsideConnection = (attempt, retries) => busyRetryMillis === 0 ? attempt : Effect.flatMap(Clock.monotonicTimeNanos, start => Effect.catchIf(attempt, error => isBusy(error) && retries(), () => lockTurn.withPermit(retryUntil(attempt, start, retries))));
++  const borrower = f => Effect.suspend(() => {
++    let turn = {
++      done: 0
++    };
++    const attempt = acquirers.borrower(conn => Effect.suspend(() => {
++      turn = {
++        done: 0
++      };
++      borrowed = turn;
++      return Effect.ensuring(f(conn), Effect.sync(() => {
++        borrowed = undefined;
++      }));
++    }));
++    return outsideConnection(attempt, () => turn.done === 0);
++  });
++  // `BEGIN IMMEDIATE` follows on the same connection right after the probe; a process that takes the lock in between is
++  // waited for in place, as before.
++  // Every other process that writes the file waits for a transaction's whole length, so a long one names itself.
++  const reportLongHold = Effect.flatMap(Effect.serviceOption(Tracer.ParentSpan), span => Effect.map(Clock.monotonicTimeNanos, start => Effect.flatMap(Clock.monotonicTimeNanos, end => {
++    const heldMs = Number((end - start) / NANOS_PER_MILLI);
++    if (heldMs < longHoldMillis) return Effect.void;
++    const parent = span._tag === "Some" && span.value._tag === "Span" ? span.value.parent : undefined;
++    const by = parent?._tag === "Some" && parent.value._tag === "Span" ? parent.value.name : "unknown";
++    return Effect.logInfo("a database transaction held the write lock").pipe(Effect.annotateLogs({
++      by,
++      heldMs
++    }));
++  })));
++  const transactionAcquirer = options.readonly === true || busyRetryMillis === 0 ? acquirers.transactionAcquirer : Effect.flatMap(Scope.Scope, outer => outsideConnection(Effect.uninterruptibleMask(restore => Effect.flatMap(Scope.make(), scope => restore(Scope.provide(acquirers.transactionAcquirer, scope)).pipe(Effect.tap(conn => conn.probeWriteLock), Effect.onError(cause => Scope.close(scope, Exit.failCause(cause))), Effect.tap(() => Effect.flatMap(reportLongHold, report => Scope.addFinalizerExit(outer, exit => Effect.andThen(Scope.close(scope, exit), report))))))), () => true));
+   return Object.assign(yield* Client.make({
+     driver: "sqlite-node",
+     acquirer,
+@@ -262,9 +323,42 @@ export const layerConfig = config => Layer.effectContext(Config.unwrap(config).p
  export const layer = config => Layer.effectContext(Effect.map(make(config), client => Context.make(SqliteClient, client).pipe(Context.add(Client.SqlClient, client)))).pipe(Layer.provide(Reactivity.layer));
  // internal
  const classifyError = (cause, message, operation) => classifySqliteError(sqliteCauseWithErrno(cause), {

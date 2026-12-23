@@ -287,7 +287,7 @@ catalogs:
       version: 0.2.5
 
 patchedDependencies:
-  '@effect/sql-sqlite-node@4.2.1': 600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7
+  '@effect/sql-sqlite-node@4.2.1': bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba
   '@effect/ui': 85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619
 
 importers:
@@ -299,7 +299,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -1309,7 +1309,7 @@ importers:
         version: 4.2.1(effect@4.2.1)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../packages/kernel
@@ -1702,7 +1702,7 @@ importers:
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -1958,7 +1958,7 @@ importers:
         version: 4.2.1(effect@4.2.1)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -1970,7 +1970,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -3029,7 +3029,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -3140,7 +3140,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -5103,7 +5103,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -6096,7 +6096,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -6298,7 +6298,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -7212,7 +7212,7 @@ importers:
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -8773,7 +8773,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -9841,7 +9841,7 @@ importers:
     devDependencies:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -10684,7 +10684,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -11014,7 +11014,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)
+        version: 4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -18129,7 +18129,7 @@ snapshots:
     dependencies:
       effect: 4.2.1
 
-  '@effect/sql-sqlite-node@4.2.1(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.2.1)':
+  '@effect/sql-sqlite-node@4.2.1(patch_hash=bd6b0d4fb5bcd6909d37417a5479490af175e797faffc6500d7c9a6d79558dba)(effect@4.2.1)':
     dependencies:
       effect: 4.2.1
 

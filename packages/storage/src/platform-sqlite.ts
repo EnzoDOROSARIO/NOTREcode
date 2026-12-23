@@ -61,9 +61,9 @@ const bun = (options: StorageOpenOptions) =>
 
 /**
  * SQLite on Node (`node:sqlite` underneath): WAL, foreign keys on. `node:sqlite` waits for another process's lock
- * synchronously, blocking the event loop, so each wait is cut at 100 ms and the statement retried with sleeps in between
- * for `busyWait` (15 s by default): a successor serve's migrations once held the lock 20 s, and the old serve froze 5 s
- * per write before failing.
+ * synchronously, blocking the event loop, so each wait is cut at 5 ms and the write retried with sleeps in between for
+ * `busyWait` (15 s by default): a successor serve's migrations once held the lock 20 s, and the old serve froze 5 s per
+ * write before failing. The connection is free during those sleeps: reads answer while a write waits.
  */
 const node = (options: StorageOpenOptions) =>
   Layer.unwrap(
@@ -72,7 +72,7 @@ const node = (options: StorageOpenOptions) =>
         withPragmas(
           module.SqliteClient.layer({
             filename: options.filename,
-            busyTimeout: '100 millis',
+            busyTimeout: '5 millis',
             busyRetry: options.busyWait ?? '15 seconds',
             readonly: options.readonly,
           }),
