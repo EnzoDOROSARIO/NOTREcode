@@ -32,7 +32,10 @@ export class BusTransportFailure extends Schema.TaggedError<BusTransportFailure>
  */
 export interface BusTransport {
   readonly name: string
-  /** The newest offset; a bus starts reading after it, so a new process never replays history. */
+  /**
+   * The last offset assigned; a bus starts reading after it, so a new process never replays history. It stays where it
+   * is when retention drops the records: a cursor past it can only come from another log (`BusLagged.restarted`).
+   */
   readonly head: Effect.Effect<number, BusTransportFailure>
   /**
    * Appends `records` as one write and returns the offset of each, in their order: greater than every offset before
@@ -66,7 +69,8 @@ interface SubscribeOptions {
   /**
    * Start after this offset instead of at the head: the last `offset` the subscriber saw. A transport that still holds
    * the records replays them first, with the same offsets, so a client that comes back gets every event once. A range
-   * the transport or the topic's log dropped arrives as one `Lagged` before the retained events.
+   * the transport or the topic's log dropped arrives as one `Lagged` before the retained events. An offset past the end
+   * of the log arrives as one `Lagged` with `restarted`, at once, before every event the log retains.
    */
   readonly after?: number | undefined
 }
@@ -130,6 +134,9 @@ const append = (log: TopicLog, capacity: number, entry: Entry) => {
   log.head = entry.offset
   for (const waker of log.wakers) Queue.offerUnsafe(waker, undefined)
 }
+
+/** What a subscriber whose offset is past the end of the log gets first; `through` is the last offset gone from this log. */
+const restartedLog = (through: number): BusLagged => ({ _tag: 'Lagged', missedFrom: 1, resumeCursor: through, restarted: true })
 
 /** Index of the first entry after `cursor` (entries are in offset order). */
 const firstAfter = (entries: ReadonlyArray<Entry>, cursor: number) => {
@@ -209,7 +216,15 @@ const inProcess = (options: InProcessOptions = {}) =>
           offset += 1
           logs.append(log, { offset, value })
         }),
-      subscribe: logs.subscribe,
+      // Compared with the bus's offset, not the topic's: a cursor counts every topic, so it can be past a quiet topic's end.
+      subscribe: <A>(topic: EventTopic<A>, from?: SubscribeOptions) =>
+        Effect.gen(function* () {
+          if (from?.after === undefined || from.after <= offset) return yield* logs.subscribe(topic, from)
+          const through = (yield* logs.logFor(topic)).evictedThrough
+          const retained = yield* logs.subscribe(topic, { after: through })
+
+          return Stream.concat(Stream.make<[Delivery<A>]>(restartedLog(through)), retained)
+        }),
     }
     return shape
   })
@@ -307,14 +322,17 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
    * What a subscriber that starts after `from` missed: the transport's own records for this topic, decoded and
    * delivered with the offsets they were appended with, up to the head read when the subscription opened. Its range
    * the transport already pruned arrives as one `Lagged`, so the subscriber re-reads its own store instead of waiting
-   * for events it will never see. Reads do not move `after`: only the follower and a publish do.
+   * for events it will never see. A `from` past the head counts another log's records: this one is read from its start.
+   * Reads do not move `after`: only the follower and a publish do.
    */
   const history = <A>(topic: EventTopic<A>, from: number): Effect.Effect<ReadonlyArray<Delivery<A>>> =>
     Effect.gen(function* () {
       const log = yield* logs.logFor(topic)
       const head = yield* transport.head.pipe(Effect.orElseSucceed(() => from))
+      const restarted = from > head
+      const start = restarted ? 0 : from
       const deliveries: Array<Delivery<A>> = []
-      let cursor = from
+      let cursor = start
       while (cursor < head) {
         const rows = yield* transport
           .readAfter(cursor, readBatch)
@@ -327,8 +345,9 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
             ),
           )
         const first = rows[0]
-        if (first === undefined) return deliveries
-        if (deliveries.length === 0 && first.offset > from + 1) deliveries.push({ _tag: 'Lagged', missedFrom: from + 1, resumeCursor: first.offset - 1 })
+        if (first === undefined) break
+        if (cursor === start && restarted) deliveries.push(restartedLog(first.offset - 1))
+        else if (cursor === start && first.offset > start + 1) deliveries.push({ _tag: 'Lagged', missedFrom: start + 1, resumeCursor: first.offset - 1 })
         yield* Effect.forEach(
           rows,
           row =>
@@ -352,6 +371,8 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
         )
         cursor = rows.at(-1)?.offset ?? head
       }
+      // Nothing left to read, in a new log or one whose records retention dropped: the subscriber still has to be told.
+      if (restarted && deliveries.length === 0) deliveries.push(restartedLog(head))
 
       return deliveries
     })
@@ -359,7 +380,9 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
     Effect.gen(function* () {
       const deliveries = yield* history(topic, from)
 
-      const last = deliveries.flatMap(delivery => (delivery._tag === 'Event' ? [delivery.offset] : [])).at(-1) ?? from
+      const first = deliveries[0]
+      const start = first?._tag === 'Lagged' && first.restarted === true ? first.resumeCursor : from
+      const last = deliveries.flatMap(delivery => (delivery._tag === 'Event' ? [delivery.offset] : [])).at(-1) ?? start
       return Stream.concat(Stream.fromIterable(deliveries), yield* logs.subscribe(topic, { after: last }))
     })
   const subscribe = <A>(topic: EventTopic<A>, options?: SubscribeOptions) =>

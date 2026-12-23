@@ -10,7 +10,7 @@ several processes on one home, and (with a transport) across installations.
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `EventBus` (`Context.Service`)                         | `publish(topic, value)` (never fails), `subscribe(topic)` (scoped; starts at the current head), `backend`                                                                                                                       |
 | `EventTopic.make({ name, schema })`                    | A named, typed feed; the schema encodes values for transports that cross a process boundary                                                                                                                                     |
-| `Delivery<A>`, `BusLagged`                             | `Event { offset, value }` or `Lagged { missedFrom, resumeCursor }`                                                                                                                                                              |
+| `Delivery<A>`, `BusLagged`                             | `Event { offset, value }` or `Lagged { missedFrom, resumeCursor, restarted? }`                                                                                                                                                  |
 | `EventBuses.inProcess / layerInProcess`                | Per-topic bounded logs in this process: the backend of `:memory:` homes. The runtime defaults to `sqlite` on a file home; a profile picks another default with `eventsBackend` (`packages/runtime/test/events-backend.test.ts`) |
 | `EventBuses.overTransport / layerTransport`            | Any `BusTransport`; one follower fiber per process reads records back into the topic logs                                                                                                                                       |
 | `EventBuses.resolve(key?)`                             | The provided `EventBus`, else one in-process bus per key (plugins pass their `SqlClient`, so feeds outlive a plugin reload)                                                                                                     |
@@ -47,11 +47,16 @@ kernel generations.
    `capacity` entries per topic however many subscribers there are and however slow they are.
 2. **Backpressure policy: lag, never block, never grow.** A subscriber whose cursor fell behind the evicted range gets
    one `Lagged { missedFrom, resumeCursor }` (offsets `missedFrom..resumeCursor` are gone for it) and continues with the
-   retained events. The publisher is never slowed by a subscriber.
+   retained events. The publisher is never slowed by a subscriber. A subscriber that asks to start past the end of the
+   log (`after` above the last offset assigned) gets `Lagged` with `restarted: true` at once, then every retained event:
+   its offset counts a log that is gone. That happens when a server with an `in-process` bus restarts, and over `sqlite`
+   when the home's database is restored from a backup or recreated. Retention never causes it: offsets are
+   `AUTOINCREMENT`, and `head` reads SQLite's own count, not the newest row. Not detected: a new log that already grew
+   past the old offset.
 3. **The owning operation resumes from its store.** Bus offsets are not domain cursors: on `Lagged`, `messages.watch`
    reads the thread after its last delivered seq, `threads.watch` and `inbox.watch` send a fresh `Snapshot` (as after
    a restart), and `agent.events` forwards `Lagged` to the client (partial deltas are not stored; the completed steps
-   are thread messages). No watcher loses a durable change.
+   are thread messages), and the thread page reads the thread again on `restarted`. No watcher loses a durable change.
 4. **Cross-process through a transport, in one order.** Every subscriber of a topic in every process sees transport
    offset order. A new process starts at the transport head (no replay). Records of topics nobody subscribed to in
    this process are skipped.
@@ -168,4 +173,4 @@ without loss; each fails when the lag branch is removed).
 1. **Socket transport for remote installations.** The contract is ready (`BusTransport`); the implementation over
    `@notrecode/transport` (server push for `wait`, `readAfter` as a stream call) and its authorization are open.
 2. **Durable resume across reconnects by bus offset.** A reconnecting client resumes through the operation's own
-   resume contract (seq, inbox cursor); `agent.events` has no resume cursor, so deltas missed while disconnected are gone.
+   resume contract (seq, inbox cursor). Only `agent.events` resumes by bus offset (`after`), within what the bus retains.

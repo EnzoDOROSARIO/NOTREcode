@@ -5,6 +5,7 @@ import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { RunStates, runsWatch } from '@notrecode/runs/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
@@ -73,7 +74,7 @@ const callOf = (input: {
 }
 
 const watchCalls = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+  Stream.unwrap(KernelClient.use(client => Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options)))).pipe(
     Stream.filter(isAgentProgress),
     Stream.mapEffect(delivery =>
       Effect.map(Clock.currentTimeMillis, at => {

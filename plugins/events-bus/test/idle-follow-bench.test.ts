@@ -40,6 +40,7 @@ describe('events-bus idle follow bench', () => {
     Effect.sync(() => {
       // The statements `sqliteTransport` compiles, as the bench reads them.
       assert.strictEqual(BusWatch.statementKind('SELECT MAX(offset) AS head FROM bus_events'), 'probe')
+      assert.strictEqual(BusWatch.statementKind("SELECT seq AS head FROM sqlite_sequence WHERE name = 'bus_events'"), 'probe')
       assert.strictEqual(BusWatch.statementKind('SELECT offset, topic, payload FROM bus_events WHERE offset > ? ORDER BY offset LIMIT ?'), 'read')
       assert.strictEqual(BusWatch.statementKind('INSERT INTO bus_events (topic, payload, at) VALUES (?, ?, ?) RETURNING offset'), 'append')
       assert.strictEqual(BusWatch.statementKind('DELETE FROM bus_events WHERE offset <= ? RETURNING offset'), 'prune')

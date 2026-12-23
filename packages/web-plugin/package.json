@@ -156,6 +156,7 @@
     "./thread-views": "./src/thread-views.ts",
     "./presence-reads": "./src/presence-reads.ts",
     "./agent-reads": "./src/agent-reads.ts",
+    "./thread-starts": "./src/thread-starts.ts",
     "./attachment-reads": "./src/attachment-reads.ts",
     "./testing": "./src/testing-boot.ts",
     "./testing-registry": "./src/testing-registry.ts",

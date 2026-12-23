@@ -1,5 +1,5 @@
-import { agentEvents, agentRun, agentsList, isAgentProgress } from '@notrecode/agent-loop/contracts'
-import { agentReads } from '@notrecode/web-plugin/agent-reads'
+import { agentEvents, agentRun, agentsList } from '@notrecode/agent-loop/contracts'
+import { agentReading, agentReads } from '@notrecode/web-plugin/agent-reads'
 import { Stream } from 'effect'
 
 /**
@@ -26,8 +26,8 @@ export const provideRecordedReads = (): void =>
       ),
     events: (client, input, options) =>
       client.stream(agentEvents, input, options).pipe(
-        Stream.filter(isAgentProgress),
-        Stream.map(delivery => ({ cursor: delivery.cursor, event: delivery.event })),
+        Stream.map(agentReading),
+        Stream.filter(reading => reading !== undefined),
       ),
     agents: (client, input) => client.invoke(agentsList, input),
   })

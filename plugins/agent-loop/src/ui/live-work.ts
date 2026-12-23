@@ -12,6 +12,7 @@ import { Format } from '@notrecode/web-plugin/format'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { stackBanner, stackCard, stackIcons, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
+import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
@@ -171,7 +172,7 @@ const readTurn = ([runId]: readonly [string]) =>
 
 /** The thread's tool calls as `agent.events` reports them, each stamped with this page's clock. */
 const watchCalls = ([threadId]: readonly [string]) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+  Stream.unwrap(KernelClient.use(client => Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options)))).pipe(
     Stream.filter(isAgentProgress),
     Stream.mapEffect(delivery =>
       Effect.map(Clock.currentTimeMillis, at => {
@@ -284,7 +285,7 @@ const workChanges = (client: KernelClient['Service'], threadId: string) =>
         Stream.as(undefined),
         Stream.catch(() => Stream.empty),
       ),
-      client.stream(agentEvents, { threadId }).pipe(
+      Stream.unwrap(Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options))).pipe(
         Stream.filter(isAgentProgress),
         Stream.filter(delivery => delivery.event._tag === 'ToolCalled' || delivery.event._tag === 'ToolFinished'),
         Stream.as(undefined),

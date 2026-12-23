@@ -11,8 +11,8 @@ import { type SqliteTransportOptions } from '../src/sqlite.ts'
  * attach, and what a bounded burst from another process costs to deliver.
  *
  * The counters sit at the SQL boundary (`Statement.CurrentTransformer`) and at the transport one, so a probe and a full
- * read are told apart by the statement each runs: `sql.probe` counts every `SELECT MAX(offset)` (the probe loop and the
- * transport's own `head`), `sql.read` every `SELECT offset, topic, payload`. Nothing here changes the bus: the same
+ * read are told apart by the statement each runs: `sql.probe` counts every `SELECT MAX(offset)` (the probe loop) and
+ * `SELECT seq` (the transport's own `head`), `sql.read` every `SELECT offset, topic, payload`. Nothing here changes the bus: the same
  * SQLite calls run, on a real file that two connections share.
  *
  * Run: `taskset -c 0-3 node plugins/events-bus/bench/idle-follow.ts`.
@@ -23,7 +23,7 @@ const markers = EventTopic.make({ name: 'bench.markers', schema: Marker })
 
 /** One SQL statement, by what it does to the bus: what `sqliteTransport` runs, and the rest. */
 export interface SqlCounters {
-  /** `SELECT MAX(offset)`: the newest-offset lookup a probe asks for, and the transport's own `head`. */
+  /** `SELECT MAX(offset)`, the newest-offset lookup a probe asks for, and `SELECT seq`, the transport's own `head`. */
   probe: number
   /** `SELECT offset, topic, payload`: a full event read, the one that returns rows and decodes them. */
   read: number
@@ -38,7 +38,7 @@ export interface SqlCounters {
 /** Which counter a statement moves, from its text. Shared by the bench and the test that proves the counters. */
 const kindOf = (text: string): keyof SqlCounters => {
   const statement = text.replace(/\s+/g, ' ').trim().toUpperCase()
-  if (statement.startsWith('SELECT MAX(OFFSET)')) return 'probe'
+  if (statement.startsWith('SELECT MAX(OFFSET)') || statement.startsWith('SELECT SEQ AS HEAD')) return 'probe'
   if (statement.startsWith('SELECT OFFSET, TOPIC, PAYLOAD')) return 'read'
   if (statement.startsWith('INSERT INTO BUS_EVENTS')) return 'append'
   if (statement.startsWith('DELETE FROM BUS_EVENTS')) return 'prune'
@@ -133,7 +133,7 @@ export class BusWatch {
   }
 
   /**
-   * The newest-offset lookups the probe loop made: every `SELECT MAX(offset)` less the `head` reads the transport made.
+   * The newest-offset lookups the probe loop made: every counted lookup less the `head` reads the transport made.
    * A probe reads no row and decodes nothing; a full read is what `sql.read` counts.
    */
   static probes = (watch: Watch) => watch.sql.probe - watch.calls.head

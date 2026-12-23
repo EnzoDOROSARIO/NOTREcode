@@ -25,13 +25,14 @@ import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Clock, Duration, Effect, Fiber, Layer, Match, Option, Queue, Record, Schema, Stream, type Types } from 'effect'
+import { Clock, Duration, Effect, Exit, Fiber, Layer, Match, Option, Queue, Record, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import { Format } from '@notrecode/web-plugin/format'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
+import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Intent } from '@notrecode/web-plugin/client'
@@ -832,6 +833,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
   ReceivedAgentEvent: { event: AgentEvent, cursor: Schema.optionalKey(Schema.Int) },
+  /** The server's event log began again (it restarted, or its home was restored); its events follow after `cursor`. */
+  RestartedAgentEvents: { cursor: Schema.Int },
   ReceivedContext: {
     me: Schema.String,
     agentId: Schema.String,
@@ -1837,7 +1840,11 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
               Effect.map(run => ThreadViewMessage.StartedRun({ runId: run.runId, ...(run.eventsFrom === undefined ? {} : { eventsFrom: run.eventsFrom }) })),
               Effect.catch(error => sendFailed(error, true)),
             )
-        }).pipe(Effect.catch(error => sendFailed(error, messagePosted, idempotencyKey)))
+        }).pipe(
+          Effect.catch(error => sendFailed(error, messagePosted, idempotencyKey)),
+          // However the send ends, the new thread's other readers stop waiting for where it begins.
+          Effect.onExit(exit => threadStarts.settle(threadId, Exit.isSuccess(exit) && exit.value._tag === 'StartedRun' ? exit.value.eventsFrom : undefined)),
+        )
       }
     }),
   )
@@ -2295,9 +2302,32 @@ const unpostedAfter = (unposted: ThreadViewModel['unposted'], event: MessagesEve
   return stamp === undefined ? [] : unposted.filter(step => step.runId === stamp.runId && step.step > stamp.step)
 }
 
+/**
+ * The thread read again from the start: the turn on screen came from a log that is gone, so its state goes, and
+ * `opened` moves so the messages and the last run are asked for again. The rows stay drawn until the newest page
+ * replaces them (`later`), the reply that was streaming among them (`unposted`), and the draft and unsent messages are
+ * the person's own. A playback asks for nothing.
+ */
+const readAgain = (model: ThreadViewModel, cursor: number): ThreadViewModel => {
+  const idle = { ...idleTurn(model), live: idleStep, toolStatus: {}, runId: '' }
+  if (model.replay) return idle
+
+  return {
+    ...idle,
+    agentFrom: typeof model.agentFrom === 'number' ? cursor : model.agentFrom,
+    opened: model.opened + 1,
+    since: 0,
+    later: model.messages.at(-1)?.seq ?? null,
+    unposted: keepingLive(model),
+    snapshotted: false,
+  }
+}
+
 const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
   const next = afterAgentEvent(model, event)
-  return next.live.runId === model.live.runId && next.live.step === model.live.step ? next : { ...next, unposted: keepingLive(model) }
+  if (next.live.runId === model.live.runId && next.live.step === model.live.step) return next
+  // A step told again (its run resumed after a restart) replaces what it said before.
+  return { ...next, unposted: keepingLive(model).filter(step => step.runId !== next.live.runId || step.step !== next.live.step) }
 }
 
 const afterAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
@@ -3160,6 +3190,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // The draft this page kept for the New thread page follows the thread its first message created: the ack then
       // clears it under that thread's id, and the next New thread starts empty (QA 2026-12-11 row 5).
       Drafts.move('', message.threadId)
+      threadStarts.begin(message.threadId)
       const settings = model.drafted
       const setup = message.setup ?? null
       return {
@@ -3502,6 +3533,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : findAfterLoad(withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), error: '' }, message.messages)),
     // The pages were already dropped by the call that asked; the watch's own commands carry on from here.
     InvalidatedMessages: (): ThreadViewStep => only(model),
+    RestartedAgentEvents: (message): ThreadViewStep => only(readAgain(model, message.cursor)),
     ReceivedAgentEvent: (message): ThreadViewStep => {
       const read = typeof model.agentFrom === 'number' && message.cursor !== undefined ? { ...model, agentFrom: message.cursor } : model
       const next = onAgentEvent(read, message.event)
@@ -3772,10 +3804,17 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, since:
 const watchAgent = (threadId: string, replay: boolean, prefix = '', after: number | null = null) =>
   Stream.unwrap(
     KernelClient.use(client =>
-      Effect.succeed(agentReads.of().events(client, after === null ? { threadId } : { threadId, after }, lingerFor(replay, `${prefix}agent`))),
+      Effect.as(
+        threadStarts.opened(threadId),
+        agentReads.of().events(client, after === null ? { threadId } : { threadId, after }, lingerFor(replay, `${prefix}agent`)),
+      ),
     ),
   ).pipe(
-    Stream.map(({ cursor, event }) => ThreadViewMessage.ReceivedAgentEvent({ event, cursor })),
+    Stream.map(reading =>
+      'restarted' in reading
+        ? ThreadViewMessage.RestartedAgentEvents({ cursor: reading.cursor })
+        : ThreadViewMessage.ReceivedAgentEvent({ event: reading.event, cursor: reading.cursor }),
+    ),
     Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
   )
 
@@ -4064,7 +4103,7 @@ const subscriptions = <M>(
                   watchAgent(threadId, replay, prefix, agentFrom).pipe(Stream.map(wrap)),
                 ),
               ]),
-          Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),
+          Subscription.make(`${prefix}lastRun`, [model.threadId, model.opened], ([threadId]) => readLastRun(threadId).pipe(Stream.map(wrap))),
           Subscription.make(`${prefix}modelRoute`, model.threadId, threadId => followModelRoute(threadId).pipe(Stream.map(wrap))),
           ...(model.replay
             ? []

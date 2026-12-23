@@ -32,7 +32,7 @@ type Steering = ReturnType<typeof makeSteering>
 /** One delivery of the partial turn events as the bus reports it: a value at its offset, or one gap signal. */
 type TurnDelivery =
   | { readonly _tag: 'Event'; readonly offset: number; readonly value: AgentEvent }
-  | { readonly _tag: 'Lagged'; readonly missedFrom: number; readonly resumeCursor: number }
+  | { readonly _tag: 'Lagged'; readonly missedFrom: number; readonly resumeCursor: number; readonly restarted?: true }
 
 /** The run kind's own authoring helper: `runs.kinds` is registered by `runs`, the loop declares one. */
 type RunKind = (typeof import('@notrecode/runs/authoring'))['runKind']

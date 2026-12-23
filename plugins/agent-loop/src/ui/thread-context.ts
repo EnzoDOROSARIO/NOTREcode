@@ -13,6 +13,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { composerRequest, composerRequests } from '@notrecode/web-plugin/composer-requests'
 import { headerId, ThreadHeaderFacts, threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 
@@ -208,7 +209,7 @@ const commandsRan = (threadId: string) =>
   )
 
 const finishedTurns = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+  Stream.unwrap(KernelClient.use(client => Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options)))).pipe(
     Stream.filter(delivery => isAgentProgress(delivery) && delivery.event._tag === 'TurnFinished'),
     Stream.map(() => ThreadContextMessage.Refresh()),
     Stream.catch(() => Stream.empty),

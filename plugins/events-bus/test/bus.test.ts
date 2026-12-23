@@ -84,6 +84,8 @@ const heldBus = (filename: string) =>
 const offsets = (deliveries: ReadonlyArray<Delivery<{ readonly n: number }>>) =>
   deliveries.map(delivery => (delivery._tag === 'Event' ? [delivery.offset, delivery.value.n] : ['lagged', delivery.missedFrom]))
 
+const restarted = (resumeCursor: number) => ({ _tag: 'Lagged' as const, missedFrom: 1, resumeCursor, restarted: true as const })
+
 const isLast = (n: number) => (delivery: Delivery<{ readonly n: number }>) => delivery._tag === 'Event' && delivery.value.n === n
 
 const AgentEvent = Schema.Struct({ kind: Schema.String, text: Schema.optional(Schema.String) })
@@ -553,4 +555,91 @@ describe('events-bus', () => {
       }).pipe(Effect.scoped),
     )
   })
+
+  it.effect('in process: an offset past the end of the log is said at once, then every retained event and the live ones follow', () =>
+    Effect.gen(function* () {
+      const bus = yield* EventBuses.inProcess({ capacity: 3 })
+      // A new process: its log is empty, and the subscriber still holds an offset of the last one.
+      const early = yield* bus.subscribe(ticks, { after: 40 })
+      assert.deepStrictEqual(yield* Stream.runCollect(Stream.take(early, 1)), [restarted(0)])
+      yield* Effect.forEach([1, 2, 3, 4, 5], n => bus.publish(ticks, { n }), { discard: true })
+      const late = yield* bus.subscribe(ticks, { after: 40 })
+      yield* bus.publish(ticks, { n: 6 })
+      const [notice, ...rest] = yield* Stream.runCollect(Stream.takeUntil(late, isLast(6)))
+      assert.deepInclude(notice, { _tag: 'Lagged', restarted: true })
+      assert.deepStrictEqual(values(rest).slice(-3), [4, 5, 6])
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('in process: the last offset of the log is not past its end, also on a topic that stayed quiet', () =>
+    Effect.gen(function* () {
+      const bus = yield* EventBuses.inProcess()
+      yield* bus.publish(ticks, { n: 1 })
+      yield* Effect.forEach([1, 2, 3], n => bus.publish(other, { n }), { discard: true })
+      const resumed = yield* bus.subscribe(ticks, { after: 4 })
+      yield* bus.publish(ticks, { n: 2 })
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.take(resumed, 1))), [[5, 2]])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: a database restored from a backup hands out offsets again; a subscriber from before the restore is told', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const restored = `${filename}.restored`
+      const writer = yield* sqliteBus({ filename, follow: false })
+      yield* Effect.forEach([1, 2], n => writer.publish(ticks, { n }), { discard: true })
+      const sql = yield* Effect.provide(SqlClient.SqlClient, yield* Layer.build(SqlitePlatform.node({ filename })))
+      yield* sql`VACUUM INTO ${restored}`
+      yield* Effect.forEach([3, 4, 5, 6], n => writer.publish(ticks, { n }), { discard: true })
+
+      const reader = yield* sqliteBus({ filename: restored, follow: true })
+      const resumed = yield* reader.subscribe(ticks, { after: 6 })
+      yield* reader.publish(ticks, { n: 7 })
+      const deliveries = yield* Stream.runCollect(Stream.takeUntil(resumed, isLast(7)))
+      assert.deepStrictEqual(deliveries[0], restarted(0))
+      // Offset 3 names another event than it did before the restore.
+      assert.deepStrictEqual(offsets(deliveries.slice(1)), [
+        [1, 1],
+        [2, 2],
+        [3, 7],
+      ])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: retention that empties the table does not restart the offsets, also for the next process', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      yield* Effect.forEach([1, 2, 3], n => writer.publish(ticks, { n }), { discard: true })
+      const sql = yield* Effect.provide(SqlClient.SqlClient, yield* Layer.build(SqlitePlatform.node({ filename })))
+      yield* sql`DELETE FROM bus_events`
+      const reader = yield* sqliteBus({ filename, follow: true })
+      // An offset of another log is told apart from an old one of this log even with nothing left to replay.
+      const foreign = yield* reader.subscribe(ticks, { after: 50 })
+      const resumed = yield* reader.subscribe(ticks, { after: 3 })
+      yield* reader.publish(ticks, { n: 4 })
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.take(resumed, 1))), [[4, 4]])
+      // The live event has a lower offset than the one asked for, and still follows the notice.
+      const [notice, ...live] = yield* Stream.runCollect(Stream.take(foreign, 2))
+      assert.deepStrictEqual(notice, restarted(3))
+      assert.deepStrictEqual(offsets(live), [[4, 4]])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: a resumed subscriber whose replay starts with a batch of other topics gets no gap that is not there', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      // Longer than one read of the replay, so its second batch is the first that holds this topic.
+      yield* Effect.forEach(
+        Array.from({ length: 600 }, (_, n) => n),
+        n => writer.publish(other, { n }),
+        { discard: true },
+      )
+      yield* writer.publish(ticks, { n: 1 })
+      const reader = yield* sqliteBus({ filename, follow: true })
+      const resumed = yield* reader.subscribe(ticks, { after: 0 })
+      assert.deepStrictEqual(values(yield* Stream.runCollect(Stream.take(resumed, 1))), [1])
+    }).pipe(Effect.scoped),
+  )
 })

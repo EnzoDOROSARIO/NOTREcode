@@ -115,6 +115,14 @@ export interface StreamOptions extends RequestOptions {
    * something for the person (presence on `messages.watch`) outlives its view while it lingers.
    */
   readonly linger?: { readonly key: string; readonly duration: Duration.Input }
+  /**
+   * A change feed read by position (an operation with `resume` whose stream starts with no snapshot, as `agent.events`):
+   * the readers of one input share a request wherever each begins. `after` is the cursor this reader begins after, and
+   * without it the reader begins now. A reader that names the cursor the request began after gets what it already sent;
+   * any other joins it only before its first element, or at any moment with `late`: a reader that wants what happens from
+   * now on, which the request in flight brings. A reader the request cannot serve opens its own, so none misses an element.
+   */
+  readonly follow?: { readonly after?: string | undefined; readonly late?: boolean }
 }
 
 /** A guess at what one read answers once a write succeeds: `update` maps its last answer to the expected one. */
@@ -289,6 +297,8 @@ type SharedError = WireError | ClientError
 /** One request fanned out to identical callers; `history` is `undefined` once it takes no newcomer. */
 interface Shared {
   history: Array<unknown> | undefined
+  /** `StreamOptions.follow`: the cursor the request began after; `undefined` for a request that is not followed. */
+  readonly followed: { readonly after: string | undefined } | undefined
   /** How many sent elements a newcomer may still be handed: `shareHistory` with replay, 0 without. */
   readonly replayable: number
   /** A snapshot feed (`replay: 'latest'`): `history` holds the last element only and never closes. */
@@ -303,6 +313,10 @@ interface Shared {
    */
   parked: Array<unknown> | undefined
 }
+
+/** Whether a followed request in flight brings a new reader everything it asks for (`StreamOptions.follow`). */
+const serves = (shared: Shared, follow: NonNullable<StreamOptions['follow']>) =>
+  follow.late === true || (shared.history !== undefined && shared.followed?.after === follow.after)
 
 const shareHistory = 128
 /** Elements a lingering stream holds for the view mounted again; past it the view opens its own. */
@@ -930,7 +944,8 @@ export const connect = Effect.fn('client connect')(function* (
           if (shared.latest) shared.history = [element]
           else if (shared.history !== undefined && shared.history.push(element) > shared.replayable) {
             shared.history = undefined
-            if (shared.linger === undefined && requests.get(key) === shared) requests.delete(key)
+            // A followed request stays: a late reader still joins it.
+            if (shared.linger === undefined && shared.followed === undefined && requests.get(key) === shared) requests.delete(key)
           }
           if (shared.parked !== undefined && shared.parked.push(element) > lingerBacklog) {
             shared.parked.length = 0
@@ -961,6 +976,7 @@ export const connect = Effect.fn('client connect')(function* (
      */
     readonly rendezvous: boolean
     readonly linger?: Duration.Input | undefined
+    readonly follow?: StreamOptions['follow']
   }): Stream.Stream<unknown, SharedError> =>
     Stream.unwrap(
       Effect.uninterruptible(
@@ -968,10 +984,13 @@ export const connect = Effect.fn('client connect')(function* (
           const requests = options.requests
           const key = options.key
           const listener = yield* Queue.bounded<unknown, SharedError | Cause.Done>(options.rendezvous ? 0 : window)
-          const existing = requests.get(key)
+          const { follow } = options
+          const inFlight = requests.get(key)
+          const existing = inFlight === undefined || follow === undefined || serves(inFlight, follow) ? inFlight : undefined
           const shared: Shared = existing ?? {
             history: [],
-            replayable: options.replay === false ? 0 : shareHistory,
+            followed: follow === undefined ? undefined : { after: follow.after },
+            replayable: options.replay === false && follow?.after === undefined ? 0 : shareHistory,
             latest: options.replay === 'latest',
             listeners: new Set(),
             fiber: undefined,
@@ -979,7 +998,8 @@ export const connect = Effect.fn('client connect')(function* (
             parked: undefined,
           }
           // A snapshot feed's last element already says everything parked meanwhile.
-          const missed = shared.latest ? Array.from(shared.history ?? []) : [...(shared.history ?? []), ...(shared.parked ?? [])]
+          const sent = follow !== undefined && shared.followed?.after !== follow.after ? [] : (shared.history ?? [])
+          const missed = shared.latest ? Array.from(sent) : [...sent, ...(shared.parked ?? [])]
           shared.parked = undefined
           shared.listeners.add(listener)
           const stop = Effect.suspend(() => {
@@ -1157,8 +1177,16 @@ export const connect = Effect.fn('client connect')(function* (
     Stream.unwrap(
       Effect.gen(function* () {
         const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
+        const follow = operation.resume === undefined ? undefined : requestOptions?.follow
+        const after = follow?.after
+        const begun =
+          operation.resume === undefined || after === undefined
+            ? encoded
+            : yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(operation.resume.from(input, after)).pipe(
+                Effect.mapError(invalidInput(operation.id)),
+              )
 
-        const source = subscribe(operation, encoded, requestOptions)
+        const source = subscribe(operation, begun, requestOptions)
         const shareable =
           operation.kind === 'subscription' &&
           requestOptions?.correlationId === undefined &&
@@ -1167,9 +1195,10 @@ export const connect = Effect.fn('client connect')(function* (
         const decodeOutput = Schema.decodeUnknownEffect(Codecs.json(operation.output))
         const replay = requestOptions?.replay ?? false
         // A replaying stream and one that does not never share, nor one that replays the last element only: the key says which.
-        const key = `${replay === 'latest' ? 'latest' : replay ? 'replay' : 'live'}\n${sharingKey(operation.id, encoded)}`
+        const kept = replay === 'latest' ? 'latest' : replay ? 'replay' : 'live'
+        const key = `${follow === undefined ? kept : 'follow'}\n${sharingKey(operation.id, encoded)}`
         const linger = requestOptions?.linger
-        const shared = join({ requests: feeds, key, source, replay, rendezvous: true })
+        const shared = join({ requests: feeds, key, source, replay, rendezvous: true, follow })
         // A lingering view reads the shared request through its own lingering one, which parks what the view misses.
         return (
           !shareable

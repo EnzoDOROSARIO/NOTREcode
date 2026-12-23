@@ -29,6 +29,7 @@ import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import { DragPreview, DragPreviews, DropEdge, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
+import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { CardArrangement, ContextArrangement } from './context-arrangement.ts'
 import { CardFolds, ContextCardFolds } from './context-card-folds.ts'
@@ -254,7 +255,7 @@ export class LoadCards extends Command.Service<LoadCards>()('context-column/Load
 
 /** A tool call that ended or a turn that finished may change any card: read again, at most every half second. */
 const changes = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+  Stream.unwrap(KernelClient.use(client => Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options)))).pipe(
     Stream.filter(delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished')),
     Stream.debounce('500 millis'),
     Stream.map(() => ContextColumnMessage.Refresh()),

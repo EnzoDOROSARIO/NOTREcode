@@ -508,7 +508,8 @@ export type AgentDelivery = typeof AgentDelivery.Type
 
 /**
  * What `agent.events` sends: a `Delivery`, or `Lagged` when this watcher fell further behind than the bus retains.
- * The partial updates in the lagged range are gone; the completed steps are in the thread (`messages.watch`).
+ * The partial updates in the lagged range are gone; the completed steps are in the thread (`messages.watch`). With
+ * `restarted` the cursor it resumed from belongs to a log that no longer exists: it reads the thread again.
  */
 export const AgentEventsOutput = Schema.Union([AgentDelivery, BusLagged])
 export type AgentEventsOutput = typeof AgentEventsOutput.Type
@@ -521,7 +522,7 @@ export const agentEvents = defineOperation({
   kind: 'subscription',
   exposure: ['ui', 'guest'],
   description:
-    'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume where another client stopped. `Lagged` says a watcher fell behind.',
+    'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume where another client stopped. `Lagged` says a watcher fell behind; with `restarted`, that the event log began again and the thread must be read again.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),

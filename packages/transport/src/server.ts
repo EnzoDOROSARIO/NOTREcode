@@ -379,7 +379,9 @@ const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined
  * operation, the resumed input, the caller, its scope, its owner flag and its grant — so subscribers share one run and
  * one encoding only when they would have received the same elements anyway. Every other read keeps its own source,
  * which is what a stream whose first element is a snapshot of what the subscriber must show needs. A pinned subscriber
- * keeps its own source: the hub's key names no pin, so sharing one would hand it elements of another generation.
+ * keeps its own source: the hub's key names no pin, so sharing one would hand it elements of another generation. So does
+ * one that resumes from a cursor: two pages back from the same drop ask for the same place, and the second would join a
+ * run that already sent what both came back for.
  */
 const sourceOf = (options: {
   readonly dispatch: Dispatch
@@ -395,7 +397,7 @@ const sourceOf = (options: {
 
       const held = <A, E, R>(source: Stream.Stream<A, E, R>) =>
         whileCredentialHolds(options.dispatch, options.request.operation, options.credentialRecheck, source)
-      if (prepared.operation.fanout !== true || options.request.pin !== undefined)
+      if (prepared.operation.fanout !== true || options.request.pin !== undefined || options.cursor !== undefined)
         return held(elementsOf('private', options.dispatch, options.request, prepared))
       const { participant, scope, owner } = options.dispatch.authenticated
       const key = streamKey({

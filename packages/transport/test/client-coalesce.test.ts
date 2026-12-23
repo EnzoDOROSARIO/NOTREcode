@@ -6,7 +6,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Layer, PubSub, Queue, Ref, Schema, Stream } from 'effect'
-import { type ConnectOptions, connect } from '../src/client.ts'
+import { type ConnectOptions, connect, type StreamOptions } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
 
 class Refused extends Schema.TaggedError<Refused>()('Refused', { key: Schema.String }) {}
@@ -36,10 +36,26 @@ const writeRead = defineOperation({
 const feed = defineOperation({ id: 'coalesce.feed', kind: 'subscription', input: Schema.Struct({ key: Schema.String }), output: Schema.Number })
 /** A change feed with no snapshot (`agent.events`): nothing is sent until something happens. */
 const events = defineOperation({ id: 'coalesce.events', kind: 'subscription', input: Schema.Struct({ key: Schema.String }), output: Schema.Number })
+/** A change feed read by position (`agent.events` with `after`): what it holds after the position, then what happens. */
+const log = defineOperation({
+  id: 'coalesce.log',
+  kind: 'subscription',
+  input: Schema.Struct({ key: Schema.String, after: Schema.optionalKey(Schema.Number) }),
+  output: Schema.Number,
+  resume: { cursor: String, from: (input, cursor) => ({ ...input, after: Number(cursor) }) },
+})
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const tokens = new Map([['alice-token', alice]])
-const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.writeElsewhere', 'coalesce.writeRead', 'coalesce.feed', 'coalesce.events']
+const exposed: Exposure = [
+  'coalesce.read',
+  'coalesce.write',
+  'coalesce.writeElsewhere',
+  'coalesce.writeRead',
+  'coalesce.feed',
+  'coalesce.events',
+  'coalesce.log',
+]
 
 /** Counts every run the server makes; reads wait on `release` so the test decides when they answer. */
 const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
@@ -52,10 +68,12 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
     const feedEnded = yield* Queue.unbounded<string>()
     const release = yield* Deferred.make<void>()
     const bus = yield* PubSub.unbounded<number>()
+    /** What `coalesce.log` holds: entry n is the number n. */
+    const held = yield* Ref.make(0)
     const plugin = definePlugin({
       id: 'coalesce',
       version: '1.0.0',
-      operations: [read, write, writeElsewhere, writeRead, feed, events],
+      operations: [read, write, writeElsewhere, writeRead, feed, events, log],
       setup: Effect.succeed([
         contribute(read).impl({
           name: 'impl',
@@ -111,13 +129,31 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
               }),
             ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
         }),
+        contribute(log).impl({
+          name: 'impl',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const live = yield* PubSub.subscribe(bus)
+                const head = yield* Ref.get(held)
+                const after = input.after ?? head
+                yield* Ref.update(feeds, count => count + 1)
+                yield* Queue.offer(feedStarted, input.key)
+
+                return Stream.concat(
+                  Stream.fromIterable(Array.from({ length: head - after }, (_, index) => after + index + 1)),
+                  Stream.fromSubscription(live).pipe(Stream.filter(entry => entry > head)),
+                )
+              }),
+            ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
+        }),
       ]),
     })
     const kernel = yield* makeKernel([plugin])
     const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
     const client = yield* connect(server.wsUrl, { ...connectOptions, token: 'alice-token' })
 
-    return { client, kernel, plugin, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus }
+    return { client, kernel, plugin, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus, held }
   })
 
 const start = startWith({})
@@ -442,6 +478,71 @@ describe('the client merges identical calls in flight', () => {
         assert.strictEqual(yield* takeUntil(again, 2), 2, 'the view mounted again gets what arrived while it was away')
         assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
         assert.strictEqual(yield* Queue.size(t.feedEnded), 0, 'no Cancel reached the server')
+      }),
+    )
+
+    /** Appends the next entries of `coalesce.log`, up to `last`. */
+    const append = (t: Effect.Success<typeof start>, last: number) =>
+      Effect.gen(function* () {
+        const from = yield* Ref.get(t.held)
+        yield* Ref.set(t.held, last)
+        for (let entry = from + 1; entry <= last; entry++) yield* PubSub.publish(t.bus, entry)
+      })
+    const reader = (t: Effect.Success<typeof start>, options: StreamOptions) =>
+      Effect.gen(function* () {
+        const seen = yield* Queue.unbounded<number>()
+        const fiber = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(log, { key: 'l' }, options), value => Queue.offer(seen, value)))
+
+        return { seen, fiber }
+      })
+    const linger = { key: 'panel-1', duration: '1 minute' } as const
+
+    // A new thread's page reads `agent.events` from its turn's offset; the chips beside it follow the same request.
+    it.effect('readers of one log from one position share a request, however late, and none misses an entry', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* append(t, 7)
+        const page = yield* reader(t, { linger, follow: { after: '5' } })
+        assert.deepStrictEqual(yield* Queue.takeN(page.seen, 2), [6, 7], 'what the log held after the position')
+        const chip = yield* reader(t, { follow: { after: '5' } })
+        assert.deepStrictEqual(yield* Queue.takeN(chip.seen, 2), [6, 7], 'the entries already sent are handed over')
+        const column = yield* reader(t, { follow: { late: true } })
+        // The column says nothing until something happens: entries follow until it has joined.
+        const publish = Effect.suspend(() => Effect.flatMap(Ref.get(t.held), head => append(t, head + 1)))
+        const joined = yield* Effect.raceFirst(Queue.take(column.seen), Effect.forever(Effect.andThen(publish, Effect.yieldNow)))
+        assert.isAbove(joined, 7, 'a reader from now on gets no earlier entry')
+
+        const last = (yield* Ref.get(t.held)) + 1
+        yield* append(t, last)
+        const after = (from: number) => Array.from({ length: last - from }, (_, index) => from + index + 1)
+        assert.deepStrictEqual(yield* Queue.takeN(page.seen, last - 7), after(7))
+        assert.deepStrictEqual(yield* Queue.takeN(chip.seen, last - 7), after(7))
+        assert.deepStrictEqual(yield* Queue.takeN(column.seen, last - joined), after(joined))
+
+        // The page mounted again names where it stopped, and reads on from its own kept stream.
+        yield* Fiber.interrupt(page.fiber)
+        yield* append(t, last + 1)
+        assert.strictEqual(yield* Queue.take(chip.seen), last + 1)
+        const again = yield* reader(t, { linger, follow: { after: String(last) } })
+        assert.strictEqual(yield* Queue.take(again.seen), last + 1)
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
+        assert.strictEqual(yield* Queue.size(t.feedEnded), 0, 'no Cancel reached the server')
+      }),
+    )
+
+    it.effect('a reader the request in flight cannot serve from its position opens its own', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* append(t, 200)
+        const page = yield* reader(t, { follow: { after: '0' } })
+        const all = Array.from({ length: 200 }, (_, index) => index + 1)
+        assert.deepStrictEqual(yield* Queue.takeN(page.seen, 200), all)
+        // More than a request keeps for newcomers was sent: the same position is read again from the server.
+        const same = yield* reader(t, { follow: { after: '0' } })
+        assert.deepStrictEqual(yield* Queue.takeN(same.seen, 200), all)
+        const other = yield* reader(t, { follow: { after: '198' } })
+        assert.deepStrictEqual(yield* Queue.takeN(other.seen, 2), [199, 200])
+        assert.strictEqual(yield* Ref.get(t.feeds), 3)
       }),
     )
 

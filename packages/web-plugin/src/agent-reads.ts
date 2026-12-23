@@ -76,6 +76,23 @@ interface AgentProgress {
   readonly event: AgentEvent
 }
 
+/** The server's event log began again: what the panel holds of the thread is stale, and events follow after `cursor`. */
+interface AgentLogRestarted {
+  readonly cursor: number
+  readonly restarted: true
+}
+
+/** What a page that draws a thread acts on: an event, or the news that the log began again; undefined for a plain lag. */
+export const agentReading = <Event>(
+  output:
+    | { readonly _tag: 'Delivery'; readonly cursor: number; readonly event: Event }
+    | { readonly _tag: 'Lagged'; readonly resumeCursor: number; readonly restarted?: boolean | undefined },
+): { readonly cursor: number; readonly event: Event } | AgentLogRestarted | undefined => {
+  if (output._tag !== 'Lagged') return { cursor: output.cursor, event: output.event }
+
+  return output.restarted === true ? { cursor: output.resumeCursor, restarted: true } : undefined
+}
+
 /** A configured agent, as the panel names it: its id, its identity and, on a request that asked, its CLI's models. */
 export interface AgentRow {
   readonly id: string
@@ -205,12 +222,12 @@ export interface AgentReads {
     client: TransportClient,
     input: { readonly runId: string; readonly messageId: string },
   ): Effect.Effect<{ readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' }, unknown>
-  /** A thread's live turn progress (`agent.events`), from `after` when given, without the lag notices the panel draws nothing for. */
+  /** A thread's live turn progress (`agent.events`), from `after` when given, without the lag notices the panel draws nothing for; a log that began again is said. */
   events(
     client: TransportClient,
     input: { readonly threadId?: string; readonly runId?: string; readonly after?: number },
     options?: Pick<StreamOptions, 'linger'>,
-  ): Stream.Stream<AgentProgress, unknown>
+  ): Stream.Stream<AgentProgress | AgentLogRestarted, unknown>
   /** The configured agents (`agents.list`). */
   agents(client: TransportClient, input: { readonly includeModels?: boolean }): Effect.Effect<ReadonlyArray<AgentRow>, unknown>
   /** The agent a thread's next turn runs unless the caller names one (`agents.ofThread`). */

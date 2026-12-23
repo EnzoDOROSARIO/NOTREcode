@@ -442,6 +442,41 @@ describe('thread view messages', () => {
     assert.isNull(send(opened, ThreadViewMessage.ReceivedAgentEvent({ event: { ...step, threadId: 't1' }, cursor: 7 })).model.agentFrom)
   })
 
+  it('an event log that began again makes the page read the thread again and forget the turn it showed', () => {
+    const keys = (model: ThreadViewModel) =>
+      ThreadViewPart.subscriptions(model, message => message)
+        .map(each => each.key)
+        .filter(key => ['agent', 'messages', 'lastRun'].includes(key.split(':')[0] ?? ''))
+    const shown = {
+      ...threadViewInitial('t1', 'Fix login'),
+      messages: [message(4), message(5)],
+      draft: 'half a sentence',
+      busy: true,
+      runId: 'r1',
+      approvalCallId: 'c1',
+      toolStatus: { c0: 'done', c1: 'running' } as const,
+      agentFrom: 900,
+    }
+    const again = send(shown, ThreadViewMessage.RestartedAgentEvents({ cursor: 0 })).model
+    assert.deepInclude(again, { busy: false, runId: '', approvalCallId: '', toolStatus: {}, agentFrom: 0, since: 0, draft: 'half a sentence' })
+    assert.deepStrictEqual(again.messages, shown.messages, 'the rows stay until the new page arrives')
+    const [before, after] = [keys(shown), keys(again)]
+    assert.strictEqual(after.filter(key => before.includes(key)).length, 1, 'only the running event watch stays')
+    assert.lengthOf(after, 3)
+
+    // The newest page replaces the rows: a restored thread may no longer hold what was drawn.
+    const read = send(again, received({ _tag: 'Snapshot', thread: 't1', messages: [message(1), message(2)], cursor: 2 })).model
+    assert.deepStrictEqual(
+      read.messages.map(item => item.seq),
+      [1, 2],
+    )
+    assert.isNull(read.later)
+    // The new log's events follow in the same watch: a turn that runs is the page's again.
+    const followed = send(again, ThreadViewMessage.ReceivedAgentEvent({ event: { _tag: 'StepStarted', threadId: 't1', runId: 'r2', step: 1 }, cursor: 3 }))
+    assert.deepInclude(followed.model, { busy: true, runId: 'r2', agentFrom: 3 })
+    assert.isNull(send({ ...shown, agentFrom: null }, ThreadViewMessage.RestartedAgentEvents({ cursor: 0 })).model.agentFrom)
+  })
+
   it('a warm turn can finish before its start reply or opening snapshot arrives without restoring Working', () => {
     const sent = send({ ...threadViewInitial('t1', 'Landing'), draft: 'wait for verdict' }, { _tag: 'Submitted' }).model
     const started = send(sent, { _tag: 'ReceivedAgentEvent', event: { _tag: 'StepStarted', threadId: 't1', runId: 'r1', step: 1 } }).model
@@ -499,6 +534,17 @@ describe('thread view messages', () => {
         'Cut short',
       )
       assert.deepStrictEqual(said(send(read, { _tag: 'RunSettled', runId: 'r1' }).model), ['#1'], 'words a stopped turn never stored do not linger')
+    })
+
+    it('stays past a restarted event log until the thread is read again, and is not drawn twice when its run resumes', () => {
+      const open = send(threadViewInitial('t1', 'Fix login'), received({ _tag: 'Snapshot', thread: 't1', cursor: 1, messages: [message(1)] })).model
+      const again = send(step(open, 'r1', 1, 'Half a reply'), ThreadViewMessage.RestartedAgentEvents({ cursor: 0 })).model
+      assert.deepStrictEqual(said(again), ['#1', 'Half a reply'])
+      const resumed = step(again, 'r1', 1, 'The whole reply')
+      assert.deepStrictEqual(said(resumed), ['#1', 'The whole reply'])
+      assert.deepStrictEqual(said(send(resumed, { _tag: 'RunSettled', runId: 'r1' }).model), ['#1', 'The whole reply'], 'its message is not read yet')
+      const read = send(again, received({ _tag: 'Snapshot', thread: 't1', cursor: 1, messages: [message(1)] })).model
+      assert.deepStrictEqual(said(read), ['#1'], 'a restored thread may not hold it')
     })
 
     it('leaves one step at a time as each is posted, and is no part of another thread', () => {
