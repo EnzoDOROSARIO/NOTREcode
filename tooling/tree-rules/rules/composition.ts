@@ -35,6 +35,12 @@ export const appLiterals = literals({
   reads: path => /^apps\/[^/]+\/src\//u.test(path) && isSource(path) && !path.endsWith('.gen.ts'),
 })
 
+/** G16: what a library writes, generated tables apart. */
+export const packageLiterals = literals({
+  id: 'package-literals',
+  reads: path => /^packages\/[^/]+\/src\//u.test(path) && isSource(path) && !path.endsWith('.gen.ts') && !path.includes('/generated/'),
+})
+
 /** G8: the core exposure tables, which name no plugin operation id. */
 export const coreExposure = literals({ id: 'exposure-ids', reads: path => path === 'packages/runtime-contracts/src/exposure-groups.ts' })
 

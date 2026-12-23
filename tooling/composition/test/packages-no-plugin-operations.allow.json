@@ -1,0 +1,28 @@
+{
+  "regenerate": "node tooling/composition/guards.ts --write packages-no-plugin-operations",
+  "offenders": {
+    "packages/fanout/src/children.ts": 10,
+    "packages/fanout/src/stagger.ts": 1,
+    "packages/plugin-host/src/requires-install.ts": 1,
+    "packages/runtime-contracts/src/error-hints.ts": 1,
+    "packages/runtime-contracts/src/recent-backup.ts": 1,
+    "packages/runtime-contracts/src/team-join.ts": 5,
+    "packages/runtime/src/builtin-probation.ts": 2,
+    "packages/runtime/src/profiles.ts": 1,
+    "packages/runtime/src/server.ts": 1,
+    "packages/ui-scenes/src/faces.ts": 2,
+    "packages/web-plugin/src/agent-reads.ts": 1,
+    "packages/web-plugin/src/change-signals.ts": 1,
+    "packages/web-plugin/src/code-view.ts": 1,
+    "packages/web-plugin/src/effect-ui-kit.kit.ts": 6,
+    "packages/web-plugin/src/hint-actions.ts": 1,
+    "packages/web-plugin/src/host-call.ts": 1,
+    "packages/web-plugin/src/id-picker-component.ts": 3,
+    "packages/web-plugin/src/page-address.ts": 1,
+    "packages/web-plugin/src/profile-pictures.ts": 3,
+    "packages/web-plugin/src/thread-titles.ts": 1,
+    "packages/web-plugin/src/viewer.ts": 1,
+    "packages/web-testing/src/paired.ts": 2,
+    "packages/web-testing/src/served.ts": 1
+  }
+}

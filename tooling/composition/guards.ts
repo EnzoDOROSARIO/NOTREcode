@@ -15,13 +15,14 @@ import {
   coreExposure,
   frameSources,
   operationIds,
+  packageLiterals,
   systemBoots as systemBootRule,
 } from '../tree-rules/rules/composition.ts'
 import { imports } from '../tree-rules/rules/imports.ts'
 import { TreeRules, type TreeReading } from '../tree-rules/tree.ts'
 
 /**
- * The composition guards of plans/work (wave 0, G1–G15): each one reads the tree, finds today's offenders of one
+ * The composition guards of plans/work (wave 0, G1–G16): each one reads the tree, finds today's offenders of one
  * dependency rule and compares them with its frozen list `test/<id>.allow.json`, which may only shrink. A new offender
  * fails, and so does a frozen one that stopped offending: `node tooling/composition/guards.ts --write [id…]` rewrites the
  * lists from the tree.
@@ -69,6 +70,10 @@ const pluginNamed = (specifier: string, plugins: ReadonlyArray<PluginPackage>): 
 
 /** The operation ids plugins define: what an app may only reach through a registry. */
 const pluginOperationIds = (tree: TreeReading): ReadonlySet<string> => new Set([...tree.factsOf(operationIds).values()].flat())
+
+/** The plugin operation ids among one file's string literals. */
+const namedOperations = (options: { readonly values: ReadonlyArray<string>; readonly operations: ReadonlySet<string> }): ReadonlyArray<string> =>
+  options.values.filter(value => options.operations.has(value))
 
 const PackageManifest = Schema.fromJsonString(
   Schema.Struct({
@@ -228,21 +233,30 @@ const noFrameSource: Guard = {
   scan: options => countsOf(options, frameSources),
 }
 
-/** G6 */
+/** G6. A plugin whose tests alone run the shell's real layout (a devDependency its own code never imports) is no offender. */
 const pluginShellDeps: Guard = {
   id: 'plugin-shell-deps',
   row: 'G6',
-  rule: 'no plugin package.json depends on @notrecode/docklayout or a shell app package (apps/*)',
+  rule: 'no plugin package.json depends on @notrecode/docklayout or a shell app package (apps/*), but for its tests alone',
   counted: false,
-  scan: ({ root }) =>
+  scan: ({ root, tree }) =>
     Effect.gen(function* () {
-      const [plugins, apps] = yield* Effect.all([manifestsOf({ root, group: 'plugins' }), manifestsOf({ root, group: 'apps' })])
+      const [reading, plugins, apps] = yield* Effect.all([tree, manifestsOf({ root, group: 'plugins' }), manifestsOf({ root, group: 'apps' })])
       const shell = new Set(['@notrecode/docklayout', ...apps.map(app => app.manifest.name)])
+
+      const importedBySource = (options: { readonly directory: string; readonly name: string }) =>
+        [...reading.factsOf(imports)].some(
+          ([path, found]) =>
+            path.startsWith(`${options.directory}/`) &&
+            !path.startsWith(`${options.directory}/test/`) &&
+            found.some(entry => entry.specifier === options.name || entry.specifier.startsWith(`${options.name}/`)),
+        )
 
       return tally(
         plugins.flatMap(entry =>
           declaredDependencies(entry.manifest, allSections)
             .filter(name => shell.has(name))
+            .filter(name => declaredDependencies(entry.manifest, runtimeSections).includes(name) || importedBySource({ directory: entry.directory, name }))
             .map(name => `${entry.directory} → ${name}`),
         ),
       )
@@ -291,7 +305,7 @@ const exposureIds: Guard = {
   scan: ({ tree }) =>
     Effect.map(tree, reading => {
       const operations = pluginOperationIds(reading)
-      return tally([...reading.factsOf(coreExposure)].flatMap(([path, values]) => values.filter(value => operations.has(value)).map(() => path)))
+      return tally([...reading.factsOf(coreExposure)].flatMap(([path, values]) => namedOperations({ values, operations }).map(() => path)))
     }),
 }
 
@@ -432,6 +446,22 @@ const fanIn: Guard = {
   judge: options => Effect.map(fanInGraph(options), graph => FanInGuard.judge({ graph, frozen: options.frozen })),
 }
 
+/**
+ * G16. A plugin that calls another plugin by id is the loose coupling the kernel offers, so plugins are not judged; a
+ * library that does so knows a domain concept, and every surface over it needs that plugin.
+ */
+const packagesNoPluginOperations: Guard = {
+  id: 'packages-no-plugin-operations',
+  row: 'G16',
+  rule: 'packages/*/src writes no more plugin operation ids than frozen: the caller passes the operation, or the plugin contributes it',
+  counted: true,
+  scan: ({ tree }) =>
+    Effect.map(tree, reading => {
+      const operations = pluginOperationIds(reading)
+      return tally([...reading.factsOf(packageLiterals)].flatMap(([path, values]) => namedOperations({ values, operations }).map(() => path)))
+    }),
+}
+
 const guards: ReadonlyArray<Guard> = [
   appsNoPlugin,
   appsNoPluginLiterals,
@@ -449,6 +479,7 @@ const guards: ReadonlyArray<Guard> = [
   pluginContractImports,
   evidenceHome,
   fanIn,
+  packagesNoPluginOperations,
 ]
 
 const frozenFile = (options: { readonly root: string; readonly guard: Guard }) => `${options.root}/tooling/composition/test/${options.guard.id}.allow.json`
@@ -478,6 +509,7 @@ export class CompositionGuards {
   static readonly regenerate = regenerate
   static readonly longCommentBlocks = CompositionScan.longCommentBlocks
   static readonly crossRootImports = crossRootImports
+  static readonly namedOperations = namedOperations
   static readonly stringLiterals = CompositionScan.stringLiterals
 }
 

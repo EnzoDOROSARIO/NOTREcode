@@ -350,6 +350,17 @@ the plugin, its second implementation is configuration, or the parts share one l
 3. The interface goes in the plugin's `contracts` subpath so a third-party plugin can implement it, as `@notrecode/models`
    does per provider and `@notrecode/compute` does per machine: the seam a split creates is the seam a contribution fills.
 
+## Plugin operations a library names (G16)
+
+`node tooling/composition/guards.ts packages-no-plugin-operations` counts the plugin operation ids `packages/*/src` writes
+as strings (generated tables apart) and freezes them per file: a library that calls `models.list` by name knows a domain
+concept, so the caller passes the operation or the plugin contributes it. G2 judges the apps the same way, so a view that
+moves from an app into a library keeps its count instead of losing it.
+
+Plugins are not judged. Calling another plugin by id through the kernel is the coupling the architecture asks for: on
+2026-12-23 there were 1,625 such ids in 314 files, most of them policy and preset tables. What a plugin may import of
+another is G4's rule.
+
 ## Test fan-in (G15)
 
 G15 (`tooling/fan-in/`, judged by `node tooling/composition/guards.ts fan-in` and `tooling/tree-rules/test/tree-rules.test.ts`)
