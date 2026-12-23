@@ -118,6 +118,13 @@ export const adapters: ReadonlyArray<string> = [
   "poc/forge-bench/bench.mjs: from 'node:path",
   // Reads the `.cpuprofile` a run leaves behind: this process is the subject, and the profile is the measurement.
   "poc/forge-bench/profile-summary.mjs: from 'node:fs",
+  // The native-cores bench times plain functions against native binaries, in a hand-run script with no Effect runtime in
+  // the process.
+  "poc/native-cores/bench.mjs: from 'node:child_process",
+  "poc/native-cores/bench.mjs: from 'node:fs",
+  "poc/native-cores/bench.mjs: from 'node:module",
+  "poc/native-cores/bench.mjs: from 'node:path",
+  "poc/native-cores/bench.mjs: from 'node:url",
   // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
   // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
   "tooling/composition/test/boot-set-probe.ts: from 'node:module",
@@ -320,6 +327,7 @@ export const processReaders: ReadonlyArray<string> = [
   // The forge benchmark: a hand-run harness that reads its spec path. The process is the thing it measures.
   'poc/forge-bench/bench.mjs',
   'poc/forge-bench/profile-summary.mjs',
+  'poc/native-cores/bench.mjs',
   // The schema-compiler comparison: each worker reads its own `argv` (which variant to measure) and its own heap after a
   // forced GC. It measures this process, so the process global is its subject, not a service it forgot to use.
   'verification/bench/schema-compilers/async-path.ts',

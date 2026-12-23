@@ -1,0 +1,208 @@
+/// The pure cores, on a corpus read from stdin (see ../README.md for the format).
+/// blood build gate.main -o gate-blood && ./gate-blood 20 < corpus.bin
+namespace gate
+
+@derive(Copy)
+priv struct Span {
+    priv from: u64,
+    priv to: u64,
+}
+
+@derive(Copy)
+priv struct Found {
+    priv count: u64,
+    priv hash: u64,
+}
+
+priv fn mix(hash: u64, value: u64) -> u64 {
+    (hash * 31 + value) & 0xffff_ffff
+}
+
+priv fn is_quote(byte: u8) -> bool {
+    byte == '"' || byte == '\''
+}
+
+priv fn starts_at(d: [u8], at: u64, to: u64, word: [u8]) -> bool {
+    at + word.len() <= to && d[at..at + word.len()] == word
+}
+
+/// Past an optional `.generated` and one optional script extension.
+priv fn skip_suffixes(d: [u8], from: u64, to: u64) -> u64 {
+    let at: u64 = from
+    if starts_at(d, at, to, b".generated") { at += 10 }
+    if starts_at(d, at, to, b".tsx") || starts_at(d, at, to, b".jsx") { return at + 4 }
+    if starts_at(d, at, to, b".ts") || starts_at(d, at, to, b".js") { return at + 3 }
+    at
+}
+
+priv fn quoted_source(d: [u8], from: u64, to: u64, name: [u8]) -> bool {
+    let at: u64 = std.bytes.find(d, from, to, name)
+    while at < to {
+        if at > from && (is_quote(d[at - 1]) || d[at - 1] == '/') {
+            let end: u64 = skip_suffixes(d, at + name.len(), to)
+            if end < to && is_quote(d[end]) { return true }
+        }
+        at = std.bytes.find(d, at + 1, to, name)
+    }
+    false
+}
+
+priv fn is_word(byte: u8) -> bool {
+    (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_'
+}
+
+priv fn is_space(byte: u8) -> bool {
+    (byte >= 9 && byte <= 13) || byte == 32 || byte == 0xa0
+}
+
+priv fn escaped_string(d: [u8], open: u64, to: u64) -> bool {
+    let quote: u8 = d[open]
+    let at: u64 = open + 1
+    while at < to {
+        let byte: u8 = d[at]
+        if byte == '\\' { return true }
+        if byte == quote || byte == '\n' { return false }
+        at += 1
+    }
+    false
+}
+
+priv fn escaped_after(d: [u8], from: u64, to: u64, keyword: [u8]) -> bool {
+    let at: u64 = std.bytes.find(d, from, to, keyword)
+    while at < to {
+        if at == from || !is_word(d[at - 1]) {
+            let next: u64 = at + keyword.len()
+            while next < to && is_space(d[next]) { next += 1 }
+            if next + 1 < to && d[next] == '/' && (d[next + 1] == '*' || d[next + 1] == '/') { return true }
+            if next < to && is_quote(d[next]) && escaped_string(d, next, to) { return true }
+        }
+        at = std.bytes.find(d, at + 1, to, keyword)
+    }
+    false
+}
+
+priv fn may_import_css(d: [u8], from: u64, to: u64) -> bool {
+    if quoted_source(d, from, to, b"css") || quoted_source(d, from, to, b"design") { return true }
+    if std.bytes.find(d, from, to, b"yumcss/react-strict-dom") < to { return true }
+    if std.bytes.find_byte(d, from, to, '\\') == to { return false }
+    escaped_after(d, from, to, b"from") || escaped_after(d, from, to, b"import")
+}
+
+priv fn gate(d: [u8], files: [Span]) -> Found {
+    let count: u64 = 0
+    let hash: u64 = 0
+    for i in 0..files.len() {
+        let file: Span = files[i]
+        if may_import_css(d, file.from, file.to) {
+            count += 1
+            hash = mix(hash, i)
+        }
+    }
+    Found { count: count, hash: hash }
+}
+
+/// Offsets only grow, so the lines are counted on the way: no table at all.
+priv fn positions(d: [u8], files: [Span]) -> Found {
+    let count: u64 = 0
+    let hash: u64 = 0
+    for i in 0..files.len() {
+        let file: Span = files[i]
+        let line: u64 = 1
+        let line_start: u64 = file.from
+        let at: u64 = file.from
+        let found: u64 = std.bytes.find(d, at, file.to, b"css")
+        while found < file.to {
+            let newline: u64 = std.bytes.find_byte(d, at, found, '\n')
+            while newline < found {
+                line += 1
+                line_start = newline + 1
+                newline = std.bytes.find_byte(d, newline + 1, found, '\n')
+            }
+            count += 1
+            hash = mix(mix(hash, line), found - line_start + 1)
+            at = found + 1
+            found = std.bytes.find(d, at, file.to, b"css")
+        }
+    }
+    Found { count: count, hash: hash }
+}
+
+/// Bytes the file takes as one JSON string: `\n` adds one byte, a control character without a short form adds five.
+priv fn json_size(d: [u8], files: [Span]) -> Found {
+    let hash: u64 = 0
+    for i in 0..files.len() {
+        let file: Span = files[i]
+        let size: u64 = file.to - file.from + 2
+        for byte in d[file.from..file.to] {
+            if byte == '"' || byte == '\\' || byte == 8 || byte == 9 || byte == 10 || byte == 12 || byte == 13 {
+                size += 1
+            } else if byte < 32 {
+                size += 5
+            }
+        }
+        hash = mix(hash, size)
+    }
+    Found { count: files.len(), hash: hash }
+}
+
+priv fn split_corpus(d: [u8]) -> Vec<Span> {
+    let files: Vec<Span> = []
+    let at: u64 = 0
+    while at < d.len() {
+        let length: u64 = 0
+        while d[at] != '\n' {
+            length = length * 10 + (d[at] - '0').to_u64()
+            at += 1
+        }
+        files.push(Span { from: at + 1, to: at + 1 + length })
+        at += 1 + length
+    }
+    files
+}
+
+priv fn push_result(mut out: std.bytes.Bytes, name: str, found: Found, best: u64) {
+    out.push_str("$name ${found.count} ${found.hash} $best\n")
+}
+
+priv fn run(rounds: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let corpus: std.bytes.Bytes = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut corpus)? > 0 {}
+    let d: [u8] = corpus.view_of()
+    let files: Vec<Span> = split_corpus(d)
+    let best_gate: u64 = std.u64.MAX
+    let best_positions: u64 = std.u64.MAX
+    let best_size: u64 = std.u64.MAX
+    let gated: Found = Found { count: 0, hash: 0 }
+    let placed: Found = Found { count: 0, hash: 0 }
+    let sized: Found = Found { count: 0, hash: 0 }
+    for _round in 0..rounds {
+        let started: u64 = std.perf.now_ns()
+        gated = gate(d, files.view_of())
+        let middle: u64 = std.perf.now_ns()
+        placed = positions(d, files.view_of())
+        let ended: u64 = std.perf.now_ns()
+        sized = json_size(d, files.view_of())
+        best_size = std.num.min(best_size, std.perf.now_ns() - ended)
+        best_gate = std.num.min(best_gate, middle - started)
+        best_positions = std.num.min(best_positions, ended - middle)
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_result(mut out, "gate", gated, best_gate)
+    push_result(mut out, "positions", placed, best_positions)
+    push_result(mut out, "json-size", sized, best_size)
+    std.sys.Stdio.write_out(out.view_of())?
+}
+
+priv fn rounds_from_args() -> u64 needs { std.sys.Env } {
+    let .Some(raw) = std.sys.Env.arg(0) else { return 20 }
+    let parsed: Option<u64> = try { std.num.parse_u64(raw)? }
+    parsed ?? 20
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let rounds: u64 = rounds_from_args()
+        try { run(rounds)? } catch { std.sys.IoError { .. } => { return 1 } }
+    }
+    0
+}

@@ -1168,3 +1168,9 @@ Each row is an item of [runtime hardening](work/runtime-hardening.md), named by 
 | A command job survives a server restart (`nesm15m2`) | DEFERRED | Jobs live in the server's memory | 2026-12-23 |
 | A real Claude Code turn proves the move (`wepda1cs`) | DEFERRED | It spends subscription tokens and an hour of clock; the unit tests prove only what we pass and read | 2026-12-23 |
 | The other CLIs (`4j6j3qc0`) | OPEN | Nobody checked whether a command holds their turn | 2026-12-23 |
+## Native cores and BloodDB's branches (2026-12-23)
+
+| Item                                                               | Status    | Why                                                                                                                                                              | Date       |
+| ------------------------------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| A view per agent over shared rows, with a merge a person can read  | CANDIDATE | Taken from BloodDB ([07](07-deployment-storage.md)); SQLite rows can do it. Starts when two agents have overwritten each other's memory, settings or plan         | 2026-12-23 |
+| Shipping a Blood, Rust or Ultra core instead of fixing TypeScript | DEFERRED  | A native version is written to learn why it is faster ([poc/native-cores](../poc/native-cores/README.md)); it ships only if the fixed TypeScript stays too slow | 2026-12-23 |

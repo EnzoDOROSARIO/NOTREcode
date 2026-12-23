@@ -45,6 +45,20 @@ Engines checked against this plan (2026-12-20). Kvist (kvistdb.org) is the produ
 | SQLite + per-resource log + Litestream (/Turso) | 25 years; our current engine            | PD      | one, WAL; batched writes keep the lock short | per-resource log; Litestream | WAL, `synchronous` per profile           | node:sqlite, bun:sqlite    | yes  | as is                       | keep                                                      |
 | Kvist / sqlite-mvcc                             | early beta, ~11 commits, Racket runtime | MIT     | yes, SSI MVCC; conflicts retry (517)         | logical CDC slots, S3/R2     | group commit, power-loss trials (theirs) | N-API listed; Bun unlisted | no   | own format: dump and replay | watch; re-check when it has FTS5, a 1.0 and a Bun binding |
 
+### BloodDB (read 2026-12-23, `REJECTED` as our engine; its branches are a `CANDIDATE` idea)
+
+[BloodDB](https://github.com/0xkernveil/BloodDB) v0.4.1 is a one-file versioned document store written in Blood: an append-only log, copy-on-write 4 KiB pages, named snapshots, writable branches, diff, three-way merge. Judged on its code and documents, not on its age; nothing of it was run here.
+
+| Question             | What it does                                                                                                                      | For us                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Query                | get, scan, one scalar index, exact vector search. A SQL engine is out of its scope by its own roadmap                             | Loses SQL, joins, FTS5 and `effect/sql`, which our plugins' tables are written against          |
+| Writers              | one per file; a lock conflict fails at once and one command opens and closes the file; a branch does not add a second writer      | Loses the WAL's readers beside a writer, and the wait on a busy lock                            |
+| Hosts                | tested on macOS arm64 only; C ABI, Python and wasm, no Node binding; the browser build keeps the file in memory, 64 MiB at most    | Loses Bun, Linux servers and Durable Objects, whose storage is SQLite                           |
+| Durability           | syncs before and after the root is published; faults are simulated, real power loss is not tested                                 | No gain over SQLite's WAL                                                                       |
+| History and branches | a branch copies no values, `diff` lists what differs, `merge --dry-run` lists conflicts, `--if-head` refuses a write on an old view | The gain: an agent works on its own view of shared data and a person sees the merge before it lands |
+
+What to take, without the database: a **view per agent** for data several agents edit (memory, settings, plans), as rows `(view, key, revision, value)` over one base revision in SQLite. Reading falls back to the base, merging is a query that lists the keys changed on both sides, and a write names the revision it read. It waits in [31](31-deferred.md) for a case where two agents overwrote each other.
+
 ## Operations
 
 Backup with tested restore, export/import, local-to-cloud migration without changing resource identity, rolling upgrades with versioned protocols, a plugin lockfile.
