@@ -80,7 +80,7 @@ chunk reports. Never let each executor merge its own copies of a shared file.
 
 1. Regenerate generated output from its source; never hand-merge a generated file.
 2. Keep both sides of a shared file when the sides are independent hunks; resolve only real edits.
-3. Check `jj log -r 'conflicts()'` after any rebase or integration commit.
+3. Check `jj log --ignore-working-copy -r 'conflicts()'` after any rebase or integration commit.
 
 The integrator's own rules — rebuild a refused line, queue only your own line, read the verdict and the gate log, fix
 at the cause, keep main green, run the heavy checks on the CI host, stop the processes you started:

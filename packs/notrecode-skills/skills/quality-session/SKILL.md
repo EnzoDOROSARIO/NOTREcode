@@ -18,8 +18,8 @@ There is no schedule. Judge from the log, never from a calendar:
 ```sh
 # `<last>` is the "Next session starts at" anchor in references/last-sessions.md:
 # the latest landing of any session, not the report written last
-jj log -r '<last>..main@origin' --no-graph -T 'description.first_line() ++ "\n"' | wc -l
-jj log -r '<last>..main@origin' --no-graph -T 'description.first_line() ++ "\n"' | grep -E '^(feat|fix)\('
+jj log --ignore-working-copy -r '<last>..main@origin' --no-graph -T 'description.first_line() ++ "\n"' | wc -l
+jj log --ignore-working-copy -r '<last>..main@origin' --no-graph -T 'description.first_line() ++ "\n"' | grep -E '^(feat|fix)\('
 ```
 
 The second list is the surface list: the scope in `fix(web)` / `fix(tui)` / `fix(serve)` names the commit's area, so
