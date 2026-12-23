@@ -443,8 +443,8 @@ const program = Effect.gen(function* () {
           [
             ...lockLines,
             `cd ${QueueConfRules.quote(mwt)} || exit 0; [ "$(git rev-parse HEAD)" = ${QueueConfRules.quote(sha)} ] || { echo 'the worktree left the commit'; exit 0; }`,
-            `L=${QueueConfRules.quote(log)}; rm -f "$L"`,
-            `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_LAND_LOCK=${landLock} RERUN_TOTAL_TIMEOUT=${String(seconds)} node tooling/land-shard/rerun-alone.ts --main ${QueueConfRules.quote(mwt)} "$L" ${files.map(QueueConfRules.quote).join(' ')} 2>&1; rc=$?`,
+            `L=${QueueConfRules.quote(log)}; rm -f "$L"; printf '%s\\n' ${first.reds.map(QueueConfRules.quote).join(' ')} >"$L.reds"`,
+            `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_LAND_LOCK=${landLock} RERUN_RED_IDS="$L.reds" RERUN_TOTAL_TIMEOUT=${String(seconds)} node tooling/land-shard/rerun-alone.ts --main ${QueueConfRules.quote(mwt)} "$L" ${files.map(QueueConfRules.quote).join(' ')} 2>&1; rc=$?`,
             readLog(log),
             `echo "RERUN $rc"`,
           ].join('\n'),

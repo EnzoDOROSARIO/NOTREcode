@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Clock, Console, Effect, Fiber, FileSystem, Stdio } from 'effect'
+import { Clock, Console, Effect, Fiber, FileSystem, Option, Schema, Stdio } from 'effect'
 import { GateClock } from './gate-clock.ts'
 import { envString, loadLanderVars } from './lander-config.ts'
 import { Runner, ToolExit } from './runner.ts'
@@ -11,6 +11,10 @@ import { ShardPlan } from './shard-plan.ts'
  * red, alone (one worker). Up to `$RERUN_TRIES` completed runs, each on another host; the second runs only what the first
  * left red, so a test is red in `<out-log>` only when it failed on every try: a failure of this loaded host alone refuses
  * nothing. A host that answers without Vitest's summary (unreachable, install failure, OOM) does not count as a try.
+ *
+ * Nor does one that skips the red test: a case for Linux alone passes nowhere on a Mac, yet its file is green there. The
+ * reds to answer are the ids in `$RERUN_RED_IDS` (a file, one per line); a file with one that was skipped goes to the next
+ * host, and when every host that answered skips it, `<out-log>` names it red again.
  *
  * This host tries first, because its tree is installed and the gate's steps are over: shipping and installing it elsewhere
  * took 21 s at the median and 60 s at p90 before a run of 4 s (38 gates, 2026-12-21 to 2026-12-23). Meanwhile the others
@@ -74,6 +78,42 @@ const failingFiles = (text: string): ReadonlyArray<string> =>
     .filter(line => /\.test\.[cm]?[jt]sx?$/u.test(line))
     .sort()
     .filter((line, index, all) => index === 0 || all[index - 1] !== line)
+
+/** Vitest's JSON report, as far as a rerun reads it: which tests a green file only skipped. */
+const Report = Schema.Struct({
+  testResults: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      assertionResults: Schema.Array(Schema.Struct({ ancestorTitles: Schema.Array(Schema.String), title: Schema.String, status: Schema.String })),
+    }),
+  ),
+})
+const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Report))
+/** Stands before the report in the output of a run on another host. */
+const reportMark = '=== rerun-alone report'
+const remoteReport = '.rerun-alone.json'
+const reporters = (report: string) => ['--reporter=default', '--reporter=json', `--outputFile.json=${report}`]
+
+const fileOf = (id: string) => id.split(' > ')[0] ?? id
+
+/** The ids of which this run skipped every test. An id can name a suite or a file: then its tests answer for it. */
+const skippedIds = (input: { readonly report: string; readonly ids: ReadonlyArray<string> }): ReadonlyArray<string> => {
+  const report = decodeReport(input.report)
+  if (Option.isNone(report)) return []
+
+  return input.ids.filter(id => {
+    const file = fileOf(id)
+    const tests = report.value.testResults
+      .filter(({ name }) => name === file || name.endsWith(`/${file}`))
+      .flatMap(({ assertionResults }) => assertionResults)
+      .filter(({ ancestorTitles, title }) => {
+        const test = [file, ...ancestorTitles, title].join(' > ')
+        return test === id || test.startsWith(`${id} > `)
+      })
+
+    return tests.length > 0 && tests.every(({ status }) => status === 'skipped')
+  })
+}
 
 const joinNote = (note: string, part: string) => [note, part].filter(text => text !== '').join('; ')
 
@@ -249,7 +289,7 @@ const program = Effect.gen(function* () {
     })
 
   const mainEnv = { NOTRECODE_TEST_DATABASE_COPY: '0', VITEST_FS_MODULE_CACHE: 'false', ...GateClock.yieldEnv(landLock) }
-  const mainVitest = (script: string, total: number) => [
+  const mainVitest = (script: string, total: number, report: string) => [
     ...GateClock.argv({ script, lock: landLock, seconds: timeoutSeconds, total }),
     'pnpm',
     'exec',
@@ -258,20 +298,22 @@ const program = Effect.gen(function* () {
     '--project',
     'unit',
     '--maxWorkers=1',
+    ...reporters(report),
   ]
+  /** `command` in the shipped tree, its report printed after its output. */
+  const remoteRun = (command: string) =>
+    Runner.withClient(
+      `${rpath}; cd ${dir} || exit 75; rm -f ${remoteReport}; ${command}; code=$?; printf '\\n${reportMark}\\n'; cat ${remoteReport} 2>/dev/null; exit $code`,
+    )
   const runMain = Effect.fnUntraced(function* (host: Host, log: string, runFiles: ReadonlyArray<string>) {
     const total = Math.max(1, Math.round((totalUntil - (yield* Clock.currentTimeMillis)) / 1000))
-    const [command = '', ...clocked] = mainVitest(GateClock.localScript, total)
+    const [command = '', ...clocked] = mainVitest(GateClock.localScript, total, `${log}.json`)
     if (host.target === 'local') return yield* Runner.toFile({ command, args: [...clocked, ...runFiles], cwd: tree, env: mainEnv, file: log })
     const env = Object.entries(mainEnv).map(([name, value]) => `${name}=${value}`)
 
     return yield* Runner.toFile({
       command: 'ssh',
-      args: rsshArgs(
-        host.target,
-        host.port,
-        Runner.withClient(`${rpath}; cd ${dir} && ${[...env, ...mainVitest(GateClock.treeScript, total), ...runFiles].join(' ')}`),
-      ),
+      args: rsshArgs(host.target, host.port, remoteRun([...env, ...mainVitest(GateClock.treeScript, total, remoteReport), ...runFiles].join(' '))),
       file: log,
     })
   })
@@ -282,7 +324,7 @@ const program = Effect.gen(function* () {
       : host.target === 'local'
         ? Runner.toFile({
             command: 'pnpm',
-            args: ['exec', 'vitest', 'run', '--maxWorkers=1', ...runFiles],
+            args: ['exec', 'vitest', 'run', '--maxWorkers=1', ...reporters(`${log}.json`), ...runFiles],
             cwd: tree,
             timeout: { seconds: timeoutSeconds, available: hasTimeout },
             file: log,
@@ -292,7 +334,7 @@ const program = Effect.gen(function* () {
             args: rsshArgs(
               host.target,
               host.port,
-              Runner.withClient(`${rpath}; cd ${dir} && timeout ${String(timeoutSeconds)} pnpm exec vitest run --maxWorkers=1 ${runFiles.join(' ')}`),
+              remoteRun(`timeout ${String(timeoutSeconds)} pnpm exec vitest run --maxWorkers=1 ${reporters(remoteReport).join(' ')} ${runFiles.join(' ')}`),
             ),
             file: log,
           })
@@ -319,44 +361,60 @@ const program = Effect.gen(function* () {
     }),
   )
 
-  let remaining: ReadonlyArray<string> = files
+  const redIdsFile = yield* envString('RERUN_RED_IDS', '')
+  const redIds = redIdsFile === '' ? [] : (yield* readText(redIdsFile)).split('\n').filter(line => line !== '')
+  /** The files without an answer yet: how often each was red again, and the hosts that only skip its red test. */
+  const open = new Map(files.map(file => [file, { reds: 0, skippedOn: new Set<string>() }]))
+  /** Runs that left a file red for good: `out` holds them, so it names every red that stays. */
+  const redLogs: Array<string> = []
   let note = ''
   const reran: Array<string> = []
   let lastLog = ''
-  let lastRc = 75
   let index = 0
-  /** One try: true when nothing is left to rerun. A run without Vitest's summary is no try. */
+  /** A run that failed naming no test: it proves nothing passed, and no other host is asked. */
+  let unnamed = false
+  const pending = () => (unnamed ? [] : [...open].filter(([, { reds }]) => reds < triesLimit).map(([file]) => file))
+  /** One run of what is left there. A run without Vitest's summary is no try, nor is a file whose red test it skipped. */
   const attempt = Effect.fnUntraced(function* (host: Host, prepared: number) {
+    const run = pending().filter(file => open.get(file)?.skippedOn.has(host.name) !== true)
+    if (run.length === 0) return
     index += 1
     const log = `${out}.${String(index)}-${host.name}`
     yield* writeText(log, '')
-    const rc = prepared === 0 ? yield* runOn(host, log, remaining) : prepared
-    if (!ShardPlan.complete({ log: yield* readText(log), expected: remaining.length })) {
+    const rc = prepared === 0 ? yield* runOn(host, log, run) : prepared
+    const [output = '', remote] = (yield* readText(log)).split(`\n${reportMark}\n`)
+    if (remote !== undefined) yield* writeText(log, output)
+    if (!ShardPlan.complete({ log: output, expected: run.length })) {
       note = joinNote(note, `${host.name} gave no summary (rc ${String(rc)})`)
 
-      return false
+      return
     }
     reran.push(host.name)
     lastLog = log
-    lastRc = rc
-    if (rc === 0) return true
-    const stillRed = new Set(remaining)
-    const red = failingFiles(yield* readText(log)).filter(file => stillRed.has(file))
-    if (red.length > 0) remaining = red
-
-    return red.length === 0
+    const red = new Set(rc === 0 ? [] : failingFiles(output))
+    unnamed = rc !== 0 && !run.some(file => red.has(file))
+    if (unnamed) return
+    const skipped = new Set(skippedIds({ report: remote ?? (yield* readText(`${log}.json`)), ids: redIds }).map(fileOf))
+    for (const file of run) {
+      const state = open.get(file)
+      if (state === undefined) continue
+      if (red.has(file)) {
+        state.reds += 1
+        if (state.reds >= triesLimit && !redLogs.includes(log)) redLogs.push(log)
+      } else if (skipped.has(file)) state.skippedOn.add(host.name)
+      else open.delete(file)
+    }
   })
 
-  let done = false
-  if (!main) for (const host of locals) if (!done && reran.length < triesLimit) done = yield* attempt(host, 0)
-  if (done || reran.length >= triesLimit) yield* Fiber.interrupt(elsewhere)
+  if (!main) for (const host of locals) yield* attempt(host, 0)
+  if (pending().length === 0) yield* Fiber.interrupt(elsewhere)
   else {
     const { ranked, skipped, prepared } = yield* Fiber.join(elsewhere)
     note = joinNote(note, skipped)
     for (const [place, host] of (main ? ranked : [...ranked, ...locals, ...ranked]).entries()) {
-      if (done || reran.length >= triesLimit) break
+      if (!pending().some(file => open.get(file)?.skippedOn.has(host.name) !== true)) continue
       const ready = host.target === 'local' ? 0 : place === 0 ? prepared : yield* prepare(host)
-      done = yield* attempt(host, ready)
+      yield* attempt(host, ready)
     }
   }
   if (lastLog === '') {
@@ -365,9 +423,21 @@ const program = Effect.gen(function* () {
 
     return yield* new ToolExit({ code: 75 })
   }
-  yield* fs.copyFile(lastLog, out).pipe(Effect.ignore)
+  /** Skipped wherever a run completed and never red there: nobody answered, so the red stays. */
+  const unanswered = [...open].filter(([, { reds, skippedOn }]) => reds === 0 && skippedOn.size > 0)
+  const unansweredIds = redIds.filter(id => unanswered.some(([file]) => file === fileOf(id)))
+  let answer = ''
+  for (const log of [...redLogs.filter(log => log !== lastLog), lastLog]) answer += yield* readText(log)
+  if (unansweredIds.length > 0) {
+    const where = [...new Set(unanswered.flatMap(([, { skippedOn }]) => [...skippedOn]))].join(', ')
+    note = joinNote(note, `skipped on ${where}, still red: ${unanswered.map(([file]) => file).join(' ')}`)
+    answer += `\nrerun-alone: these tests are skipped on ${where} and no host that runs them answered, so they stay red.\n`
+    answer += `⎯⎯⎯ Failed Tests ${String(unansweredIds.length)} ⎯⎯⎯\n${unansweredIds.map(id => ` FAIL  |unit| ${id}\n`).join('')}`
+    answer += ` Test Files  ${String(unanswered.length)} failed (${String(unanswered.length)})\n`
+  }
+  yield* writeText(out, answer)
   yield* Console.log(`RERAN ${reran.join(',')}${note === '' ? '' : ` (${note})`}`)
-  if (lastRc !== 0) return yield* new ToolExit({ code: 1 })
+  if (unnamed || open.size > 0) return yield* new ToolExit({ code: 1 })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

@@ -891,7 +891,7 @@ triage() { # triage <gate> (tests|system, or floor while the tests step still ru
     # two tries, and a test is new red only when it failed on every try (rerun-alone.ts, versioned in
     # tooling/land-shard): rerun here, beside every gate at once, files that pass alone bounced lines.
     if [ "$n" != system ] && [ -f "$RERUN_ALONE" ]; then
-      node "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1 &
+      RERUN_RED_IDS=$G/$n.new node "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1 &
     else
       echo "RERAN lander" >"$G/$n.rerunwhere"
       LAND_RED_FIRST=$files timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1 &
