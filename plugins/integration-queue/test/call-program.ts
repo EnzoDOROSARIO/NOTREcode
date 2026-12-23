@@ -67,7 +67,7 @@ const servicesIn = (cwd: string) =>
  * `tooling/land-queue/test/warm-lander.ts` holds the same few lines: no root may import another's test file, and a package
  * dependency for them would change the lockfile.
  */
-const callProgram = Effect.fnUntraced(function* (program: Effect.Effect<unknown, unknown, NodeServices.NodeServices>, options: CallOptions) {
+export const callProgram = Effect.fnUntraced(function* (program: Effect.Effect<unknown, unknown, NodeServices.NodeServices>, options: CallOptions) {
   const said = { stdout: '', stderr: '' }
   const console: Console.Console = Object.assign(Object.create(globalThis.console), {
     log: (...parts: ReadonlyArray<unknown>) => {

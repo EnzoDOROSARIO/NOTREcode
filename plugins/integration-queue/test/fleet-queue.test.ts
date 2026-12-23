@@ -6,6 +6,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { IdleTime } from '@notrecode/kernel-test/idle-time'
 import { human } from '@notrecode/kernel-test/invocation'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversList } from '@notrecode/leftovers/contracts'
@@ -60,7 +61,7 @@ const copyFixtures = Effect.gen(function* () {
 /** The queue plugin on a temp SQLite file with the layout and the runs engine, pointed at a copy of the fixtures. */
 const withQueue = <A, E>(
   body: (context: FleetHarness) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
-  options: { readonly fleet?: FleetPaths | false } = {},
+  options: { readonly fleet?: FleetPaths | false; readonly idle?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -75,7 +76,8 @@ const withQueue = <A, E>(
     const database = yield* Layer.build(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') }))
     const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), runsPlugin(), integrationQueuePlugin(pluginOptions)]).pipe(Effect.provideContext(database))
     return yield* body({ kernel, fleet: configured ?? fleet })
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    // `idle`: a case that waits only for time runs on a clock that jumps to the next timer.
+  }).pipe(Effect.scoped, Effect.provide(options.idle === true ? IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer)) : NodeServices.layer))
 
 describe('landing.queue', () => {
   it.live(
@@ -537,17 +539,19 @@ describe('landing writes', () => {
   it.live(
     'a lock another process holds refuses with the way out, and the queue file is left exactly as it was',
     () =>
-      withQueue(({ kernel, fleet }) =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const before = yield* fs.readFileString(fleet.queue)
-          yield* fs.makeDirectory(path.join(path.dirname(fleet.queue), '.qadd.lock'))
-          const error = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-alpha' }).pipe(withInvocation(alice)))
-          assert.strictEqual(error._tag, 'LandingQueueBusy')
-          assert.include(error.hint, 'qadd')
-          assert.strictEqual(yield* fs.readFileString(fleet.queue), before)
-        }),
+      withQueue(
+        ({ kernel, fleet }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem
+            const path = yield* Path.Path
+            const before = yield* fs.readFileString(fleet.queue)
+            yield* fs.makeDirectory(path.join(path.dirname(fleet.queue), '.qadd.lock'))
+            const error = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-alpha' }).pipe(withInvocation(alice)))
+            assert.strictEqual(error._tag, 'LandingQueueBusy')
+            assert.include(error.hint, 'qadd')
+            assert.strictEqual(yield* fs.readFileString(fleet.queue), before)
+          }),
+        { idle: true },
       ),
     20_000,
   )

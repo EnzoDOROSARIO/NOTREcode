@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Duration, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
 import { capture, makeLandingHostSteps } from '../src/landing-host-steps.ts'
@@ -41,22 +41,29 @@ const spawn = (consumer: boolean) =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const name = consumer ? 'node landing-ledger-main.ts --conf /x/landq.conf run --pid $$' : 'bash'
     const handle = yield* spawner.spawn(
-      ChildProcess.make('bash', ['-c', `exec -a "${name}" bash -c 'echo ready; read -r _'`], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' }),
+      ChildProcess.make('bash', ['-c', `exec -a "${name}" bash -c 'echo ready; read -r _; echo alive'`], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' }),
     )
-    const first = yield* Stream.runHead(Stream.splitLines(Stream.decodeText(handle.stdout)))
-    assert.deepStrictEqual(first, Option.some('ready'), 'the process never ran its command')
+    const lines = yield* Stream.toPull(Stream.splitLines(Stream.decodeText(handle.stdout)))
+    const line = lines.pipe(
+      Effect.map(chunk => Option.fromNullishOr(chunk[0])),
+      Effect.catch(() => Effect.succeed(Option.none<string>())),
+    )
+    assert.deepStrictEqual(yield* line, Option.some('ready'), 'the process never ran its command')
 
-    return handle
+    return { pid: handle.pid, exitCode: handle.exitCode, line, ask: Stream.run(Stream.make(new TextEncoder().encode('\n')), handle.stdin) }
   })
 
 /**
- * Whether the process ended (a signal ends it with no exit code) within `seconds` of the take-over; a signal, when sent,
- * was sent before `stopOwner` returned, so this waits only for the host to show the death. A signal wrongly sent shows
- * within a second, even at load 18 (2026-12-22). The case that expects one waits five: under the test's own ten, so its
- * message, with what the product logged and `ps` reads, is what a red prints.
+ * Whether the process still answers after the take-over. A signal, when sent, was sent before `stopOwner` returned, and a
+ * process with a deadly signal pending never runs another instruction: so it answers `alive`, or its output just ends.
+ * No time to wait for either.
  */
-const ended = (handle: ChildProcessSpawner.ChildProcessHandle, seconds: number) =>
-  Effect.map(Effect.timeoutOption(handle.exitCode.pipe(Effect.exit), Duration.seconds(seconds)), Option.isSome)
+const answers = (owner: Effect.Success<ReturnType<typeof spawn>>) =>
+  Effect.gen(function* () {
+    yield* Effect.ignore(owner.ask)
+
+    return Option.contains(yield* owner.line, 'alive')
+  })
 
 const now = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
 
@@ -66,7 +73,7 @@ describe('fleet take-over stopOwner', () => {
       Effect.gen(function* () {
         const handle = yield* spawn(true)
         yield* (yield* steps).steps.ports.stopOwner(`${String(handle.pid)} queue-host ${String(yield* now)} notre serve`, [])
-        assert.isFalse(yield* ended(handle, 1), 'the server owner was signalled')
+        assert.isTrue(yield* answers(handle), 'the server owner was signalled')
       }),
     ),
   )
@@ -76,10 +83,10 @@ describe('fleet take-over stopOwner', () => {
       Effect.gen(function* () {
         const other = yield* spawn(false)
         yield* (yield* steps).steps.ports.stopOwner(`${String(other.pid)} queue-host ${String(yield* now)} landq run`, [])
-        assert.isFalse(yield* ended(other, 1), 'a pid running another command was signalled')
+        assert.isTrue(yield* answers(other), 'a pid running another command was signalled')
         const later = yield* spawn(true)
         yield* (yield* steps).steps.ports.stopOwner(`${String(later.pid)} queue-host ${String((yield* now) - 3600)} landq run`, [])
-        assert.isFalse(yield* ended(later, 1), 'a consumer younger than the lease was signalled')
+        assert.isTrue(yield* answers(later), 'a consumer younger than the lease was signalled')
       }),
     ),
   )
@@ -91,7 +98,7 @@ describe('fleet take-over stopOwner', () => {
         const handle = yield* spawn(true)
         const pid = String(handle.pid)
         yield* made.steps.ports.stopOwner(`${pid} queue-host ${String(yield* now)} landq run`, [])
-        const died = yield* ended(handle, 5)
+        const died = !(yield* answers(handle))
         // What the product decided, for the next red: its own log line, and the process list the decision read.
         const log = yield* (yield* FileSystem.FileSystem).readFileString(`${made.fleet}/land-queue.log`).pipe(Effect.orElseSucceed(() => '(nothing logged)'))
         const seen = yield* capture('ps', ['-o', 'etime=,command=', '-p', pid])

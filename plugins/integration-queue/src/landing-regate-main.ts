@@ -45,7 +45,8 @@ const git = (args: ReadonlyArray<string>) =>
     Effect.orElseSucceed(() => Option.none<string>()),
   )
 
-const program = Effect.gen(function* () {
+/** Exported so a test can run it in its own process, without a Node start. */
+export const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const command = args[0]
   const directory = flag(args, 'dir')

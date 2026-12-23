@@ -4,6 +4,7 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { treeGuardsIn } from '../../project-checks/src/tree-guards.ts'
 import { answerFiles, readBaseRecord, type BaseRecord } from '../src/base-reds.ts'
+import { callLander } from './call-program.ts'
 
 /**
  * A red in a gate is the line's only when the base does not already fail it. main-check's record answers for the base
@@ -137,7 +138,6 @@ describe('base reds', () => {
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-base-reds-' })
-      const cli = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
       const run = (command: string, args: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
@@ -160,6 +160,8 @@ describe('base reds', () => {
         })
       const commit = (message: string) => Effect.andThen(run('git', ['add', '-A']), run('git', ['commit', '-qm', message]))
 
+      const answersOf = (...args: ReadonlyArray<string>) => Effect.map(callLander(args, { cwd: root }), ({ stdout }) => stdout.trim())
+
       yield* run('git', ['init', '-q', '-b', 'main'])
       yield* write(guard, 'guard\n')
       yield* write(unit, 'unit\n')
@@ -176,27 +178,23 @@ describe('base reds', () => {
       )
       yield* write('map/reads.json', JSON.stringify({ version: 1, files: { [unit]: { read: [], listed: [], probed: [] } } }))
 
-      const answered = yield* run('node', [cli, 'record-answer', 'map', 'main', '.', 'gates', guard, unit])
+      const answered = yield* answersOf('record-answer', 'map', 'main', '.', 'gates', guard, unit)
       assert.strictEqual(answered, `unknown ${guard}\ngreen ${unit}`)
       yield* write(
         'plugins/project-checks/src/tree-guards.ts',
         `export const treeGuardsIn = (universe: ReadonlyArray<string>) => universe.filter(file => file === '${unit}')\n`,
       )
       assert.strictEqual(
-        yield* run('node', [cli, 'record-answer', 'map', 'main', '.', 'gates', guard, unit]),
+        yield* answersOf('record-answer', 'map', 'main', '.', 'gates', guard, unit),
         `unknown ${guard}\nunknown ${unit}`,
         "the gated tree's own tree guards answer nothing",
       )
       assert.strictEqual(yield* fs.readFileString(path.join(root, 'gates', 'own-guards.txt')), `${unit}\n`)
       yield* fs.remove(path.join(root, 'plugins/project-checks'), { recursive: true })
       yield* write('map/sha', `${yield* run('git', ['rev-parse', 'HEAD'])}\n`)
+      assert.strictEqual(yield* answersOf('record-answer', 'map', 'main', '.', 'gates', guard), `green ${guard}`, 'a record of the base itself answers')
       assert.strictEqual(
-        yield* run('node', [cli, 'record-answer', 'map', 'main', '.', 'gates', guard]),
-        `green ${guard}`,
-        'a record of the base itself answers',
-      )
-      assert.strictEqual(
-        yield* run('node', [cli, 'record-answer', 'map', recorded, '.', 'gates', guard, unit]),
+        yield* answersOf('record-answer', 'map', recorded, '.', 'gates', guard, unit),
         `unknown ${guard}\nunknown ${unit}`,
         'rule 1: a record on a descendant of the base answers nothing',
       )
@@ -204,7 +202,7 @@ describe('base reds', () => {
       yield* commit('an unrelated history')
       yield* write('map/sha', `${yield* run('git', ['rev-parse', 'HEAD'])}\n`)
       assert.strictEqual(
-        yield* run('node', [cli, 'record-answer', 'map', 'main', '.', 'gates', guard, unit]),
+        yield* answersOf('record-answer', 'map', 'main', '.', 'gates', guard, unit),
         `unknown ${guard}\nunknown ${unit}`,
         'rule 1: a record on an unrelated sha answers nothing',
       )

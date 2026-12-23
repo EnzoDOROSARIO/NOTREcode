@@ -2,8 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 
-/** Where git writes a folder's own path: a remote's URL and the two pointers between a repository and its worktrees. */
-const pointers = /(?:^|\/)\.git(?:\/config|\/worktrees\/[^/]+\/gitdir)?$/u
+/** Where git writes a folder's own path: a remote's URL (a bare repository's too) and the two pointers between a repository and its worktrees. */
+const pointers = /(?:^|\/)(?:\.git|config|worktrees\/[^/]+\/gitdir)$/u
 
 /**
  * Keeps git from starting `git maintenance` after a commit or a push into this repository: it runs detached, so it holds

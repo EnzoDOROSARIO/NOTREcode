@@ -1,11 +1,37 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
+import { IdleTime } from '@notrecode/kernel-test/idle-time'
+import { Clock, Effect, FileSystem, Layer, Option, Path, type Scope } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { LandedOutput, makeLandingPush } from '../src/landing-push.ts'
-import { readyRepositories, gitRunner } from './ready-repositories.ts'
+import { readyFolder } from './ready-folder.ts'
+import { gitRunner, makeRepositories } from './ready-repositories.ts'
 
-const copyRepositories = readyRepositories()
+/** The lander's verified commit on `_lander`, on top of the commit it has checked out. */
+const verify = Effect.fn('verified commit')(function* (lander: string, file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const run = yield* gitRunner
+  yield* run(lander, ['checkout', '-qB', '_lander'])
+  yield* fs.writeFileString(path.join(lander, file), `${file}\n`)
+  yield* run(lander, ['add', '-A'])
+  yield* run(lander, ['commit', '-qm', file])
+
+  return yield* run(lander, ['rev-parse', 'HEAD'])
+})
+
+/** The two repositories, the lander's first verified commit, and `made.git`, the consumer's own repository once it has one. */
+const copyRepositories = readyFolder(root =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const run = yield* gitRunner
+    const { origin, lander } = yield* makeRepositories(root)
+    yield* fs.writeFileString(path.join(root, 'verified'), yield* verify(lander, 'first.txt'))
+    yield* run(root, ['init', '-q', '--bare', '--template=', 'made.git'])
+    yield* run(root, ['--git-dir', 'made.git', 'remote', 'add', 'origin', origin])
+  }),
+)
 
 /**
  * Publication (integration-queue-step2 S4) against a scratch origin and a scratch lander clone: a verified commit is
@@ -17,18 +43,11 @@ const fixture = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-push-' })
   const run = yield* gitRunner
-  const { origin, lander } = yield* copyRepositories(root)
+  yield* copyRepositories(root)
+  const origin = path.join(root, 'origin.git')
+  const lander = path.join(root, 'lander')
   const queue = path.join(root, 'q')
   yield* fs.makeDirectory(queue, { recursive: true })
-  /** The lander's verified commit on `_lander`, on top of origin's main. */
-  const verified = (file: string) =>
-    Effect.gen(function* () {
-      yield* run(lander, ['checkout', '-qB', '_lander'])
-      yield* fs.writeFileString(path.join(lander, file), `${file}\n`)
-      yield* run(lander, ['add', '-A'])
-      yield* run(lander, ['commit', '-qm', file])
-      return yield* run(lander, ['rev-parse', 'HEAD'])
-    })
   const originMain = run(origin, ['rev-parse', 'main'])
   const own = (pid: string) =>
     Effect.gen(function* () {
@@ -43,15 +62,28 @@ const fixture = Effect.gen(function* () {
       lane,
       consumerPid: pid,
       alive: holder => Effect.succeed(alive(holder)),
-      pushWaitSeconds: 1,
-      fetchBackoffSeconds: 0,
     })
 
-  return { run, root, queue, lander, origin, verified, originMain, own, push }
+  return {
+    run,
+    root,
+    queue,
+    lander,
+    origin,
+    /** The commit the lander verified first; `verified` makes the next one on top. */
+    sha: yield* fs.readFileString(path.join(root, 'verified')),
+    verified: (file: string) => verify(lander, file),
+    /** The consumer's repository as an earlier landing left it; without this, the first push makes it. */
+    earlierRepo: fs.rename(path.join(root, 'made.git'), path.join(queue, 'git')),
+    originMain,
+    own,
+    push,
+  }
 })
 
+/** Git's work counts as work; a wait for the push mutex or between two tries takes no time. */
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
-  effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+  effect.pipe(Effect.scoped, Effect.provide(IdleTime.layer.pipe(Layer.provideMerge(NodeServices.layer))))
 
 describe.concurrent('fleet push', () => {
   it('reads the LANDED commits and token and promotes only the pushed READY verdicts', () => {
@@ -63,15 +95,14 @@ describe.concurrent('fleet push', () => {
     assert.include(LandedOutput.promote(output, ['aaa']), 'agent-imp-y READY (git')
   })
 
-  it.effect('pushes a verified commit fast-forward under its own token and lock', () =>
+  it.live('pushes a verified commit fast-forward under its own token and lock', () =>
     live(
       Effect.gen(function* () {
-        const { verified, originMain, own, push, lander } = yield* fixture
+        const { sha, originMain, own, push, lander } = yield* fixture
         yield* own('100')
         const pusher = yield* push('100')
         const token = yield* pusher.begin(7, 'host-a', 'l-x', 900)
         assert.isTrue(yield* pusher.ours(token))
-        const sha = yield* verified('b.txt')
         const result = yield* pusher.verify(`LANDED ${token} ${sha}\nVERDICT agent-imp-l-x READY (git batch of 1) ${sha} gate 2m`, token, lander)
         assert.strictEqual(result.code, 0)
         assert.deepStrictEqual(result.pushed, [sha])
@@ -83,15 +114,14 @@ describe.concurrent('fleet push', () => {
     ),
   )
 
-  it.effect('pushes nothing for a foreign token, a taken lock or a batch the lander refused', () =>
+  it.live('pushes nothing for a foreign token, a taken lock or a batch the lander refused', () =>
     live(
       Effect.gen(function* () {
-        const { verified, originMain, own, push, lander } = yield* fixture
+        const { sha, originMain, own, push, lander } = yield* fixture
         yield* own('100')
         const pusher = yield* push('100')
         const token = yield* pusher.begin(7, 'host-a', 'l-x', 900)
         const before = yield* originMain
-        const sha = yield* verified('c.txt')
         const foreign = yield* pusher.verify(`LANDED other ${sha}`, token, lander)
         assert.deepStrictEqual([foreign.code, foreign.why], [1, Option.some('token-mismatch')])
         yield* own('200')
@@ -107,11 +137,10 @@ describe.concurrent('fleet push', () => {
   it.live('re-gates a moved main instead of forcing, and names a commit it cannot fetch', () =>
     live(
       Effect.gen(function* () {
-        const { run, verified, originMain, own, push, lander } = yield* fixture
+        const { run, sha, verified, originMain, own, push, lander } = yield* fixture
         yield* own('100')
         const pusher = yield* push('100')
         const token = yield* pusher.begin(7, 'host-a', 'l-x', 900)
-        const sha = yield* verified('d.txt')
         // Another lane pushed first: origin's main is no longer an ancestor of the verified commit.
         yield* run(lander, ['checkout', '-qB', 'other', 'main'])
         yield* run(lander, ['commit', '-q', '--allow-empty', '-m', 'other lane'])
@@ -133,37 +162,36 @@ describe.concurrent('fleet push', () => {
   it.live("fetches a verified commit the lander's clone no longer advertises, and names git's error when the fetch fails", () =>
     live(
       Effect.gen(function* () {
-        const { run, root, queue, lander, origin, verified, originMain, own, push } = yield* fixture
+        const { run, root, queue, lander, sha, earlierRepo, originMain, own, push } = yield* fixture
         // The consumer's repo speaks protocol 0, as an ssh fetch can: there a clone without allowAnySHA1InWant refuses any
         // sha no ref names (2026-12-22: #2925 READY on cachyos, then `_lander` moved to the next bisection gate).
-        yield* run(root, ['init', '-q', '--bare', `${queue}/git`])
-        yield* run(root, ['--git-dir', `${queue}/git`, 'remote', 'add', 'origin', origin])
+        yield* earlierRepo
         yield* run(root, ['--git-dir', `${queue}/git`, 'config', 'protocol.version', '0'])
         yield* run(lander, ['config', 'uploadpack.allowAnySHA1InWant', 'false'])
         yield* own('100')
         const pusher = yield* push('100')
         const token = yield* pusher.begin(8, 'host-a', 'l-x', 900)
-        const sha = yield* verified('g.txt')
         yield* run(lander, ['checkout', '-qB', '_lander', 'main'])
         yield* run(lander, ['commit', '-q', '--allow-empty', '-m', 'next bisection gate'])
         const result = yield* pusher.verify(`LANDED ${token} ${sha}`, token, lander)
         assert.deepStrictEqual([result.code, result.why, result.pushed], [0, Option.none(), [sha]])
         assert.strictEqual(yield* originMain, sha)
+        const from = yield* Clock.currentTimeMillis
         const missing = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}`, token, lander)
         assert.deepStrictEqual([missing.code, missing.why], [1, Option.some('fetch-failed')])
+        assert.strictEqual((yield* Clock.currentTimeMillis) - from, 90_000, 'four tries, 15, 30 and 45 seconds apart')
         assert.isTrue(Option.isSome(missing.detail) && !missing.detail.value.includes('\n') && missing.detail.value.length > 0)
       }),
     ),
   )
 
-  /** A fixture whose origin answers as its hooks say, and one verified commit after another to land on it. */
+  /** A fixture whose origin answers as its hooks say. */
   const hooked = Effect.gen(function* () {
     const made = yield* fixture
-    const { run, root, queue, lander, origin, own, push } = made
+    const { queue, lander, origin, own, push, earlierRepo } = made
     const fs = yield* FileSystem.FileSystem
     const repo = `${queue}/git`
-    yield* run(root, ['init', '-q', '--bare', repo])
-    yield* run(root, ['--git-dir', repo, 'remote', 'add', 'origin', origin])
+    yield* earlierRepo
     yield* own('100')
     const pusher = yield* push('100')
     const token = yield* pusher.begin(9, 'host-a', 'l-x', 900)
@@ -183,9 +211,8 @@ describe.concurrent('fleet push', () => {
   it.live('pushes without reading main first, so an origin that cannot be read still takes a landing', () =>
     live(
       Effect.gen(function* () {
-        const { run, root, repo, verified, originMain, land, hook } = yield* hooked
+        const { run, root, repo, sha: first, verified, originMain, land, hook } = yield* hooked
         yield* run(root, ['--git-dir', repo, 'config', 'remote.origin.uploadpack', `${root}/no-such-program`])
-        const first = yield* verified('i.txt')
         assert.deepStrictEqual((yield* land(first)).why, Option.none())
         assert.strictEqual(yield* originMain, first)
         assert.strictEqual(yield* run(root, ['--git-dir', repo, 'rev-parse', 'origin/main']), first, 'the drift check reads main here')
@@ -200,8 +227,7 @@ describe.concurrent('fleet push', () => {
   it.live('takes one dropped connection without another gate, and pushes nothing to an origin that keeps refusing', () =>
     live(
       Effect.gen(function* () {
-        const { root, verified, originMain, land, hook } = yield* hooked
-        const sha = yield* verified('i.txt')
+        const { root, sha, originMain, land, hook } = yield* hooked
         const before = yield* originMain
         yield* hook('pre-receive', 'exit 1')
         assert.deepStrictEqual((yield* land(sha)).why, Option.some('push-refused'))
@@ -216,8 +242,7 @@ describe.concurrent('fleet push', () => {
   it.live('knows a push whose answer was lost: the commit is on main, so it is not gated again', () =>
     live(
       Effect.gen(function* () {
-        const { root, verified, originMain, land, hook } = yield* hooked
-        const sha = yield* verified('i.txt')
+        const { root, sha, originMain, land, hook } = yield* hooked
         // The first try never arrives, the second moves main and loses its answer.
         yield* hook('pre-receive', `[ -f ${root}/tried ] && exit 0; : > ${root}/tried; exit 1`)
         yield* hook('post-receive', 'kill -9 $PPID')
@@ -274,12 +299,11 @@ describe.concurrent('fleet push', () => {
   it.live('publishes nothing early for a foreign token, a taken lease or a busy mutex, and says a published commit again without its lander', () =>
     live(
       Effect.gen(function* () {
-        const { verified, originMain, own, push, lander, root } = yield* fixture
+        const { sha, originMain, own, push, lander, root } = yield* fixture
         yield* own('100')
         const pusher = yield* push('100')
         const token = yield* pusher.begin(7, 'host-a', 'l-x', 900)
         const before = yield* originMain
-        const sha = yield* verified('h.txt')
         const output = `LANDED ${token} ${sha}`
         assert.isFalse(yield* pusher.publish(`LANDED other ${sha}`, sha, token, lander))
         yield* own('200')
@@ -307,7 +331,9 @@ describe.concurrent('fleet push', () => {
         const first = yield* push('100')
         assert.isTrue(Option.isNone(yield* first.acquire()))
         const second = yield* push('200')
+        const from = yield* Clock.currentTimeMillis
         const busy = yield* second.acquire()
+        assert.strictEqual((yield* Clock.currentTimeMillis) - from, 119_500, 'one try each half second for two minutes')
         assert.isTrue(Option.isSome(busy) && busy.value.includes('push mutex held by 100'))
         const rescuer = yield* push('300', holder => holder !== '100')
         assert.isTrue(Option.isNone(yield* rescuer.acquire()), 'a dead holder is taken over')

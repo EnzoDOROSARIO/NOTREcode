@@ -3,7 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TestClock } from 'effect/testing'
+import { program } from '../src/landing-regate-main.ts'
 import { makeRegateStore, type RegateRecord, RegateScope } from '../src/landing-regate.ts'
+import { callProgram } from './call-program.ts'
 
 /**
  * The scoped re-gate (land-10x R5): a refused line's next gate reruns its red steps and what its fix can reach, and
@@ -76,7 +78,6 @@ describe('fleet regate', () => {
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-regate-git-' })
-      const cli = path.join(import.meta.dirname, '..', 'src', 'landing-regate-main.ts')
       const run = (command: string, args: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
@@ -98,11 +99,15 @@ describe('fleet regate', () => {
           yield* fs.writeFileString(path.join(root, file), text)
         })
       const commit = (message: string) => Effect.andThen(run('git', ['add', '-A']), run('git', ['commit', '-qm', message]))
-      const plan = Effect.map(run('node', [cli, 'plan', '--dir', 'regate', '--branch', 'l-x', '--main', 'main']), text =>
+      const regate = (...args: ReadonlyArray<string>) => Effect.map(callProgram(program, { args, cwd: root }), ({ stdout }) => stdout.trim())
+      const plan = Effect.map(regate('plan', '--dir', 'regate', '--branch', 'l-x', '--main', 'main'), text =>
         Object.fromEntries(text.split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 2, -1)])),
       )
 
       yield* run('git', ['init', '-q', '-b', 'main'])
+      // The command writes the refused tree as a commit: its author is the clone's, as on a lander.
+      yield* run('git', ['config', 'user.name', 't'])
+      yield* run('git', ['config', 'user.email', 't@t'])
       yield* write('plugins/a/src/a.ts', 'export const a = 1\n')
       yield* write('plans/p.md', '# p\n')
       yield* commit('main')
@@ -110,7 +115,7 @@ describe('fleet regate', () => {
       yield* write('plugins/a/src/b.ts', 'export const b = 1\n')
       yield* commit('line')
       const refused = yield* run('git', ['rev-parse', 'HEAD'])
-      yield* run('node', [cli, 'record', '--dir', 'regate', '--branch', 'l-x', '--tip', refused, '--rerun', 'fmt'])
+      yield* regate('record', '--dir', 'regate', '--branch', 'l-x', '--tip', refused, '--rerun', 'fmt')
 
       // main moves on a file the line never touched, then the line is staged again unchanged: only fmt reruns.
       yield* run('git', ['checkout', '-q', 'main'])
@@ -130,13 +135,13 @@ describe('fleet regate', () => {
       assert.strictEqual(fixed['REGATE_RUN'], 'lint fmt')
       assert.strictEqual(fixed['REGATE_REUSE'], 'typecheck regen map features tests system')
 
-      const unknown = yield* Effect.map(run('node', [cli, 'plan', '--dir', 'regate', '--branch', 'l-other', '--main', 'main']), text => text.split('\n')[0])
+      const unknown = yield* Effect.map(regate('plan', '--dir', 'regate', '--branch', 'l-other', '--main', 'main'), text => text.split('\n')[0])
       assert.strictEqual(unknown, "REGATE_MODE='full'")
 
       // The files a refusal saw fail, for any later batch of the line: one per line, nothing for a branch never refused.
-      yield* run('node', [cli, 'record', '--dir', 'regate', '--branch', 'l-y', '--tip', refused, '--rerun', 'tests', '--failing', 'a.test.ts,b.system.test.ts'])
-      assert.strictEqual(yield* run('node', [cli, 'failing', '--dir', 'regate', '--branch', 'l-y']), 'a.test.ts\nb.system.test.ts')
-      assert.strictEqual(yield* run('node', [cli, 'failing', '--dir', 'regate', '--branch', 'l-other']), '')
+      yield* regate('record', '--dir', 'regate', '--branch', 'l-y', '--tip', refused, '--rerun', 'tests', '--failing', 'a.test.ts,b.system.test.ts')
+      assert.strictEqual(yield* regate('failing', '--dir', 'regate', '--branch', 'l-y'), 'a.test.ts\nb.system.test.ts')
+      assert.strictEqual(yield* regate('failing', '--dir', 'regate', '--branch', 'l-other'), '')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
