@@ -57,6 +57,26 @@ layer(NodeServices.layer)('tree:check', it => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('skips a file that disappears between the listing and its read', () =>
+    Effect.gen(function* () {
+      const { root, file } = yield* planted
+      const fs = yield* FileSystem.FileSystem
+      // The real file system; it only removes the file at the moment another process would have.
+      const racing = FileSystem.FileSystem.of({
+        ...fs,
+        readFileString: (name, encoding) =>
+          name === file ? Effect.andThen(fs.remove(file), fs.readFileString(name, encoding)) : fs.readFileString(name, encoding),
+      })
+      const report = yield* checkTree({ root }).pipe(Effect.provideService(FileSystem.FileSystem, racing))
+      assert.isFalse(yield* fs.exists(file))
+      assert.deepStrictEqual(
+        report.reds.filter(red => red.file.startsWith('plugins/x')).map(red => [red.rule, red.file]),
+        [['native-titles', 'plugins/x/ui/old.ts']],
+      )
+      assert.strictEqual(report.filesRead, 1)
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('refuses a directory it cannot list, by name', () =>
     Effect.gen(function* () {
       const { root, file } = yield* planted

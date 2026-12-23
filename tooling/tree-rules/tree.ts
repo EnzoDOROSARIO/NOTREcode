@@ -78,7 +78,7 @@ const batch = 512
 
 /** The tree one run read: every rule's facts, by path. */
 export interface TreeReading {
-  /** Every file read, sorted. */
+  /** Every file read, sorted. One that disappeared between the listing and its read is no longer part of the tree, so it is not here. */
   readonly files: ReadonlyArray<string>
   /** The files that could not be read and the directories that could not be listed: no rule judged them, so `reach` refuses each one. */
   readonly unreadable: ReadonlyArray<string>
@@ -97,9 +97,10 @@ const read = Effect.fn('tree rules read')(function* (root: string, only: Readonl
   const keep = (path: string) => only.some(rule => rule.reads(path))
   const unreadable: globalThis.Array<string> = []
   const unlisted = (directory: string) => void unreadable.push(directory)
-  const files = yield* Tree.files({ root, directory: '', keep, hidden, unlisted })
+  const listed = yield* Tree.files({ root, directory: '', keep, hidden, unlisted })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const gone = new Set<string>()
   const facts = new Map(only.map(rule => [rule.id, new Map<string, unknown>()]))
   const judge = (file: TreeFile) => {
     for (const rule of only) {
@@ -108,14 +109,16 @@ const read = Effect.fn('tree rules read')(function* (root: string, only: Readonl
       if (fact !== undefined) facts.get(rule.id)?.set(file.path, fact)
     }
   }
-  for (const names of Array.chunksOf(files, batch)) {
-    const texts = yield* Effect.forEach(names, name => Effect.option(fs.readFileString(path.join(root, name))), { concurrency: 16 })
+  for (const names of Array.chunksOf(listed, batch)) {
+    const texts = yield* Effect.forEach(names, name => Effect.result(fs.readFileString(path.join(root, name))), { concurrency: 16 })
     for (const [index, name] of names.entries()) {
       const text = texts[index]
-      if (text?._tag === 'Some') judge({ path: name, text: text.value })
+      if (text?._tag === 'Success') judge({ path: name, text: text.success })
+      else if (text?.failure.reason._tag === 'NotFound') gone.add(name)
       else unreadable.push(name)
     }
   }
+  const files = listed.filter(name => !gone.has(name))
 
   const reading: TreeReading = {
     files,
