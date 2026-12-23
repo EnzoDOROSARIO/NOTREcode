@@ -120,6 +120,10 @@ const openQueue = (page: Page) =>
   Effect.gen(function* () {
     const selector = yield* paletteWith(page, { query: 'Open Landing queue', value: 'action:panel.open:integration-queue' })
     yield* Effect.promise(() => page.locator(selector).first().click())
+    // The panel opens on All, every source in one list; the workspace queue and its controls are under Threads.
+    const threads = '[data-landing-panel] [data-landing-section="threads"]'
+    yield* seeVisible(page, threads, 60_000)
+    yield* Effect.promise(() => page.locator(threads).first().click())
     yield* seeVisible(page, '#queue-panel', 60_000)
   })
 
