@@ -1,11 +1,33 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn } from '@notrecode/cli-testing'
 import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+/**
+ * The first in-process CLI start in a worker loads the whole plugin graph through Vite. With a cold module cache on
+ * cachyos that took 29 s at load 18 and about 40 s at load 25, against 0.3–1.2 s for each start after it, so whichever
+ * case ran first timed out. Pay it once here, so a case's limit only covers its own commands; the 120 s limit is for this
+ * shared start alone, three times the slowest one seen.
+ */
+beforeAll(
+  () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.provide(
+          Effect.gen(function* () {
+            const dirs = yield* scratch
+            yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list'] })
+          }),
+          NodeServices.layer,
+        ),
+      ),
+    ),
+  120_000,
+)
 
 /** A home profile that declares the accounts a person expects, the shape `~/.notrecode/profiles/mine.json` uses. */
 const declareInProfile = (dirs: Scratch, accounts: ReadonlyArray<{ provider: string; name: string }>) =>
@@ -22,17 +44,19 @@ const declareInProfile = (dirs: Scratch, accounts: ReadonlyArray<{ provider: str
   })
 
 describe('accounts a profile declares', () => {
-  live('status, quota, detect and adopt read as text unless JSON is requested', () =>
+  // One read stands for all: every command prints its exposure's `render` through the same call, and
+  // `plugins/ai-accounts/test/accounts-read-render.test.ts` covers the text of status, quota, detect and adopt.
+  live('a read prints text unless JSON is requested', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const accounts = (...args: Array<string>) => runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', ...args] })
       yield* accounts('add', '--kind', 'api', '--provider', 'openai', '--secret', 'secret:NOT_SET', '--id', 'sample')
-      for (const args of [['status', 'sample'], ['quota', 'sample'], ['detect'], ['adopt']]) {
-        const result = yield* accounts(...args)
-        assert.isTrue(result.success, result.output)
-        assert.match(result.stdout, args.length === 2 ? /^sample\s+\w/u : /^no /u)
-        assert.match((yield* accounts(...args, '--json')).stdout, /^\{/u)
-      }
+      const text = yield* accounts('status', 'sample')
+      assert.isTrue(text.success, text.output)
+      assert.match(text.stdout, /^sample\s+\w/u)
+      const json = yield* accounts('status', 'sample', '--json')
+      assert.isTrue(json.success, json.output)
+      assert.match(json.stdout, /^\{/u)
     }),
   )
 
