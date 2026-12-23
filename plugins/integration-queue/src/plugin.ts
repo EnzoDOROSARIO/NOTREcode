@@ -1204,7 +1204,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           const request = yield* decodeLandingRequest(input)
           if (request.source === 'thread') {
             const integration = yield* enqueue(request)
-            return { integration, entries: [], workItems: [], warning: null }
+            return { integration, entry: null, queueLength: null, workItems: [], warning: null }
           }
           return yield* enqueueLandingRevision(landingDeps, { id: request.id, bookmark: request.bookmark })
         })

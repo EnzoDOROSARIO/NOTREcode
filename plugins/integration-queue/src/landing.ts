@@ -260,7 +260,15 @@ export const enqueueLandingRevision = Effect.fn('fleet queue enqueue')(function*
   yield* ledger.enqueue(input.bookmark, thread === undefined ? 'notrecode' : `thread-${thread}`).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
   if (thread !== undefined) yield* ownPushedLine(deps, { repo: fleet.repo, bookmark: input.bookmark, thread })
 
-  return { integration: null, entries: yield* entriesNow(deps), workItems: work.workItems, warning: work.warning }
+  const entries = yield* entriesNow(deps)
+
+  return {
+    integration: null,
+    entry: entries.findLast(entry => entry.bookmark === input.bookmark) ?? null,
+    queueLength: entries.length,
+    workItems: work.workItems,
+    warning: work.warning,
+  }
 })
 
 /**

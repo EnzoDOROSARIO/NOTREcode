@@ -712,15 +712,19 @@ describe('landing writes', () => {
           leftoversPlugin({ home: directory, kinds: ['owned'] }),
           integrationQueuePlugin({ paused: true, fleet: { queue: fleet.queue, ledger: fleet.ledger, repo: scratch.repo } }),
         ]).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
-        const entries = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
-        assert.strictEqual(entries.entries.length, 23)
-        assert.strictEqual(entries.entries[22]?.bookmark, 'l-r121-new')
-        assert.deepStrictEqual(entries.workItems, [])
-        assert.include(entries.warning ?? '', 'no thread queued it')
+        const first = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
+        assert.strictEqual(first.queueLength, 23)
+        assert.strictEqual(first.entry?.bookmark, 'l-r121-new')
+        assert.strictEqual(first.entry?.position, 23)
+        // In the week from 2026-12-17 agents queued a landing 1,313 times and read the whole queue back each time, 12,223 characters at the median.
+        assert.isBelow(JSON.stringify(first).length, 2_000, 'the answer does not grow with the queue')
+        assert.deepStrictEqual(first.workItems, [])
+        assert.include(first.warning ?? '', 'no thread queued it')
         assert.strictEqual(yield* fs.readFileString(fleet.queue), fileBefore)
         assert.match(yield* fs.readFileString(fleet.ledger), /\tl-r121-new\tqueued\tby=notrecode\n$/u)
         const again = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
-        assert.strictEqual(again.entries.length, 23)
+        assert.strictEqual(again.queueLength, 23)
+        assert.strictEqual(again.entry?.seq, first.entry?.seq, 'a line already queued keeps its entry')
         // Overnight 2026-12-19: every agent's landing read `by=notrecode`, so a red could not be routed to the thread that queued it.
         yield* scratch.pushClean('l-r122-owned')
         const owned = yield* kernel

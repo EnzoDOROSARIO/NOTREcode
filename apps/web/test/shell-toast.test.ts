@@ -37,7 +37,9 @@ const harness = Effect.gen(function* () {
     call: operation => {
       calls.push(operation)
 
-      return operation === 'landing.enqueue' ? { ok: true, output: { integration: null, entries: [], workItems: [], warning: null } } : undefined
+      return operation === 'landing.enqueue'
+        ? { ok: true, output: { integration: null, entry: null, queueLength: null, workItems: [], warning: null } }
+        : undefined
     },
   })
   const shellActions = makeShellActions(Effect.succeed(pageActions))

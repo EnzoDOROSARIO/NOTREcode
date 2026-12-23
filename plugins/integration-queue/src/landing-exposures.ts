@@ -78,13 +78,10 @@ const enqueueLines = {
       lines: ['{integration.id|head:8}\t{integration.status}\t{integration.thread}\t{integration.target}[[\t{integration.note|firstLine|head:80}]]'],
     },
     {
-      when: '{entries|count|unless:0}',
+      when: '{entry.bookmark}',
       lines: [
-        {
-          each: 'entries',
-          lines: [queueEntryLine, { when: '{detail}', lines: [{ status: '   {detail|firstLine|brief:160}' }] }],
-          empty: 'the fleet landing queue is empty',
-        },
+        '{entry.position}. {entry.bookmark}\t{entry.status|map:queued=waiting,running=running,pushed=landed,refused=refused,host-failed=host-failed,cancelled=cancelled}[[\tseq {entry.seq}]]\t{entry.id}',
+        { status: 'the queue holds {queueLength} line(s): `notre landing queue` lists them' },
       ],
     },
     { when: '{warning}', lines: [{ status: 'warning: {warning}' }] },

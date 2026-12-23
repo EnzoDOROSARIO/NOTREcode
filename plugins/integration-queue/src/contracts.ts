@@ -817,13 +817,16 @@ const LandingRevisionRequest = Schema.Struct({
 export const LandingRequest = Schema.Union([LandingThreadRequest, LandingRevisionRequest])
 export type LandingRequest = typeof LandingRequest.Type
 
-/** What `landing.enqueue` answers for either source: the thread entry it queued, or the fleet queue after a revision. */
+/** What `landing.enqueue` answers for either source: the entry it queued. The rest of the queue is `landing.queue`'s to answer. */
 const LandingEnqueueOutput = Schema.Struct({
   integration: Schema.NullOr(IntegrationEntry).annotate({
     description: 'The integration entry a thread source queued; null for a revision source.',
   }),
-  entries: Schema.Array(LandingQueueEntry).annotate({
-    description: 'The fleet landing queue after a revision source; empty for a thread source.',
+  entry: Schema.NullOr(LandingQueueEntry).annotate({
+    description: 'The fleet queue line a revision source queued, with its `position` and `seq`; null for a thread source.',
+  }),
+  queueLength: Schema.NullOr(Schema.Int).annotate({
+    description: 'How many lines the fleet landing queue holds with this one; `landing.queue` lists them. Null for a thread source.',
   }),
   workItems: Schema.Array(Schema.String).annotate({
     description: 'The `Work-Item` ids the lander stamps on each revision of the line that names no work; empty when none is stamped.',
@@ -840,7 +843,7 @@ export const landingEnqueue = defineOperation({
   // `server.expose` lists `@admin`, as every write that changes the line does.
   exposure: ['admin'],
   description:
-    'One landing request for a thread workspace or a fleet revision: `source: thread` (or `thread` alone) queues the thread in the integration queue, and `source: revision` (or the compatibility `{ id, bookmark }`) queues the commit `id` on fleet bookmark `bookmark` in the ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), owned by the calling thread (`by=thread-<id>`, which `landing.history` shows) so a red reaches it. A thread source is idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit; `expectedSourceCommit` pins the reviewed source. A revision of the line that names no `Work-Item`/`Work-Done` is stamped at landing with the work the calling thread is linked to (`workItems`); when neither the revisions nor the thread name any work, it still queues and `warning` says how to link it. A revision is refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
+    'One landing request for a thread workspace or a fleet revision: `source: thread` (or `thread` alone) queues the thread in the integration queue, and `source: revision` (or the compatibility `{ id, bookmark }`) queues the commit `id` on fleet bookmark `bookmark` in the ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), owned by the calling thread (`by=thread-<id>`, which `landing.history` shows) so a red reaches it. It answers the line it queued and how many the queue holds; `landing.queue` lists them all. A thread source is idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit; `expectedSourceCommit` pins the reviewed source. A revision of the line that names no `Work-Item`/`Work-Done` is stamped at landing with the work the calling thread is linked to (`workItems`); when neither the revisions nor the thread name any work, it still queues and `warning` says how to link it. A revision is refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
   input: LandingEnqueueInput,
   output: LandingEnqueueOutput,
   error: LandingEnqueueError,

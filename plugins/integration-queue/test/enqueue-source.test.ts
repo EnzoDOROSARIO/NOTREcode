@@ -108,7 +108,8 @@ describe('landing.enqueue sources', () => {
           const bySource = yield* kernel.invoke(landingEnqueue, { source: 'thread', thread: 't-source' }).pipe(withInvocation(alice))
           assert.strictEqual(bySource.integration?.thread, 't-source')
           assert.strictEqual(bySource.integration?.status, 'queued')
-          assert.deepStrictEqual(bySource.entries, [])
+          assert.isNull(bySource.entry)
+          assert.isNull(bySource.queueLength)
           assert.deepStrictEqual(bySource.workItems, [])
           assert.isNull(bySource.warning)
           const listed = yield* kernel.invoke(integrationsList, { thread: 't-source' })
@@ -148,13 +149,11 @@ describe('landing.enqueue sources', () => {
         )
         const bySource = yield* kernel.invoke(landingEnqueue, { source: 'revision', id: clean, bookmark: 'l-r121-source' }).pipe(withInvocation(alice))
         assert.isNull(bySource.integration)
-        assert.strictEqual(bySource.entries.at(-1)?.bookmark, 'l-r121-source')
+        assert.strictEqual(bySource.entry?.bookmark, 'l-r121-source')
         const legacy = yield* kernel.invoke(landingEnqueue, { id: clean, bookmark: 'l-r122-legacy' }).pipe(withInvocation(alice))
         assert.isNull(legacy.integration)
-        assert.deepStrictEqual(
-          legacy.entries.slice(-2).map(entry => entry.bookmark),
-          ['l-r121-source', 'l-r122-legacy'],
-        )
+        assert.strictEqual(legacy.entry?.bookmark, 'l-r122-legacy')
+        assert.strictEqual(legacy.queueLength, (bySource.queueLength ?? 0) + 1, 'the second line stands behind the first')
         const text = yield* fs.readFileString(ledger)
         assert.match(text, /\tl-r121-source\tqueued\tby=notrecode$/mu)
         assert.match(text, /\tl-r122-legacy\tqueued\tby=notrecode$/mu)
