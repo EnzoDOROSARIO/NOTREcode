@@ -53,7 +53,7 @@ run_gate() { # run_gate → GATERV, GATETIME
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
     unit_tests() { echo 1 >"$G/tests.ran"; echo "unit ran"; }
     [ -n "${FLAKE_STUB:-}" ] && triage() { echo 0 >"$G/$1.rc"; }
-    gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
+    gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"; regate_rerun_steps >"$4"' _ "$LG" "$T/rc" "$T/gatetime" "$T/rerun" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATETIME=$(cat "$T/gatetime" 2>/dev/null)
   [ "${STUB_DEBUG:-0}" = 1 ] && cat "$T/rc"
 }
@@ -70,6 +70,8 @@ check "a repair that commits a .ts file is typechecked again, and the note says 
 run_gate
 check "a regenerated file that does not typecheck refuses the line" '[ "$GATERV" != 0 ] && grep -q "FAILGATE=typecheck " "$T/rc"'
 check "the refusal names the file and the error" 'grep -q "FAILLINE=.*apps/web/src/web/view-tables.ts(17,3): error TS2322" "$T/rc"'
+# LAND_REGATE=1: the refused tip still holds the stale file, so its record names a step the planner does not know, and the next gate is whole.
+check "a refusal after a repair never leaves the repaired step to reuse as green" '[ "$(cat "$T/rerun")" = typecheck,repaired ]'
 rm -f "$T/types-break" "$T/typechecks"; printf '{"stale":1}\n' >"$W/stale.gen.json" && git add -A && git commit -qm "only a json file is stale"
 run_gate
 check "a repair of only a json file typechecks once" '[ "$GATERV" = 0 ] && [ "$(typechecks)" = 1 ] && echo "$GATETIME" | grep -q "; derived 1 file(s) regenerated" && ! echo "$GATETIME" | grep -q "typecheck ran again"'
@@ -95,6 +97,7 @@ chmod +x "$T/bin/node"
 before=$(git rev-parse HEAD)
 run_gate
 check "a typecheck red is not repaired and refuses" '[ "$GATERV" != 0 ] && [ "$(sed -n "s/^RC=[0-9]* FAILGATE=\([^ ]*\).*/\1/p" "$T/rc")" = typecheck ]'
+check "a refusal without a repair records only its red step" '[ "$(cat "$T/rerun")" = typecheck ]'
 check "no commit lands on a red a generator does not own" '[ "$(git rev-parse HEAD)" = "$before" ]'
 
 # A regen red next to tests that only read a generated file: the repair regenerates, reruns those files, and passes

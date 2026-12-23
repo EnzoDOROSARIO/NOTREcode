@@ -349,6 +349,8 @@ regate_rerun_steps() { # the steps a refusal has to see again, comma-separated
   done
   # A gate the floor's red ended early never ran the rest of its files: `rest` is no step a re-gate knows, so the next gate is whole.
   [ -f "$G/tests.refused" ] && out="$out,rest"
+  # The repair is a commit of the staged tree alone: the refused tip still holds the stale file, so a step it turned green proves nothing there.
+  [ -n "${DERIVEDNOTE:-}" ] && out="$out,repaired"
   echo "$out"
 }
 
