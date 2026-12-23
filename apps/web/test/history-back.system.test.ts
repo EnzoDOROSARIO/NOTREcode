@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
-import { notreCli, openSession, openThreads, platform, type Viewport, waitStep } from '@notrecode/web-testing'
+import { Effect, Schema } from 'effect'
+import { openThreads, platform, type Viewport, waitStep } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Back draws the place it lands on (owner round 18 #1): the URL and the tab title moved from thread B to thread A, but
@@ -15,6 +17,8 @@ const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
+
+const Created = Schema.Struct({ id: Schema.String })
 
 interface Thread {
   readonly threadId: string
@@ -49,7 +53,7 @@ const showing = (page: Page, options: { readonly thread: Thread; readonly other:
 const openRow = (page: Page, viewport: Viewport, thread: Thread) =>
   Effect.gen(function* () {
     yield* openThreads(page, viewport)
-    yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: thread.title }).first().click())
+    yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: thread.title }).locator('button').first().click())
   })
 
 const back = (page: Page) => Effect.promise(() => page.goBack())
@@ -61,15 +65,14 @@ describe('Back and Forward redraw the place they land on', () => {
       'thread A, then B: Back draws A, Forward draws B, the sidebar Back draws A again',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, home, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { text: ['Done.'] }]))
+          const { open, pageErrors, invoke, paths } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }, { text: ['Done.'] }]))
           const threads: Array<Thread> = []
           for (const name of ['A', 'B']) {
             const title = `History thread ${name}`
-            const created = yield* notreCli(home, ['threads', 'new', title])
-            const threadId = created.split('\n')[0]?.trim() ?? ''
+            const { id: threadId } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title }))
             // A thread nothing was sent in is a draft the list folds away; each message is its own, to tell them apart.
             const message = `Message for thread ${name}`
-            yield* notreCli(home, ['threads', 'send', threadId, message])
+            yield* invoke('messages.send', { thread: threadId, parts: [{ _tag: 'Text', text: message }] })
             threads.push({ threadId, title, message })
           }
           const [a, b] = threads
@@ -78,9 +81,6 @@ describe('Back and Forward redraw the place they land on', () => {
           for (const viewport of variants) {
             const phone = viewport.touch === true
             const page = yield* open(viewport)
-            // Every step waits on what it reads (a row, the address bar, a drawn message), never on a clock: a loaded host
-            // draws later, not differently, and the case's budget bounds the whole walk.
-            page.setDefaultTimeout(0)
             yield* openRow(page, viewport, a)
             yield* showing(page, { thread: a, other: b, step: 'open A' })
             yield* openRow(page, viewport, b)
@@ -105,8 +105,7 @@ describe('Back and Forward redraw the place they land on', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev process and one Chromium for two viewports, two CLI-created threads and their scripted turns.
-      180_000,
+      liveTimeout,
     )
   })
 })

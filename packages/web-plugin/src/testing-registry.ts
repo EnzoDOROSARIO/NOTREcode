@@ -146,8 +146,11 @@ export interface WebBoot {
   readonly modKey: string
   readonly webmcpBrowser: ReadonlyArray<string>
   readonly openSession: (script: string, options?: SessionOptions) => WebEffect<WebSession>
-  /** `openSession` without a browser: for a claim about content, state, commands, the address or keys, never about layout. */
-  readonly openLiveSession: (script: string, options?: Omit<SessionOptions, 'browserArgs'>) => WebEffect<WebSession>
+  /**
+   * `openSession` without a browser: for a claim about content, state, commands, the address or keys, never about layout.
+   * `browserArgs` counts only when the pictures are taken, in a real browser.
+   */
+  readonly openLiveSession: (script: string, options?: SessionOptions) => WebEffect<WebSession>
   /** The time one case of `openLiveSession` may take: a server's boot, and a browser's when the pictures are taken. */
   readonly liveTimeout: number
   readonly checkout: WebEffect<CheckoutPaths>

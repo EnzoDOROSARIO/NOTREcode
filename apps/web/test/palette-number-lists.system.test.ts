@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { expect, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, seeAttached, text, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, seeAttached, seeText, text, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The generated form of a repeated numeric field, refused before dispatch: a list is the Settings list editor (owner
@@ -78,10 +80,10 @@ const writeScratch = (directory: string) =>
     return file
   })
 
-/** A palette row opened from the list: the palette is open once the list is, so this fills the query and clicks. */
+/** An operation opened from the palette: `>` asks for the operations (the Everything tab lists none), its row opens the form. */
 const runTool = (page: Page, operation: string) =>
   Effect.gen(function* () {
-    yield* fill(page, '#palette-input', operation)
+    yield* fill(page, '#palette-input', `>${operation}`)
     const row = `#palette-list [data-value="tool:${operation}"]`
     yield* seeAttached(page, row)
     yield* Effect.promise(() => page.locator(row).click())
@@ -92,7 +94,10 @@ const submit = (page: Page) => Effect.promise(() => page.locator('#tool-run').cl
 
 /** The refusal beside the form: a form that dispatched instead would never print this line. */
 const refusedWith = (page: Page, message: string) =>
-  Effect.promise(() => expect(page.locator('#tool-form [role="alert"]')).toHaveText(message, { timeout: 10_000 }))
+  Effect.gen(function* () {
+    yield* seeText(page, '#tool-form [role="alert"]', message)
+    assert.strictEqual(yield* text(page, '#tool-form [role="alert"]'), message)
+  })
 
 /** The JSON a run printed, once the result is drawn. */
 const resultOf = (page: Page) =>
@@ -132,7 +137,7 @@ describe('web: a generated form refuses bad numbers in a repeated field before d
           const path = yield* Path.Path
           const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-lab-' })
           const plugin = yield* writeScratch(sources)
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_PLUGINS: plugin } })
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { env: { NOTRECODE_WEB_PLUGINS: plugin } })
           if (globalThis.process.env['NOTRECODE_SCREENSHOTS'] === '1')
             yield* fs.makeDirectory(path.join(paths.artifacts, 'g2-number-lists'), { recursive: true })
 
@@ -182,9 +187,7 @@ describe('web: a generated form refuses bad numbers in a repeated field before d
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // One dev process (runtime + SQLite + Vite), one Chromium and two viewports of a few palette runs; every wait is a
-      // DOM signal, so this deadline only bounds a hung run.
-      90_000,
+      liveTimeout,
     )
   })
 })

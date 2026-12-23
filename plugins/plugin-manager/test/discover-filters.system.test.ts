@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, pairedTools, platform, type Viewport, webmcpBrowser } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, pairedTools, platform, type Viewport, webmcpBrowser } from '@notrecode/web-plugin/testing'
 
 /**
  * Discover's filter column, on the real app (owner r75, the Steam store's Narrow by …): a checkbox column on the RIGHT,
@@ -39,11 +39,10 @@ const openDiscover = (page: Page, tools: Effect.Success<ReturnType<typeof paired
     }
     const one = discoverPanels(yield* tools.call('page.state'))
     assert.isAtLeast(one.length, 1, 'the page draws a Discover panel')
-    // The focused tab becomes Discover, so Open another in a tab copies it into a second panel with its own state.
-    yield* tools.call('page.layout.open', { kind: 'discover' })
-    yield* tools.call('page.tab.layout', { action: 'openCopy' })
+    // Open another in a tab, on that panel: `page.layout.open` would open one more, as Discover names no instance.
+    yield* tools.call('page.tab.layout', { panel: one[0] ?? '', action: 'openCopy' })
     const copy = discoverPanels(yield* tools.call('page.state'))
-    const id = copy.find(candidate => candidate !== one[0])
+    const id = copy.find(candidate => !one.includes(candidate))
     assert.isDefined(id, 'Open another in a tab made a second Discover panel')
     yield* Effect.promise(() =>
       page
@@ -66,7 +65,7 @@ describe('web: Discover’s filter column', () => {
       'two Discover panels keep their own checkboxes in their own URL state, cards carry a version and an updated day, and a phone gets the sheet',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession('[]', {
+          const { open, paths, pageErrors } = yield* openLiveSession('[]', {
             browserArgs: webmcpBrowser,
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
@@ -150,8 +149,7 @@ describe('web: Discover’s filter column', () => {
           yield* Effect.promise(() => small.close())
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium at two viewports, with two panels read over WebMCP.
-      180_000,
+      liveTimeout,
     )
   })
 })
