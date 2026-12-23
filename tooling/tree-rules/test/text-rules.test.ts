@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { TreeRule } from '../rule.ts'
 import { diskFloor, watchTail } from '../rules/calls.ts'
+import { oneHighlighter } from '../rules/highlighter.ts'
 import { conflictMarkers, jjSpawns } from '../rules/scripts.ts'
 
 const flags = (rule: TreeRule<ReadonlyArray<string>>, path: string, text: string) => rule.scan({ path, text }) !== undefined
@@ -52,5 +53,15 @@ describe('messages.watch in a view', () => {
     assert.isTrue(flags(watchTail, 'plugins/a/src/ui/b.ts', 'client.stream(messagesWatch, { thread })'))
     assert.isTrue(flags(watchTail, 'plugins/a/src/ui/b.ts', 'client.stream(\n  messagesWatch,\n  { thread },\n)'))
     assert.isFalse(flags(watchTail, 'plugins/a/src/ui/b.ts', 'client.stream(messagesWatch, { thread, tail: 50 })'))
+  })
+})
+
+describe('one highlighter', () => {
+  it('names each way to load shiki and reads every source but the highlighter', () => {
+    const path = 'plugins/a/src/ui/b.ts'
+    for (const load of [`import { createHighlighterCore } from 'shiki/core'`, `import 'shiki'`, `import('@shikijs/langs/typescript')`])
+      assert.isTrue(flags(oneHighlighter, path, load), load)
+    assert.isFalse(flags(oneHighlighter, path, `import { Highlight } from '@notrecode/web-plugin/highlight'`))
+    assert.deepStrictEqual([path, 'packages/web-plugin/src/highlight.ts', 'plugins/a/test/b.ts'].filter(oneHighlighter.reads), [path])
   })
 })

@@ -100,6 +100,7 @@ describe('the plugins screen', () => {
           Effect.provideService(Terminal.Terminal, term.terminal),
           Effect.forkScoped,
         )
+        yield* frames.booted
         yield* frameMatching(frames, seen => settled(seen) && seen.model.selected === null, 'the ready runtime')
 
         yield* term.type('/plugins')
@@ -192,6 +193,7 @@ describe('the plugins screen', () => {
           Effect.provideService(Terminal.Terminal, term.terminal),
           Effect.forkScoped,
         )
+        yield* frames.booted
         yield* frameMatching(frames, seen => settled(seen) && seen.model.selected === null, 'the ready runtime')
 
         yield* term.type('/plugins')

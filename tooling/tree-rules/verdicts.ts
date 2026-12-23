@@ -8,6 +8,7 @@ import type { TreeRule } from './rule.ts'
 import { diskFloor, watchTail } from './rules/calls.ts'
 import { clickable } from './rules/clickable.ts'
 import { copy } from './rules/copy.ts'
+import { oneHighlighter } from './rules/highlighter.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { glyphs } from './rules/glyphs.ts'
 import { imports } from './rules/imports.ts'
@@ -68,6 +69,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [diskFloor, 1000],
   [jjSpawns, 1000],
   [nodeImports, 5000],
+  [oneHighlighter, 3000],
   [watchTail, 200],
 ]
 
@@ -241,6 +243,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   ),
   lineVerdict(jjSpawns, 'every jj spawn in plugins and tooling passes --no-pager and --color=never', 'put --no-pager --color=never on its argv'),
   lineVerdict(watchTail, 'every messages.watch a view opens asks for a tail', 'pass a tail, the number of messages the view shows'),
+  lineVerdict(oneHighlighter, 'shiki is imported by highlight.ts alone', 'draw code through Highlight from @notrecode/web-plugin/highlight'),
   ...nodeVerdicts,
   ...compositionVerdicts,
   ...CompositionGuards.all.map(frozen),

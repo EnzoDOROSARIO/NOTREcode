@@ -6,6 +6,7 @@ import { clickable } from './rules/clickable.ts'
 import { appLiterals, commentBlocks, coreExposure, frameSources, operationIds, systemBoots } from './rules/composition.ts'
 import { copy } from './rules/copy.ts'
 import { glyphs, maskNames } from './rules/glyphs.ts'
+import { oneHighlighter } from './rules/highlighter.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { edges, imports } from './rules/imports.ts'
 import { islandParams } from './rules/island-params.ts'
@@ -51,6 +52,7 @@ const rules: ReadonlyArray<TreeRule> = [
   diskFloor,
   jjSpawns,
   nodeImports,
+  oneHighlighter,
   watchTail,
 ]
 
