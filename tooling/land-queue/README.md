@@ -262,6 +262,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_REPO`                   | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
 | `LANDQ_ORIGIN_URL`             | overrides `origin`, used once to create that repo                                              |
 | `LANDQ_BASE`                   | overrides `base`, the branch of origin the queue lands on (default `main`)                     |
+| `LANDQ_MAX_SELECTED`           | seconds one gate may run, over landq.conf's `gate_seconds=`; default 600                       |
 | `LANDQ_PROBE_TTL`              | seconds a cached probe result is trusted, default 600                                          |
 | `LANDQ_DOWN_TTL`               | seconds a lander stays down after a batch lost its ssh, default 300                            |
 | `LANDQ_MAIN_SYSTEM_EVERY`      | seconds since the last complete `main-system` run before the tick runs it again, default 21600 |
@@ -287,6 +288,27 @@ of the missing `selected.files` that refused every such gate as "shard plan fail
 `test/refusal-repro-stub.sh` drives the real refusal path: the verdict names the staged sha and the exact red step, the
 last 40 lines of the failing log land beside the gate logs, the gate record carries both, and `landq.sh status --json`
 returns the same two fields for the refused entry.
+
+## Land another repository
+
+The queue lands any git repository with checks of its own: `land-project.sh` takes the place of `land-git.sh`. It replays
+each branch's own commits onto origin's base branch, runs the project's one check command over the whole stack, splits a
+red stack in halves until the culprit stands alone, and prints the same `LANDED` and `VERDICT` lines, so the consumer,
+the push, the leases and the refusal notes are the ones NOTREcode uses. It needs git and bash on the lander, nothing of
+NOTREcode in the repository.
+
+1. On each lander, clone the repository, copy `land-project.sh` there and write its config:
+   `node tooling/land-queue/setup-lander.ts --config <lander.conf> --clone <clone> --wt <worktree> --gates <folder> --gate-logs <folder> --checks "npm ci && npm test"`.
+   The worktree is made at the first landing; ignored files such as `node_modules` stay in it between two gates.
+2. On the queue host, give the repository a queue of its own, never NOTREcode's folder:
+   `node tooling/land-queue/setup-lander.ts --queue --config <folder>/landq.conf --fleet <folder> --state <folder>/state --repo <folder>/git --checkout <NOTREcode checkout> --origin <url> --post-merge off --host <name>,config=<lander.conf>,cmd='bash <path>/land-project.sh'`.
+   Add `--base <branch>` when it does not land on `main`, and `--gate-seconds <n>` when its checks take over 10 minutes.
+3. `LANDQ_CONFIG=<folder>/landq.conf bash tooling/land-queue/landq.sh enqueue <branch>`, then `… landq.sh status`.
+
+The checks' exit code decides: 0 lands, 75 says the host is at fault (the lines are queued again), anything else refuses
+with the first failing line, the staged commit and the command that reruns it. Two repositories on one lander take turns:
+both scripts hold `/tmp/land-git.lock`. Not there: known reds, flake reruns, shards and the result cache, which read
+NOTREcode's own checks. `test/land-project.test.ts` proves each of these on a scratch repository.
 
 ## Swap the lander
 

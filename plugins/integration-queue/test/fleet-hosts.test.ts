@@ -88,7 +88,10 @@ describe('fleet hosts', () => {
       ProbeRules.explain('missing-scripts:tooling/land-shard/shard-unit.ts', host, 'c'),
       'missing-scripts:tooling/land-shard/shard-unit.ts (deploy main: the gate runs its helpers from the gated tree)',
     )
-    assert.strictEqual(ProbeRules.explain('no-origin-main', host, 'c'), 'no-origin-main')
+    assert.strictEqual(
+      ProbeRules.explain('no-origin-main', host, 'c'),
+      'no-origin-main (origin has no such branch: name the one this queue lands on with base= in c, then fetch the clone on host-a)',
+    )
   })
 
   it('rejects an invalid fleet host setting and fills the probe fields it leaves unset', () => {
@@ -185,6 +188,27 @@ describe('fleet hosts', () => {
         yield* fs.remove(script)
         const missing = yield* sh(root, ['bash', '-c', ProbeRules.remote(local, false)])
         assert.deepStrictEqual(missing, { ok: false, output: `missing-scripts:${script}` })
+
+        // Another repository: none of NOTREcode's helpers on its main, five keys instead of nine.
+        const project = path.join(root, 'land-project.sh')
+        yield* fs.writeFileString(project, '#\n')
+        yield* sh(work, ['git', 'rm', '-rq', 'tooling'])
+        yield* sh(work, ['git', 'commit', '-qm', 'another project'])
+        yield* sh(work, ['git', 'push', '-q', origin, 'main'])
+        yield* sh(clone, ['git', 'fetch', '-q', 'origin'])
+        const projectConf = path.join(root, 'project.conf')
+        const paths = ['LANDER_WT', 'LANDER_GATES', 'LANDER_GATE_LOGS'].map(key => `${key}=${root}/${key.toLowerCase()}`)
+        yield* fs.writeFileString(projectConf, [`LANDER_CLONE=${clone}`, ...paths].join('\n') + '\n')
+        const other: LanderHost = { name: 'other', config: projectConf, command: `bash ${project}`, local: true }
+        assert.deepStrictEqual(yield* sh(root, ['bash', '-c', ProbeRules.remote(other, false)]), { ok: false, output: 'missing-config:LANDER_CHECKS' })
+        yield* fs.writeFileString(projectConf, "LANDER_CHECKS='npm ci && npm test'\n", { flag: 'a' })
+        const ready = yield* sh(root, ['bash', '-c', ProbeRules.remote(other, false)])
+        assert.isTrue(ready.ok, ready.output)
+        assert.include(ready.output, `@env LANDER_CLONE=${clone}`)
+        assert.notInclude(ready.output, 'npm ci')
+        // The planted fault: the same clone under land-git.sh, whose helpers its main no longer has.
+        yield* fs.writeFileString(script, '#\n')
+        assert.isFalse((yield* sh(root, ['bash', '-c', ProbeRules.remote(local, false)])).ok)
       }),
     ),
   )

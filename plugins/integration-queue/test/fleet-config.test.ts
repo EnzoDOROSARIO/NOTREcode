@@ -107,6 +107,9 @@ describe('fleet queue plugin settings', () => {
           command: 'bash /conf/land-git.sh',
         })
         assert.deepStrictEqual([fromConf.limits.lanes, fromConf.limits.maxSelected, fromConf.limits.laneTry], [2, 480, 0])
+        const slower = QueueConfigRules.decode(conf, `gate_seconds=1800\n${text}`, envOf({}))
+        if (QueueConfigRules.problem(slower)) return assert.fail(slower.message)
+        assert.strictEqual(slower.limits.maxSelected, 1800, "another project's longer checks")
 
         const partial = QueueConfigRules.decode(conf, text, env, { lanes: 4 })
         if (QueueConfigRules.problem(partial)) return assert.fail(partial.message)

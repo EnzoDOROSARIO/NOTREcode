@@ -10,7 +10,7 @@ import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
 import { connectionEnv } from './landing-git-connection.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { tellHostReds } from './landing-host-reds.ts'
-import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
+import { type LanderHost, makeLandingHosts, ProbeRules, type QueueHost } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { heldIn, LedgerFormat, type HostLedger } from './landing-ledger.ts'
@@ -465,7 +465,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       })
       .join(' ')
   const envOf = (specs: string) => ({ LANDER_DEPLOY_FLEET: config.fleet, LANDER_DEPLOY_HOSTS: ` ${specs}`, LANDER_DEPLOY_REPO: config.deployRepo })
-  const deploySpecs = specsOf(Array.filter(config.landers, host => !config.never.includes(host)))
+  // Another project's land command is not main's land-git.sh: nothing to compare it with, nothing to deploy over it.
+  const deploySpecs = specsOf(Array.filter(config.landers, host => !config.never.includes(host) && ProbeRules.runsLandGit(hostOf(host).command)))
   const deployEnv = envOf(deploySpecs)
 
   /** `land_git_read_drift`: which candidates run main@origin's land-git.sh; an unreadable check leaves the gate open. */
@@ -687,12 +688,14 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     })
 
   /** `scp` and `rsync` copy between two plain paths as well; a lander on this host may keep its state in the queue's own files. */
+  /** A lander.conf without the key (land-project.sh keeps no reds, flakes or test map) has nothing to copy; a bare `host:` is the home folder. */
+  const nowhere = (file: string) => file === '' || file.endsWith(':')
   const scp = (from: string, to: string) =>
-    from === to
+    from === to || nowhere(from) || nowhere(to)
       ? Effect.void
       : readWithReason({ what: `copy ${to}`, effect: local(capture('scp', ['-q', '-o', 'ConnectTimeout=8', from, to])) }).pipe(Effect.asVoid)
   const rsync = (from: string, to: string) =>
-    from === to
+    from === to || nowhere(from) || nowhere(to)
       ? Effect.void
       : readWithReason({ what: `mirror ${to}`, effect: local(capture('rsync', ['-a', '--timeout=30', `${from}/`, `${to}/`])) }).pipe(Effect.asVoid)
 
@@ -808,6 +811,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           stack: { candidates, lines: config.limits.stackLines },
           verdicts: makeLandingVerdicts({ ledger, guard: config.guard.on ? Option.some(guard) : Option.none(), main, spare: config.spare.includes(lander) }),
           lane: number,
+          base: config.base,
           host: { name: lander, config: host.config, command: host.command, ssh: host.ssh, local: isLocal(lander) },
           limits: {
             budget: config.limits.maxSelected,

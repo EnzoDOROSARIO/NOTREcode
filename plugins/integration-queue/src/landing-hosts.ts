@@ -8,20 +8,14 @@ import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
  * go to `<host>.env`, which every later ssh to that host reads. Same files, same reasons, same TTL as the shell.
  */
 
-/** The lander.conf keys every later ssh reads (the shell's ENV_KEYS). */
-const envKeys = [
-  'LANDER_CLONE',
-  'LANDER_WT',
-  'LANDER_GATES',
-  'LANDER_GATE_LOGS',
-  'LANDER_TEST_MAP',
-  'LANDER_KNOWN_REDS',
-  'LANDER_FLAKES',
-  'LANDER_GATES_FILE',
-  'LANDER_SHARD_HOSTS',
-]
+/** The lander.conf keys every land command needs, and the one `land-project.sh` adds: the project's own checks. */
+const sharedKeys = ['LANDER_CLONE', 'LANDER_WT', 'LANDER_GATES', 'LANDER_GATE_LOGS']
+const projectKeys = [...sharedKeys, 'LANDER_CHECKS']
 
-/** The gate helpers a lander runs from main's tree: a main without them cannot gate there. */
+/** The lander.conf keys of a host that runs `land-git.sh`, which every later ssh reads (the shell's ENV_KEYS). */
+const landGitKeys = [...sharedKeys, 'LANDER_TEST_MAP', 'LANDER_KNOWN_REDS', 'LANDER_FLAKES', 'LANDER_GATES_FILE', 'LANDER_SHARD_HOSTS']
+
+/** The gate helpers `land-git.sh` runs from main's tree: a main without them cannot gate there. */
 const helpers = [
   'tooling/land-queue/gates-main.ts',
   'tooling/land-shard/shard-unit.ts',
@@ -97,6 +91,16 @@ export class ProbeRules {
     )
   }
 
+  /**
+   * Whether the host runs NOTREcode's own gate. Any other script (`land-project.sh`) lands another repository: it needs
+   * git and the project's checks, not Node, pnpm or NOTREcode's helpers in the tree it lands on.
+   */
+  static runsLandGit(command: string) {
+    const script = ProbeRules.script(command)
+
+    return script === '' || script.split('/').at(-1) === 'land-git.sh'
+  }
+
   /** The script the host runs in its own login shell (the shell's one-liner, verbatim in what it checks and prints). */
   static remote(host: LanderHost, requirePush: boolean, base = 'main') {
     const script = ProbeRules.script(host.command)
@@ -104,7 +108,8 @@ export class ProbeRules {
       ? `GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git push --dry-run origin origin/${base}:${base}`
       : `GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git fetch --dry-run origin ${base}`
     const fail = requirePush ? 'cannot-push' : 'cannot-fetch'
-    const keys = envKeys.join(' ')
+    const landGit = ProbeRules.runsLandGit(host.command)
+    const keys = (landGit ? landGitKeys : projectKeys).join(' ')
 
     return [
       `c=${host.config}; [ -f "$c" ] || { echo missing-config; exit 1; }; . "$c"`,
@@ -112,11 +117,13 @@ export class ProbeRules {
       `for k in ${keys}; do [ -n "\${!k:-}" ] || { echo missing-config:$k; exit 1; }; done`,
       `[ -z "${script}" ] || [ -f ${script} ] || { echo missing-scripts:${script}; exit 1; }`,
       'cd "$LANDER_CLONE" || { echo no-clone; exit 1; }',
-      'command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }',
+      'command -v git >/dev/null || { echo no-git; exit 1; }',
+      ...(landGit ? ['command -v node >/dev/null && command -v pnpm >/dev/null || { echo no-node-pnpm; exit 1; }'] : []),
       `git rev-parse --verify -q origin/${base} >/dev/null || { echo no-origin-${base}; exit 1; }`,
-      `for t in ${helpers.join(' ')}; do git show origin/${base}:$t >/dev/null 2>&1 || { echo missing-scripts:$t; exit 1; }; done`,
+      ...(landGit ? [`for t in ${helpers.join(' ')}; do git show origin/${base}:$t >/dev/null 2>&1 || { echo missing-scripts:$t; exit 1; }; done`] : []),
       `${proof} >/dev/null 2>&1 || { echo ${fail}; exit 1; }`,
-      `for k in ${keys}; do echo "@env $k=\${!k}"; done`,
+      // One line per key: a check command is the lander's own business, not a path a later ssh needs.
+      `for k in ${keys}; do [ $k = LANDER_CHECKS ] || echo "@env $k=\${!k}"; done`,
     ].join('; ')
   }
 
@@ -125,6 +132,9 @@ export class ProbeRules {
     if (why.startsWith('missing-config'))
       return `${why} (write ${host.config === '' ? 'its lander.conf' : host.config} on ${host.name} with node tooling/land-queue/setup-lander.ts, and name it in ${conf}: host ${host.name},config=…,cmd=…)`
     if (why.startsWith('no-clone')) return `no-clone (the clone LANDER_CLONE names in ${host.config} is missing on ${host.name})`
+    if (why.startsWith('no-git')) return `no-git (install git on ${host.name}, or set its LANDER_PATH with node tooling/land-queue/setup-lander.ts --path)`
+    if (why.startsWith('no-origin-'))
+      return `${why} (origin has no such branch: name the one this queue lands on with base= in ${conf}, then fetch the clone on ${host.name})`
     if (why.startsWith('no-node-pnpm'))
       return `no-node-pnpm (install node+pnpm on ${host.name}, or set its LANDER_PATH with node tooling/land-queue/setup-lander.ts --path)`
     if (why.startsWith('missing-scripts:tooling')) return `${why} (deploy main: the gate runs its helpers from the gated tree)`

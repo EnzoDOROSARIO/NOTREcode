@@ -15,7 +15,7 @@ const budgetCount = (description: string) =>
 
 /** The gate deadlines, TTLs and lane budgets a fleet queue accepts as plugin settings; unset falls back to landq.conf. */
 const FleetBudgets = Schema.Struct({
-  maxSelected: budgetPart('Seconds one gate may run before the lander lands what it has (LANDQ_MAX_SELECTED, default 600).'),
+  maxSelected: budgetPart('Seconds one gate may run before the lander lands what it has (LANDQ_MAX_SELECTED, `gate_seconds` in landq.conf, default 600).'),
   grace: budgetPart('Seconds the lander gets to land what it has after a gate overran its deadline (LANDQ_GRACE, default 60).'),
   verdictGrace: budgetPart('Seconds more, after the grace, a gate whose steps have all ended gets to print its verdict (LANDQ_VERDICT_GRACE, default 180).'),
   poll: budgetPart('Seconds between two checks of a running gate (default 30).'),
@@ -348,6 +348,7 @@ const confKeys = new Set([
   'post_merge',
   'batch',
   'test_refill',
+  'gate_seconds',
   'retake_main',
   'stats_cmd',
   'never',
@@ -603,7 +604,12 @@ export class QueueConfigRules {
         heartbeat: budget('heartbeat', 'LANDQ_HEARTBEAT', 60),
         heartbeatStale: budget('heartbeatStale', 'LANDQ_HEARTBEAT_STALE', 300),
         handoverWatch: budget('handoverWatch', 'LANDQ_HANDOVER_WATCH', 60),
-        maxSelected: budget('maxSelected', 'LANDQ_MAX_SELECTED', 600),
+        maxSelected: Option.getOrElse(budgetValue('maxSelected'), () =>
+          Option.getOrElse(
+            Option.filter(Option.map(value('LANDQ_MAX_SELECTED', 'gate_seconds'), Number), n => Number.isFinite(n) && n > 0),
+            () => 600,
+          ),
+        ),
         heavyChanged: budget('heavyChanged', 'LANDQ_HEAVY_CHANGED', 150),
         heavySelected: budget('heavySelected', 'LANDQ_HEAVY_SELECTED', 1000),
         grace: budget('grace', 'LANDQ_GRACE', 60),

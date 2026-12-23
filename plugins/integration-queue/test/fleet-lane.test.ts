@@ -209,6 +209,10 @@ describe.concurrent('fleet lane', () => {
     assert.isTrue(command.endsWith(' bash /b/land-git.sh l-a l-b '))
     assert.isFalse(command.includes('LAND_REFILL'))
     assert.isTrue(LaneGate.command({ token: 't1', host, mode: 'selected', branches: ['l-a'], refill: true }).includes(' LAND_REFILL=on '))
+    assert.notInclude(command, 'LANDQ_BASE')
+    assert.include(LaneGate.command({ token: 't1', host, mode: 'alone', branches: ['l-a'], base: 'develop' }), 'LANDER_CONFIG=/c LANDQ_BASE=develop ')
+    // A split batch, then a lone gate of each lander script: three budgets started; a project's own text starts none.
+    assert.strictEqual(LaneGate.finishedGates('BATCH_FAILED gate=checks x\nGATE_DONE abc rc=0 gate 1m02s\nGATE_RECORD {}\n| GATE_DONE no\n'), 3)
     const stamped = LaneGate.command({
       token: 't1',
       host,

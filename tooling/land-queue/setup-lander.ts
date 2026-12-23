@@ -17,6 +17,9 @@ import { Runner } from '../land-shard/runner.ts'
  *     [--shard-remote-path <PATH on the shard hosts>] [--shard-remote-tmp <dir>] [--local-tmp <dir>] [--no-shard 1] [--shard-speed <recorded seconds per local second, default 12.7>]
  *     [--max-workers <n>] [--max-workers-under-load <n> [--load-limit <load1, default 16>]]
  *
+ *   setup-lander.ts --config <path> --checks "<command>" --clone <dir> --wt <dir> --gates <dir> --gate-logs <dir>
+ *     [--path <dirs prepended to PATH>]   (a lander for another repository: its host line ends in cmd=bash <…>/land-project.sh)
+ *
  *   setup-lander.ts --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout>
  *     [--delete-landed <file> [--delete-landed-jj <jj checkout>] [--delete-landed-replaced preview|delete|off]] [--main-check <file> --main-check-wt <dir> --main-check-out <dir>
  *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]
@@ -24,7 +27,7 @@ import { Runner } from '../land-shard/runner.ts'
  *     [--main-check-first-seconds <n>]]
  *     [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>]
  *     [--never "<host> ..."] [--origin <url>] [--base <branch it lands on, default main>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>]
- *     [--batch <lines per gate, default every queued line>] [--queue-file <land-queue.txt>]
+ *     [--batch <lines per gate, default every queued line>] [--gate-seconds <n, default 600>] [--queue-file <land-queue.txt>]
  *     [--landing-store <https://… or file://<folder>> [--landing-store-token <file>]]
  *     --host <name>[,ssh=<alias, or local for this host>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
  */
@@ -113,6 +116,7 @@ const landerKeys: ReadonlyArray<KeyMap> = [
   { key: 'LANDER_SHARD_REMOTE_PATH', flag: 'shard-remote-path' },
   { key: 'LANDER_SHARD_REMOTE_TMP', flag: 'shard-remote-tmp' },
   { key: 'LANDER_LOCAL_TMP', flag: 'local-tmp' },
+  { key: 'LANDER_CHECKS', flag: 'checks' },
 ]
 
 const queueKeys: ReadonlyArray<KeyMap> = [
@@ -143,12 +147,15 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'post_merge', flag: 'post-merge' },
   { key: 'batch', flag: 'batch' },
   { key: 'test_refill', flag: 'test-refill' },
+  { key: 'gate_seconds', flag: 'gate-seconds' },
   { key: 'queue', flag: 'queue-file' },
   { key: 'landing_store', flag: 'landing-store' },
   { key: 'landing_store_token', flag: 'landing-store-token' },
 ]
 
 const landerRequired = ['clone', 'wt', 'main-wt', 'gates', 'gate-logs', 'test-map', 'known-reds', 'flakes', 'gates-file', 'shard-hosts']
+/** What `land-project.sh` reads: git and the project's own checks, none of NOTREcode's reds, flakes, shards or test map. */
+const projectRequired = ['clone', 'wt', 'gates', 'gate-logs']
 const queueRequired = ['fleet', 'state', 'repo', 'checkout']
 
 const missing = (input: {
@@ -182,9 +189,16 @@ export const program = Effect.gen(function* () {
   const options = parsed.options
   const directory = path.dirname(options.config)
   if (!options.queue) {
+    const checks = options.values.get('checks')
+    // One line: a refusal repeats the command as its repro, and every reader of a verdict reads one line.
+    if (checks !== undefined && /[\r\n]/u.test(checks)) {
+      process.exitCode = 64
+      yield* Console.error('setup-lander: --checks takes one line; join the commands with && or name a script of the project')
+      return
+    }
     const problem = missing({
       values: options.values,
-      required: landerRequired,
+      required: checks === undefined ? landerRequired : projectRequired,
       message: flag => `setup-lander: --${flag} is required on a lander (run this on the host it describes)`,
     })
     if (problem !== undefined) {
@@ -194,7 +208,7 @@ export const program = Effect.gen(function* () {
     }
     yield* fs.makeDirectory(directory, { recursive: true })
     const content = [
-      `# lander.conf — written by setup-lander.ts ${stamp()}; read by land-git.sh, shard-unit.ts, rerun-alone.ts.`,
+      `# lander.conf — written by setup-lander.ts ${stamp()}; read by ${checks === undefined ? 'land-git.sh, shard-unit.ts, rerun-alone.ts' : 'land-project.sh'}.`,
       ...lines({ keys: landerKeys, values: options.values }),
     ].join('\n')
     yield* fs.writeFileString(options.config, `${content}\n`)

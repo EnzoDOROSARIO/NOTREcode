@@ -96,6 +96,8 @@ interface LaneInput {
   readonly stack?: { readonly candidates: LaneCandidates; readonly lines: number } | undefined
   readonly verdicts: Verdicts
   readonly lane: number
+  /** The branch of origin the queue lands on; `main` when the caller names none. */
+  readonly base?: string
   readonly host: LaneHost
   readonly limits: LaneLimits
   /** `test_refill=on` in landq.conf: every gate fills its test budget again. */
@@ -263,12 +265,14 @@ export class LaneGate {
 
   /**
    * The gates a batch has finished so far: the failed batch gate (`BATCH_FAILED`), a red one on top of the other lane's
-   * batch (`UNSTACKED … red`, gated again on main) and each bisection gate's record. Each
+   * batch (`UNSTACKED … red`, gated again on main) and each bisection gate's record (`GATE_RECORD` from land-git.sh,
+   * `GATE_DONE` from land-project.sh, which keeps no records). Each
    * one starts the next gate's budget, so a batch that splits is not killed after its first lone gate (2026-12-21: 31 of
    * the last 120 verdicts were host failures of that kind).
    */
   static finishedGates(output: string) {
-    return output.split('\n').filter(line => line.startsWith('BATCH_FAILED') || line.startsWith('GATE_RECORD ') || /^UNSTACKED \S+ red /u.test(line)).length
+    return output.split('\n').filter(line => line.startsWith('BATCH_FAILED') || /^GATE_(?:RECORD|DONE) /u.test(line) || /^UNSTACKED \S+ red /u.test(line))
+      .length
   }
 
   /**
@@ -395,6 +399,8 @@ export class LaneGate {
     /** The other lane's staged commit this gate stands on instead of main. */
     readonly stackBase?: string | undefined
     readonly refill?: boolean | undefined
+    /** The branch of origin the queue lands on, named to the lander only when it is not `main`. */
+    readonly base?: string | undefined
   }) {
     const list = input.branches.map(branch => `${branch} `).join('')
     const why = `landq-gate:${input.branches.join(',')}`
@@ -404,12 +410,14 @@ export class LaneGate {
 
     const refill = input.refill === true ? 'LAND_REFILL=on ' : ''
 
+    const base = input.base === undefined || input.base === 'main' ? '' : `LANDQ_BASE=${input.base} `
+
     // Only a batch can split; a half waits this long for the one before it to reach main (`publishReady`).
     const wait = input.branches.length > 1 ? 'LAND_PUSH_WAIT=30 ' : ''
 
     const stack = input.stackBase === undefined ? '' : `LAND_STACK_BASE=${input.stackBase} `
 
-    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${wait}${shard}${drop}${stack}${refill}${awake} ${input.host.command} ${list}`
+    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${base}${wait}${shard}${drop}${stack}${refill}${awake} ${input.host.command} ${list}`
   }
 
   /**
@@ -680,6 +688,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         branches,
         workItems,
         regateDrop,
+        base: input.base,
         refill: input.refill,
         stackBase: Option.getOrUndefined(yield* Ref.get(on))?.sha,
       })

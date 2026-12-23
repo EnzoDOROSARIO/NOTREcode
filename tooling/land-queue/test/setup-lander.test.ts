@@ -144,6 +144,29 @@ describe('setup-lander', () => {
     ),
   )
 
+  it.effect("writes another repository's lander.conf from its clone, folders and checks, and refuses checks of two lines", () =>
+    live(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-setup-lander-' })
+        const conf = path.join(dir, 'lander.conf')
+        const folders = ['clone', 'wt', 'gates', 'gate-logs'].flatMap(flag => [`--${flag}`, path.join(dir, flag)])
+        const twoLines = yield* run(['--config', conf, ...folders, '--checks', 'npm ci\nnpm test'])
+        assert.strictEqual(twoLines.code, 64)
+        assert.match(twoLines.stderr, /--checks takes one line/u)
+        assert.isFalse(yield* fs.exists(conf))
+        const written = yield* run(['--config', conf, ...folders, '--checks', "npm ci && npm test -- --grep 'a b'"])
+        assert.strictEqual(written.code, 0, written.stderr)
+        assert.strictEqual(yield* shellValue(conf, 'LANDER_CHECKS'), "npm ci && npm test -- --grep 'a b'")
+        assert.match(yield* fs.readFileString(conf), /read by land-project\.sh\.\n/u)
+        // Without --checks the same folders are still too few for land-git.sh.
+        const landGit = yield* run(['--config', path.join(dir, 'other.conf'), ...folders])
+        assert.match(landGit.stderr, /--main-wt is required on a lander/u)
+      }),
+    ),
+  )
+
   it.effect('refuses a queue config without its required paths or hosts', () =>
     live(
       Effect.gen(function* () {
