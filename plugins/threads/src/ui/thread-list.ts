@@ -4098,11 +4098,9 @@ const makeThreadList = (compact: boolean) =>
         // `page.thread.unarchive`, so it still works with the list unmounted (a phone's drawer put away).
         toasts.show({ message: ThreadRow.archiveToast(title), action: { label: 'Undo', command: 'thread.unarchive', input: { threadId } } })
         return $.evolve({
+          feed: ThreadFeed.archivedHere($.model.feed, [threadId]),
           threads: $.model.threads.filter(thread => thread.id !== threadId),
-          childPages: withoutChildren($.model.childPages, new Set([threadId])),
-          hits: $.model.hits.filter(hit => hit.thread.id !== threadId),
-          // The row left the list, and with it the chip and the place its run gave it.
-          activity: withRunState($.model.activity, threadId, null),
+          ...withoutApart($.model, new Set([threadId])),
         })
       },
       RestoreThread: ($, { threadId }) => $.evolve({ menu: '' }).run(UnarchiveThread.make({ threadId })),
@@ -4118,14 +4116,11 @@ const makeThreadList = (compact: boolean) =>
         const title = titleOf($.model.threads, threadId)
         const gone = new Set(purged)
         toasts.show({ message: gone.has(threadId) ? purgeToastText(title, { gone: gone.size - 1, left: forksLeft }) : purgeSkipText(title, reason) })
-        const next = $.evolve({
-          // Only the server's own `purged` list takes a row off the page: a skipped thread is still there, and the list
-          // reads the page again to show it where it now belongs.
-          threads: $.model.threads.filter(thread => !gone.has(thread.id)),
-          hits: $.model.hits.filter(hit => !gone.has(hit.thread.id)),
-          activity: purged.reduce((activity, id) => withRunState(activity, id, null), $.model.activity),
-        })
-        return next.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
+        const feed = purged.reduce((left, id) => ThreadFeed.purgedHere(left, id), $.model.feed)
+        // Only the server's own `purged` list takes a row off the page: a skipped thread is still there, and the list
+        // reads the page again to show it where it now belongs.
+        const next = $.evolve({ feed, threads: $.model.threads.filter(thread => !gone.has(thread.id)), ...withoutApart($.model, gone) })
+        return next.run(LoadThreadsPage.make(pageRequest({ ...$.model, feed }, $.model.project, $.model.layoutProjects)))
       },
       ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
       ToggledSelection: ($, { threadId }) => {
@@ -4153,17 +4148,17 @@ const makeThreadList = (compact: boolean) =>
           }),
           undo: archived.map(threadId => ({ threadId, title: titleOf($.model.threads, threadId) })),
         }
+        const feed = ThreadFeed.archivedHere($.model.feed, archived)
         const next = $.evolve({
+          feed,
           // A row leaves only on its own confirmation: the refused one is still there, and still picked.
           threads: $.model.threads.filter(thread => !done.has(thread.id)),
-          childPages: withoutChildren($.model.childPages, done),
-          hits: $.model.hits.filter(hit => !done.has(hit.thread.id)),
-          activity: $.model.activity.filter(entry => !done.has(entry.threadId)),
+          ...withoutApart($.model, done),
           selected: remaining,
           selecting: remaining.length > 0,
           batch,
         })
-        return next.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
+        return next.run(LoadThreadsPage.make(pageRequest({ ...$.model, feed }, $.model.project, $.model.layoutProjects)))
       },
       UndoSelected: $ =>
         $.model.batch === null || $.model.batch.undo.length === 0
@@ -4668,8 +4663,17 @@ const makeThreadList = (compact: boolean) =>
           const guesses = ThreadGuesses.pendingAfter($.model.guesses, event)
           if (step !== 'held') return $.evolve({ guesses })
           const settle = (rows: ReadonlyArray<Thread>) => ThreadGuesses.settled(rows, { id, guess, at })
+          const shown = [
+            ...$.model.threads,
+            ...$.model.activeThreads,
+            ...$.model.hits.map(hit => hit.thread),
+            ...Object.values($.model.childPages).flatMap(page => page.threads),
+          ]
+          // A row newer than the archive was restored since: nothing holds it back.
+          const restored = shown.some(row => row.id === guess.threadId && row.updatedAt >= at)
           return $.evolve({
             guesses,
+            feed: guess._tag === 'Archived' && !restored ? ThreadFeed.archivedHere($.model.feed, [guess.threadId]) : $.model.feed,
             threads: settle($.model.threads),
             childPages: Record.map($.model.childPages, page => ({ ...page, threads: settle(page.threads) })),
             activeThreads: settle($.model.activeThreads),
