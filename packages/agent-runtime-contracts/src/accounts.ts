@@ -1,4 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
+import { AccountSet } from '@notrecode/runtime-contracts/account-choice'
 import { Schema } from 'effect'
 import { Count } from './count.ts'
 
@@ -76,6 +77,12 @@ export const agentExternalAccount = defineOperation({
      * never swapped for another account. A wrong kind, an unknown id or a spent account is a refusal.
      */
     requiredAccount: Schema.optionalKey(Schema.String),
+    /**
+     * The accounts the turn's agent may run as (`agent-loop.agents[].account`): tried in their order, then refused, or
+     * followed by every other account when the set says `rest: 'any'`. Never the CLI's ambient login. A `requiredAccount`
+     * outside a set that stops is refused.
+     */
+    accounts: Schema.optionalKey(AccountSet),
     /**
      * The Vibe login this turn runs, from the runtime's own `auth`: `oidc` admits only a profile whose own status names
      * its browser sign-in, `cli` keeps a profile key. A strict or bound Vibe turn carries it, so a lease is never

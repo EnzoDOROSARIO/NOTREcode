@@ -5,6 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { configSet } from '@notrecode/config/contracts'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Ref, type Scope } from 'effect'
 import { type AgentInfo, type AgentLoopSettings, agentRun, agentsGet, agentsList } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
@@ -242,6 +243,11 @@ describe('a model id picks its runtime', () => {
           assert.include(refused._tag === 'AgentModelMissing' ? refused.hint : '', "@bare's model picker")
           yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'tuned', wait: false })
           assert.deepStrictEqual(yield* Ref.get(calls), ['codex codex/gpt-6.1-sol as tuned'], 'the CLI runs the agent’s model, and nothing ran for @bare')
+          // A route the turn names is the thread's from then on, on a CLI harness as on a native agent.
+          const named = { model: 'codex/gpt-6.1-sol', account: 'work', effort: null }
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'tuned', route: named, wait: false })
+          const kept = yield* kernel.invoke(configResolve, { key: 'agent-loop.modelRoute', threadId: thread.id })
+          assert.deepStrictEqual(kept.value, named)
         }),
       {
         agentLoop: {

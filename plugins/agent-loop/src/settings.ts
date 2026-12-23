@@ -1,4 +1,4 @@
-import type { AccountChoice } from '@notrecode/models/contracts'
+import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { Effect } from 'effect'
 import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound, type AgentRoute } from './contracts.ts'
 import type { PresetToolPolicy } from './seams.ts'

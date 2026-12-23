@@ -1,4 +1,5 @@
-import { AccountChoice, ModelId } from '@notrecode/models/contracts'
+import { ModelId } from '@notrecode/models/contracts'
+import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { Column, type ColumnCategory, TrackerSource } from './contracts.ts'

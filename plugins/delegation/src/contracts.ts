@@ -8,8 +8,13 @@ const WakeMode = Schema.Literals(['all', 'each'])
 export const DelegateTask = Schema.Struct({
   task: Schema.NonEmptyString.annotate({ description: 'What the subagent should do; posted as the first message of its thread.' }),
   title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
-  agent: Schema.optionalKey(Schema.String).annotate({ description: 'Agent id (agents.list). Default: the delegating agent.' }),
+  agent: Schema.optionalKey(Schema.String).annotate({
+    description: 'Agent id (agents.list). Default: the delegating agent. The subagent runs as the account that agent is set to use.',
+  }),
   model: Schema.optionalKey(Schema.String),
+  account: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'Account id (accounts.list) this subagent runs as, and no other. Default: the account its agent is set to use, else any usable one.',
+  }),
 })
 export type DelegateTask = typeof DelegateTask.Type
 
@@ -63,7 +68,7 @@ const delegationFingerprint = (input: {
     input.threadId ?? '',
     input.workspace ?? '',
     input.wake ?? '',
-    input.tasks.map(task => [task.task, task.title ?? '', task.agent ?? '', task.model ?? '']),
+    input.tasks.map(task => [task.task, task.title ?? '', task.agent ?? '', task.model ?? '', task.account ?? '']),
   ])
 
   return `tasks-${(Hash.string(material) >>> 0).toString(16)}${(Hash.string(`delegate:${material}`) >>> 0).toString(16)}-${material.length.toString(16)}`

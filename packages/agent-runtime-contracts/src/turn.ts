@@ -1,3 +1,4 @@
+import { AccountSet } from '@notrecode/runtime-contracts/account-choice'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { Schema } from 'effect'
@@ -122,6 +123,13 @@ export const ExternalTurnInput = Schema.Struct({
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
   /** The exact subscription chosen for this turn, even if its hosting worker changes. */
   account: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * The accounts the turn's agent profile may run as when it names several, or one and then any other: the turn leases
+   * from them in that order, and never outside them unless the set goes on with the rest. `account` wins over it.
+   */
+  accounts: Schema.optionalKey(AccountSet),
+  /** The agent profile (role) this turn carries, so the turn that follows it runs as the same one: its brief and its accounts. */
+  profile: Schema.optionalKey(Schema.NonEmptyString),
   /**
    * Strict quota for this turn, frozen when it was claimed: the account lease may only be one whose own fresh, known
    * reading shows plan headroom, and a turn that cannot get one is refused instead of running the CLI's ambient login.

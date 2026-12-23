@@ -1,3 +1,4 @@
+import type { AccountSet } from '@notrecode/runtime-contracts/account-choice'
 import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip, setupAccounts } from './ui-metadata.ts'
@@ -23,7 +24,7 @@ import { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/p
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { registerSecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { migrate } from '@notrecode/storage'
-import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Scope, Stream } from 'effect'
+import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Result, Schema, Scope, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
@@ -410,10 +411,22 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           ? Effect.map(accounts.ownsProfile(account), ownsHome => ({ account: account.id, environment: accounts.leaseEnvironmentOf(account), ownsHome }))
           : Effect.succeed({ account: account.id, environment: accounts.leaseEnvironmentOf(account), host })
 
+      /** One step of an agent's account set: the accounts tried together, `best` first or by the installation's strategy. */
+      interface AccountTier {
+        readonly only: ReadonlyArray<string>
+        readonly best: boolean
+      }
+
+      /** What a tier adds to `accounts.select`. */
+      const tierSelect = (tier: AccountTier | undefined) =>
+        tier === undefined ? {} : tier.best ? { only: tier.only, strategy: 'most-remaining' } : { only: tier.only }
+
       interface StrictLeaseInput {
         readonly threadId: string
         readonly exclude: ReadonlyArray<string>
         readonly requiredAccount?: string | undefined
+        /** The accounts the lease may use, and how they are ranked: one step of an agent's account set. */
+        readonly tier?: AccountTier | undefined
         /** The Vibe login the turn runs (`agent-runtimes.auth`): `oidc` is proven only by that sign-in's own reading. */
         readonly vibeAuth?: 'oidc' | 'cli' | undefined
       }
@@ -481,7 +494,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           // sign-in proven first (its fallback is another login), so its reads stay bounded by the probe deadline.
           if (kind === 'vibe') yield* accounts.refresh({ kind, host }).pipe(Effect.timeoutOption(settings.probeDeadline), Effect.ignore)
           else yield* accounts.refreshInBackground({ kind, host })
-          const views = yield* accounts.list({ kind, host })
+          const tier = input.tier?.only
+          const views = (yield* accounts.list({ kind, host })).filter(view => tier === undefined || tier.includes(view.account.id))
           const now = yield* Clock.currentTimeMillis
           const readings = views.map(view => ({ view, now, quotaTtlMs: settings.quotaTtlMs, vibeAuth: input.vibeAuth }))
           const verdict = strictQuota(readings)
@@ -491,7 +505,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           ]
           /** Rank the one candidate set and keep the reasons a refusal lists: a strict turn never hides its answer. */
           const choose = (allowed: ReadonlyArray<string>): Effect.Effect<StrictAnswer, ExternalAccountUnavailable, Kernel> =>
-            accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false }).pipe(
+            accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false, ...tierSelect(input.tier) }).pipe(
               Effect.tap(selection => prepareLease(selection.account, host)),
               Effect.flatMap(selection => leaseFor(selection.account, host)),
               Effect.map((lease): StrictAnswer => ({ _tag: 'Lease', lease })),
@@ -588,6 +602,164 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             remoteTurns === true ? [] : [...new Set((yield* store.list({ kind })).map(stored => stored.account.host))].filter(host => host !== localHost)
           return yield* refuse(skipped, holds.length === 0 ? null : Math.min(...holds), elsewhere, signInHint)
         })
+
+      type LeaseInput = typeof agentExternalAccount.input.Type
+
+      /** The account of `kind` a turn of `agent` runs as, within `tier` when one is named. */
+      const leaseOne = (agent: string, kind: CliKind, input: LeaseInput, tier: AccountTier | undefined) =>
+        Effect.gen(function* () {
+          // A strict caller froze its quota: an account whose own reading proves headroom, or a refusal naming the
+          // reset that makes one ready. Never the ambient login, which would spend a quota nobody checked.
+          if (input.strictQuota === true)
+            return yield* strictLease(agent, kind, {
+              threadId: input.threadId,
+              exclude: input.exclude,
+              requiredAccount: input.requiredAccount,
+              tier,
+              vibeAuth: input.vibeAuth,
+            })
+          const configured = yield* store.list({ kind, host: localHost })
+          // No local account of that kind: the CLI keeps its own default login, as without this plugin (a remote one
+          // only when the installation opted in, since the turn then runs on that worker).
+          if (tier === undefined && configured.length === 0 && remoteTurns !== true) return { account: null, environment: {} }
+          /**
+           * A turn that asks for a model only lands on a profile whose recorded catalog lists it: a positive snapshot
+           * from an earlier `agents.list { includeModels: true }`, never a read here. A profile nobody has read stays
+           * eligible, so an unread account is never silently dropped for a model nobody checked.
+           */
+          const unlisted =
+            input.model === undefined || cliOf(kind).extraModels.includes(input.model)
+              ? []
+              : Object.entries(yield* Ref.get(catalogs))
+                  // Only a reading the CLI itself answered can drop a profile: a declared list (`cli.<kind>.models`, or
+                  // the aliases a CLI documents) says what an installation can name, not what a profile cannot run, and
+                  // an alias never matches an exact id (`opus` against `claude-opus-4-1`). A restored reading may predate
+                  // a CLI update, so it fills the picker but drops nobody.
+                  .filter(
+                    ([key, entry]) =>
+                      entry.restored !== true &&
+                      entry.reading.state === 'discovered' &&
+                      key.startsWith(`${kind}:`) &&
+                      entry.reading.ids.length > 0 &&
+                      !entry.reading.ids.includes(input.model ?? ''),
+                  )
+                  .map(([key]) => key.slice(kind.length + 1))
+          const excluded = [...new Set([...input.exclude, ...unlisted])]
+          /** The lease for `host`, which is `local` here or the worker whose CLI profile the account uses. */
+          const leaseAt = (host: string) =>
+            accounts.refreshInBackground({ kind, host }).pipe(
+              Effect.andThen(accounts.select({ kind, host, thread: input.threadId, exclude: excluded, awaitReads: false, ...tierSelect(tier) })),
+              Effect.tap(selection => prepareLease(selection.account, host)),
+              Effect.flatMap(selection => leaseFor(selection.account, host)),
+              Effect.result,
+            )
+          const local = yield* leaseAt(localHost)
+          if (local._tag === 'Success') return local.success
+          if (remoteTurns !== true || local.failure._tag !== 'NoAccountAvailable') return yield* local.failure
+          // The local profiles are spent or signed out: try the workers holding one, in account order, and keep the
+          // first answer. Their refusals are collected too, so the failure names every account that was skipped.
+          const hosts = [...new Set((yield* store.list({ kind })).map(stored => stored.account.host))].filter(host => host !== localHost)
+          const skipped: Array<Skipped> = [...local.failure.skipped]
+          // Sequential and early-exit on purpose: the first worker with a usable account answers, and no later host's
+          // rounds are recorded for a turn it does not run.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const host of hosts) {
+            const attempt = yield* leaseAt(host)
+            if (attempt._tag === 'Success') return attempt.success
+            if (attempt.failure._tag === 'NoAccountAvailable') skipped.push(...attempt.failure.skipped)
+          }
+          return yield* new NoAccountAvailable({
+            kind,
+            skipped,
+            // Nothing to sign in or enable: the way out is adding an account, the local hint already says where.
+            hint:
+              skipped.length === 0
+                ? local.failure.hint
+                : 'Sign the skipped accounts in (accounts.login), enable one (accounts.enable), wait for a reset, or add another account.',
+          })
+        }).pipe(
+          Effect.catchTags({
+            NoAccountAvailable: error =>
+              Effect.flatMap(
+                healthyAlternative({ agents, list: accounts.list({}), refused: kind }),
+                // The error already names every account that was skipped; when another adopted login is healthy,
+                // that route is the next step, not "sign one in or add another account" (QA 2026-12-09).
+                alternative =>
+                  Effect.fail(
+                    new ExternalAccountUnavailable({
+                      agent,
+                      message: `no ${kind} account can run ${agent}: ${error.skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}`,
+                      hint:
+                        kind === 'codex' && error.skipped.some(entry => entry.reason.startsWith('quota exhausted'))
+                          ? (alternative ?? codexQuotaRecovery)
+                          : alternative === null
+                            ? error.hint
+                            : `${error.hint} ${alternative}`,
+                    }),
+                  ),
+              ),
+            AccountStoreFailure: error => Effect.fail(new ExternalAccountUnavailable({ agent, message: error.message, hint: error.hint })),
+            InvalidAccount: error => Effect.fail(new ExternalAccountUnavailable({ agent, message: error.message, hint: error.hint })),
+          }),
+        )
+
+      /** The id an account answers to now: a folded id (accounts.mergeHomes) still names its account. */
+      const accountIdNow = (id: string) => Effect.map(store.get(id), Option.match({ onNone: () => id, onSome: found => found.account.id }))
+
+      /**
+       * An agent pinned to several accounts leases them one step at a time, so a spent one is passed over without ever
+       * reaching an account the agent did not name. The refusal lists every step's reasons and the earliest reset.
+       */
+      const leaseFromSet = (agent: string, kind: CliKind, input: LeaseInput, set: AccountSet) =>
+        Effect.gen(function* () {
+          const named = [...new Set(yield* Effect.forEach(set.ids, accountIdNow))]
+          // A profile on a worker counts only where turns may run on workers.
+          const reachable = (yield* store.list({ kind })).filter(entry => entry.account.host === localHost || remoteTurns === true)
+          const stored = reachable.map(entry => entry.account.id)
+          const known = named.filter(id => stored.includes(id))
+          const others = set.rest === 'any' ? stored.filter(id => !named.includes(id)) : []
+          const listed: ReadonlyArray<AccountTier> = set.order === 'best' ? [{ only: known, best: true }] : known.map(id => ({ only: [id], best: false }))
+          const tiers = [...listed, { only: others, best: true }].filter(tier => tier.only.length > 0)
+          const refusals: Array<ExternalAccountUnavailable> = []
+          // Sequential and early-exit on purpose: the first step with a usable account answers the turn.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const tier of tiers) {
+            const answer = yield* leaseOne(agent, kind, input, tier).pipe(
+              Effect.map(Result.succeed),
+              Effect.catchTag('ExternalAccountUnavailable', refusal => Effect.succeed(Result.fail(refusal))),
+            )
+            if (answer._tag === 'Success') return answer.success
+            refusals.push(answer.failure)
+          }
+          const missing = named.filter(id => !stored.includes(id)).map(id => `${id} is no ${kind} account a turn can use here`)
+          const resets = refusals.flatMap(refusal => (refusal.resetAt === undefined ? [] : [refusal.resetAt]))
+          const refused = {
+            agent,
+            message: [`this agent runs only as ${named.join(', ')}`, ...missing, ...refusals.map(refusal => refusal.message)].join('; '),
+            hint: `${refusals[0]?.hint ?? 'Add the account (accounts.add).'} Or change the accounts this agent may use on its page (Agents).`,
+          }
+
+          return yield* new ExternalAccountUnavailable(resets.length === 0 ? refused : { ...refused, resetAt: Math.min(...resets) })
+        })
+
+      /** `agent.external.account`: one named account, an agent's own set, or any usable account of the kind. */
+      const leaseAccount = (agent: string, kind: CliKind, input: LeaseInput) =>
+        Effect.gen(function* () {
+          const set = input.accounts
+          if (input.requiredAccount === undefined)
+            return yield* set === undefined ? leaseOne(agent, kind, input, undefined) : leaseFromSet(agent, kind, input, set)
+          const required = yield* accountIdNow(input.requiredAccount)
+          if (set !== undefined && set.rest !== 'any' && !(yield* Effect.forEach(set.ids, accountIdNow)).includes(required))
+            return yield* new ExternalAccountUnavailable({
+              agent,
+              message: `this agent runs only as ${set.ids.join(', ')}, never as ${required}`,
+              hint: 'Change the accounts this agent may use on its page (Agents), or run the turn with another agent.',
+            })
+
+          return yield* leaseOne(agent, kind, input, input.strictQuota === true ? undefined : { only: [required], best: false })
+        }).pipe(
+          Effect.catchTag('AccountStoreFailure', error => Effect.fail(new ExternalAccountUnavailable({ agent, message: error.message, hint: error.hint }))),
+        )
 
       const strategies = [
         contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
@@ -932,105 +1104,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             )
           },
         }),
-        contribute(agentExternalAccount).impl({
-          name: `account-${agent}`,
-          match: { keys: [agent] },
-          run: input =>
-            Effect.gen(function* () {
-              // A strict caller froze its quota: an account whose own reading proves headroom, or a refusal naming the
-              // reset that makes one ready. Never the ambient login, which would spend a quota nobody checked.
-              if (input.strictQuota === true)
-                return yield* strictLease(agent, kind, {
-                  threadId: input.threadId,
-                  exclude: input.exclude,
-                  requiredAccount: input.requiredAccount,
-                  vibeAuth: input.vibeAuth,
-                })
-              const configured = yield* store.list({ kind, host: localHost })
-              // No local account of that kind: the CLI keeps its own default login, as without this plugin (a remote one
-              // only when the installation opted in, since the turn then runs on that worker).
-              if (configured.length === 0 && remoteTurns !== true) return { account: null, environment: {} }
-              /**
-               * A turn that asks for a model only lands on a profile whose recorded catalog lists it: a positive snapshot
-               * from an earlier `agents.list { includeModels: true }`, never a read here. A profile nobody has read stays
-               * eligible, so an unread account is never silently dropped for a model nobody checked.
-               */
-              const unlisted =
-                input.model === undefined || cliOf(kind).extraModels.includes(input.model)
-                  ? []
-                  : Object.entries(yield* Ref.get(catalogs))
-                      // Only a reading the CLI itself answered can drop a profile: a declared list (`cli.<kind>.models`, or
-                      // the aliases a CLI documents) says what an installation can name, not what a profile cannot run, and
-                      // an alias never matches an exact id (`opus` against `claude-opus-4-1`). A restored reading may predate
-                      // a CLI update, so it fills the picker but drops nobody.
-                      .filter(
-                        ([key, entry]) =>
-                          entry.restored !== true &&
-                          entry.reading.state === 'discovered' &&
-                          key.startsWith(`${kind}:`) &&
-                          entry.reading.ids.length > 0 &&
-                          !entry.reading.ids.includes(input.model ?? ''),
-                      )
-                      .map(([key]) => key.slice(kind.length + 1))
-              const excluded = [...new Set([...input.exclude, ...unlisted])]
-              /** The lease for `host`, which is `local` here or the worker whose CLI profile the account uses. */
-              const leaseAt = (host: string) =>
-                accounts.refreshInBackground({ kind, host }).pipe(
-                  Effect.andThen(accounts.select({ kind, host, thread: input.threadId, exclude: excluded, awaitReads: false })),
-                  Effect.tap(selection => prepareLease(selection.account, host)),
-                  Effect.flatMap(selection => leaseFor(selection.account, host)),
-                  Effect.result,
-                )
-              const local = yield* leaseAt(localHost)
-              if (local._tag === 'Success') return local.success
-              if (remoteTurns !== true || local.failure._tag !== 'NoAccountAvailable') return yield* local.failure
-              // The local profiles are spent or signed out: try the workers holding one, in account order, and keep the
-              // first answer. Their refusals are collected too, so the failure names every account that was skipped.
-              const hosts = [...new Set((yield* store.list({ kind })).map(stored => stored.account.host))].filter(host => host !== localHost)
-              const skipped: Array<Skipped> = [...local.failure.skipped]
-              // Sequential and early-exit on purpose: the first worker with a usable account answers, and no later host's
-              // rounds are recorded for a turn it does not run.
-              // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-              for (const host of hosts) {
-                const attempt = yield* leaseAt(host)
-                if (attempt._tag === 'Success') return attempt.success
-                if (attempt.failure._tag === 'NoAccountAvailable') skipped.push(...attempt.failure.skipped)
-              }
-              return yield* new NoAccountAvailable({
-                kind,
-                skipped,
-                // Nothing to sign in or enable: the way out is adding an account, the local hint already says where.
-                hint:
-                  skipped.length === 0
-                    ? local.failure.hint
-                    : 'Sign the skipped accounts in (accounts.login), enable one (accounts.enable), wait for a reset, or add another account.',
-              })
-            }).pipe(
-              Effect.catchTags({
-                NoAccountAvailable: error =>
-                  Effect.flatMap(
-                    healthyAlternative({ agents, list: accounts.list({}), refused: kind }),
-                    // The error already names every account that was skipped; when another adopted login is healthy,
-                    // that route is the next step, not "sign one in or add another account" (QA 2026-12-09).
-                    alternative =>
-                      Effect.fail(
-                        new ExternalAccountUnavailable({
-                          agent,
-                          message: `no ${kind} account can run ${agent}: ${error.skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}`,
-                          hint:
-                            kind === 'codex' && error.skipped.some(entry => entry.reason.startsWith('quota exhausted'))
-                              ? (alternative ?? codexQuotaRecovery)
-                              : alternative === null
-                                ? error.hint
-                                : `${error.hint} ${alternative}`,
-                        }),
-                      ),
-                  ),
-                AccountStoreFailure: error => Effect.fail(new ExternalAccountUnavailable({ agent, message: error.message, hint: error.hint })),
-                InvalidAccount: error => Effect.fail(new ExternalAccountUnavailable({ agent, message: error.message, hint: error.hint })),
-              }),
-            ),
-        }),
+        contribute(agentExternalAccount).impl({ name: `account-${agent}`, match: { keys: [agent] }, run: input => leaseAccount(agent, kind, input) }),
         contribute(agentExternalModels).impl({ name: `models-${agent}`, match: { keys: [agent] }, run: input => catalogFor(agent, input.read === true) }),
         contribute(agentExternalRateLimits).impl({
           name: `account-rate-limits-${agent}`,

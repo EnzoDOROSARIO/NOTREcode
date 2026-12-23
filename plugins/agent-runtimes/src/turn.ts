@@ -756,7 +756,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /** The account request for this turn: the model it will ask for, when one is known, so only profiles listing it answer. */
     const accountRequest = (exclude: ReadonlyArray<string>) => {
       const request = { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }
-      return runModel === null ? request : { ...request, model: runModel }
+      const modelled = runModel === null ? request : { ...request, model: runModel }
+      // The agent's own set of accounts bounds every lease of this turn: the first, a retry's and a warm session's.
+      return input.accounts === undefined ? modelled : { ...modelled, accounts: input.accounts }
     }
     /**
      * The account a strict turn proved ready, with the host it proved it on. Null outside strict mode, where the turn
@@ -800,6 +802,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ? `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`
                 : `${input.agent} was bound to ${binding.account} on ${binding.workerId}, and no account plugin is loaded, so that account cannot be leased`,
             hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
+          })
+        if (input.accounts !== undefined)
+          return yield* new ExternalAgentFailure({
+            message: `this agent runs only as ${input.accounts.ids.join(', ')}, and no account plugin is loaded, so none of them can be leased`,
+            hint: 'Load the account plugin (`notre plugins enable ai-accounts`), then call agent.run again.',
           })
         if (deps.requiresAccountPlugin)
           return yield* new ExternalAgentFailure({

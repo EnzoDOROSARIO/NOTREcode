@@ -261,11 +261,17 @@ const HostLoad = Schema.Struct({ load: Schema.NullOr(Schema.Struct({ one: Schema
 const decodeHostLoad = Schema.decodeUnknownOption(HostLoad)
 const hostLoadOf = (answer: Schema.Json) => Option.flatMap(decodeHostLoad(answer), decoded => Option.fromUndefinedOr(decoded.load?.one))
 
-const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.optionalKey(Schema.String) })
+const TurnInput = Schema.Struct({ agent: Schema.String, profile: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
-const decodeAgentIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
+/** What `agent.delegate` reads of `agents.list`: the CLI that runs each agent, and the model it names. */
+const ListedAgent = Schema.Struct({
+  id: Schema.String,
+  harness: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  model: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+const decodeAgents = Schema.decodeUnknownEffect(Schema.Array(ListedAgent))
 /** An external CLI turn's account: its result's, else its input's (a picked account, else the session's). */
 const decodeTurnAccount = Schema.decodeUnknownOption(
   Schema.Struct({ account: Schema.optionalKey(Schema.NullOr(Schema.String)), sessionAccount: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
@@ -283,9 +289,10 @@ const decodeAccountLimits = Schema.decodeUnknownOption(
     }),
   ),
 )
-/** The account a failed turn ran as, from its run input: a pinned route, else an execution binding. */
+/** The account a failed turn ran as, from its run input: a CLI turn's own, a pinned route, else an execution binding. */
 const decodeRunAccount = Schema.decodeUnknownOption(
   Schema.Struct({
+    account: Schema.optionalKey(Schema.NullOr(Schema.String)),
     route: Schema.optionalKey(Schema.NullOr(Schema.Struct({ account: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
     execution: Schema.optionalKey(Schema.NullOr(Schema.Struct({ account: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
   }),
@@ -600,21 +607,53 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const parentRun = Option.getOrNull(Option.map(caller, detail => detail.runId))
           // A model id names its runtime (`claude-code/claude-opus-5-5`): such a task runs there, not on the coordinator's
           // agent, and a task whose explicit agent is another runtime refuses the whole batch before any child exists.
-          const agentIds = yield* kernel.invokeEncoded('agents.list', {}).pipe(
-            Effect.flatMap(decodeAgentIds),
-            Effect.map(agents => new Set(agents.map(each => each.id))),
-            Effect.orElseSucceed(() => new Set<string>()),
+          const agents = yield* kernel.invokeEncoded('agents.list', {}).pipe(
+            Effect.flatMap(decodeAgents),
+            Effect.map(listed => new Map(listed.map(each => [each.id, each]))),
+            Effect.orElseSucceed(() => new Map<string, typeof ListedAgent.Type>()),
           )
           const runtimeOf = (model: string | undefined) => {
             const namespace = model?.split('/', 1)[0]
-            return namespace !== undefined && namespace !== model && agentIds.has(namespace) ? namespace : undefined
+            return namespace !== undefined && namespace !== model && agents.has(namespace) ? namespace : undefined
+          }
+          /** The CLI an agent profile runs on: its harness, else the one its own model names. */
+          const harnessOf = (agent: string) => agents.get(agent)?.harness ?? runtimeOf(agents.get(agent)?.model ?? undefined)
+          // A CLI's turn is journaled under the CLI, with the profile it carries beside it. A child of that turn is the same
+          // profile, so it keeps the accounts that profile may use: started as the bare CLI it took any account of it.
+          const callerAgent = Option.getOrUndefined(
+            Option.map(turn, ({ agent, profile }) => (profile !== undefined && harnessOf(profile) === agent ? profile : agent)),
+          )
+          /** What a task runs as: the agent it names, the CLI its model names, else the caller's agent and, for it, its model. */
+          const runOf = (task: (typeof input.tasks)[number]) => {
+            const agent = task.agent ?? runtimeOf(task.model) ?? callerAgent
+            // The calling turn's model goes only to a child of that same agent: another agent runs its own configured model,
+            // and a Claude Code turn's `claude-code/…` id handed to a codex agent was refused before the child started.
+            const inherited = agent === callerAgent ? Option.getOrUndefined(turn)?.model : undefined
+            return { agent, model: task.model ?? inherited }
+          }
+          /**
+           * How `agent.run` starts it. An account travels as the child's route, which its thread keeps, so a resume runs as it
+           * too; a bare CLI is left to the route's model, which names it.
+           */
+          const startOf = (child: { readonly agent: string | undefined; readonly model: string | undefined; readonly account: string | undefined }) => {
+            const model = child.model ?? (child.account === undefined ? undefined : (agents.get(child.agent ?? '')?.model ?? undefined))
+            const named = child.agent === undefined || (child.account !== undefined && runtimeOf(model) === child.agent) ? {} : { agent: child.agent }
+            if (model === undefined) return named
+            return child.account === undefined ? { ...named, model } : { ...named, route: { model, account: child.account, effort: null } }
           }
           for (const [index, task] of input.tasks.entries()) {
             const named = runtimeOf(task.model)
-            if (task.agent !== undefined && named !== undefined && named !== task.agent)
+            if (task.agent !== undefined && named !== undefined && named !== task.agent && named !== harnessOf(task.agent))
               return yield* new DelegationRefused({
                 message: `task ${index + 1} names agent ${task.agent} and model ${task.model ?? ''}, which the ${named} runtime runs: no subagent was started`,
                 hint: `Leave out agent (the model picks ${named}), or name agent: "${named}", then delegate again.`,
+              })
+            // An account is chosen for one model: with none known, the child would start on another account or not at all.
+            const run = runOf(task)
+            if (task.account !== undefined && run.model === undefined && (agents.get(run.agent ?? '')?.model ?? null) === null)
+              return yield* new DelegationRefused({
+                message: `task ${index + 1} names account ${task.account} and no model is known for it: no subagent was started`,
+                hint: 'Name the model too (`model: "claude-code/<model>"`, see models.list), or an agent that has its own, then delegate again.',
               })
           }
           if (input.workspace === 'isolated' && parent.project === null)
@@ -625,7 +664,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const project = parent.project
           const at = yield* Clock.currentTimeMillis
           const children = made.started
-          const pending: Array<{ readonly child: Child; readonly model: string | undefined }> = []
+          const pending: Array<{ readonly child: Child; readonly start: { readonly agent?: string; readonly model?: string; readonly route?: Schema.Json } }> =
+            []
           const created: Array<{ readonly task: (typeof input.tasks)[number]; readonly child: { readonly id: string }; readonly title: string }> = []
           // Threads in task order, so titles keep it; a failure stops before more are created.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast creation
@@ -671,11 +711,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             )
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast posts
           for (const { task, child, title } of created) {
-            const agent = task.agent ?? runtimeOf(task.model) ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
+            const { agent, model } = runOf(task)
             // An agent's own messages are never input to it: a task the coordinator posts to a child running the same
             // agent (the default one, typically) would leave the child with nothing to run. That task is posted by the
-            // delegation instead, on the coordinator's behalf.
-            const sameAgent = invocation.participant.kind === 'agent' && (agent === undefined || `agent:${agent}` === invocation.participant.id)
+            // delegation instead, on the coordinator's behalf. A profile a CLI runs answers as that CLI.
+            const answersAs = agent === undefined ? undefined : (harnessOf(agent) ?? agent)
+            const sameAgent =
+              invocation.participant.kind === 'agent' && [agent, answersAs].some(id => id === undefined || `agent:${id}` === invocation.participant.id)
             const post = kernel
               .invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: task.task }] })
               .pipe(Effect.mapError(failure('messages.send')))
@@ -684,23 +726,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   withInvocation({ ...invocation, participant: { id: `delegation:${parentId}`, kind: 'automation', onBehalfOf: invocation.participant } }),
                 )
               : post
-            // The calling turn's model goes only to a child of that same agent: another agent runs its own configured model,
-            // and a Claude Code turn's `claude-code/…` id handed to a codex agent was refused before the child started.
-            const model =
-              task.model ??
-              Option.getOrUndefined(
-                Option.map(
-                  Option.filter(turn, value => value.agent === agent),
-                  value => value.model,
-                ),
-              )
             // The run id is chosen here, so the wake trigger can watch it before the child starts (agent.run takes it).
             const runId = WallClock.randomId()
             yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at, parent_run)
               VALUES (${child.id}, ${parentId}, ${runId}, ${agent ?? null}, ${title}, ${task.task}, ${depth}, ${at}, ${parentRun})`.pipe(
               Effect.mapError(storage('record delegation')),
             )
-            pending.push({ child: { threadId: child.id, runId, agent: agent ?? null, title, depth }, model })
+            pending.push({ child: { threadId: child.id, runId, agent: agent ?? null, title, depth }, start: startOf({ agent, model, account: task.account }) })
           }
           const runIds = pending.map(entry => entry.child.runId)
           const each = input.wake === 'each'
@@ -728,8 +760,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 .invokeEncoded('agent.run', {
                   threadId: child.threadId,
                   runId: child.runId,
-                  ...(child.agent === null ? {} : { agent: child.agent }),
-                  ...(entry.model === undefined ? {} : { model: entry.model }),
+                  ...entry.start,
                 })
                 .pipe(
                   Effect.flatMap(decodeAgentRun),
@@ -809,7 +840,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               threadId: parentThreadId,
               ...Option.match(remembered, {
                 onNone: () => ({}),
-                onSome: value => ({ agent: value.agent, ...(value.model === undefined ? {} : { model: value.model }) }),
+                onSome: value => ({
+                  agent: value.agent,
+                  // The profile its turn carried, so the woken turn keeps its brief and its accounts.
+                  ...(value.profile === undefined ? {} : { profile: value.profile }),
+                  ...(value.model === undefined ? {} : { model: value.model }),
+                }),
               }),
             })
             .pipe(
@@ -1923,7 +1959,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               const detail = latest.state === 'failed' ? yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId })) : Option.none()
               const runAccount = Option.getOrNull(
                 Option.flatMap(detail, found =>
-                  Option.flatMap(decodeRunAccount(found.input), input => Option.fromNullishOr(input.route?.account ?? input.execution?.account ?? undefined)),
+                  Option.flatMap(decodeRunAccount(found.input), input =>
+                    Option.fromNullishOr(input.account ?? input.route?.account ?? input.execution?.account ?? undefined),
+                  ),
                 ),
               )
               const verdict = limitResumeOf({

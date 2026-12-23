@@ -1558,8 +1558,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const councilLabel = 'council'
 
-  /** `awaitReads: false` (a turn's admission): the recorded readings decide, and the caller re-reads stale ones in the background. */
-  const select = Effect.fn('accounts select')(function* (input: SelectInput & { readonly awaitReads?: boolean }) {
+  /**
+   * `awaitReads: false` (a turn's admission): the recorded readings decide, and the caller re-reads stale ones in the background.
+   * `only`: the accounts an agent is pinned to; the others are no candidates, so a refusal does not list them.
+   */
+  const select = Effect.fn('accounts select')(function* (
+    input: SelectInput & { readonly awaitReads?: boolean; readonly only?: ReadonlyArray<string> | undefined },
+  ) {
     const kernel = yield* Kernel
     const strategy = input.strategy ?? deps.settings.strategy
     const host = input.host ?? localHost
@@ -1572,6 +1577,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const tried: Array<string> = []
     for (const stored of all) {
       const account = stored.account
+      if (input.only !== undefined && !input.only.includes(account.id)) continue
       if (input.provider !== undefined && account.provider !== input.provider) continue
       if ((input.labels ?? []).some(label => !account.labels.includes(label))) continue
       if (account.labels.includes(councilLabel) && !(input.labels ?? []).includes(councilLabel)) {

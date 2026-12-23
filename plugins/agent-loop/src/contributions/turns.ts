@@ -408,6 +408,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
           hint: `@${named} runs on ${harness} and names no model of its own, so the turn was not run on the CLI's default. Pick one of ${harness}'s models in @${named}'s model picker (Agents), or name one: agent.run { model: "${harness}/<model>" }.`,
         })
       if (switchedAgent !== undefined) yield* keepAgent(input.threadId, switchedAgent)
+      if (switched && explicitRoute !== undefined) yield* keepChoice(input.threadId, explicitRoute)
       const turn = served || own === undefined ? request : { ...input, model: own }
       return yield* handoff({ ...turn, agent: harness, profile: named })
     }

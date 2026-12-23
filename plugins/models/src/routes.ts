@@ -1,4 +1,5 @@
-import { type AccountChoice, type AccountSet, type ModelRoute, providerOf } from './contracts.ts'
+import type { AccountChoice, AccountSet } from '@notrecode/runtime-contracts/account-choice'
+import { type ModelRoute, providerOf } from './contracts.ts'
 import type { Payer, RoutePlan } from './routes-contracts.ts'
 
 interface Expanded {

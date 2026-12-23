@@ -53,6 +53,7 @@ import { agentsDomain } from './contributions/agents.ts'
 import { inventoryDomain } from './contributions/inventory.ts'
 import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
 import { backgroundStepFailed } from './background-step-failed.ts'
+import { accountsOfProfile, profileOf } from './profile-accounts.ts'
 import { unreadNotResumed } from './unread-not-resumed.ts'
 import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
 import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
@@ -487,7 +488,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 })
                 .pipe(Effect.as(true), Effect.catchTag('OperationDenied', leftPending))
               if (!woken) return true
-              yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
+              yield* followUp(wake.turn)
 
               return false
             }).pipe(Effect.ensuring(settled))
@@ -748,7 +749,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (failed.state !== 'failed') return
           strictResumes.add(runId)
           yield* kernel
-            .invoke(agentRun, { threadId: spent.threadId, agent: definition.id, runId })
+            .invoke(agentRun, { threadId: spent.threadId, agent: definition.id, runId, ...profileOf(decodeTurnInput(failed.input)) })
             .pipe(Effect.ensuring(Effect.sync(() => strictResumes.delete(runId))))
         }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn refused for quota did not start', { cause })))
       // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
@@ -834,7 +835,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * 2026-12-11: such a message waited, unanswered, until the next message). Only input past the settled turn's prompt
        * (`through`) counts, so a turn that failed on its own prompt is not started again.
        */
-      const followUp = (input: { readonly threadId: string; readonly through: number }) =>
+      const followUp = (input: Pick<ExternalTurnInput, 'threadId' | 'through' | 'profile'>) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const messages = yield* liveGoalRounds(
@@ -850,7 +851,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const lastAnswer = messages.findLast(message => message.author.id === `agent:${definition.id}`)?.seq ?? 0
           const unread = ExternalThreadHistory.pending(messages, { after: input.through, through: lastAnswer, agent: definition.id })
           if (pending === null || unread.length === 0) return
-          yield* kernel.invoke(agentRun, { threadId: input.threadId, agent: definition.id })
+          yield* kernel.invoke(agentRun, { threadId: input.threadId, agent: definition.id, ...profileOf(Option.some(input)) })
         }).pipe(Effect.catchCause(cause => Effect.logWarning('a message posted while a turn settled did not start the next turn', { cause })))
       /** Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it. */
       const resumeThread = (latest: { readonly runId: string; readonly threadId: string }) =>
@@ -874,7 +875,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             turn.value.through,
           )
           if (ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id }) === null) return false
-          const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id })
+          const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn) })
 
           return run.started
         }).pipe(Effect.catchCause(cause => Effect.as(unreadNotResumed({ threadId: latest.threadId, cause }), false)))
@@ -924,17 +925,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Effect.orElseSucceed(() => false),
           )
           const strictQuota = installationStrict || (input.runId !== undefined && strictResumes.has(input.runId))
-          // The brief of the role this turn carries (`profile`, the composer's agent select), frozen with the turn so a replay
-          // keeps the brief it was claimed with.
-          const instructions =
+          // The role this turn carries (`profile`, the composer's agent select): its brief and the accounts it may run as,
+          // frozen with the turn so a replay keeps what it was claimed with.
+          const profile =
             input.profile === undefined
               ? undefined
               : yield* kernel.invoke(agentsGet, { id: input.profile }).pipe(
-                  Effect.map(profile => profile.instructions),
                   Effect.catch(() =>
                     Effect.fail(
                       new AgentLoopFailure({
-                        message: `the agent profile ${input.profile} could not be read, so its brief cannot ride on this turn`,
+                        message: `the agent profile ${input.profile} could not be read, so its brief and its account cannot ride on this turn`,
                         hint: "Pick the agent again in the composer's agent select (`notre agents list` names them), then send again.",
                       }),
                     ),
@@ -1078,8 +1078,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           }
           const anyAccount: typeof ExternalTurnInput.Type = claimed.freshCause === undefined ? fromThread : { ...fromThread, freshCause: claimed.freshCause }
           // A picked route names the exact account: the turn leases only that one.
+          // With none, the agent's own account or accounts, while the turn runs on the CLI that agent runs on.
           const pinned = claimed.route?.account ?? null
-          const unbound: typeof ExternalTurnInput.Type = pinned === null ? anyAccount : { ...anyAccount, account: pinned }
+          const unbound: typeof ExternalTurnInput.Type =
+            pinned === null
+              ? { ...anyAccount, ...(input.execution === undefined ? accountsOfProfile(profile, definition.id) : {}) }
+              : { ...anyAccount, account: pinned }
           // The account and worker this turn must run as, journaled with the turn so a replay reads the same binding.
           const opened: typeof ExternalTurnInput.Type = input.execution === undefined ? unbound : { ...unbound, execution: input.execution }
           // A CLI that refuses `--model` on a resume keeps running the alias the session was opened with: the turn
@@ -1091,7 +1095,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const plainTurn: typeof ExternalTurnInput.Type = claimed.effort === undefined ? chosen : { ...chosen, reasoningEffort: claimed.effort }
           // The thread's project rides along so the usage it records is grouped under it.
           const basedTurn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
-          const briefed: typeof ExternalTurnInput.Type = instructions === undefined || instructions === '' ? basedTurn : { ...basedTurn, instructions }
+          const instructions = profile?.instructions ?? ''
+          const carried: typeof ExternalTurnInput.Type = input.profile === undefined ? basedTurn : { ...basedTurn, profile: input.profile }
+          const briefed: typeof ExternalTurnInput.Type = instructions === '' ? carried : { ...carried, instructions }
           const turn: typeof ExternalTurnInput.Type = strictQuota ? { ...briefed, strictQuota: true } : briefed
           // A fan-out child (`swarm.run`'s task, a delegated child) is journaled under the caller's run, as a native turn is:
           // without it `runs.children` misses this turn and the thread list cannot nest it under its coordinator.
@@ -1102,9 +1108,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             // refusal or an interrupt before that clears it so the next caller claims a new turn instead of joining nothing.
             Effect.ensuring(Effect.sync(() => releaseClaim(thread.id, claimed.runId))),
             Effect.ensuring(Effect.sync(() => stopOnRegister.delete(claimed.runId))),
-            Effect.tap(run =>
-              RunStates.isTerminal(run.state) ? Effect.forkIn(followUp({ threadId: thread.id, through: claimed.through }), forkScope) : Effect.void,
-            ),
+            Effect.tap(run => (RunStates.isTerminal(run.state) ? Effect.forkIn(followUp(turn), forkScope) : Effect.void)),
           )
           if (input.wait !== true) {
             // The run row is written before the answer: a caller that does not wait reads `started` as a journaled turn,
