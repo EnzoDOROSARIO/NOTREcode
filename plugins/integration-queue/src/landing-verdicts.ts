@@ -2,6 +2,7 @@ import { Array, Effect, Option } from 'effect'
 import type { makeLandingGuard } from './landing-guard.ts'
 import { HostRedRules } from './landing-host-reds.ts'
 import type { HostLedger } from './landing-ledger.ts'
+import { RowNotes } from './landing-row-notes.ts'
 
 /**
  * Verdict recording (integration-queue-step2 S6a): what one lander output means for each line of its batch, decision for
@@ -43,6 +44,8 @@ export class TimeoutRules {
 interface Verdict {
   readonly kind: string
   readonly detail: string
+  /** What the cut took from the detail and the row still says (`RowNotes`). */
+  readonly notes: ReadonlyArray<string>
 }
 
 interface BatchLine {
@@ -55,12 +58,14 @@ export class VerdictRules {
   static of(output: string, branch: string): Verdict {
     const prefix = `VERDICT agent-imp-${branch} `
     const line = Array.findLast(output.split('\n'), text => text.startsWith(prefix))
-    if (Option.isNone(line)) return { kind: '', detail: '' }
+    if (Option.isNone(line)) return { kind: '', detail: '', notes: [] }
 
-    return { kind: line.value.trim().split(/\s+/u)[2] ?? '', detail: line.value.split(' ').slice(3).join(' ').slice(0, 300) }
+    const text = line.value.split(' ').slice(3).join(' ')
+
+    return { kind: line.value.trim().split(/\s+/u)[2] ?? '', detail: text.slice(0, 300), notes: RowNotes.of(text) }
   }
 
-  /** A refusal row: a gate's reds are cut to 300 characters, so it names where the full output is. */
+  /** A refusal row: a gate's reds are cut to 300 characters (`RowNotes` follow them), so it names where the full output is. */
   static refusal(input: { readonly seq: number; readonly kind: string; readonly detail: string }) {
     if (!/(?:^|\s)gate=/u.test(input.detail)) return `${input.kind} ${input.detail}`
     return `${input.kind} (full reds: landq.sh log ${String(input.seq)}) ${input.detail}`
@@ -162,8 +167,8 @@ export const makeLandingVerdicts = (input: {
     const hostReds = HostRedRules.of(batch.output)
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ledger order is batch order, and each decision reads the rows the previous one wrote
     for (const { seq, branch } of batch.lines) {
-      const { kind, detail } = VerdictRules.of(batch.output, branch)
-      if (kind === 'PUSHED') yield* ledger.append(seq, branch, 'pushed', HostRedRules.detail(detail, hostReds))
+      const { kind, detail, notes } = VerdictRules.of(batch.output, branch)
+      if (kind === 'PUSHED') yield* ledger.append(seq, branch, 'pushed', RowNotes.add(HostRedRules.detail(detail, hostReds), notes))
       else if (kind === 'READY') {
         if (batch.pushWhy !== '') yield* ledger.append(seq, branch, 'queued', `verified commit not pushed: ${batch.pushWhy}; re-gating`)
         else yield* infra(seq, branch, 'READY from the lander with no push', batch.lander)
@@ -173,7 +178,8 @@ export const makeLandingVerdicts = (input: {
       else if (kind === '') {
         if (batch.over !== '') yield* hostFailed(seq, branch, batch.over, batch.lines.length)
         else yield* infra(seq, branch, 'no verdict from the lander', batch.lander)
-      } else if (!(yield* excuse(seq, branch, `${kind} ${detail}`))) yield* ledger.append(seq, branch, 'refused', VerdictRules.refusal({ seq, kind, detail }))
+      } else if (!(yield* excuse(seq, branch, `${kind} ${detail}`)))
+        yield* ledger.append(seq, branch, 'refused', RowNotes.add(VerdictRules.refusal({ seq, kind, detail }), notes))
     }
   })
 

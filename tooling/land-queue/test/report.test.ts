@@ -89,6 +89,31 @@ describe('reconciled metrics', () => {
     }),
   )
 
+  it('two lines refused for one red are one red, although each row ends in the repro of its own commit', () => {
+    const row = (seq: number, sha: string) =>
+      `${String(seq)}\t2026-12-10 10:0${String(seq)}:00\tl-${String(seq)}\trefused\tNOT_PUSHED agent-imp-l gate=lint reds=lint first=x eslint(no-debugger) in a.ts…; repro=${sha} node --run lint\n`
+    const report = Reports.build({
+      state: 'fixture',
+      ops: '',
+      files: null,
+      reds: '',
+      since: '2026-12-10',
+      until: null,
+      offset: '+00:00',
+      ledger: `${row(1, '1111111')}${row(2, '2222222')}`,
+      gates: '',
+      opsText: '',
+      filesText: '',
+      redTexts: [],
+      flakesText: '',
+      baseStatus: { directory: '', records: 0 },
+    })
+    assert.deepStrictEqual(
+      report.raw.classes.map(entry => [entry.cls, entry.count]),
+      [['red already on main', 2]],
+    )
+  })
+
   it.effect('lists holds, requeues and abandoned submissions apart', () =>
     Effect.gen(function* () {
       const result = yield* fixture

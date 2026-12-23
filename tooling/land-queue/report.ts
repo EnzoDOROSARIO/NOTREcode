@@ -365,7 +365,11 @@ const GENERATED = /(\.webp|\.png|\.snap|generated|\.gen\.|captures\/|evidence\/|
 const STATIC_GATES = ['typecheck', 'lint', 'fmt', 'features']
 const STALE_GATES = ['regen', 'map']
 
-const fingerprintOf = (detail: string) => {
+/** A refusal without the notes the queue writes behind `…; ` (landing-row-notes.ts): they name a commit and a command, not the red. */
+const withoutNotes = (detail: string) => detail.split('…; ')[0] ?? ''
+
+const fingerprintOf = (row: string) => {
+  const detail = withoutNotes(row)
   const first = /first new: ([^;]{0,160})/u.exec(detail)?.[1] ?? /first=(.{0,200})/u.exec(detail)?.[1] ?? ''
   return first
     .replace(/"key":"[0-9a-f]+",|"millis":\d+,/gu, '')
@@ -375,7 +379,7 @@ const fingerprintOf = (detail: string) => {
 
 const testFileOf = (detail: string): string | undefined => /first new: ([^ ]+\.test\.tsx?)/u.exec(detail)?.[1]
 
-const namedFiles = (detail: string) => [...new Set(detail.match(/[\w@./-]+\.(?:tsx?|md|json|mjs)/gu) ?? [])]
+const namedFiles = (detail: string) => [...new Set(withoutNotes(detail).match(/[\w@./-]+\.(?:tsx?|md|json|mjs)/gu) ?? [])]
 
 /** `near`: the old classifier's proximity window, in hours, over two refusals' wall clock. */
 const near = (left: LedgerRow, right: LedgerRow, hours: number) => left.atMs !== null && right.atMs !== null && Math.abs(left.atMs - right.atMs) < hours * HOUR

@@ -1,5 +1,6 @@
 import { Option, Schema } from 'effect'
 import type { LandingEntry, LandingHistoryRow, LandingQueueEntry, LandingStatus, LandingVerdict } from './contracts.ts'
+import { RowNotes } from './landing-row-notes.ts'
 
 /**
  * The fleet landing queue's two files as data, decoded once: `land-queue.txt` (one `<id12> <bookmark>` line, top first)
@@ -249,7 +250,7 @@ const definedVerdict = (detail: string): DefinedVerdict => ({
   lander: landerOf(detail),
   gateSeconds: gateSecondsOf(detail),
   gate: gateOf(detail),
-  firstRed: firstRedOf(detail),
+  firstRed: firstRedOf(RowNotes.cut(detail)),
   sha: shaOf(detail),
   reds: redsOf(detail),
 })

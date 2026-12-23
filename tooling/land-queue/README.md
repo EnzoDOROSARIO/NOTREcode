@@ -342,6 +342,10 @@ files, or `node --run lint` and its siblings for a static gate), and the record 
 `tail`, the failing log's last 40 lines (ANSI stripped, 200 columns each). `landq.sh status --json` splices both fields
 into the refused entry from the gate record it mirrors, so an agent reads the refusal and the repro in one call.
 
+A ledger row keeps the verdict's first 300 characters; what a longer verdict says after them follows as notes behind `…; `:
+`regate <mode>: ran …, reused …` and, last, `repro=<sha> <command>` (`plugins/integration-queue/src/landing-row-notes.ts`).
+What tells two reds apart (the held-line guard, `report.ts`) reads the row up to that mark, since the notes name a commit.
+
 ```sh
 landq.sh stats [--days 7] [--json]   # p50/p90 per task, the full-run rate and its reasons, regressions, slow gates
 node tooling/land-queue/gates-main.ts backfill --log land-queue.log --file gates.jsonl   # older gates, from VERDICT lines

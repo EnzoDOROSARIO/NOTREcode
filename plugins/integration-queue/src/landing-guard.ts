@@ -1,5 +1,6 @@
 import { Array, Clock, Effect, FileSystem, Option, Path } from 'effect'
 import { LedgerFormat, type LedgerRow, type HostLedger } from './landing-ledger.ts'
+import { RowNotes } from './landing-row-notes.ts'
 
 type Ledger = HostLedger
 
@@ -35,7 +36,8 @@ const lastMatch = (text: string, pattern: RegExp) => {
 /** The shell guard's text rules, as functions of a ledger. */
 export class GuardRules {
   /** `<gate>|<first red line>` without timings, cache keys, the other red steps or the branch; none without a gate. */
-  static fingerprint(detail: string): Option.Option<string> {
+  static fingerprint(row: string): Option.Option<string> {
+    const detail = RowNotes.cut(row)
     const gate = lastMatch(detail, /gate=([a-z]*)/gu)
     if (gate === undefined || gate === '') return Option.none()
     const at = detail.lastIndexOf(' first=')

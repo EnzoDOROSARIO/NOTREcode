@@ -2,9 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Array, Effect, FileSystem, Option, type Path, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
-import { makeLandingGuard } from '../src/landing-guard.ts'
+import { GuardRules, makeLandingGuard } from '../src/landing-guard.ts'
 import { tellHostReds } from '../src/landing-host-reds.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
+import { RowNotes } from '../src/landing-row-notes.ts'
 import { makeLandingVerdicts, TimeoutRules, VerdictRules } from '../src/landing-verdicts.ts'
 
 /**
@@ -52,7 +53,7 @@ describe('fleet verdicts', () => {
     assert.strictEqual(verdict.kind, 'READY')
     assert.isTrue(verdict.detail.startsWith('READY 1  2 z'))
     assert.strictEqual(verdict.detail.length, 300)
-    assert.deepStrictEqual(VerdictRules.of(output, 'l-x'), { kind: '', detail: '' })
+    assert.deepStrictEqual(VerdictRules.of(output, 'l-x'), { kind: '', detail: '', notes: [] })
   })
 
   it.effect('records pushed, already on main, a refusal and a READY whose push failed, in batch order', () =>
@@ -91,6 +92,50 @@ describe('fleet verdicts', () => {
       }),
     ),
   )
+
+  const longGate = `gate 3m14s (install 0 ${'z'.repeat(400)}`
+  const regate = 'regate rebase-only: ran system, reused typecheck,lint: only the red steps run'
+
+  it.effect('keeps the regate note and the repro command of a long verdict after the cut, and the same red still reads the same', () =>
+    run(
+      Effect.gen(function* () {
+        const { ledger, verdicts, events } = yield* fixture(false)
+        const refused = (sha: string) =>
+          `agent-imp-l-c gate=tests reds=tests first=reds new=1; first new: a/b.test.ts > holds; ${longGate}`.concat(
+            `; ${regate}; steps: oxlint) repro=${sha} pnpm install --frozen-lockfile && pnpm exec vitest run a/b.test.ts`,
+          )
+        const output = [
+          `VERDICT agent-imp-l-a PUSHED (git batch of 1) abc1234 ${longGate}; ${regate}); untested 0`,
+          'VERDICT agent-imp-l-b PUSHED (git batch of 1) abc1234 gate 1m',
+          `VERDICT agent-imp-l-c NOT_PUSHED ${refused('1111111')}`,
+        ].join('\n')
+        yield* verdicts.record({ output, lines: lines.slice(0, 3), pushWhy: '', over: '', lander: 'm1' })
+        const [pushed = ''] = yield* events(1)
+        assert.isTrue(pushed.startsWith('pushed (git batch of 1) abc1234 gate 3m14s (install 0 z'))
+        assert.isTrue(pushed.endsWith(`z…; ${regate}`), pushed)
+        assert.deepStrictEqual(yield* events(2), ['pushed (git batch of 1) abc1234 gate 1m'])
+        const [row = ''] = yield* events(3)
+        assert.isTrue(row.startsWith('refused NOT_PUSHED (full reds: landq.sh log 3) agent-imp-l-c gate=tests'))
+        assert.isTrue(row.endsWith(`z…; ${regate}; repro=1111111 pnpm install --frozen-lockfile && pnpm exec vitest run a/b.test.ts`), row)
+        const [, , stored] = yield* ledger.rows
+        assert.deepStrictEqual(GuardRules.fingerprint(stored?.detail ?? ''), GuardRules.fingerprint(`NOT_PUSHED ${refused('2222222')}`))
+      }),
+    ),
+  )
+
+  it('a red the cut ends in keeps its name and its fingerprint, whatever the repro after it', () => {
+    const text = (sha: string) => `gate=tests reds=tests first=reds ${'y'.repeat(120)} repro=${sha} node --run lint`
+    const row = (sha: string) => RowNotes.add(text(sha).slice(0, 80), RowNotes.of(text(sha)))
+    assert.isTrue(row('1111111').endsWith('y…; repro=1111111 node --run lint'))
+    assert.deepStrictEqual(GuardRules.fingerprint(row('1111111')), GuardRules.fingerprint(text('2222222').slice(0, 80)))
+  })
+
+  it('a repro too long for a row ends between two files', () => {
+    const files = Array.makeBy(60, index => `plugins/some-plugin/test/file-${String(index)}.test.ts`)
+    const [note = ''] = RowNotes.of(`gate=tests repro=1111111 pnpm exec vitest run ${files.join(' ')}`)
+    assert.isAtMost(note.length, 602)
+    assert.match(note, /^repro=1111111 pnpm exec vitest run (?:plugins\/some-plugin\/test\/file-\d+\.test\.ts )+…$/u)
+  })
 
   it.effect('writes a red of one host to the notify log once per test and day', () =>
     run(
