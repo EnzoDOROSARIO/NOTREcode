@@ -293,13 +293,17 @@ const ticks = wallSeconds.pipe(Stream.map(now => TurnSubagentsMessage.Ticked({ n
 /** A subagent no run journals and no message of the thread announces still settles within this. */
 const polls = Stream.tick('30 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
 
-const countWord = { failed: 'failed', running: 'running', finished: 'succeeded', redone: 'redone' } as const
-const groupWord = { failed: 'Failed', running: 'Running', finished: 'Succeeded', redone: 'Redone' } as const
-const stateOrder = ['failed', 'running', 'finished', 'redone'] as const
+const countWord = { failed: 'failed', running: 'running', waiting: 'waiting', finished: 'succeeded', redone: 'redone' } as const
+const groupWord = { failed: 'Failed', running: 'Running', waiting: 'Waiting', finished: 'Succeeded', redone: 'Redone' } as const
+const stateOrder = ['failed', 'running', 'waiting', 'finished', 'redone'] as const
 type Shown = (typeof stateOrder)[number]
 
-/** A failed row its coordinator delegated again reads as redone: the redo carries the task now, nothing here to decide. */
-const shownOf = (row: TurnChild): Shown => (row.state === 'failed' && row.redoneBy !== undefined ? 'redone' : row.state)
+/**
+ * A failed row its coordinator delegated again reads as redone: the redo carries the task now, nothing here to decide. A
+ * live one parked on something is waiting, never counted as running.
+ */
+const shownOf = (row: TurnChild): Shown =>
+  row.state === 'failed' && row.redoneBy !== undefined ? 'redone' : row.state === 'running' && row.waitingOn !== undefined ? 'waiting' : row.state
 
 /** The turn's own subagents: a row whose parent is not in the list (it was cut) counts as the turn's own. */
 const turnOwn = (rows: ReadonlyArray<TurnChild>) => rows.filter(row => row.parent === null || !rows.some(each => each.id === row.parent))
@@ -858,7 +862,7 @@ const previewed = 3
 
 /** A folded header's running subagents: model mark, model and time each, the rest counted. */
 const runningPreview = Def.fragment((h, model: Model) => {
-  const running = turnOwn(model.rows).filter(row => row.state === 'running')
+  const running = turnOwn(model.rows).filter(row => shownOf(row) === 'running')
   if (running.length === 0) return null
   const rest = running.length - previewed
   return h.span
@@ -959,7 +963,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
           .attr('type', 'button')
           .class(styles.row)
           .attr('data-turn-subagent', row.id)
-          .attr('data-state', row.waitingOn === undefined ? shownOf(row) : 'waiting')
+          .attr('data-state', shownOf(row))
           .attr('data-source', row.source)
           .attr('data-depth', String(row.depth))
           .attr('aria-expanded', open ? 'true' : 'false')

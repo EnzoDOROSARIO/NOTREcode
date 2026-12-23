@@ -67,6 +67,7 @@ import {
   triggerIdChip,
   triggersPanel,
 } from './ui-metadata.ts'
+import { ThreadWakes } from './thread-wakes.ts'
 import { TimeSchedule } from './time-schedule.ts'
 import { expandWake } from './wake.ts'
 import type { ThreadAutomationsPlacement } from './settings.ts'
@@ -939,6 +940,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         }),
         // The activity kind: contributed only when the activity plugin is in the generation too.
         ...triggerActivity,
+        // A subagent parked on an armed wake reads waiting, not finished.
+        ...ThreadWakes.contributions({ wakes: store.list({ enabled: true, wakes: true }), changes: Stream.fromPubSub(changes) }),
         // The page's "Remind me" rows and command: the shell lists them only while this plugin is on.
         contributeUi({
           plugin: 'triggers',

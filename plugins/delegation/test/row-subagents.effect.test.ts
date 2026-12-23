@@ -42,6 +42,8 @@ const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray
       RecallRowSubagents,
       RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows, now: input.now ?? 0 }),
     )
+    // Its first answer tells the list which threads it draws, so the list stops drawing them itself.
+    s.emitted(IslandEvents.RowsDrawn({ ids: input.rows.flatMap(row => (row.state === 'running' && row.threadId !== null ? [row.threadId] : [])) }))
 
     return s
   })
@@ -115,6 +117,30 @@ describe('the running subagents under a thread row', () => {
       s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'model'))).toHaveText('claude-opus-5-5')
       s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'age'))).toHaveText('2m')
       s.expect(Locator.inside(row('fresh'), Locator.attr('data-part', 'age'))).toHaveText('now')
+    }),
+  )
+
+  // Owner 2026-12-23: a child parked on a wake read as finished, or as working. It is live and says what it waits for.
+  it.effect('a parked child reads as waiting, with what it waits for, never as running', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded({ working: true, rows: [child('parked', { waitingOn: '2 runs to finish' }), child('busy', {})] })
+      s.expect(row('parked')).toHaveAttribute('data-state', 'waiting')
+      s.expect(Locator.inside(row('parked'), Locator.attr('data-part', 'wait'))).toHaveText('· Waiting · 2 runs to finish')
+      s.expect(row('busy')).toHaveAttribute('data-state', 'running')
+      s.expect(Locator.inside(row('busy'), Locator.attr('data-part', 'wait'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('tells the list the threads it draws again only when they change', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded({ working: true, rows: [child('a', {})] })
+      const answer = (rows: ReadonlyArray<TurnChild>) =>
+        s.subscription(Subscription.keyOf('subagents', 'parent'), RowSubagentsMessage.Loaded({ threadId: 'parent', working: true, rows, now: 1 }))
+      answer([child('a', { current: 'Run rg' })])
+      answer([child('a', {}), child('b', {})])
+      s.emitted(IslandEvents.RowsDrawn({ ids: ['child-a', 'child-b'] }))
+      answer([child('b', {})])
+      s.emitted(IslandEvents.RowsDrawn({ ids: ['child-b'] }))
     }),
   )
 

@@ -241,13 +241,19 @@ export const makeStore = Effect.gen(function* () {
         Option.map(row => ({ trigger: toTrigger(row), cursor: row.cursor }) satisfies StoredTrigger),
       ),
 
-    list: (filter: { readonly enabled?: boolean | undefined; readonly threadId?: string | undefined; readonly origin?: 'api' | 'file' | undefined }) =>
+    list: (filter: {
+      readonly enabled?: boolean | undefined
+      readonly threadId?: string | undefined
+      readonly wakes?: true | undefined
+      readonly origin?: 'api' | 'file' | undefined
+    }) =>
       query('list')(
         Effect.map(
           Effect.flatMap(
             sql`SELECT * FROM triggers WHERE ${sql.and([
               ...(filter.enabled === undefined ? [] : [sql`enabled = ${filter.enabled ? 1 : 0}`]),
               ...(filter.threadId === undefined ? [] : [sql`wake_thread = ${filter.threadId}`]),
+              ...(filter.wakes === undefined ? [] : [sql`wake_thread IS NOT NULL`]),
               ...(filter.origin === undefined ? [] : [sql`origin = ${filter.origin}`]),
             ])} ORDER BY created_at DESC, rowid DESC LIMIT 1000`,
             decodeTriggers,

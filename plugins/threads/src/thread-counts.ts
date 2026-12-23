@@ -32,7 +32,7 @@ const merge = (own: Counts, others: ReadonlyArray<Counts>): Counts => {
 
 /**
  * What the threads another installation shares add to the counts: the list draws them as rows, with the reader's own
- * marks. `working` and `attention` stay 0: the agent loop already counts a run here on such a thread by its id.
+ * marks. `attention` stays 0: the agent loop already counts a run here on such a thread by its id.
  */
 const ofShared = (input: {
   readonly threads: ReadonlyArray<Thread>
@@ -58,7 +58,7 @@ const ofShared = (input: {
     done: facts.filter(fact => !fact.pinned && (fact.done || fact.settled)).length,
     unread: unread.length,
     answered: unread.filter(fact => fact.state !== 'working' && fact.state !== 'waiting').length,
-    working: 0,
+    working: facts.filter(fact => fact.state === 'working').length,
     attention: 0,
     settleAfter: input.settleAfter,
     sections: ThreadSections.count({ facts, open: input.open }),

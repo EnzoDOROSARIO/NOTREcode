@@ -107,6 +107,7 @@ const Facts = Schema.Struct({
   host: Schema.String,
   waitingOn: Schema.String,
   resumesAt: Schema.NullOr(Schema.Number),
+  wake: Schema.NullOr(Schema.Struct({ on: Schema.String, at: Schema.NullOr(Schema.Number) })),
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),
   model: Schema.String,
@@ -515,6 +516,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
    * to run a command or open a panel (a DSH session's row opens it, a layout plugin's head + starts a thread): passed on.
    */
   SectionAsked: { event: IslandEvents },
+  /** The item under an opened row (`thread.row.children`) said which subagent threads it draws now. */
+  ChildrenDrawn: { parent: Schema.String, ids: Schema.Array(Schema.String) },
 })
 export type ThreadListMessage = typeof ThreadListMessage.Type
 
@@ -910,7 +913,8 @@ const inScope = (
     if (each === 'archived') return archived
     if (archived) return false
     if (each === 'needs-you') return section === 'needs-you' || section === 'failed'
-    if (each === 'working') return state === 'working' || state === 'waiting'
+    // Its number (`threads.counts` working) and the status bar's "at work" count what works, never what waits.
+    if (each === 'working') return state === 'working'
     if (each === 'unread') return facts?.unread === true
     if (each === 'done') return done
     if (each === 'settled') return settled
@@ -1126,7 +1130,7 @@ const agedRows = (model: SettleInput): ReadonlyArray<Facts> => {
 const unreadPlacement = (model: Pick<SettleInput, 'counts' | 'now'>, thread: Thread) => {
   const settleAfter = model.counts?.settleAfter ?? null
   if (settleAfter === null || thread.updatedAt > model.now - settleAfter) return undefined
-  return { pinned: false, done: false, settled: true, snoozedUntil: null, waitingOn: '' }
+  return { pinned: false, done: false, settled: true, snoozedUntil: null, waitingOn: '', wake: null }
 }
 
 /** The rows' facts as of the list's clock: a row that aged past the settle delay since its read is settled. */
@@ -1546,12 +1550,17 @@ type ActiveInput = {
   readonly group: ThreadGroup
   readonly expandedParents: ReadonlyArray<string>
   readonly threads: ReadonlyArray<Thread>
-  readonly childPages: Readonly<Record<string, { readonly threads: ReadonlyArray<Thread> }>>
+  readonly childPages: Readonly<Record<string, { readonly threads: ReadonlyArray<Thread>; readonly shown: number }>>
   readonly activeThreads: ReadonlyArray<Thread>
   /** The active subagent ids the server answered not found for: read once, never asked again while the list is open. */
   readonly activeGone: ReadonlyArray<string>
   /** The ids the active subagents read in flight serves; `null` when none runs. */
   readonly activeReading: string | null
+  /** The subagent threads the item under each opened row said it draws. */
+  readonly childrenDrawn: Readonly<Record<string, ReadonlyArray<string>>>
+  readonly finishedShown: ReadonlyArray<string>
+  readonly runningSubagentsOnly: boolean
+  readonly subagentsShown: number
 } & ChildFolds
 
 /** Every thread the list holds: its pages, the opened rows' subagent pages and the active subagents read for Active. */
@@ -1561,22 +1570,106 @@ const knownThreads = (model: Pick<ActiveInput, 'threads' | 'childPages' | 'activ
   ...model.activeThreads,
 ]
 
+/** What an opened row's subagents are drawn from. */
+type ChildRowsInput = Pick<
+  ActiveInput,
+  'counts' | 'threads' | 'childPages' | 'activeThreads' | 'childrenDrawn' | 'finishedShown' | 'runningSubagentsOnly' | 'subagentsShown'
+> &
+  ChildFolds
+
+/**
+ * Which subagents an opened row draws, and which it holds back: the one reading the view, the keyboard and the Active
+ * section share. A busy subagent is drawn once (owner 2026-12-23: working ones were drawn nowhere): by the item under the
+ * row (`thread.row.children`) when that item said so, else nested here, whatever page of the finished ones is shown.
+ */
+const childRows = (model: ChildRowsInput) => {
+  const named = new Map((model.counts?.activeSubagents ?? []).map(entry => [entry.thread, entry.ancestors.at(-1)]))
+  const byParent = new Map<string, Map<string, Thread>>()
+  const hold = (parent: string | null | undefined, thread: Thread) => {
+    if (parent === null || parent === undefined) return
+    const held = byParent.get(parent) ?? new Map<string, Thread>()
+    if (!held.has(thread.id)) held.set(thread.id, thread)
+    byParent.set(parent, held)
+  }
+  for (const thread of model.threads) hold(model.facts[thread.id]?.parent, thread)
+  for (const [parent, page] of Object.entries(model.childPages)) for (const thread of page.threads) hold(parent, thread)
+  // One past its parent's page (a fleet's lead has hundreds of finished ones) is known because the counts name it.
+  for (const thread of model.activeThreads) if (thread.archivedAt === null) hold(model.facts[thread.id]?.parent ?? named.get(thread.id), thread)
+
+  const hasItem = pageRegistry.of().hasItems('thread.row.children')
+  const drawnByItem = (parent: string) => new Set(hasItem && opensChildren(model, parent) ? (model.childrenDrawn[parent] ?? []) : [])
+  const childrenOf = (parent: string): ReadonlyArray<Thread> => [...(byParent.get(parent)?.values() ?? [])]
+  /** Works or waits by its facts, or by the counts while its facts are not read yet. */
+  const busy = (id: string) => {
+    const state = stateOfModel(model, id)
+    return state === 'working' || state === 'waiting' || (model.facts[id] === undefined && named.has(id))
+  }
+  /**
+   * A subagent Only running subagents still draws: one that runs, waits or failed. A failure stays beside its running
+   * parent until it is marked done, as the Failed section keeps one (owner 2026-12-20: drawn even once marked done,
+   * a failed subagent could not be dismissed).
+   */
+  const stillDrawn = (id: string) => busy(id) || (stateOfModel(model, id) === 'failed' && model.facts[id]?.done !== true)
+  /**
+   * Whether an opened row keeps its finished subagents behind "Show N finished": a row the person opened always (owner
+   * 2026-12-19: an orchestrator opened to rows finished hours ago), a row open because it runs while Only running ones is on.
+   */
+  const narrows = (parent: string) => !opensByItself(model, parent) || model.runningSubagentsOnly
+  /** What an opened row nests, running ones first, then the latest; its finished ones once "Show N finished" opened them. */
+  const visibleOf = (parent: string): ReadonlyArray<Thread> => {
+    const item = drawnByItem(parent)
+    const all = !narrows(parent) || model.finishedShown.includes(parent)
+    return childrenOf(parent)
+      .filter(child => !item.has(child.id) && (all || stillDrawn(child.id)))
+      .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
+  }
+  /** The page's size bounds the settled ones only: a busy subagent is never behind Show more. */
+  const shownOf = (parent: string) => {
+    const visible = visibleOf(parent)
+    return visible.slice(0, Math.max(model.childPages[parent]?.shown ?? model.subagentsShown, visible.filter(child => busy(child.id)).length))
+  }
+  /** Every subagent a row's chevron opens to: its loaded threads, or as many as the server counts. */
+  const countOf = (parent: string) => Math.max(childrenOf(parent).length, model.facts[parent]?.subagents ?? 0)
+  const finishedOf = (parent: string) => {
+    const item = drawnByItem(parent)
+    return Math.max(0, countOf(parent) - childrenOf(parent).filter(child => item.has(child.id) || stillDrawn(child.id)).length)
+  }
+
+  return { childrenOf, stillDrawn, narrows, visibleOf, shownOf, countOf, finishedOf, drawnByItem }
+}
+
 /**
  * The subagents a turn works on at any depth that the Active section draws, each with its ancestors root first (owner
- * 2026-12-20: running grandchildren drew nowhere). One already nested under an opened chain of loaded rows stays there
- * alone; the sections are the state grouping's, under All and Working.
+ * 2026-12-20: running grandchildren drew nowhere): each one no drawn row draws under it already. A parent the filter or
+ * a folded section leaves out, one behind "Show N finished", or a line of the item under a row (it nests nothing) draws
+ * no subagent, so its subagents are here. The sections are the state grouping's, under All and Working.
  */
-const activeSubagentRows = (model: ActiveInput): ReadonlyArray<{ readonly thread: Thread; readonly ancestors: ReadonlyArray<string> }> => {
+const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread: Thread; readonly ancestors: ReadonlyArray<string> }> => {
   const states = ListScope.states(model.filter)
   if (model.counts === null || model.group !== 'state' || (states.length > 0 && !states.includes('working'))) return []
   const known = new Map(knownThreads(model).map(thread => [thread.id, thread]))
-  const roots = new Set(model.threads.map(thread => thread.id))
-  return model.counts.activeSubagents.flatMap(entry => {
-    const thread = known.get(entry.thread)
-    if (thread === undefined || thread.archivedAt !== null) return []
-    const nested = roots.has(entry.ancestors[0] ?? '') && entry.ancestors.every(ancestor => opensChildren(model, ancestor))
-    return nested ? [] : [{ thread, ancestors: entry.ancestors }]
-  })
+  const rows = childRows(model)
+  const covered = new Set<string>()
+  const cover = (parent: string): void => {
+    if (!opensChildren(model, parent)) return
+    for (const id of rows.drawnByItem(parent)) covered.add(id)
+    for (const child of rows.shownOf(parent)) {
+      if (covered.has(child.id)) continue
+      covered.add(child.id)
+      cover(child.id)
+    }
+  }
+  for (const root of drawnRoots(model)) cover(root.id)
+  return model.counts.activeSubagents
+    .toSorted((left, right) => left.ancestors.length - right.ancestors.length)
+    .flatMap(entry => {
+      const thread = known.get(entry.thread)
+      if (thread === undefined || covered.has(thread.id) || !inScope(model, thread)) return []
+      // Drawn here, it draws its own opened subagents under it.
+      covered.add(thread.id)
+      cover(thread.id)
+      return [{ thread, ancestors: entry.ancestors }]
+    })
 }
 
 /**
@@ -1621,13 +1714,8 @@ const sectionFolded = (model: Pick<DrawnInput, 'collapsed'>, section: Section) =
   return group !== undefined && model.collapsed.includes(`section:${group.key}`)
 }
 
-/**
- * The loaded rows the list draws now: the rows of its open sections or groups, the opened extra groups' rows, and the
- * subagents under each opened row that is drawn. What the list asks the server about, so a folded Done costs nothing.
- */
-const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
-  if (model.query.trim() !== '') return new Set(model.hits.map(hit => hit.thread.id))
-  if (model.group === 'state' && !model.factsRead) return new Set()
+/** Where the list draws each loaded row by its facts as they read now: a row, a subagent's, a draft or an orphan. */
+const placesOf = (model: DrawnInput) => {
   const facts = settledFacts(model)
   const read = { activity: model.activity, facts }
   const threads = model.threads.filter(thread => inScope({ ...model, facts }, thread))
@@ -1641,37 +1729,52 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
       open: open.includes(thread.id),
       archived: thread.archivedAt !== null,
     })
+  return { read, facts, threads, placeOf }
+}
+
+/** The top rows the list draws now: those of its open sections or groups. */
+const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
+  const { read, facts, threads, placeOf } = placesOf(model)
   const rows = threads.filter(thread => placeOf(thread) === 'row')
-  const roots =
-    model.group === 'state'
-      ? rows.filter(
-          thread =>
-            !sectionFolded(
-              model,
-              ThreadSections.sectionOf({
-                archived: thread.archivedAt !== null,
-                state: stateOfModel(read, thread.id),
-                facts: facts[thread.id] ?? unreadPlacement(model, thread),
-              }),
-            ),
+  return model.group === 'state'
+    ? rows.filter(
+        thread =>
+          !sectionFolded(
+            model,
+            ThreadSections.sectionOf({
+              archived: thread.archivedAt !== null,
+              state: stateOfModel(read, thread.id),
+              facts: facts[thread.id] ?? unreadPlacement(model, thread),
+            }),
+          ),
+      )
+    : model.group === 'none'
+      ? rows
+      : (model.group === 'host'
+          ? ThreadRow.hostGroups(rows, model.collapsed)
+          : model.group === 'creator'
+            ? // Only the keys matter here: which creator's group is folded.
+              ThreadRow.creatorGroups(rows, model.collapsed, 'recent', ThreadRow.creatorNaming({ reader: viewer, names: {} }))
+            : ThreadRow.projectGroups(rows, model.collapsed)
         )
-      : model.group === 'none'
-        ? rows
-        : (model.group === 'host'
-            ? ThreadRow.hostGroups(rows, model.collapsed)
-            : model.group === 'creator'
-              ? // Only the keys matter here: which creator's group is folded.
-                ThreadRow.creatorGroups(rows, model.collapsed, 'recent', ThreadRow.creatorNaming({ reader: viewer, names: {} }))
-              : ThreadRow.projectGroups(rows, model.collapsed)
-          )
-            .filter(group => !group.collapsed)
-            .flatMap(group => group.threads)
+          .filter(group => !group.collapsed)
+          .flatMap(group => group.threads)
+}
+
+/**
+ * The loaded rows the list draws now: the rows of its open sections or groups, the opened extra groups' rows, and the
+ * subagents under each opened row that is drawn. What the list asks the server about, so a folded Done costs nothing.
+ */
+const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
+  if (model.query.trim() !== '') return new Set(model.hits.map(hit => hit.thread.id))
+  if (model.group === 'state' && !model.factsRead) return new Set()
+  const { facts, threads, placeOf } = placesOf(model)
   const extras = threads.filter(thread => {
     const place = placeOf(thread)
     if (place === 'draft') return model.collapsed.includes('extra:drafts')
     return place === 'orphan' && model.collapsed.includes(`extra:parent:${facts[thread.id]?.parent ?? ''}`)
   })
-  const childrenOf = (parent: string) => [...model.threads.filter(thread => facts[thread.id]?.parent === parent), ...(model.childPages[parent]?.threads ?? [])]
+  const { childrenOf } = childRows({ ...model, facts })
   const withOpened = (level: ReadonlyArray<string>, drawn: ReadonlySet<string>): ReadonlySet<string> => {
     const children = level
       .filter(id => opensChildren(model, id))
@@ -1680,7 +1783,7 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
     return children.length === 0 ? drawn : withOpened(children, new Set([...drawn, ...children]))
   }
   const active = sectionFolded(model, 'active') ? [] : activeSubagentRows(model).map(entry => entry.thread)
-  const top = [...roots, ...extras, ...active].map(thread => thread.id)
+  const top = [...drawnRoots(model), ...extras, ...active].map(thread => thread.id)
   return withOpened(top, new Set(top))
 }
 
@@ -2982,6 +3085,8 @@ const ThreadListDef = Html.component({
     threadsAsked: Schema.String,
     /** The opened rows that draw their finished subagents too; folding the row hides them again. */
     finishedShown: Schema.Array(Schema.String),
+    /** By opened row, the subagent threads its `thread.row.children` item said it draws; the list nests every other one. */
+    childrenDrawn: Schema.Record(Schema.String, Schema.Array(Schema.String)),
     subagentsShown: Schema.Number,
     subagentsMore: Schema.Number,
     /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
@@ -3124,6 +3229,7 @@ const makeThreadList = (compact: boolean) =>
           activeGone: [],
           threadsAsked: '',
           finishedShown: [],
+          childrenDrawn: {},
           subagentsShown: defaultSubagentsShown,
           subagentsMore: defaultSubagentsMore,
           facts: {},
@@ -3707,7 +3813,9 @@ const makeThreadList = (compact: boolean) =>
         // later); an opening draws it at once and reads it again behind, so what changed while it was folded shows.
         const finishedShown = $.model.finishedShown.filter(id => id !== threadId)
         const remember = RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } })
-        const folded = $.evolve({ expandedParents, foldedParents, finishedShown })
+        // The item under the row says again what it draws once it is mounted again.
+        const childrenDrawn = Record.remove($.model.childrenDrawn, threadId)
+        const folded = $.evolve({ expandedParents, foldedParents, finishedShown, childrenDrawn })
         if (open || $.model.childPages[threadId] === undefined) return folded.run(remember)
         return folded.run(remember, LoadChildren.make({ parent: threadId, limit: childPageLimit({ ...$.model, expandedParents, foldedParents }, threadId) }))
       },
@@ -4035,6 +4143,7 @@ const makeThreadList = (compact: boolean) =>
       ForkThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ForkThread.make({ threadId })),
       Forked: ($, { threadId, title }) => $.evolve({ menu: '' }).emit(opened({ threadId, title, newTab: false })),
       SectionAsked: ($, { event }) => $.emit(event),
+      ChildrenDrawn: ($, { parent, ids }) => $.evolve({ childrenDrawn: { ...$.model.childrenDrawn, [parent]: ids } }),
       JumpedToSection: ($, { section }) => {
         const key = `section:${section}`
         // Every state group starts open: its key in `collapsed` means folded.
@@ -4087,6 +4196,14 @@ const makeThreadList = (compact: boolean) =>
         return facts?.state === 'waiting' ? facts.backgroundJobs : 0
       }
 
+      /** What a waiting row is parked on that asks nothing of the person: its background jobs or an armed wake; `''` else. */
+      const parkedWords = (threadId: string): string => {
+        const jobs = backgroundJobsOf(threadId)
+        if (jobs > 0) return ThreadRow.backgroundWords(jobs)
+        const wake = runState(threadId) === undefined && stateOf(threadId) === 'waiting' ? (model.facts[threadId]?.wake ?? null) : null
+        return wake === null ? '' : ThreadRow.wakeWords(wake, model.now)
+      }
+
       /**
        * The title's weight: bold while the row asks for the person (a run waits on them, the last turn failed), plain while a
        * turn works or someone posted unread, quiet once the work finished.
@@ -4094,7 +4211,7 @@ const makeThreadList = (compact: boolean) =>
       const titleTone = (threadId: string) => {
         const state = stateOf(threadId)
         const facts = model.facts[threadId]
-        if (state === 'waiting' && backgroundJobsOf(threadId) === 0) return styles.titleAttention
+        if (state === 'waiting' && parkedWords(threadId) === '') return styles.titleAttention
         if (state === 'failed' && facts?.done !== true) return styles.titleAttention
         if (state === 'working' || state === 'waiting') return false
         if (facts?.unread === true) return false
@@ -4104,9 +4221,8 @@ const makeThreadList = (compact: boolean) =>
       /** The glyph before the title: the live run's chip while a turn moves, else the state the facts or the marks say. */
       const glyphOf = (thread: Thread) => {
         if (runState(thread.id) !== undefined) return stateChip(thread.id)
-        const backgroundJobs = backgroundJobsOf(thread.id)
-        if (backgroundJobs > 0) {
-          const words = ThreadRow.backgroundWords(backgroundJobs)
+        const words = parkedWords(thread.id)
+        if (words !== '') {
           return [
             h.span
               .attr('data-part', 'row-glyph')
@@ -4123,56 +4239,22 @@ const makeThreadList = (compact: boolean) =>
         const done = facts?.done === true || facts?.settled === true
         const [mark, glyphWords] = state === 'idle' && done ? glyphs.done : glyphs[state]
         // A question the run asked reads as one everywhere: the card, the header and the tab say Needs your answer.
-        const words = state === 'waiting' && pageApprovalViews.asksQuestion(facts?.waitingOn) ? 'Needs your answer' : glyphWords
+        const said = state === 'waiting' && pageApprovalViews.asksQuestion(facts?.waitingOn) ? 'Needs your answer' : glyphWords
         return [
           h.span
             .attr('data-part', 'row-glyph')
             .attr('data-state', done && state === 'idle' ? 'done' : state)
-            .attr('data-tip', words)
+            .attr('data-tip', said)
             .class(styles.glyph)
             .attr('data-mark', mark)
-            .children(words),
+            .children(said),
         ]
       }
 
       /** The loaded threads made from `threadId` (its subagents, a handoff): drawn under it, not in a section. */
       const loadedIds = new Set(model.threads.map(thread => thread.id))
       const openIds = openThreads(model)
-      const loadedChildrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
-      /** The loaded pages' children, then the opened row's own subagent page. */
-      const childrenOf = (threadId: string) => {
-        const loaded = loadedChildrenOf(threadId)
-        const known = new Set(loaded.map(thread => thread.id))
-        return [...loaded, ...(model.childPages[threadId]?.threads ?? []).filter(thread => !known.has(thread.id))]
-      }
-      const busy = (threadId: string) => stateOf(threadId) === 'working' || stateOf(threadId) === 'waiting'
-      /**
-       * The sub-threads a row nests under it when opened: a running one is already a line of the row's own subagent list
-       * (`thread.row.children`), so it is nested only once it settled (owner 2026-12-14: each running subagent read twice).
-       * A sub-thread waiting on a question still runs for that list (owner 2026-12-18: it read twice too).
-       */
-      const inlineChildren = pageRegistry.of().hasItems('thread.row.children')
-      /**
-       * Whether an opened row keeps its finished subagents behind "Show N finished": a row the person opened always (owner
-       * 2026-12-19: an orchestrator opened to rows finished hours ago), a row open because it runs while Only running ones is on.
-       */
-      const narrows = (threadId: string) => !opensByItself(model, threadId) || model.runningSubagentsOnly
-      /**
-       * A subagent Only running subagents still draws: one that runs, waits or failed. A failure stays beside its running
-       * parent until it is marked done, as the Failed section keeps one (owner 2026-12-20: drawn even once marked done,
-       * a failed subagent could not be dismissed).
-       */
-      const stillDrawn = (threadId: string) => busy(threadId) || (stateOf(threadId) === 'failed' && model.facts[threadId]?.done !== true)
-      const nestedOf = (threadId: string) =>
-        childrenOf(threadId)
-          .filter(child => !(inlineChildren && busy(child.id)))
-          .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
-      /** Every subagent a row's chevron opens to: its running ones (the row's own list) and its loaded or counted threads. */
-      const childCount = (threadId: string) => Math.max(childrenOf(threadId).length, model.facts[threadId]?.subagents ?? 0)
-      const finishedCount = (threadId: string) => Math.max(0, childCount(threadId) - childrenOf(threadId).filter(child => stillDrawn(child.id)).length)
-      /** An opened row nests its running subagents; its finished ones only once "Show N finished" opened them (`narrows`). */
-      const visibleNestedOf = (threadId: string) =>
-        !narrows(threadId) || model.finishedShown.includes(threadId) ? nestedOf(threadId) : nestedOf(threadId).filter(child => stillDrawn(child.id))
+      const { childrenOf, stillDrawn, narrows, visibleOf, shownOf, countOf: childCount, finishedOf: finishedCount } = childRows(model)
 
       /** The opened rows that read a subagent page (`openedParents`): until it answers, a count past the loaded rows is a guess. */
       const readsChildren = new Set(openedParents(model))
@@ -4189,8 +4271,8 @@ const makeThreadList = (compact: boolean) =>
         const facts = model.facts[thread.id]
         const state = stateOf(thread.id)
         if (state === 'waiting') {
-          const jobs = backgroundJobsOf(thread.id)
-          if (jobs > 0) return ThreadRow.backgroundWords(jobs)
+          const parked = parkedWords(thread.id)
+          if (parked !== '') return parked
           const tool = facts?.waitingOn ?? ''
           if (tool === 'quota') return ThreadRow.quotaWords(facts?.resumesAt ?? null, model.now)
           if (pageApprovalViews.asksQuestion(tool)) return 'Asked a question'
@@ -4266,10 +4348,12 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
       const detailLine = (thread: Thread) => {
-        const text = model.dense ? '' : detailOf(thread)
         const chain = chainOf(thread)
+        const parked = parkedWords(thread.id)
+        // A compact row has no second line, but one drawn away from its parent does: it also says what a parked one waits for.
+        const text = !model.dense ? detailOf(thread) : chain === '' ? '' : parked
         if (text === '' && chain === '') return []
-        const asks = stateOf(thread.id) === 'waiting' || stateOf(thread.id) === 'failed'
+        const asks = parked === '' && (stateOf(thread.id) === 'waiting' || stateOf(thread.id) === 'failed')
         // A hidden glyph holds the first column, so the text starts at the title's edge at every width and density.
         return [
           h.span.class(styles.detail).children(
@@ -4384,11 +4468,16 @@ const makeThreadList = (compact: boolean) =>
           // Its subagents count too: a thread whose subagents work while its own turn is idle still lists them.
           params: {
             threadId,
-            active: String(state === 'working' || state === 'waiting' || (model.facts[threadId]?.subagents ?? 0) + loadedChildrenOf(threadId).length > 0),
+            active: String(state === 'working' || state === 'waiting' || childCount(threadId) > 0),
           },
           key: `children:${threadId}`,
           // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
-          onEmit: event => (event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined),
+          onEmit: event =>
+            event._tag === 'RowsDrawn'
+              ? ThreadListMessage.ChildrenDrawn({ parent: threadId, ids: event.ids })
+              : event._tag === 'RunCommand' || event._tag === 'OpenPanel'
+                ? ThreadListMessage.SectionAsked({ event })
+                : undefined,
         })
       }
 
@@ -5780,11 +5869,10 @@ const makeThreadList = (compact: boolean) =>
         })
 
       /** The subagents drawn under a row while it is opened (`isExpanded`): running first, then the latest, `web.subagentsShown` of them. */
-      const shownChildren = (threadId: string) => model.childPages[threadId]?.shown ?? model.subagentsShown
-      const expandedChildren = (thread: Thread) => (isExpanded(thread.id) ? visibleNestedOf(thread.id).slice(0, shownChildren(thread.id)) : [])
+      const expandedChildren = (thread: Thread) => (isExpanded(thread.id) ? shownOf(thread.id) : [])
       const hidesChildren = (thread: Thread) =>
         isExpanded(thread.id) &&
-        (visibleNestedOf(thread.id).length > shownChildren(thread.id) ||
+        (visibleOf(thread.id).length > shownOf(thread.id).length ||
           (model.finishedShown.includes(thread.id) && (model.childPages[thread.id]?.next ?? null) !== null))
       /**
        * Whether an opened row draws its "Show N finished" line: not while its first subagent page is still read, when N
@@ -6279,7 +6367,7 @@ const makeThreadList = (compact: boolean) =>
       /** Right expands a row's subagent threads (then steps into the first), Left folds them or goes back to the parent. */
       const treeMove = (thread: Thread, key: string) => {
         if (key !== 'ArrowRight' && key !== 'ArrowLeft') return undefined
-        const children = visibleNestedOf(thread.id)
+        const children = visibleOf(thread.id)
         const expanded = isExpanded(thread.id)
         if (key === 'ArrowRight') {
           if (childCount(thread.id) === 0) return undefined

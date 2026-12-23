@@ -60,6 +60,7 @@ const fact = (each: Thread) => ({
   empty: false,
   host: '',
   waitingOn: '',
+  wake: null,
   resumesAt: null,
   startedAt: null,
   endedAt: null,

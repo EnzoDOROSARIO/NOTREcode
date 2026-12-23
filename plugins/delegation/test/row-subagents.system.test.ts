@@ -12,6 +12,13 @@ import { fill, liveTimeout, notreCli, openLiveSession, openThreads, platform, pr
 
 const Runs = Schema.Array(Schema.Struct({ runId: Schema.String }))
 const Created = Schema.Struct({ id: Schema.String })
+const Working = Schema.Struct({ working: Schema.Number })
+const Card = Schema.Struct({
+  running: Schema.Number,
+  waiting: Schema.Number,
+  finished: Schema.Number,
+  rows: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, openThreadId: Schema.NullOr(Schema.String) })),
+})
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -136,6 +143,102 @@ describe('web: a working thread lists its subagents under its row', () => {
               )
             yield* Effect.promise(() => page.close())
           }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    // Owner 2026-12-23: under an idle parent, a subagent a message started again and one parked on its wake were drawn by
+    // neither list: "Working" said 10, the bar said 7, the row showed one.
+    it.effect(
+      'an idle parent lists its woken subagent as working and its parked one as waiting, once each, and the numbers agree',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const fs = yield* FileSystem.FileSystem
+          const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-row-subagents-again-' })
+          const gate = path.join(gates, 'again.open')
+          const titles = ['Woken again', 'Parked on a wake', 'Counted apples', 'Counted pears']
+          const script = JSON.stringify([
+            ...titles.map(() => ({ match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] })),
+            {
+              match: 'Lead the count',
+              toolCalls: [{ name: 'agent_delegate', params: { tasks: titles.map(title => ({ task: `Quick: ${title}`, agent: 'worker', title })) } }],
+            },
+            ...Array.from({ length: 6 }, () => ({ match: 'Lead the count', text: ['All delegated.'] })),
+            ...titles.map(title => ({ match: `Quick: ${title}`, text: ['Child done.'] })),
+            {
+              match: 'Quick: Woken again',
+              toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo released` } }],
+            },
+            { match: 'Quick: Woken again', text: ['Done again.'] },
+          ])
+          yield* fs.makeDirectory(path.resolve(import.meta.dirname, '..', 'artifacts', 'row-subagents'), { recursive: true })
+          const { open, paths, pageErrors, invoke } = yield* openLiveSession(script, {
+            devArgs: ['--project', path.resolve(import.meta.dirname, '..')],
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
+          yield* invoke('config.set', {
+            key: 'agent-loop.agents',
+            value: [
+              { id: 'default', tools: ['agent.delegate'], model: 'scripted/default' },
+              { id: 'worker', tools: ['shell.run'], model: 'scripted/default' },
+            ],
+          })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
+          const { id: lead } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Orchestrator' }))
+          const say = (thread: string, text: string, agent: string) =>
+            Effect.andThen(
+              invoke('messages.send', { thread, parts: [{ _tag: 'Text', text }] }),
+              invoke('agent.run', { threadId: thread, agent, wait: agent === 'default' }),
+            )
+          yield* say(lead, 'Lead the count', 'default')
+          const read = Effect.map(invoke('delegation.threadSubagents', { threadId: lead }), Schema.decodeUnknownSync(Card))
+          const settled = yield* read.pipe(
+            Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: card => card.finished === titles.length }),
+            Effect.timeout('30 seconds'),
+          )
+          const childOf = (title: string) => settled.rows.find(row => row.name === title)?.openThreadId ?? ''
+          const [woken, parked] = [childOf('Woken again'), childOf('Parked on a wake')]
+          yield* say(woken, 'Hold the line', 'worker')
+          yield* invoke('wake.me', { threadId: parked, on: 'timer', target: '30m', message: 'Check the count.' })
+
+          const live = yield* read.pipe(
+            Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: card => card.running === 1 && card.waiting === 1 }),
+            Effect.timeout('30 seconds'),
+          )
+          assert.strictEqual(live.finished, 2, 'the server reads one child at work, one parked and two finished')
+
+          assert.strictEqual(Schema.decodeUnknownSync(Working)(yield* invoke('threads.counts', {})).working, 1, 'the Working filter counts the row at work')
+          assert.strictEqual(Schema.decodeUnknownSync(Working)(yield* invoke('runs.statusLines', {})).working, 1, '"N at work" is the same number')
+
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            yield* openThreads(page, viewport)
+            const once = (where: string) =>
+              Effect.gen(function* () {
+                for (const title of ['Woken again', 'Parked on a wake']) {
+                  yield* seeText(page, '#threads', title)
+                  // Read now: a delegation follows its child's newest run, and its row's id is that run's.
+                  const child = (yield* read).rows.find(row => row.name === title)
+                  const rows = page.locator(`#threads [data-thread="${child?.openThreadId}"], #threads [data-row-subagent="${child?.id}"]`)
+                  const drawn = yield* Effect.promise(() => rows.count())
+                  assert.strictEqual(drawn, 1, `${title} is drawn once ${where} on ${viewport.name}`)
+                }
+                yield* seeText(page, '#threads', 'Wakes in')
+                const finished = yield* Effect.promise(() => page.locator('#threads').getByText('Counted apples', { exact: true }).count())
+                assert.strictEqual(finished, 0, 'a finished subagent stays folded away')
+              })
+            // The idle parent's row is folded: its two live subagents are listed under Running, by their parent's name.
+            yield* once('under Running')
+            yield* Effect.promise(() => page.locator(`[data-row-children="${lead}"]`).click())
+            yield* seeVisible(page, `[data-row-subagent][data-state="waiting"]`, 30_000)
+            yield* seeText(page, '#threads', 'Show 2 finished')
+            yield* once('under its parent')
+            yield* paths.shoot(page, `row-subagents/${viewport.name}-04-woken-and-parked.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          yield* fs.writeFileString(gate, '')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       liveTimeout,

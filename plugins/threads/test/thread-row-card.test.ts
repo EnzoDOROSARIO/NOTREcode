@@ -35,6 +35,7 @@ const fact = (overrides: Partial<ThreadFacts> = {}): ThreadFacts => ({
   empty: false,
   host: '',
   waitingOn: '',
+  wake: null,
   resumesAt: null,
   startedAt: null,
   endedAt: null,
@@ -161,6 +162,9 @@ describe('the thread row hover card lines', () => {
     const resumesAt = now + 3_600_000
     const quota = state(fact({ state: 'waiting', waitingOn: 'quota', resumesAt, startedAt: now - 2_000 }))
     assert.deepStrictEqual([quota?.value, quota?.tone], [`Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })} · 2s`, 'waiting'])
+    // A subagent parked on its wake says what starts it again, never that it is done.
+    const parked = state(fact({ state: 'waiting', wake: { on: '2 runs to finish', at: null }, startedAt: now - 2_000, endedAt: now - 1_000 }))
+    assert.deepStrictEqual([parked?.value.startsWith('Waiting · 2 runs to finish'), parked?.tone], [true, 'waiting'])
     assert.strictEqual(state(fact())?.tone, 'idle')
   })
 

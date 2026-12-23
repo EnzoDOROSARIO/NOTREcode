@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { type ThreadFacts, threadsFacts } from '@notrecode/threads/facts'
+import { type PlacementFacts, type ThreadFacts, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { Effect } from 'effect'
 import { delegationChildCounts, type TurnChild } from './contracts.ts'
 
@@ -46,7 +46,41 @@ const contribution = (input: { readonly subagentsOf: (parent: string) => Effect.
     }),
   )
 
+/**
+ * The same mirrored state for the counts (`threads.placementFacts`), so a working CLI subagent is counted where its row is
+ * drawn. A CLI subagent works only while its parent does, so only the parents working or waiting now are read; a read of a
+ * few named threads (`threads`) skips it, as those callers read the subagents themselves.
+ */
+const placements = (input: { readonly subagentsOf: (parent: string) => Effect.Effect<ReadonlyArray<TurnChild>, unknown, Kernel> }) =>
+  whenLoaded(
+    contribute(threadsPlacementFacts).finalize({
+      name: 'delegation-subagents',
+      band: 'resilience',
+      map: (output, asked) =>
+        Effect.gen(function* () {
+          if (asked.threads !== undefined) return output
+          const busy = new Set(output.facts.flatMap(facts => (facts.state === 'working' || facts.state === 'waiting' ? [facts.thread] : [])))
+          const parents = new Set(
+            output.facts.flatMap(facts => (facts.parent !== null && facts.startedAt === null && busy.has(facts.parent) ? [facts.parent] : [])),
+          )
+          if (parents.size === 0) return output
+          const rows = yield* Effect.forEach(parents, parent => input.subagentsOf(parent).pipe(Effect.orElseSucceed(() => [])), { concurrency: 4 })
+          const running = new Map(
+            rows.flat().flatMap(row => (row.threadId !== null && row.source === 'cli' && row.state === 'running' ? [[row.threadId, row] as const] : [])),
+          )
+
+          return {
+            facts: output.facts.map((facts): PlacementFacts => {
+              const row = facts.startedAt === null ? running.get(facts.thread) : undefined
+              return row === undefined ? facts : { ...facts, state: 'working', wake: null, startedAt: row.startedAt, endedAt: null }
+            }),
+          }
+        }),
+    }),
+  )
+
 export class SubagentFacts {
   static readonly mirrored = mirrored
   static readonly contribution = contribution
+  static readonly placements = placements
 }

@@ -115,7 +115,8 @@ const dayMillis = 24 * 60 * 60 * 1000
 
 /**
  * `threads.counts`' sections: every thread's placement facts, read in bulk through `threads.placementFacts` so the agent
- * loop's finalize fills its state and waits, then placed by the list's own rules.
+ * loop's finalize fills its state and waits, then placed by the list's own rules. `working` and `moving` (working or
+ * waiting) are read from the same facts, so the Working filter's number and its rows cannot disagree.
  */
 const sectionCounts = Effect.fn('threads count sections')(function* (input: {
   readonly project: string | undefined
@@ -129,7 +130,12 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: {
   })
   yield* Effect.annotateCurrentSpan({ threads: read.facts.length })
 
-  return { sections: ThreadSections.count({ facts: read.facts, open: input.open }), activeSubagents: ThreadSections.activeSubagents(read.facts) }
+  return {
+    sections: ThreadSections.count({ facts: read.facts, open: input.open }),
+    activeSubagents: ThreadSections.activeSubagents(read.facts),
+    working: read.facts.filter(each => each.state === 'working').length,
+    moving: read.facts.flatMap(each => (each.state === 'working' || each.state === 'waiting' ? [each.thread] : [])),
+  }
 })
 
 /**
@@ -658,22 +664,25 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               const now = yield* Clock.currentTimeMillis
+              const { moving, ...placed } = yield* sectionCounts({
+                project: input.project,
+                open: input.open ?? [],
+                startedBy: storedStartedBy(input.startedBy),
+              })
               const counts = yield* store.counts({
                 participant: invocation.participant.id,
                 project: input.project ?? null,
                 settledBefore: now - settleMillis,
+                moving,
                 startedBy: storedStartedBy(input.startedBy),
               })
 
               return {
                 ...counts,
-                // Nothing runs without the agent loop: every unread thread is answered until it says otherwise.
-                answered: counts.unread,
-                working: 0,
+                ...placed,
                 attention: 0,
                 settleAfter: settleMillis,
                 ...(input.startedBy === undefined ? {} : { narrowed: true as const }),
-                ...(yield* sectionCounts({ project: input.project, open: input.open ?? [], startedBy: storedStartedBy(input.startedBy) })),
               }
             }),
         }),
@@ -731,9 +740,20 @@ export const makePortableThreadsPlugin = (
                 settledBefore: now - settleMillis,
                 now,
                 startedBy: storedStartedBy(input.startedBy),
+                threads: input.threads,
               })
 
-              return { facts: rows.map(row => ({ ...row, state: 'idle' as const, waitingOn: '' })) }
+              return {
+                facts: rows.map(row => ({
+                  ...row,
+                  state: 'idle' as const,
+                  waitingOn: '',
+                  wake: null,
+                  backgroundJobs: 0,
+                  startedAt: null,
+                  endedAt: null,
+                })),
+              }
             }),
         }),
         contribute(threadsMark).impl({

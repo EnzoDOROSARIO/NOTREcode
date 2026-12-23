@@ -2,6 +2,7 @@ import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi, type ToolView } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { childrenBrief } from './children-brief.ts'
+import { ChildState } from './child-state.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { SubagentFacts } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from '@notrecode/fanout'
@@ -25,6 +26,7 @@ import {
   threadsWatch,
   ThreadTitles,
 } from '@notrecode/threads/contracts'
+import { type PlacementFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient, type Statement } from 'effect/sql'
@@ -1269,7 +1271,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return messages
         }).pipe(Effect.orElseSucceed((): ReadonlyArray<Message> => []))
 
-      /** One delegation row under `parent` (null for the turn's own): the row a view draws, and nothing about its own children. */
       /** Many known runs' summaries in one `runs.list` per thousand ids, keyed by run id; an unreadable batch reads as none. */
       const summariesOf = (runIds: ReadonlyArray<string>) =>
         Effect.gen(function* () {
@@ -1280,39 +1281,58 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return new Map(found.flat().map(run => [run.runId, run]))
         })
 
+      /** Each child thread's current state, read once for a batch of rows; without the threads' facts a row falls back to its run. */
+      const placementsOf = (threads: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const unique = [...new Set(threads)]
+          const batches = Array.from({ length: Math.ceil(unique.length / 1000) }, (_, index) => unique.slice(index * 1000, (index + 1) * 1000))
+          const found = yield* Effect.forEach(batches, batch =>
+            kernel.invoke(threadsPlacementFacts, { threads: batch }).pipe(
+              Effect.map(read => read.facts),
+              Effect.orElseSucceed((): ReadonlyArray<PlacementFacts> => []),
+            ),
+          )
+
+          return new Map(found.flat().map(facts => [facts.thread, facts] as const))
+        })
+
+      /** One delegation row under `parent` (null for the turn's own): the row a view draws, and nothing about its own children. */
       const childRow = (input: {
         /** A delegation row, or the same few fields a run-tree child reads from its run and thread. */
         readonly row: Pick<Row, 'run_id' | 'child_thread' | 'title' | 'task' | 'created_at'>
         readonly parent: string | null
         readonly depth: number
         readonly views: Effect.Effect<ReadonlyMap<string, ToolView>, never, Kernel>
+        /** The threads' current states (`placementsOf`), read once by the caller for all its rows. */
+        readonly placements: ReadonlyMap<string, PlacementFacts>
         /** The run read already, when the caller classified this row first. */
         readonly run?: Option.Option<RunSummary>
       }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = input.run ?? (yield* Effect.option(kernel.invoke(runsGet, { runId: input.row.run_id })))
-          const settled = Option.match(run, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })
-          const state: TurnChild['state'] = Option.match(run, {
-            onNone: () => 'failed',
-            onSome: found => (!settled ? 'running' : found.state === 'completed' ? 'finished' : 'failed'),
-          })
+          const reading = ChildState.of({ run, placed: input.placements.get(input.row.child_thread), now: yield* Clock.currentTimeMillis })
+          const state = reading.state
+          const settled = state !== 'running'
           // `runs.retry` takes a failed run back to running; a cancelled one is final.
           const retryBlockedBy =
             state !== 'failed'
               ? null
-              : Option.match(run, {
-                  onNone: () => 'Its run is gone: delegate the task again.',
-                  onSome: found => (found.state === 'failed' ? null : 'A cancelled run cannot be retried: delegate the task again.'),
-                })
+              : reading.laterFailed
+                ? 'A later turn failed: open its thread to retry it.'
+                : Option.match(run, {
+                    onNone: () => 'Its run is gone: delegate the task again.',
+                    onSome: found => (found.state === 'failed' ? null : 'A cancelled run cannot be retried: delegate the task again.'),
+                  })
           const answer = settled ? yield* lastResult(input.row.child_thread) : null
           const current = settled ? null : yield* latestStep(input.row.child_thread, yield* input.views)
           const model = yield* currentModel(input.row.child_thread)
 
-          const reason = Option.getOrNull(Option.flatMap(run, found => Option.fromNullishOr(found.reason)))
+          const reason = reading.laterFailed ? 'A later turn failed' : Option.getOrNull(Option.flatMap(run, found => Option.fromNullishOr(found.reason)))
           const result =
             state === 'failed'
-              ? ChildOutcome.verdict({ cancelled: Option.exists(run, found => found.state === 'cancelled'), error: reason })
+              ? ChildOutcome.verdict({ cancelled: !reading.laterFailed && Option.exists(run, found => found.state === 'cancelled'), error: reason })
               : answer === null
                 ? null
                 : oneLine(answer)
@@ -1325,16 +1345,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             state,
             result: result === '' ? null : result,
             detail: detail === null || detail.trim() === '' ? null : TextKit.clip({ text: detail.trim(), max: 4_000 }),
+            // When it was delegated, whatever turn its thread runs now: rows keep their order, and its own delegations their window.
             startedAt: Option.match(run, { onNone: () => input.row.created_at, onSome: found => found.createdAt }),
-            finishedAt: settled ? Option.getOrNull(Option.map(run, found => found.updatedAt)) : null,
+            finishedAt: reading.finishedAt,
             current,
-            ...Option.match(
-              Option.filter(run, found => found.state === 'waiting'),
-              {
-                onNone: () => ({}),
-                onSome: found => ({ waitingOn: found.pendingWait?.reason?.label ?? 'Its background work still runs' }),
-              },
-            ),
+            ...(reading.waitingOn === undefined ? {} : { waitingOn: reading.waitingOn }),
             steps: [],
             model,
             threadId: input.row.child_thread,
@@ -1366,11 +1381,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const started = Option.getOrNull(Option.map(turn, found => found.createdAt))
           const settled = Option.match(turn, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })
           const until = input.until === undefined ? (settled ? Option.getOrNull(Option.map(turn, found => found.updatedAt)) : null) : input.until
-          const own = yield* Effect.forEach(
-            yield* rowsOfTurn({ threadId: input.threadId, runId: input.runId, started, until }),
-            row => childRow({ row, parent: null, depth: 0, views }),
-            { concurrency: 4 },
-          ).pipe(Effect.flatMap(rows => withRedos(input.threadId, rows)))
+          const ownRows = yield* rowsOfTurn({ threadId: input.threadId, runId: input.runId, started, until })
+          const ownPlacements = yield* placementsOf(ownRows.map(row => row.child_thread))
+          const own = yield* Effect.forEach(ownRows, row => childRow({ row, parent: null, depth: 0, views, placements: ownPlacements }), {
+            concurrency: 4,
+          }).pipe(Effect.flatMap(rows => withRedos(input.threadId, rows)))
           // One read per opened row: a row a view opened (`expand`) lists its own delegations one level in, and the ones
           // it opened list theirs, recursively. The same thread-read check runs on that child's thread, so a viewer who
           // may not read it gets no nested rows — never an error and never a row they could not open anyway.
@@ -1389,9 +1404,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.orElseSucceed(() => false),
             )
             if (!readable) continue
+            const childRows = yield* rowsOfTurn({ threadId: parent.threadId, runId: parent.id, started: parent.startedAt, until: null })
+            const placements = yield* placementsOf(childRows.map(row => row.child_thread))
             const children = yield* Effect.forEach(
-              yield* rowsOfTurn({ threadId: parent.threadId, runId: parent.id, started: parent.startedAt, until: null }),
-              row => childRow({ row, parent: id, depth: Math.min(parent.depth + 1, maxTurnChildDepth), views }),
+              childRows,
+              row => childRow({ row, parent: id, depth: Math.min(parent.depth + 1, maxTurnChildDepth), views, placements }),
               { concurrency: 4 },
             ).pipe(Effect.flatMap(rows => withRedos(parent.threadId ?? '', rows)))
             for (const child of children) {
@@ -1512,6 +1529,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             { concurrency: 2 },
           )
           const views = yield* Effect.cached(toolViews)
+          const placements = yield* placementsOf(trees.flat().map(tree => tree.childThread))
           const rows = yield* Effect.forEach(
             trees.flat(),
             ({ parent, child, childThread }) =>
@@ -1522,7 +1540,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   Effect.orElseSucceed(() => child.runId),
                 )
                 const row = { run_id: child.runId, child_thread: childThread, title, task: title, created_at: child.createdAt }
-                const drawn = yield* childRow({ row, parent: null, depth: 0, views, run: Option.some(child) })
+                const drawn = yield* childRow({ row, parent: null, depth: 0, views, placements, run: Option.some(child) })
 
                 return { ...drawn, model: drawn.model ?? child.agent?.model ?? null, turnRunId: parent }
               }),
@@ -1602,21 +1620,27 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const viewer = (yield* CurrentInvocation).participant.id
           const finishedKey = (runId: string) => `${viewer}\u0000${runId}`
           const views = yield* Effect.cached(toolViews)
-          // Delegations: classified once, every running one kept and the recent settled ones capped. A child that
-          // completed or was cancelled never changes again, so its row is read once per viewer and kept.
+          // Delegations: classified once by their threads' current state, every live one kept and the recent settled ones
+          // capped. A finished child's row is read once per viewer and kept until its thread moves again.
           const rows = yield* byParent(threadId)
-          const runs = yield* summariesOf(rows.filter(row => !finishedChildren.has(finishedKey(row.run_id))).map(row => row.run_id))
+          const placements = yield* placementsOf(rows.map(row => row.child_thread))
+          const now = yield* Clock.currentTimeMillis
+          const knownOf = (row: Row) => {
+            const known = finishedChildren.get(finishedKey(row.run_id))
+            return known !== undefined && ChildState.settledSince({ finishedAt: known.finishedAt, placed: placements.get(row.child_thread) }) ? known : null
+          }
+          const runs = yield* summariesOf(rows.filter(row => knownOf(row) === null).map(row => row.run_id))
           const states = rows.map(row => {
-            const known = finishedChildren.get(finishedKey(row.run_id)) ?? null
-            return { row, run: known === null ? Option.fromUndefinedOr(runs.get(row.run_id)) : Option.none<RunSummary>(), known }
+            const known = knownOf(row)
+            const run = known === null ? Option.fromUndefinedOr(runs.get(row.run_id)) : Option.none<RunSummary>()
+            return { row, run, known, reading: ChildState.of({ run, placed: placements.get(row.child_thread), now }) }
           })
-          const isActive = (run: Option.Option<RunSummary>) => Option.exists(run, detail => !RunStates.isTerminal(detail.state))
-          const endedAt = (state: (typeof states)[number]) =>
-            state.known?.finishedAt ?? Option.match(state.run, { onNone: () => 0, onSome: detail => detail.updatedAt })
-          const activeRows = states.filter(({ run }) => isActive(run))
-          const allSettledRows = states.filter(({ run }) => !isActive(run))
+          const isActive = (state: (typeof states)[number]) => state.known === null && state.reading.state === 'running'
+          const endedAt = (state: (typeof states)[number]) => state.known?.finishedAt ?? state.reading.finishedAt ?? 0
+          const activeRows = states.filter(isActive)
+          const allSettledRows = states.filter(state => !isActive(state))
           const settledRows = allSettledRows.toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at).slice(0, recentSettled)
-          const delegatedActive = yield* Effect.forEach(activeRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, run }), {
+          const delegatedActive = yield* Effect.forEach(activeRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, placements, run }), {
             concurrency: 6,
           })
           const delegatedSettled = yield* Effect.forEach(
@@ -1624,10 +1648,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             ({ row, run, known }): Effect.Effect<TurnChild, never, Kernel> =>
               known !== null
                 ? Effect.succeed(known)
-                : childRow({ row, parent: null, depth: 0, views, run }).pipe(
+                : childRow({ row, parent: null, depth: 0, views, placements, run }).pipe(
                     Effect.tap(child =>
                       Effect.sync(() => {
-                        if (Option.exists(run, detail => detail.state === 'completed' || detail.state === 'cancelled'))
+                        if (child.state === 'finished' || Option.exists(run, detail => detail.state === 'cancelled'))
                           rememberFinished(finishedKey(row.run_id), child)
                       }),
                     ),
@@ -1640,7 +1664,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const cli = yield* Effect.gen(function* () {
             if (launching.length === 0) return []
             const map = yield* views
-            const now = yield* Clock.currentTimeMillis
             const turns = yield* summariesOf(launching)
 
             return launching.flatMap(runId => {
@@ -1698,14 +1721,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               since: child.state === 'running' ? child.startedAt : null,
             })
             const rows = [...active, ...settled].map(listed)
-            const runningCount = active.length
+            // A child parked on a wake, a person or its background jobs is live but does not work.
+            const waitingCount = active.filter(child => child.waitingOn !== undefined).length
+            const runningCount = active.length - waitingCount
             const finished = Math.max(settled.length, settledCount)
             return {
               rows,
               count: rows.length,
               running: runningCount,
+              waiting: waitingCount,
               finished,
-              runningText: runningCount === 0 ? '' : `${String(runningCount)} running`,
+              runningText: [runningCount === 0 ? '' : `${runningCount} running`, waitingCount === 0 ? '' : `${waitingCount} waiting`]
+                .filter(Boolean)
+                .join(' · '),
               finishedText: finished === 0 ? '' : `${String(finished)} finished`,
             }
           }),
@@ -1714,8 +1742,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       /**
        * Several threads' answers, live, for a page's whole thread list (S9: one subscription instead of a read, a run
        * watch, a message watch and a poll per row). A thread reads again when it or one of its children changes (a message
-       * republishes its thread), when any run starts or ends while it has running subagents (a run's event names no
-       * thread), and every 30 s while one runs (a CLI subagent that settles quietly). An answer goes out only when it
+       * republishes its thread) or a run of a child starts, parks or ends, listed or not (a child past the recent settled
+       * ones that a message woke), when any run does while it has live subagents, and every 30 s while one is live (a CLI
+       * subagent that settles quietly). An answer goes out only when it
        * differs from the last one sent.
        */
       const subagentsWatch = (input: typeof delegationSubagentsWatch.input.Type) =>
@@ -1728,7 +1757,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
             const touched = (changed: ReadonlySet<string>) =>
               threads.filter(threadId => changed.has(threadId) || (answers.get(threadId)?.rows.some(row => changed.has(row.openThreadId)) ?? false))
-            const busy = () => threads.filter(threadId => (answers.get(threadId)?.running ?? 0) > 0)
+            const busy = () => threads.filter(threadId => answers.get(threadId)?.rows.some(row => row.state === 'running') ?? false)
             const read = (ids: ReadonlyArray<string>) =>
               Effect.forEach(
                 ids,
@@ -1750,9 +1779,22 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             )
             const settling = kernel.stream(runsWatch, { fromNow: true }).pipe(
               Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+              Stream.tap(entry => Effect.sync(() => movedRuns.add(entry.runId))),
               Stream.as(null),
               Stream.catchCause(() => Stream.empty),
             )
+            /** The followed threads whose own child moved: by the threads that changed and those of the runs that did. */
+            const parentsOf = (ids: ReadonlySet<string>, runIds: ReadonlyArray<string>) =>
+              Effect.gen(function* () {
+                const moved = yield* summariesOf(runIds)
+                const children = [...new Set([...ids, ...[...moved.values()].flatMap(run => (run.threadId === null ? [] : [run.threadId]))])]
+                if (children.length === 0) return []
+                const parents = yield* sql<{ readonly parent_thread: string }>`
+                  SELECT DISTINCT parent_thread FROM delegations WHERE ${sql.in('child_thread', children)}`
+
+                return parents.map(row => row.parent_thread).filter(parent => threads.includes(parent))
+              }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+            const movedRuns = new Set<string>()
             const changed = new Set<string>()
             const settled = { since: false }
             const noted = Stream.mergeAll([upserted, settling, Stream.tick('30 seconds').pipe(Stream.as(null))], { concurrency: 'unbounded' }).pipe(
@@ -1766,13 +1808,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             )
             // A flush on its own clock: a group that waits for the next change to close would hold a child's end until then.
             const flushes = Stream.tick('2 seconds').pipe(
-              Stream.map(() => {
+              Stream.mapEffect(() => {
                 const due = new Set(touched(changed))
                 if (settled.since) for (const threadId of busy()) due.add(threadId)
+                const ids = new Set(changed)
+                const runIds = [...movedRuns]
                 changed.clear()
+                movedRuns.clear()
                 settled.since = false
 
-                return [...due]
+                return Effect.map(parentsOf(ids, runIds), parents => [...new Set([...due, ...parents])])
               }),
             )
             const changes = Stream.merge(flushes, noted)
@@ -2266,6 +2311,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }),
         }),
         SubagentFacts.contribution({ subagentsOf: mirroredSubagents }),
+        SubagentFacts.placements({ subagentsOf: mirroredSubagents }),
         // The delegate tool's timeline row: how many tasks it handed out, and to how many children.
         contributeUi({
           plugin: 'delegation',

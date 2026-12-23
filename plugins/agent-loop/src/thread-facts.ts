@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { runsList, runsWatchLifecycle } from '@notrecode/runs/contracts'
+import { runsList, runsStatusLines, runsWatchLifecycle } from '@notrecode/runs/contracts'
 import { messagesList, StartedBy, type StartedByCreator, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
@@ -91,16 +91,17 @@ const liveOf = (runs: ReadonlyArray<{ readonly kind: string; readonly state: str
  * The runs a page's facts are placed by, read in a fixed handful of bulk calls for the whole page (the same reading as
  * `threads.placementFacts`): parked waits, each thread's last turn, the runs still going, and each thread's newest run of
  * any kind (whether it ever ran, and the model an external CLI's turn ran). A page of a hundred rows costs four reads,
- * never one per row.
+ * never one per row. `threads` narrows the reads to a few threads' own runs.
  */
-const bulkRuns = Effect.fn('thread facts runs')(function* () {
+const bulkRuns = Effect.fn('thread facts runs')(function* (threads?: ReadonlyArray<string>) {
   const kernel = yield* Kernel
+  const only = threads === undefined ? {} : { threadIds: threads }
   const [waits, lastTurns, going, anyRuns] = yield* Effect.all(
     [
       personWaits,
-      kernel.invoke(runsList, { kind: turnRunKind, latestPerThread: true, limit: 1000 }),
-      kernel.invoke(runsList, { states: goingOn, limit: 1000 }),
-      kernel.invoke(runsList, { latestPerThread: true, limit: 1000 }),
+      kernel.invoke(runsList, { ...only, kind: turnRunKind, latestPerThread: true, limit: 1000 }),
+      kernel.invoke(runsList, { ...only, states: goingOn, limit: 1000 }),
+      kernel.invoke(runsList, { ...only, latestPerThread: true, limit: 1000 }),
     ],
     { concurrency: 4 },
   )
@@ -211,14 +212,15 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
  * The placement facts of every thread at once (`threads.placementFacts`, what `threads.counts` counts): the same reading
  * of runs as a row's facts (`stateFromRuns`), from the bulk reads of `bulkRuns`.
  */
-const placementsOf = (facts: ReadonlyArray<PlacementFacts>) =>
+const placementsOf = (facts: ReadonlyArray<PlacementFacts>, threads: ReadonlyArray<string> | undefined) =>
   facts.length === 0
     ? Effect.succeed(facts)
-    : bulkRuns().pipe(
+    : bulkRuns(threads).pipe(
         Effect.map(runs =>
           facts.map(base => {
-            const { placed } = placedOf(base, runs)
-            return { ...base, state: placed.state, waitingOn: placed.waitingOn, empty: placed.empty }
+            const { last, turnGoes, placed, backgroundJobs } = placedOf(base, runs)
+            const times = last === undefined ? {} : { startedAt: last.createdAt, endedAt: turnGoes ? null : last.updatedAt }
+            return { ...base, ...placed, ...times, backgroundJobs }
           }),
         ),
         Effect.orElseSucceed(() => facts),
@@ -289,42 +291,6 @@ const inScope = Effect.fn('threads count in scope')(function* (threads: Readonly
 })
 
 /**
- * Of these threads, how many the caller has unread among the unarchived ones (the ones `unread` counts): a thread still
- * working with news the caller has not read is unread, not answered yet.
- */
-const unreadAmong = (threads: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const chunks = Array.from({ length: Math.ceil(threads.length / 100) }, (_, index) => threads.slice(index * 100, index * 100 + 100))
-    const pages = yield* Effect.forEach(chunks, chunk => kernel.invoke(threadsFacts, { threads: chunk }))
-    const unread = pages.flatMap(page => page.facts.flatMap(fact => (fact.unread ? [fact.thread] : [])))
-    const listed = yield* Effect.forEach(
-      unread,
-      thread =>
-        kernel.invoke(threadsGet, { thread }).pipe(
-          Effect.map(found => found.archivedAt === null),
-          Effect.orElseSucceed(() => false),
-        ),
-      { concurrency: 8 },
-    )
-
-    return listed.filter(Boolean).length
-  }).pipe(Effect.orElseSucceed(() => 0))
-
-/**
- * The thread list's Working threads (`threads.counts`): threads with a run the list draws working or waiting
- * (`ThreadSections.runRowState`: a turn, ours or an external CLI's, queued, running, waiting or parked, or any run parked
- * on work that still goes on), or waiting on the person.
- */
-const workingThreads = (scope: CountScope) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const active = yield* kernel.invoke(runsList, { states: goingOn, limit: 500 })
-    const moving = active.filter(run => ThreadSections.runRowState(run) !== null)
-    return yield* inScope([...new Set(moving.flatMap(run => (run.threadId === null ? [] : [run.threadId])))], scope)
-  }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-
-/**
  * Threads blocked on the caller (`threads.counts` attention, the rail's red badge): a turn waiting for an approval, or a
  * question asked of the caller and not answered, counted in the thread it is relayed to (where the person answers it).
  */
@@ -344,15 +310,32 @@ const attentionCount = (scope: CountScope) =>
 
 const threadCountsContribution = whenLoaded(
   contribute(threadsCounts).finalize({
-    name: 'agent-loop-working',
-    map: (output, input) =>
-      Effect.gen(function* () {
-        const [working, attention] = yield* Effect.all([workingThreads(input), attentionCount(input)], { concurrency: 2 })
-        // A thread still working is not answered yet, even when the caller has not read its last messages.
-        const answered = working.length === 0 ? output.answered : Math.max(0, output.answered - (yield* unreadAmong(working)))
+    name: 'agent-loop-attention',
+    map: (output, input) => Effect.map(attentionCount(input), attention => ({ ...output, attention })),
+  }),
+)
 
-        return { ...output, answered, working: working.length, attention }
-      }),
+/**
+ * "N at work" (`runs.statusLines`): the working threads the list counts, so the bar and the list's filter say one number,
+ * plus the working runs that belong to no thread, which the list cannot show. Left out at zero, as the operation leaves it.
+ */
+const atWorkContribution = whenLoaded(
+  contribute(runsStatusLines).finalize({
+    name: 'agent-loop-at-work',
+    map: output =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const [counts, runs] = yield* Effect.all(
+          [kernel.invoke(threadsCounts, { localOnly: true }), kernel.invoke(runsList, { states: ['queued', 'running'] })],
+          {
+            concurrency: 2,
+          },
+        )
+        const { working: _, ...rest } = output
+        const atWork = counts.working + runs.filter(run => run.threadId === null).length
+
+        return atWork === 0 ? rest : { ...rest, working: atWork }
+      }).pipe(Effect.orElseSucceed(() => output)),
   }),
 )
 
@@ -380,13 +363,14 @@ const countsChangesContribution = whenLoaded(
 const placementFactsContribution = whenLoaded(
   contribute(threadsPlacementFacts).finalize({
     name: 'agent-loop-state',
-    map: output => Effect.map(placementsOf(output.facts), facts => ({ facts })),
+    map: (output, input) => Effect.map(placementsOf(output.facts, input.threads), facts => ({ facts })),
   }),
 )
 
 export const threadListContributions = [
   threadFactsContribution,
   threadCountsContribution,
+  atWorkContribution,
   countsChangesContribution,
   threadListEmptyContribution,
   placementFactsContribution,

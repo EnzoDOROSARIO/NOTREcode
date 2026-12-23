@@ -2,6 +2,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Connection, KernelClient } from '@notrecode/web-plugin/client'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Fiber, Option, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { ThreadSubagent } from '../src/contracts.ts'
@@ -44,7 +45,7 @@ const subagent = (id: string, over: Partial<ThreadSubagent> = {}): ThreadSubagen
 
 const answerOf = (rows: ReadonlyArray<ThreadSubagent>): ThreadSubagentsAnswer => {
   const running = rows.filter(row => row.state === 'running').length
-  return { rows, count: rows.length, running, finished: rows.length - running, runningText: '', finishedText: '' }
+  return { rows, count: rows.length, running, waiting: 0, finished: rows.length - running, runningText: '', finishedText: '' }
 }
 
 const fiveRunning = [1, 2, 3, 4, 5].map(index => subagent(`run-${String(index)}`, { startedAt: index * 100 }))
@@ -73,6 +74,8 @@ describe('the page’s one source of a thread’s subagents', () => {
       s.expectHas(RecallRowSubagents.make()).resolve(RecallRowSubagents, recalled)
       s.expect(Locator.attr('data-row-subagents', '5')).toExist()
       s.expect(Locator.attr('data-row-subagent', 'done')).toBeAbsent()
+      // It tells the list which threads it draws, so the list stops drawing them itself.
+      s.emitted(IslandEvents.RowsDrawn({ ids: fiveRunning.map(row => `child-${row.id}`) }))
     }),
   )
 

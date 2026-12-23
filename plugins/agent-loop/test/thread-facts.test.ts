@@ -4,6 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitEvent, runKind, runsGet, runsList, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
+import { runsStatusLines } from '@notrecode/runs/contracts'
 import { messagesList, messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
@@ -65,6 +66,7 @@ describe('threads.facts', () => {
             sections: { 'needs-you': 0, pinned: 0, active: 1, failed: 0, idle: 1, done: 0 },
             activeSubagents: [],
           })
+          assert.strictEqual((yield* kernel.invoke(runsStatusLines, {})).working, 1, 'the bar says the number the Working filter says')
           // Reading the finished thread's reply clears it; the working one stays unread, never answered.
           const [reply] = (yield* kernel.invoke(messagesList, { thread: quick.id, order: 'desc', limit: 1 })).messages
           yield* kernel.invoke(threadsSee, { thread: quick.id, seq: reply?.seq ?? 0 })
@@ -266,14 +268,14 @@ describe('threads.facts', () => {
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'create new.txt' }] })
           const parked = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
           assert.strictEqual(parked.state, 'waitingApproval')
-          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 1 })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 0 }, 'it waits on the caller: it is not at work')
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: dirs.workspace }), { attention: 1 })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '/no/such/project' }), { attention: 0 }, 'another project is not blocked')
           // Multiplayer M77: Started by narrows the counts the list shows beside it, these two as well.
-          assert.deepInclude(yield* kernel.invoke(threadsCounts, { startedBy: [{ id: thread.createdBy.id }] }), { attention: 1, working: 1 })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, { startedBy: [{ id: thread.createdBy.id }] }), { attention: 1, working: 0 })
           assert.deepInclude(
             yield* kernel.invoke(threadsCounts, { startedBy: [{ id: 'someone-else' }] }),
-            { attention: 0, working: 0 },
+            { attention: 0, all: 0 },
             'a thread someone else started is not counted for them',
           )
         }),
@@ -491,7 +493,8 @@ describe('threads.facts', () => {
           assert.strictEqual(placed?.state, 'waiting')
           const counts = yield* kernel.invoke(threadsCounts, {})
           assert.deepInclude(counts.sections, { active: 1 })
-          assert.strictEqual(counts.working, 1)
+          assert.strictEqual(counts.working, 0, 'its row says it waits, so the Working filter leaves it out')
+          assert.notProperty(yield* kernel.invoke(runsStatusLines, {}), 'working', 'and so does the bar')
           yield* kernel.invoke(runsSignal, { event: 'agent.background:fixture:1', runId: 'fixture-bg-wait' })
           yield* settled('fixture-bg-wait')
           const after = (yield* kernel.invoke(threadsFacts, { threads: [thread.id] })).facts[0]

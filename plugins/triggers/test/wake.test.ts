@@ -11,12 +11,13 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { runsGet, runsStart } from '@notrecode/runs'
 import { runKind } from '@notrecode/runs/authoring'
-import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { threadsCounts, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { TestClock } from 'effect/testing'
-import { expandWake, type Fire, triggersFire, triggersList, triggersPlugin, triggersRun, triggersUpdate, wakeMe } from '../src/index.ts'
+import { expandWake, type Fire, triggersDisable, triggersFire, triggersList, triggersPlugin, triggersRun, triggersUpdate, wakeMe } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -311,6 +312,44 @@ describe('wake', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime twice on one SQLite home, with the config built-in: near 30 s at load 30.
     60_000,
+  )
+
+  // Owner 2026-12-23: a subagent whose turn ended with a wake armed read as finished, and left the list.
+  it.effect('a subagent with an armed wake waits on it until it is cancelled; a repeating timer and a root thread do not wait', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-facts-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const root = yield* kernel.invoke(threadsCreate, { title: 'root' })
+          const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+          const grand = yield* kernel.invoke(threadsCreate, { title: 'grand' })
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: root.id, kind: 'delegation' })
+          yield* kernel.invoke(threadsLink, { threadId: grand.id, parentId: child.id, kind: 'delegation' })
+          const wake = { on: 'timer', message: 'Check the deploy.', model: 'scripted/default' } as const
+          yield* kernel.invoke(wakeMe, { ...wake, threadId: root.id, target: '30m' })
+          yield* kernel.invoke(wakeMe, { ...wake, threadId: child.id, on: 'cron', target: '0 9 * * *' })
+          const threads = [root.id, child.id, grand.id]
+          const states = Effect.all([kernel.invoke(threadsFacts, { threads }), kernel.invoke(threadsPlacementFacts, { threads })]).pipe(
+            Effect.map(reads => reads.map(read => threads.map(id => read.facts.find(each => each.thread === id)?.state))),
+          )
+          const idle = ['idle' as const, 'idle' as const, 'idle' as const]
+          assert.deepStrictEqual(yield* states, [idle, idle])
+
+          const { trigger } = yield* kernel.invoke(wakeMe, { ...wake, threadId: grand.id, target: '30m' })
+          const parked = ['idle' as const, 'idle' as const, 'waiting' as const]
+          assert.deepStrictEqual(yield* states, [parked, parked], 'the row and the counts read the same state')
+          const counts = yield* kernel.invoke(threadsCounts, {})
+          assert.strictEqual(counts.working, 0)
+          assert.deepStrictEqual(counts.activeSubagents, [{ thread: grand.id, ancestors: [root.id, child.id] }])
+
+          yield* kernel.invoke(triggersDisable, { id: trigger.id })
+          assert.deepStrictEqual(yield* states, [idle, idle], 'a cancelled wake is waited for no more')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.effect('a wake whose turn cannot start posts nothing to the thread and records why in the fire', () =>

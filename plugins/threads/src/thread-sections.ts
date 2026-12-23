@@ -6,17 +6,18 @@ export type ThreadSection = 'needs-you' | 'pinned' | 'active' | 'failed' | 'idle
 /** Where a thread sits outside the sections: a row, under its listed parent, in its missing parent's group, or a draft. */
 type ThreadPlace = 'row' | 'child' | 'orphan' | 'draft'
 
-type SectionFacts = Pick<ThreadFacts, 'pinned' | 'done' | 'settled' | 'snoozedUntil' | 'waitingOn'>
+type SectionFacts = Pick<ThreadFacts, 'pinned' | 'done' | 'settled' | 'snoozedUntil' | 'waitingOn' | 'wake'>
 type PlaceFacts = Pick<ThreadFacts, 'parent' | 'pinned' | 'done' | 'empty' | 'state'>
 
 const order: ReadonlyArray<ThreadSection> = ['needs-you', 'pinned', 'active', 'failed', 'idle', 'done', 'archived']
 
 /**
  * A turn that works or waits with nothing written in its thread for the settle delay stopped moving: a tool call that
- * hung, a turn the loop guard parked (owner 2026-12-20, two such rows held Active for days).
+ * hung, a turn the loop guard parked (owner 2026-12-20, two such rows held Active for days). A thread parked on an armed
+ * wake is not: nothing is meant to move until the wake fires.
  */
-const stalled = (input: { readonly state: ThreadFacts['state']; readonly facts: Pick<ThreadFacts, 'settled'> | undefined }) =>
-  (input.state === 'working' || input.state === 'waiting') && input.facts?.settled === true
+const stalled = (input: { readonly state: ThreadFacts['state']; readonly facts: Pick<ThreadFacts, 'settled' | 'wake'> | undefined }) =>
+  (input.state === 'working' || input.state === 'waiting') && input.facts?.settled === true && input.facts.wake === null
 
 /**
  * A row's section (DSH's): archived, a run waiting on the person (a question it asked, an approval), pinned, a turn
@@ -89,7 +90,7 @@ export const maxActiveSubagents = 100
  * under its parent, so one whose parent is folded or not loaded drew nowhere while it ran (owner 2026-12-20). A parent
  * archived or outside the read ends the chain at its id.
  */
-const activeSubagents = (facts: ReadonlyArray<Pick<ThreadFacts, 'thread' | 'parent' | 'state' | 'settled'>>) => {
+const activeSubagents = (facts: ReadonlyArray<Pick<ThreadFacts, 'thread' | 'parent' | 'state' | 'settled' | 'wake'>>) => {
   const parents = new Map(facts.map(each => [each.thread, each.parent]))
   const ancestorsOf = (thread: string): ReadonlyArray<string> => {
     const chain: Array<string> = []

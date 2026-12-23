@@ -3035,6 +3035,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 states: input.states?.flatMap(state => (state === 'parked' ? parkedStates : [state])),
                 kind: input.kind,
                 threadId,
+                threadIds: input.threadIds,
                 project: input.project,
                 runIds: input.runIds,
                 latestPerThread: input.latestPerThread,

@@ -24,6 +24,10 @@ import { ThreadSubagentsSource } from './thread-subagents-source.ts'
  * a subagent), through the page's one `delegation.subagentsWatch` (S9: a read, a run watch, a message watch and a poll
  * per row made a quiet page 356 calls in 5 min), and draws the kept answer at once on each mount, so a row the list
  * re-arranges never blinks or reads again; an idle row draws nothing and follows nothing.
+ *
+ * One parked on a wake, a person or its background jobs is live but does not work: its dot is quiet and its line says
+ * what it waits for (owner 2026-12-23). The island tells the list which threads it draws (`RowsDrawn`), so the list draws
+ * any other busy subagent itself: none is missing while this answer is late, and none is drawn twice.
  */
 
 export const RowSubagentsMessage = UiSchema.TaggedEnum({
@@ -95,6 +99,8 @@ const styles = {
     borderRadius: 'full',
     backgroundColor: 'accent',
   }),
+  waiting: css.class({ justifySelf: 'center', width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'fg-subtle' }),
+  wait: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   model: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, maxWidth: '120px', color: 'fg-subtle', fontSize: 'xs' }),
   age: css.class({ minWidth: '26px', color: 'fg-muted', fontSize: 'xs', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
 }
@@ -106,7 +112,11 @@ const Model = Schema.Struct({
   rows: Schema.Array(TurnChild),
   /** The clock a running row's age counts to, ticking while one runs. */
   now: Schema.Number,
+  /** The thread ids the list was last told this island draws; `null` before its first answer. */
+  told: Schema.NullOr(Schema.Array(Schema.String)),
 })
+
+const waitOf = (row: TurnChild) => (row.waitingOn === undefined ? '' : `Waiting · ${row.waitingOn}`)
 
 // The line sits inside its parent's row: pointing at it shows this subagent's own work, never the parent's card
 // (owner 2026-12-17).
@@ -114,7 +124,7 @@ const tipOf = (row: TurnChild) =>
   [
     row.name,
     row.task === row.name ? '' : row.task,
-    row.current ?? row.result ?? '',
+    waitOf(row) || (row.current ?? row.result ?? ''),
     [row.model === null ? '' : SubagentLabels.shortModel(row.model), row.account ?? ''].filter(Boolean).join(' · '),
   ]
     .filter(Boolean)
@@ -126,9 +136,15 @@ const age = (row: TurnChild, now: number) => TextKit.age({ now, at: row.startedA
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
 export const RowSubagentsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', working: false, rows: [], now: 0 }).run(RecallRowSubagents.make()),
+  init: $ => $.set({ threadId: '', working: false, rows: [], now: 0, told: null }).run(RecallRowSubagents.make()),
   update: {
-    Loaded: ($, { threadId, working, rows, now }) => $.evolve({ threadId, working, rows: rows.filter(row => row.state === 'running'), now }),
+    Loaded: ($, { threadId, working, rows, now }) => {
+      const live = rows.filter(row => row.state === 'running')
+      const ids = live.flatMap(row => (row.threadId === null ? [] : [row.threadId]))
+      const next = $.evolve({ threadId, working, rows: live, now, told: ids })
+      const same = $.model.told !== null && $.model.told.length === ids.length && ids.every(id => $.model.told?.includes(id))
+      return same ? next : next.emit(IslandEvents.RowsDrawn({ ids }))
+    },
     Tick: ($, { now }) => $.evolve({ now }),
     Pressed: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
@@ -159,16 +175,23 @@ export const RowSubagentsNoDeps = Def.make({
                 .attr('type', 'button')
                 .class(classes(styles.row, phoneTargets))
                 .attr('data-row-subagent', row.id)
-                .attr('data-state', row.state)
+                .attr('data-state', row.waitingOn === undefined ? row.state : 'waiting')
                 .attr('data-tip', tipOf(row))
                 .attr(
                   'aria-label',
-                  `${row.name}, ${row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, started ${age(row, model.now)}: open it in a tab`,
+                  `${row.name}, ${waitOf(row) || row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, started ${age(row, model.now)}: open it in a tab`,
                 )
                 .on('click', RowSubagentsMessage.Pressed({ id: row.id }))
                 .children(
-                  h.span.class(styles.running).attr('aria-hidden', 'true'),
-                  h.span.class(truncate).children(row.name),
+                  h.span.class(row.waitingOn === undefined ? styles.running : styles.waiting).attr('aria-hidden', 'true'),
+                  h.span.class(truncate).children(
+                    row.name,
+                    row.waitingOn !== undefined &&
+                      h.span
+                        .class(styles.wait)
+                        .attr('data-part', 'wait')
+                        .children(` · ${waitOf(row)}`),
+                  ),
                   row.model === null
                     ? h.span.attr('aria-hidden', 'true')
                     : h.span

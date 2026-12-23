@@ -301,6 +301,7 @@ interface RunFilter {
   readonly compensations?: ReadonlyArray<string> | undefined
   readonly kind?: string | undefined
   readonly threadId?: string | undefined
+  readonly threadIds?: ReadonlyArray<string> | undefined
   /** Only runs that recorded this project. */
   readonly project?: string | undefined
   readonly runIds?: ReadonlyArray<string> | undefined
@@ -432,6 +433,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
       ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
       ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
+      ...(filter.threadIds === undefined ? [] : [sql.in('thread_id', filter.threadIds)]),
       ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
       ...(filter.runIds === undefined ? [] : [sql.in('run_id', filter.runIds)]),
       ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),

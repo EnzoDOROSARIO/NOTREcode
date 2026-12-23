@@ -293,7 +293,12 @@ const quotaWords = (resumesAt: number | null, now: number): string =>
 /** A row whose latest run waits on background jobs: the wait, in words. */
 const backgroundWords = (count: number): string => `Waiting · ${TextKit.plural({ count, one: 'background job' })}`
 
+/** A row whose thread sleeps until an armed wake: when a timer rings, else what it waits for. */
+const wakeWords = (wake: { readonly on: string; readonly at: number | null }, now: number): string =>
+  `Waiting · ${wake.at === null ? wake.on : `wakes ${TextKit.until({ now, at: wake.at })}`}`
+
 export class ThreadRow {
+  static readonly wakeWords = wakeWords
   static readonly quotaWords = quotaWords
   static readonly backgroundWords = backgroundWords
   static readonly toneOf = toneOf

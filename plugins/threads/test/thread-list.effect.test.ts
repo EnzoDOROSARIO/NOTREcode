@@ -9,6 +9,7 @@ import { Component, Subscription } from '@effect/ui'
 import { Effect, Option } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
@@ -75,6 +76,7 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   empty,
   host: '',
   waitingOn: '',
+  wake: null,
   resumesAt: null,
   startedAt: null,
   endedAt: null,
@@ -2672,6 +2674,15 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-label', 'Hide 3 subagent threads of lead')
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveText('3')
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
+      const item = slotItemChild('thread.row.children', 'delegation.row', { threadId: 'lead', active: 'true' })
+      const drawn = (ids: ReadonlyArray<string>) => s.childEmit(item, 'children:lead:delegation.row', IslandEvents.RowsDrawn({ ids }))
+      // Owner 2026-12-23: busy children were drawn by neither list. Until delegation's list says what it draws, this one draws them.
+      s.expect(Locator.attr('data-thread', 'sub-a')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'sub-c')).toHaveAttribute('data-child-of', 'lead')
+      drawn(['sub-a'])
+      s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'sub-c')).toHaveAttribute('data-child-of', 'lead')
+      drawn(['sub-a', 'sub-c'])
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
       // Only running subagents (on by default) leaves the settled one out until asked for.
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
@@ -2689,6 +2700,33 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
     }).pipe(Effect.scoped),
+  )
+
+  // Owner 2026-12-23: a parent with 438 finished subagents drew one of its two working ones.
+  it.effect('draws every busy child among 400 finished ones, with no other list to draw them', () =>
+    Effect.gen(function* () {
+      const finished = Array.from({ length: 400 }, (_, index) => `done-${String(index).padStart(3, '0')}`)
+      const s = yield* loadedScene([thread('lead', 900), ...finished.map((id, index) => thread(id, 800 - index)), thread('late', 2), thread('parked', 1)], {
+        facts: 'pending',
+      })
+      const key = s.subscriptions.find(each => each.startsWith('facts:')) ?? ''
+      s.subscription(
+        key,
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            ...finished.map(id => ({ ...fact(id, false), parent: 'lead' })),
+            { ...fact('late', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('parked', false), state: 'waiting', wake: { on: '2 runs to finish', at: null }, parent: 'lead' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-thread', 'late')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'parked')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.inside(Locator.attr('data-thread', 'parked'), Locator.text('Waiting · 2 runs to finish'))).toExist()
+      s.expect(Locator.attr('data-thread', 'done-000')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 400 finished')
+    }),
   )
 
   // Owner 2026-12-18: the running subagents under a working row blinked away and back. The row's island is cached by its

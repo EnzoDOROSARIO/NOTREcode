@@ -612,22 +612,28 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ),
 
     /**
-     * The thread list's counts for `participant`, over every thread (or `project`'s): `working` is the agent loop's. Done
-     * counts the threads marked done and the settled ones (no write at or after `settledBefore`); pinned wins over both.
+     * The thread list's counts for `participant`, over every thread (or `project`'s). Done counts the threads marked done
+     * and the settled ones (no write at or after `settledBefore`); pinned wins over both. `answered` is the unread ones
+     * that are not `moving` (still working or waiting).
      */
     counts: (input: {
       readonly participant: string
       readonly project: string | null
       readonly settledBefore: number
+      readonly moving: ReadonlyArray<string>
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
     }) => {
       const creators = startedByOfT(input.startedBy)
+      const unread = sql`SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
+            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
+              AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})`
       return sql<{
         readonly all: number
         readonly archived: number
         readonly pinned: number
         readonly done: number
         readonly unread: number
+        readonly answered: number
       }>`SELECT
           (SELECT count(*) FROM threads t WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS "all",
           (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS archived,
@@ -639,15 +645,15 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               AND (t.updated_at <= ${input.settledBefore}
                 OR (k.done_seq IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = k.thread_id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})))) AS done,
-          (SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
-            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
-              AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})) AS unread`.pipe(
+          (${unread}) AS unread,
+          (${unread} AND NOT ${sql.in('s.thread_id', input.moving)}) AS answered`.pipe(
         Effect.map(rows => ({
           all: rows[0]?.all ?? 0,
           archived: rows[0]?.archived ?? 0,
           pinned: rows[0]?.pinned ?? 0,
           done: rows[0]?.done ?? 0,
           unread: rows[0]?.unread ?? 0,
+          answered: rows[0]?.answered ?? 0,
         })),
         Effect.mapError(storageFailure),
       )
@@ -663,6 +669,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly settledBefore: number
       readonly now: number
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+      readonly threads?: ReadonlyArray<string> | undefined
     }) =>
       sql<{
         readonly id: string
@@ -682,7 +689,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         LEFT JOIN thread_links l ON l.thread_id = t.id
         LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
         WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
-          AND ${startedByOfT(input.startedBy)}`.pipe(
+          AND ${startedByOfT(input.startedBy)}
+          AND ${input.threads === undefined ? sql`1 = 1` : sql.in('t.id', input.threads)}`.pipe(
         Effect.map(rows =>
           rows.map(row => ({
             thread: row.id,

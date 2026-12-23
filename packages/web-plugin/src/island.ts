@@ -100,6 +100,12 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   Answered: { value: Schema.Json },
   /**
+   * An item that draws some of its host's own rows (`thread.row.children`: a thread's live subagents) says which threads
+   * it draws now, on its first answer and at each change. The host draws every other one itself, so a row is drawn once
+   * and one the item does not know, or an item that is late or off, hides none.
+   */
+  RowsDrawn: { ids: Schema.Array(Schema.String) },
+  /**
    * The page's first-run card (`shell.first-run`): `open` while it still holds the starter tasks back
    * (`thread.composer`'s `firstRun`), and `dismissed` once the person skipped it, so a remount keeps it away.
    */

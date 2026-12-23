@@ -18,6 +18,10 @@ describe('a turn that stopped moving leaves Active', () => {
     assert.strictEqual(sectionOf(facts({ state: 'waiting', settled: false })), 'active')
   })
 
+  it('a subagent parked on an armed wake is not stalled, however long the wake is', () => {
+    assert.strictEqual(sectionOf(facts({ state: 'waiting', settled: true, wake: { on: 'in 2 days', at: 1 } })), 'active')
+  })
+
   it('a stalled turn marked done is Done, pinned stays pinned, and one waiting on the person still needs them', () => {
     assert.strictEqual(sectionOf(facts({ state: 'working', settled: true, done: true })), 'done')
     assert.strictEqual(sectionOf(facts({ state: 'working', pinned: true })), 'pinned')

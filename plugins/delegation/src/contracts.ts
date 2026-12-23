@@ -230,7 +230,7 @@ export const TurnChild = Schema.Struct({
   detail: Schema.NullOr(Schema.String),
   /** What a running child does now, its latest tool call on one line (`Run sleep 30`); null otherwise. */
   current: Schema.NullOr(Schema.String),
-  /** What a running child's run is parked on (`A background task is still running`); absent while its turn works. */
+  /** What a running child is parked on: its background work, a person's answer or an armed wake (`Wakes in 30m`); absent while its turn works. */
   waitingOn: Schema.optionalKey(Schema.String),
   /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for NOTREcode, whose thread is its transcript. */
   steps: Schema.Array(SubagentStep),
@@ -383,14 +383,17 @@ export const delegationThreadSubagents = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "One thread's subagents for its context card: the ones still working first, then the recent settled ones (its recent turns' subagents and its delegations made outside a turn), each with the panel a press opens and its state as a mark, and how many are running and finished. Read-only.",
+    "One thread's subagents for its context card: the ones still working first, then the recent settled ones (its recent turns' subagents and its delegations made outside a turn), each with the panel a press opens and its state as a mark, and how many are running, waiting and finished. Read-only.",
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread the card shows.' }) }),
   output: Schema.Struct({
     rows: Schema.Array(ThreadSubagent),
     count: Schema.Int,
+    /** The ones that work now: what the thread list's Working filter counts too. */
     running: Schema.Int,
+    /** The live ones where nothing works: parked on a wake, a person or their background jobs (`waitingOn`). */
+    waiting: Schema.Int,
     finished: Schema.Int,
-    /** `2 running`, or `''` when none runs, so the card's summary says it only then. */
+    /** `2 running · 1 waiting`, or `''` when none is live, so the card's summary says it only then. */
     runningText: Schema.String,
     /** `3 finished`, or `''` when none settled recently. */
     finishedText: Schema.String,

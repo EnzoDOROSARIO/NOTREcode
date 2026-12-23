@@ -113,6 +113,8 @@ describe('the subagents under a turn', () => {
   it.effect('the summary names the total with its noun, then the failed, the running and the succeeded counts', () =>
     Effect.sync(() => {
       assert.strictEqual(TurnSubagentRows.summary([delegated, crashed, cli]), '3 subagents · 1 failed · 1 running · 1 succeeded')
+      const parked: TurnChild = { ...cli, id: 'parked', waitingOn: 'Wakes in 30m' }
+      assert.strictEqual(TurnSubagentRows.summary([cli, parked]), '2 subagents · 1 running · 1 waiting', 'a parked one is not counted as running')
       assert.strictEqual(TurnSubagentRows.summary([delegated, crashed, { ...delegated, id: 'run-c' }]), '3 subagents · 1 failed · 2 succeeded')
       assert.strictEqual(TurnSubagentRows.summary([delegated]), '1 subagent · 1 succeeded')
     }),

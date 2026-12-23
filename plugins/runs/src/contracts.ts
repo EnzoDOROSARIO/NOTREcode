@@ -498,6 +498,9 @@ export const runsList = defineOperation({
     states: Schema.optionalKey(Schema.Array(RunStateFilter).annotate({ description: 'The states to include; `parked` means waitingApproval or paused.' })),
     kind: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),
+    threadIds: Schema.optionalKey(
+      Schema.Array(Schema.String).check(Schema.isMaxLength(1000)).annotate({ description: 'Only the runs of these threads, by full thread id.' }),
+    ),
     /** The absolute project path runs record at start; a run started before runs recorded it is left out. */
     project: Schema.optionalKey(Schema.String),
     runIds: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(1000))),

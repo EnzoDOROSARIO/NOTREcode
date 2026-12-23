@@ -25,9 +25,9 @@ import {
   threadsTree,
   ThreadTitles,
 } from '@notrecode/threads/contracts'
-import { threadsFacts } from '@notrecode/threads/facts'
+import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
-import { type Fire, triggersDisable, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
+import { type Fire, triggersDisable, triggersHistory, triggersList, triggersPlugin, triggersRun, wakeMe } from '@notrecode/triggers'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -1443,7 +1443,7 @@ describe('the Subagents card of a thread', () => {
               wrap: next => input =>
                 Effect.gen(function* () {
                   if (!(yield* Effect.service(Counted))) return yield* next(input)
-                  yield* Ref.update(runReads, reads => [...reads, `list ${(input.runIds ?? []).join(',')}`])
+                  yield* Ref.update(runReads, reads => [...reads, input.runIds === undefined ? 'threads' : `list ${input.runIds.join(',')}`])
                   // Holds the first read open so concurrent callers arrive while it runs, as they do over the network.
                   const held = yield* Ref.getAndSet(readGate, Option.none())
                   if (Option.isSome(held)) {
@@ -1503,7 +1503,9 @@ describe('the Subagents card of a thread', () => {
             yield* Ref.set(runReads, [])
             const again = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
             assert.deepStrictEqual(again.rows, read.rows)
-            assert.deepStrictEqual(yield* Ref.get(runReads), [`list ${held.runId}`], 'a finished child is not read again: only the running one, in one list')
+            // The threads' current states are the facts' four bulk reads, however many children there are.
+            const oneRead = ['threads', 'threads', 'threads', 'threads', `list ${held.runId}`]
+            assert.deepStrictEqual(yield* Ref.get(runReads), oneRead, 'a finished child is not read again: only the running one, in one list')
             yield* Ref.set(runReads, [])
             const entered = yield* Deferred.make<void>()
             const release = yield* Deferred.make<void>()
@@ -1519,7 +1521,7 @@ describe('the Subagents card of a thread', () => {
             yield* Deferred.succeed(release, undefined)
             const together = yield* Fiber.join(callers)
             for (const answer of together) assert.deepStrictEqual(answer.rows, read.rows)
-            assert.deepStrictEqual(yield* Ref.get(runReads), [`list ${held.runId}`], 'five concurrent callers share one read')
+            assert.deepStrictEqual(yield* Ref.get(runReads), oneRead, 'five concurrent callers share one read')
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released), countReads],
@@ -1842,6 +1844,89 @@ describe('a delegated model picks its runtime', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins).
     15_000,
+  )
+})
+
+describe('a child that works again after its delegated turn', () => {
+  // Owner 2026-12-23: "the working threads still arent all properly shown". A finished child a message, a wake or a trigger
+  // started again read finished on the card, the banner and the parent's row, while the counts had it at work.
+  it.live(
+    'reads its thread’s current state everywhere: at work, then waiting on its wake, a grandchild too',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-again-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ended = (runId: string) =>
+              kernel.stream(runsWatch, { runId }).pipe(
+                Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+                Stream.runHead,
+              )
+            /** Delegates a quick task under `parent` and waits for its turn to end. */
+            const finishedChild = (parent: string, title: string) =>
+              Effect.gen(function* () {
+                const made = yield* kernel.invoke(agentDelegate, { threadId: parent, tasks: [{ task: 'Task: count apples', title, agent: 'worker' }] })
+                const [child] = made.children
+                if (child === undefined) return yield* Effect.die('nothing was delegated')
+                yield* ended(child.runId)
+
+                return child
+              })
+            const startAgain = (threadId: string) =>
+              Effect.gen(function* () {
+                yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'Task: hold the line' }] })
+                return yield* kernel.invoke(agentRun, { threadId, agent: 'holder' })
+              })
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'lead' })
+            const child = yield* finishedChild(thread.id, 'child')
+            const grand = yield* finishedChild(child.threadId, 'grand')
+            const card = (threadId: string) =>
+              Effect.map(kernel.invoke(delegationThreadSubagents, { threadId }), read => ({
+                rows: read.rows.map(row => [row.name, row.mark]),
+                running: read.running,
+                waiting: read.waiting,
+                text: read.runningText,
+              }))
+            assert.deepStrictEqual(yield* card(thread.id), { rows: [['child', 'passed']], running: 0, waiting: 0, text: '' })
+
+            const childTurn = yield* startAgain(child.threadId)
+            const grandTurn = yield* startAgain(grand.threadId)
+            assert.deepStrictEqual(yield* card(thread.id), { rows: [['child', 'running']], running: 1, waiting: 0, text: '1 running' })
+            assert.deepStrictEqual(yield* card(child.threadId), { rows: [['grand', 'running']], running: 1, waiting: 0, text: '1 running' })
+            const working = yield* kernel.invoke(threadsCounts, {})
+            assert.strictEqual(working.working, 2, 'the Working number is the rows the cards list')
+            assert.sameDeepMembers(
+              [...working.activeSubagents],
+              [
+                { thread: child.threadId, ancestors: [thread.id] },
+                { thread: grand.threadId, ancestors: [thread.id, child.threadId] },
+              ],
+            )
+
+            yield* Deferred.succeed(released, undefined)
+            yield* Effect.all([ended(childTurn.runId), ended(grandTurn.runId)], { concurrency: 2 })
+            assert.deepStrictEqual(yield* card(thread.id), { rows: [['child', 'passed']], running: 0, waiting: 0, text: '' })
+
+            yield* kernel.invoke(wakeMe, { threadId: child.threadId, on: 'timer', target: '30m', message: 'Check the deploy.' })
+            const parked = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            assert.deepInclude(parked, { running: 0, waiting: 1, finished: 0, runningText: '1 waiting' })
+            assert.match(parked.rows[0]?.waitingOn ?? '', /^Wakes in (29|30)m/u, 'the row says what it waits for')
+            const [facts] = (yield* kernel.invoke(threadsFacts, { threads: [child.threadId] })).facts
+            assert.deepInclude(facts, { state: 'waiting' })
+            assert.isNumber(facts?.wake?.at)
+            const after = yield* kernel.invoke(threadsCounts, {})
+            assert.strictEqual(after.working, 0, 'an armed wake is not work')
+            assert.deepStrictEqual(after.activeSubagents, [{ thread: child.threadId, ancestors: [thread.id] }])
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, four built-ins) and runs four short turns.
+    20_000,
   )
 })
 
