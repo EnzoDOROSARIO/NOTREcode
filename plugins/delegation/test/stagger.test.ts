@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
@@ -215,6 +215,12 @@ const eventually = <A>(read: Effect.Effect<A>, done: (value: A) => boolean) =>
     }
     assert.fail('the condition never held; the effect under test made no progress')
   })
+
+/**
+ * Boots once before the cases, so each limit covers its own turns: the first boot of a worker loads every built-in plugin
+ * module, which left the first case 20 s for both and timed it out at load 32 and 42 (2026-12-23).
+ */
+beforeAll(() => Effect.runPromise(Effect.flatMap(scratchHome, home => session({ home }, Effect.void)).pipe(virtualEffect)), 60_000)
 
 describe('a batch of children is staggered on their model responses', () => {
   it.effect(
