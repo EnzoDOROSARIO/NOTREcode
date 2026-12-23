@@ -1,6 +1,6 @@
 # Verification speed: who solved it, and a gate that takes three minutes
 
-Status: `CANDIDATE`, 2026-12-23. Research and calculation only: nothing is built and no council has scored it.
+Status: `CANDIDATE`, 2026-12-23. Research and calculation, but for §6, which is built and had one council round on its code.
 Companions: [test-cost](test-cost.md) (gates per landing, slow files) and [landing-refusals](landing-refusals.md).
 
 ## 1. Answer
@@ -181,7 +181,27 @@ main ─► all remaining files + sampled hits ─► new red: revert the line, 
 
 The replay changes one phase and keeps the others. It ignores that work packed into fewer seconds competes for the same cores: this is its weakest point.
 
-## 6. Where to attack it
+## 6. Outside the gate's clock
+
+The gate times itself; a landing also pays before and after it. Six landings (3259–3264, 12-23) spent about 45 s each there: 17–25 s from queued to
+running, 7–13 s copying the tree, about 10 s from the gate's end to main moving, 7–8 s more until the ledger said so, then up to 15 s until a waiter looked
+(all _measured_ from logs). About ten questions to GitHub, 2.0–2.4 s each, 1.4 s of it opening the connection, were the largest part.
+
+| Change | Status | Result |
+| --- | --- | --- |
+| Push first, read main only when the push fails | built, 2026-12-23 | with the shared connection, push 4.8 and 4.4 → 1.1 and 1.6 s (replay of the real commands, push as a dry run, this Mac, load 11–17) |
+| One shared ssh connection for every git the launcher's queue starts | built, 2026-12-23 | one read 1.9 → 0.8–1.1 s. A killed master is replaced on the next read; a frozen network ended a read after 23 s (both planted) |
+| Probe the lander while the drift check runs | built, 2026-12-23 | with the shared connection, the steps before a gate 11.9 and 10.6 → 7.5 and 7.4 s (same replay) |
+| Waiters and the consumer look at the ledger's size each second; 15 s and 5 s polls stay as the fallback | built, 2026-12-23 | about 2 s sooner before a gate and 7 s per waiter after the verdict (_calculated_ means) |
+| Reuse whole steps from a refused gate's record | `REJECTED`, 2026-12-23 | 13 of 17 replayed follow-ups would reuse nothing: the declared inputs of these steps are whole trees |
+| Shorten static steps to shorten the gate | `REJECTED`, 2026-12-23 | a static step was the longest step in 1 of 63 gates (tests 56, system 6): it saves CPU, not time |
+
+Together about 9 s per landing from the first three, 7 s of it before main moves (_calculated_ for a real landing; the replay is _measured_). **What is green in a
+refused landing does run again**: line 3242 had one red step, `regen`, and its requeue 3243 ran all eight steps again and took 246 of 383 unit files from the
+cache; 3255 → 3256, a one-file fix, ran about 140 unit files (340 s) and 30 system files (286 s) again. Open: passes made on another host than the one that asks, and
+system files, which are never stored.
+
+## 7. Where to attack it
 
 | Attack | Our answer today | What would prove us wrong |
 | --- | --- | --- |
@@ -198,12 +218,12 @@ The replay changes one phase and keeps the others. It ignores that work packed i
 test expects none; a changed environment variable; a leaked global between two files; a test file that loads zero tests and exits 0; a generated table left
 stale; a lockfile change. Each must turn red or force a run.
 
-## 7. Order
+## 8. Order
 
 1. Time the phases before the first test (a few log lines). It decides whether no. 1 holds, costs almost nothing and blocks nothing.
 2. Nos. 1 and 4, in shadow. 3. No. 3, whose shadow is already planned as T4. 4. No. 2 with the 20 s file cap. 5. No. 5 in the edit loop. 6. Nos. 6 to 8.
 
-## 8. Not checked
+## 9. Not checked
 
 - No run was made for this plan; hosts, load and changes behind the recorded gates differ. Joined gates: 70 of 196, all sharded.
 - What fills the unattributed part before the first test. Whether warm workers bring 30–50 % on our files.
