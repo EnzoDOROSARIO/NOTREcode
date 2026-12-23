@@ -1,4 +1,3 @@
-import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema, SchemaGetter } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -114,45 +113,14 @@ export const ScoreLine = Schema.Struct({
 })
 export type ScoreLine = typeof ScoreLine.Type
 
-/**
- * One subscription account a run signs in with: the official CLI's own credential file, copied into each run's private
- * profile and removed with it. The copy is the CLI's file as is (never read for a token); when the CLI rotated it during
- * the run, it is written back, so a refreshed login does not leave the original holding a revoked token.
- */
-const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/)).annotate({
-  description: 'The account id inside each run, as routes name it (`codex-work`, `opencode-go-work`).',
-})
-
-const CliAccount = Schema.Struct({
-  id: AccountId,
-  kind: Schema.Literals(['codex', 'opencode', 'claude']),
-  /** A file on this machine (a CLI's own login store), never a value: the run copies it per run. */
-  /** A credential file on this machine (a CLI's own login store), never a value: every run copies it. */
-  credentials: Schema.NonEmptyString.check(Schema.isStartingWith('/')).annotate({
-    description:
-      'Absolute path of the CLI’s credential file: Codex `<CODEX_HOME>/auth.json`, OpenCode `<XDG_DATA_HOME>/opencode/auth.json`, Claude `<CLAUDE_CONFIG_DIR>/.credentials.json`.',
-  }),
-})
-
-/** An API-key account, registered in each run by its secret reference: the run resolves the key itself, nothing is copied. */
-const ApiAccount = Schema.Struct({
-  id: AccountId,
-  kind: Schema.Literal('api'),
-  provider: Schema.NonEmptyString.annotate({ description: 'The models provider the key pays for (`opencode-go`, `deepseek`).' }),
-  secret: Schema.String.check(Schema.isStartingWith('secret:')).annotate({
-    description: 'The key as a reference (`secret:ALIAS`), never a value.',
-    [settingKindKey]: 'secret',
-  }),
-})
-
-export const EvalAccount = Schema.Union([CliAccount, ApiAccount])
-export type EvalAccount = typeof EvalAccount.Type
+/** An account id as `notre accounts list` prints it. */
+const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/))
 
 /** The `evals.*` settings (`notre config search evals`). */
 export const EvalsOptions = Schema.Struct({
-  /** Subscription accounts every real run signs in with, each from a per-run copy of its credential file. */
-  accounts: Schema.optionalKey(Schema.Array(EvalAccount)).annotate({
-    description: 'The accounts every real eval run signs in with: each run gets its own copy of the credentials, never the original.',
+  /** The only accounts an eval or a judge may spend, by id. Unset: none. */
+  accounts: Schema.optionalKey(Schema.Array(AccountId)).annotate({
+    description: 'The AI accounts evals may use, by id (`notre accounts list`): contestants, judges and drafted tasks run on these and no other. Unset: none.',
   }),
   /** Replaces the built-in task set whole. */
   tasks: Schema.optionalKey(Schema.Array(EvalTask)).annotate({

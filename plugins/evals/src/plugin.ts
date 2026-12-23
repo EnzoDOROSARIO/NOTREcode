@@ -1,4 +1,5 @@
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { callerIsPerson } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
@@ -54,6 +55,13 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         contribute(evalsEstimate).impl({ name: 'builtin', strength: 'default', run: runner.estimate }),
         contribute(evalsRun).impl({ name: 'cli', strength: 'default', run: runner.run }),
         contribute(evalsResults).impl({ name: 'sqlite', strength: 'default', run: runner.read }),
+        contribute(evalsAsk).admit({
+          name: 'person-only',
+          guard: () =>
+            Effect.map(callerIsPerson, person =>
+              person ? Verdict.allow : Verdict.deny('evals.ask spends an account or a paid model, so only a person may start it: ask the user to run it'),
+            ),
+        }),
         contribute(evalsAsk).impl({ name: 'judge', strength: 'default', run: runner.ask }),
         contribute(evalsRoutes).impl({ name: 'accounts', strength: 'default', run: () => runner.routes }),
         contribute(evalsProgress).impl({ name: 'memory', strength: 'default', run: runner.progress }),

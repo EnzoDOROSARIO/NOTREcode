@@ -322,6 +322,13 @@ installation with a file control channel and a byte log, made for dev servers a 
 lifetime of its own (it ends with its CLI), numbered lines with acknowledgements, and must work with the processes
 plugin off (golden rule 1).
 
+## Isolated turns
+
+`isolation` on `agent.run` keeps the profile's own setup out of one turn, through the CLI's own switches: `workspace`
+leaves out the profile's skills and instructions and keeps the tools inside the turn's folder, `no-tools` also takes every
+tool away (a judge). Codex always reads its profile's `AGENTS.md`; `keptUnderIsolation` in `@notrecode/runtime-contracts`
+says so for a page to show. Evals and the skill bench run their turns this way.
+
 ## Accounts
 
 The runtime does not know accounts; it defines the seam. `agent.external.account` (match key: the agent id) returns

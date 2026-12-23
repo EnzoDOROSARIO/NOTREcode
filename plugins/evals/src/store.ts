@@ -107,6 +107,10 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '010-evals-profile-kept',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE evals_results ADD COLUMN profile_kept TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -140,6 +144,7 @@ const Row = Schema.Struct({
   skill_mode: Schema.NullOr(Schema.String),
   skills_loaded: Schema.fromJsonString(Schema.Array(Schema.String)),
   submission: Schema.NullOr(Schema.fromJsonString(Submission)),
+  profile_kept: Schema.NullOr(Schema.String),
   stopped: Schema.NullOr(Schema.String),
   cost_estimated: Schema.Number,
   tool_calls: Schema.Number,
@@ -185,12 +190,12 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
   const record = (result: EvalResult, seq: number) =>
     sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, cached_tokens, reasoning_tokens,
                                    millis, budget_micros, score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash, stopped, cost_estimated, tool_calls, subagents,
-                                   skill, skill_mode, skills_loaded, submission)
+                                   skill, skill_mode, skills_loaded, submission, profile_kept)
         VALUES (${result.evalId}, ${seq}, ${result.at}, ${result.task}, ${result.config}, ${result.model}, ${result.preset}, ${result.attempt},
                 ${result.dry ? 1 : 0}, ${result.pass ? 1 : 0}, ${result.detail}, ${result.costMicros}, ${result.inputTokens}, ${result.outputTokens},
                 ${result.cachedTokens}, ${result.reasoningTokens}, ${result.millis}, ${result.budgetMicros}, ${result.score}, ${result.threshold}, ${encodeScores(result.scores)}, ${result.judgeModel},
                 ${result.judgeCostMicros}, ${result.role}, ${result.taskHash}, ${result.roleHash}, ${result.skillHash}, ${result.stopped}, ${result.costEstimated ? 1 : 0}, ${result.toolCalls},
-                ${result.subagents}, ${result.skill}, ${result.skillMode}, ${encodeNames(result.skillsLoaded)}, ${encodeSubmission(result.submission)})`.pipe(
+                ${result.subagents}, ${result.skill}, ${result.skillMode}, ${encodeNames(result.skillsLoaded)}, ${encodeSubmission(result.submission)}, ${result.profileKept})`.pipe(
       Effect.asVoid,
       Effect.mapError(storageFailure),
     )
@@ -221,6 +226,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             skillMode: row.skill_mode,
             skillsLoaded: row.skills_loaded,
             submission: row.submission,
+            profileKept: row.profile_kept,
             attempt: row.attempt,
             dry: row.dry === 1,
             pass: row.pass === 1,

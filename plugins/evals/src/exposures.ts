@@ -11,7 +11,7 @@ const summaryLines = {
 const resultLines = {
   each: 'results',
   lines: [
-    '{task}\t{config}\tscore {score|fixed:2}/{threshold}\tpass {pass}\t{costEstimated|yes:~}{costMicros} µ$\t{inputTokens}/{outputTokens} tokens\t{millis} ms\t{detail}',
+    '{task}\t{config}\tscore {score|fixed:2}/{threshold}\tpass {pass}\t{costEstimated|yes:~}{costMicros} µ$\t{inputTokens}/{outputTokens} tokens\t{millis} ms\t{detail}{profileKept|present: · }{profileKept}',
   ],
 }
 
@@ -80,7 +80,7 @@ export const exposures = whenLoaded(
             {
               each: 'accounts',
               lines: ['subscription {id}\t{kind} via {agent}{judges|yes: · can judge}\t{models|join}'],
-              empty: 'no subscription account in evals.accounts',
+              empty: 'no subscription account is listed for evals: notre config set evals.accounts \'["<account id>"]\' (notre accounts list prints the ids)',
             },
             {
               each: 'models',

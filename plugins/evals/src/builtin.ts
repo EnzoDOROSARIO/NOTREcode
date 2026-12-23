@@ -5,7 +5,8 @@ export { EvalsOptions }
 /**
  * The `evals` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`). Off by
  * default: a real eval spends tokens, money and machine time, so it ships off until someone turns it on (`notre plugins
- * enable evals`). It adds six operations and one table; a run starts notrecode in a scratch home of its own.
+ * enable evals`). A run on an API model starts notrecode in a scratch home of its own; a run on a subscription account is one
+ * `agent.run` turn of this installation in a throwaway folder and thread.
  */
 export const evalsBuiltin = {
   id: 'evals',
@@ -18,7 +19,29 @@ export const evalsBuiltin = {
     name: 'Evals',
     area: 'advanced' as const,
     requires: { plugins: ['models'] },
-    capabilities: { operations: ['evals.*'], access: { operations: ['runtime.info', 'agents.templates', 'agentPresets.show', 'skills.get'] } },
+    capabilities: {
+      operations: ['evals.*'],
+      access: {
+        operations: [
+          'runtime.info',
+          'agents.templates',
+          'agentPresets.show',
+          'skills.get',
+          'models.list',
+          'models.invoke',
+          'accounts.list',
+          // One turn on a listed account, on a thread that is deleted afterwards.
+          'threads.create',
+          'threads.archive',
+          'threads.purge',
+          'agent.run',
+          'agent.interrupt',
+          'runs.get',
+          'messages.list',
+          'usage.report',
+        ],
+      },
+    },
   },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async (config: EvalsOptions) => {

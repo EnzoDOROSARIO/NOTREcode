@@ -22,6 +22,7 @@ const row = (overrides: Partial<typeof EvalResult.Type>): typeof EvalResult.Type
   skillMode: null,
   skillsLoaded: [],
   submission: null,
+  profileKept: null,
   attempt: 0,
   dry: false,
   pass: true,

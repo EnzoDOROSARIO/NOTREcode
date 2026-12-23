@@ -281,7 +281,9 @@ reasoningTokens, costMicros, measured}`.
 export NOTRECODE_HOME=$PWD/.tmp/home-auto               # a scratch home, never ~/.notrecode
 notre plugins enable evals
 notre trust --yes                                        # loads .notrecode/evals
-notre config set evals.accounts '[{"id":"opencode-go_second","kind":"api","provider":"opencode-go","secret":"secret:OPENCODE_GO_MATHIAS_API_KEY"},{"id":"opencode-go_work","kind":"api","provider":"opencode-go","secret":"secret:OPENCODEX_OPENCODE_GO_API_KEY"}]'
+notre accounts add --id opencode-go_second --kind api --provider opencode-go --secret secret:OPENCODE_GO_MATHIAS_API_KEY
+notre accounts add --id opencode-go_work --kind api --provider opencode-go --secret secret:OPENCODEX_OPENCODE_GO_API_KEY
+notre config set evals.accounts '["opencode-go_second","opencode-go_work"]'
 notre config set evals.cli '{"command":"node","args":["$PWD/apps/cli/src/main.ts"]}'
 notre config set evals.scratchRoot "$PWD/.tmp/scratch-auto"
 # arm "auto" (repeat with a second home and the setting for "high")

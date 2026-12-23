@@ -3,23 +3,15 @@ import { assert, describe, it, vi } from '@effect/vitest'
 import { builtCli } from '@notrecode/cli-testing/served'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { evalsBuiltin, type EvalsOptions } from '@notrecode/evals/builtin'
-import {
-  evalsEstimate,
-  evalsHistory,
-  evalsNew,
-  evalsProgress,
-  evalsResults,
-  evalsRoutes,
-  evalsRun,
-  evalsTasks,
-  type EvalTask,
-} from '@notrecode/evals/contracts'
+import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
 import { evalsPlugin } from '@notrecode/evals'
+import { accountsAdd } from '@notrecode/ai-accounts/contracts'
 import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { builtin, local, type Runtime, distributionBuiltins } from '@notrecode/runtime'
-import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { threadsList } from '@notrecode/threads/contracts'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
@@ -62,7 +54,10 @@ const session = <A, E>(
       builtin({ ...evalsBuiltin, enabledByDefault: true, load: async () => [evalsPlugin(evals)] }),
     ]
     const runtime = local({ project: null, pluginLoad: 'off', builtins: () => withConfigBuiltin(entries), plugins: [] })
-    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
+    const environment = Layer.mergeAll(
+      NodeServices.layer,
+      ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home, HOME: options.home, PATH: process.env.PATH ?? '' } })),
+    )
     return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })
 
@@ -248,242 +243,67 @@ describe('evals', () => {
   )
 
   it.live(
-    'gives each run its own copy of an account’s credential file, signed in under the same id, keeps a rotated one, and registers an API-key account by its reference',
-    () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const source = path.join(path.dirname(dirs.runs), 'codex-source')
-        yield* fs.makeDirectory(source, { recursive: true })
-        const credentials = path.join(source, 'auth.json')
-        yield* fs.writeFileString(credentials, '{"original":true}\n')
-        // The run reads its copy (the profile sits beside the run's home), then rotates it as a CLI refreshing a token would.
-        const copy = '"$NOTRECODE_HOME/../profiles/codex-eval/auth.json"'
-        const notre = yield* builtCli
-        const rotates: EvalTask = {
-          id: 'rotates',
-          title: 'Reads and rotates the account copy',
-          prompt: 'Copy the credential file.',
-          files: {},
-          scorers: [
-            { type: 'file-equals', path: 'seen.json', content: '{"original":true}\n' },
-            { type: 'file-equals', path: 'api.txt', content: '1\n' },
-          ],
-          tokenGuess: { input: 1000, output: 100 },
-          script: [
-            {
-              toolCalls: [
-                {
-                  id: 'c1',
-                  name: 'shell_run',
-                  params: {
-                    command: `cat ${copy} > seen.json && printf '{"rotated":true}\\n' > ${copy} && "${process.execPath}" --no-warnings ${notre} accounts list --json | grep -c '"id": "go-eval"' > api.txt`,
-                  },
-                },
-              ],
-            },
-            { text: ['Done.'] },
-          ],
-        }
-        yield* session(
-          {
-            home: dirs.home,
-            evals: {
-              scratchRoot: dirs.runs,
-              tasks: [rotates],
-              accounts: [
-                { id: 'codex-eval', kind: 'codex', credentials },
-                // An API-key account is registered by its secret reference: the run resolves it, nothing is copied.
-                { id: 'go-eval', kind: 'api', provider: 'opencode-go', secret: 'secret:EVAL_GO_KEY' },
-              ],
-            },
-          },
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const ran = yield* kernel.invoke(evalsRun, { configs: [{ label: 'plain' }], dry: true, budgetMicros: 1, acceptTotalMicros: 0 })
-            assert.deepStrictEqual(
-              ran.results.map(row => [row.task, row.pass, row.detail]),
-              [['rotates', true, '']],
-            )
-            assert.strictEqual(yield* fs.readFileString(credentials), '{"rotated":true}\n', 'a credential the CLI rotated is written back')
-            assert.deepStrictEqual(yield* dirs.left, [], 'the copy goes with the scratch home')
-          }),
-        )
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    timeout,
-  )
-
-  it.live(
-    'runs a configuration on one subscription account: priced at zero, signed in alone, and refused for an unknown or API account or another CLI',
-    () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const source = path.join(path.dirname(dirs.runs), 'claude-source')
-        yield* fs.makeDirectory(source, { recursive: true })
-        const credentials = path.join(source, 'credentials.json')
-        yield* fs.writeFileString(credentials, '{"claude":true}\n')
-        const list = `"${process.execPath}" --no-warnings ${notre} accounts list --json`
-        const alone: EvalTask = {
-          id: 'alone',
-          title: 'Sees only its own account',
-          prompt: 'List the accounts.',
-          files: {},
-          scorers: [
-            { type: 'file-equals', path: 'own.txt', content: '1\n' },
-            { type: 'file-equals', path: 'other.txt', content: '0\n' },
-            // Codex and OpenCode read `~/.agents/skills`: the person's own skills must not reach a run.
-            // A warm Claude Code session waits ten minutes for a next turn that never comes: a run keeps none.
-            { type: 'file-contains', path: 'warm.txt', text: 'agent-runtimes.claudeSessions = false' },
-            { type: 'command', run: `case "$(cat user.txt)" in ${dirs.runs}/*) exit 0;; *) exit 1;; esac` },
-          ],
-          tokenGuess: { input: 1000, output: 100 },
-          script: [
-            {
-              toolCalls: [
-                {
-                  id: 'c1',
-                  name: 'shell_run',
-                  params: {
-                    command: `${list} | grep -c '"id": "claude-eval"' > own.txt; ${list} | grep -c '"id": "go-eval"' > other.txt; echo "$HOME" > user.txt; "${process.execPath}" --no-warnings ${notre} config get agent-runtimes.claudeSessions > warm.txt; true`,
-                  },
-                },
-              ],
-            },
-            { text: ['Done.'] },
-          ],
-        }
-        yield* session(
-          {
-            home: dirs.home,
-            evals: {
-              scratchRoot: dirs.runs,
-              tasks: [alone],
-              accounts: [
-                { id: 'claude-eval', kind: 'claude', credentials },
-                { id: 'go-eval', kind: 'api', provider: 'opencode-go', secret: 'secret:EVAL_GO_KEY' },
-              ],
-            },
-          },
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            // The form's routes: the CLI account by id and its models, never its credential path; API accounts are not routes.
-            const routes = yield* kernel.invoke(evalsRoutes, {})
-            assert.deepStrictEqual(
-              routes.accounts.map(account => [account.id, account.kind, account.agent, account.judges, account.models.includes('opus')]),
-              [['claude-eval', 'claude', 'claude-code', true, true]],
-            )
-            assert.notInclude(JSON.stringify(routes), credentials)
-            assert.isAbove(routes.models.length, 0)
-            // No model and no price: a subscription run spends quota, so it estimates at zero and is not refused.
-            const estimate = yield* kernel.invoke(evalsEstimate, { configs: [{ label: 'sub', account: 'claude-eval' }], budgetMicros: 1 })
-            assert.deepStrictEqual(estimate.refusals, [])
-            assert.strictEqual(estimate.totalMicros, 0)
-            const refused = yield* kernel.invoke(evalsEstimate, {
-              configs: [
-                { label: 'ghost', account: 'nobody' },
-                { label: 'api', account: 'go-eval', model: 'm' },
-                { label: 'mixed', account: 'claude-eval', agent: 'codex' },
-              ],
-              budgetMicros: 1,
-            })
-            assert.include(refused.refusals.join('\n'), 'no account of evals.accounts or AI accounts is called nobody')
-            assert.include(refused.refusals.join('\n'), 'names the API account go-eval')
-            assert.include(refused.refusals.join('\n'), 'runs the codex agent on the claude account claude-eval')
-            const ran = yield* kernel.invoke(evalsRun, {
-              configs: [{ label: 'sub', account: 'claude-eval' }],
-              dry: true,
-              budgetMicros: 1,
-              acceptTotalMicros: 0,
-            })
-            assert.deepStrictEqual(
-              ran.results.map(row => [row.task, row.pass, row.detail]),
-              [['alone', true, '']],
-            )
-          }),
-        )
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    timeout,
-  )
-
-  it.live(
-    'plays two accounts at the same time when asked, and never two runs on one login, even under two account ids',
+    'plays a listed account through the agent path on its own CLI and profile, copies no login anywhere, and dry-runs it for nobody',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.dirname(dirs.runs)
-        const login = (name: string) => Effect.as(fs.writeFileString(path.join(root, name), '{"claude":true}\n'), path.join(root, name))
-        const [first, second] = [yield* login('first.json'), yield* login('second.json')]
-        // Each run blocks on the pipe until the other opens its end: both finish only when they overlap.
-        const pipe = path.join(root, 'pipe')
-        const meet: EvalTask = {
-          ...untouched,
-          id: 'meet',
-          scorers: [
-            {
-              type: 'command',
-              run: `mkfifo ${pipe} 2>/dev/null; if mkdir ${pipe}.claim 2>/dev/null; then cat ${pipe} >/dev/null; else echo x > ${pipe}; fi`,
-              timeoutSeconds: 90,
-            },
+        const profile = path.join(root, 'profile')
+        const bin = path.join(root, 'bin')
+        const log = path.join(root, 'log.txt')
+        yield* fs.makeDirectory(profile)
+        yield* fs.makeDirectory(bin)
+        yield* fs.writeFileString(path.join(profile, '.credentials.json'), 'made-up-login')
+        // The fake `claude` of the agent-runtimes tests, which also says where it ran and which copies of the login it finds.
+        const fake = yield* path.fromFileUrl(new URL('../../agent-runtimes/test/fixtures/fake-cli.mjs', import.meta.url))
+        yield* fs.writeFileString(
+          path.join(bin, 'claude'),
+          [
+            '#!/bin/sh',
+            `case "$1" in auth) echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0;; esac`,
+            `case "$*" in *stream-json*) { echo "profile=$CLAUDE_CONFIG_DIR"; echo "cwd=$(pwd -P)"; echo "args=$*"; echo "copies=$(grep -rl made-up-login ${dirs.runs} ${dirs.home} 2>/dev/null; find ${dirs.runs} -type l)"; } >> ${log}; printf 'done\\n' > done.txt;; esac`,
+            `exec "${process.execPath}" ${fake} "$@"`,
+          ].join('\n'),
+        )
+        yield* fs.chmod(path.join(bin, 'claude'), 0o755)
+        const before = process.env.PATH
+        process.env.PATH = `${bin}:${before ?? ''}`
+        yield* Effect.addFinalizer(() => Effect.sync(() => void (process.env.PATH = before)))
+        const writes: EvalTask = {
+          ...idle,
+          script: [
+            { toolCalls: [{ id: 'c1', name: 'shell_run', params: { command: `grep -rl "made-up-logi[n]" "$NOTRECODE_HOME/.." || echo done > done.txt` } }] },
+            { text: ['Done.'] },
           ],
         }
         yield* session(
-          {
-            home: dirs.home,
-            evals: {
-              scratchRoot: dirs.runs,
-              tasks: [meet, untouched],
-              accounts: [
-                { id: 'one', kind: 'claude', credentials: first },
-                { id: 'two', kind: 'claude', credentials: second },
-                { id: 'one-again', kind: 'claude', credentials: first },
-              ],
-            },
-          },
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [writes], accounts: ['claude-eval'] } },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            const play = (key: string, task: string, accounts: ReadonlyArray<string>) =>
-              Effect.gen(function* () {
-                const following = yield* Deferred.make<void>()
-                const watched = yield* kernel.stream(evalsProgress, { key }).pipe(
-                  Stream.tap(() => Deferred.succeed(following, undefined)),
-                  Stream.dropWhile(progress => progress === null),
-                  Stream.takeUntil(progress => progress === null),
-                  Stream.runCollect,
-                  Effect.forkChild,
-                )
-                yield* Deferred.await(following)
-                const ran = yield* kernel.invoke(evalsRun, {
-                  tasks: [task],
-                  configs: accounts.map(account => ({ label: account, account })),
-                  dry: true,
-                  parallel: true,
-                  budgetMicros: 1,
-                  acceptTotalMicros: 0,
-                  progressKey: key,
-                })
-                const most = Math.max(...[...(yield* Fiber.join(watched))].map(progress => progress?.running.length ?? 0))
-
-                return { rows: ran.results.map(row => [row.config, row.pass, row.detail]), most }
-              })
-            assert.deepStrictEqual(yield* play('apart', 'meet', ['one', 'two']), {
-              rows: [
-                ['one', true, ''],
-                ['two', true, ''],
-              ],
-              most: 2,
-            })
-            assert.deepStrictEqual(yield* play('same', 'untouched', ['one', 'one-again']), {
-              rows: [
-                ['one', true, ''],
-                ['one-again', true, ''],
-              ],
-              most: 1,
-            })
+            for (const id of ['ai-accounts', 'agent-runtimes']) yield* kernel.invokeEncoded('plugins.enable', { id })
+            yield* kernel.invoke(accountsAdd, { id: 'claude-eval', kind: 'claude', profileDir: profile })
+            const configs = [{ label: 'sub', account: 'claude-eval', model: 'opus' }]
+            const ran = yield* kernel.invoke(evalsRun, { configs, budgetMicros: 1, acceptTotalMicros: 0 })
+            assert.deepStrictEqual(
+              ran.results.map(row => [row.task, row.pass, row.detail]),
+              [['idle', true, '']],
+            )
+            const seen = yield* fs.readFileString(log)
+            assert.include(seen, `profile=${yield* fs.realPath(profile)}`, 'the CLI signs in from the account’s own profile')
+            assert.include(seen, `cwd=${yield* fs.realPath(dirs.runs)}/eval-`)
+            assert.include(seen, '--safe-mode')
+            assert.match(seen, /^copies=$/m)
+            assert.deepStrictEqual(yield* dirs.left, [])
+            assert.deepStrictEqual((yield* kernel.invoke(threadsList, {})).threads, [], 'the run leaves no thread behind')
+            yield* fs.remove(log)
+            const dry = yield* kernel.invoke(evalsRun, { configs, dry: true, budgetMicros: 1, acceptTotalMicros: 0 })
+            assert.deepStrictEqual(
+              dry.results.map(row => [row.pass, row.detail]),
+              [[true, '']],
+            )
+            assert.isFalse(yield* fs.exists(log), 'a dry run starts no CLI')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -523,13 +343,12 @@ describe('evals', () => {
             )
             const unknown = yield* kernel.invoke(evalsEstimate, { configs: [{ label: 'who', template: 'nobody' }], dry: true, budgetMicros: 1 })
             assert.include(unknown.refusals.join('\n'), 'nobody')
-            // A subscription model has no price of its own: an explicit API-equivalent price gates it.
+            // A CLI agent plays only on an account listed for evals: with none listed, a price does not let it in.
             const subscription = yield* kernel.invoke(evalsEstimate, {
               configs: [{ label: 'luna', agent: 'codex', model: 'gpt-6-luna', price: { inputPerMillion: 100_000, outputPerMillion: 500_000 } }],
               budgetMicros: 1_000_000,
             })
-            assert.deepStrictEqual(subscription.refusals, [])
-            assert.isAbove(subscription.totalMicros, 0)
+            assert.match(subscription.refusals.join('\n'), /no codex account is listed for evals: list one with `notre config set evals\.accounts/)
             assert.include(ran.results[0]?.detail ?? '', 'done.txt')
 
             const unpriced = yield* Effect.flip(

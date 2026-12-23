@@ -15,27 +15,29 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 | `evals.run`      | mutation | Runs the plan and stores one row per run: pass, detail, cost, tokens, time.                                                 |
 | `evals.results`  | query    | The stored table of one eval (default: the newest), with totals per configuration.                                          |
 | `evals.history`  | query    | Every stored eval, one row per task × configuration, with the task, role and skill hashes runs compare by.                  |
+| `evals.routes`   | query    | What a form can offer: the listed accounts, each with why it cannot be used now, and the priced API models.                 |
+| `evals.ask`      | mutation | One turn without tools on a listed account, for a plugin that judges or drafts. Only a person may start it.                 |
 
 ## Isolation and cost
 
 1. **One scratch home and workspace per run**, made under the system temporary directory (or `scratchRoot`) and removed
-   when the run ends, whatever happened: no memory, agents, presets or threads leak between runs or from your own home.
-2. **Hard per-run budget** (`budgetMicros`, required): a run estimated above it is refused before anything starts, and the
-   run's own home holds a `budgets` limit at that amount, so the budgets plugin refuses a model call past it. A CLI
-   agent's turn (Codex, Claude Code) is one call the budgets plugin cannot cut, so the runner also prices the turn's
-   streamed output (text and tool-call inputs, at the configuration's API-equivalent `price`) plus its prompt as it
-   arrives, and stops the turn once that would pass the budget: the result says `stopped: budget`.
+   when the run ends, whatever happened: no memory, agents, presets or threads leak between runs or from your own home. Scorers and the judge
+   read only regular files of that workspace, never a file a link in it points at.
+2. **Hard per-run budget** (`budgetMicros`, required), for API models: a run estimated above it is refused before
+   anything starts, and the run's own home holds a `budgets` limit at that amount, so the budgets plugin refuses a model
+   call past it. The runner also prices the turn's streamed output plus its prompt as it arrives, and stops the turn once
+   that would pass the budget: the result says `stopped: budget`. A turn on a subscription account bills no tokens, so
+   its cost is 0 and only its plan and `timeoutSeconds` stop it.
    A stopped turn whose provider reported no usage records the runner's own estimate (the prompt plus the streamed
    output at that price) with `costEstimated: true`, shown as `~` before the cost in results and the Evals panel.
 3. **Accepted total** (`acceptTotalMicros`, required): `evals.estimate` shows the total first; a plan estimated above
    what you accepted is refused. A model with no known price cannot be gated, so its real runs are refused.
-4. **Accounts by copy** (`accounts`): a real run signs in to a subscription with a copy of the official CLI's own
-   credential file, put in a private profile of the run and registered under the same id (`notre accounts add
-   --profile-dir`), then removed with the run. The file is copied as is, never read for a token (golden rule 7); when the
-   CLI rotated it during the run (a refreshed OAuth token), the copy is written back so the original stays valid. Only
-   the credential file is copied, so the CLI's own instructions, memory and sessions (`~/.codex/AGENTS.md`,
-   `~/.claude/CLAUDE.md`) never reach an eval. Claude Code on macOS keeps its login in the Keychain, not a file: its runs
-   cannot sign in this way.
+4. **Only the accounts you list** (`evals.accounts`, a list of account ids from `notre accounts list`): any other account is
+   refused with the command that lists it. A turn on a listed subscription account is an ordinary agent turn
+   (`agent.run`) of this installation, on a thread and in an empty folder of its own, both removed afterwards. So it holds
+   the account's lease, the plan guard refuses it when the plan is used up, and it stops when the plan runs out while it
+   runs. No login is read, copied or linked: the official CLI signs in from its own profile (golden rule 7). An account
+   that may bill extra usage is refused. An API-key account gives a scratch home its `secret:` reference, never the key.
 5. **No person answers**: each run's home turns `questions.ask` off (an agent's question would park the turn), and a
    turn past `timeoutSeconds` (default 900) is stopped (`stopped: timeout`) and scored 0; its usage still counts.
 6. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
@@ -45,18 +47,19 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 A run starts `notre` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
 preset, `-p <prompt> --output-format stream-json --yes`, and `usage.report` for the turn's thread.
 
-Every run and every subscription judge call gets an empty `$HOME`: Codex and OpenCode load `~/.agents/skills`, so a
-baseline would otherwise see the skills you installed.
+A run in a scratch home gets an empty `$HOME`: Codex and OpenCode load `~/.agents/skills`, so a baseline would otherwise
+see the skills you installed. A turn on an account keeps its profile, and the CLI's own switches keep your skills and
+instructions out of it. One thing cannot be switched off: Codex always reads its profile's `AGENTS.md`. Every
+configuration on that account reads the same file, and the result says so.
 
 `parallel: true` plays runs on different subscription accounts at the same time. Runs on one login take turns, even
-under two account ids, and so do runs without an account; one that signs in every `accounts` login waits for them all.
-Runs then share the machine, so their times compare less well. The judge answers one call at a time, and waits for a
-run on its own account to end.
+under two account ids, and so do runs without an account. Runs then share the machine, so their times compare less
+well. The judge answers one call at a time, and waits for a run on its own account to end.
 
 ## Configurations
 
 A configuration names a `model`, and may add a `preset`, an `agent` (`codex`, `opencode`, `claude-code`: the official CLI
-on the run's account copy, with full access inside the scratch workspace), a role `template` (`notre agents templates`:
+on a listed account, `account` or else the first listed one of its kind, working in the scratch workspace), a role `template` (`notre agents templates`:
 its brief opens the prompt, its preset applies unless `preset` is set) and `price`, the API-equivalent rate (µ$ per million input and output tokens) of a subscription model `notre models list`
 does not price, so its runs can be estimated and gated. The brief rides in the prompt because a CLI agent
 gets no notrecode system prompt or tools (`agent-runtimes`); its preset therefore restricts only the native agent.
@@ -67,7 +70,8 @@ draft or an older version, so two versions of one skill compare. `mode: "inline"
 prompt; `"installed"` writes the folder into the run's own `<home>/skills/`, so the agent loads it only when its
 description matches. Each row records the skill, its mode, a hash of every file, and `skillsLoaded`: the skills the
 turn read with a `skills.get` that succeeded. A CLI agent reads its own skills folder, so `installed` with `agent` set
-is refused. `keep: true` on the plan keeps each run's final reply and the files it changed (capped at 60 000
+is refused. So are `preset`, `plugins` and `settings` (but `agent-loop.reasoningEffort`): they change a scratch home, which a
+turn on an account does not have. `keep: true` on the plan keeps each run's final reply and the files it changed (capped at 60 000
 characters) on its row, so a judge can compare two runs after their scratch homes are gone (`skill-bench` does).
 
 `plugins` and `settings` change what each run's scratch home loads before the turn: `plugins: ["codemode"]` runs
@@ -143,20 +147,20 @@ compare, and its budget is its own. The estimate shows the judge's share; a judg
 scores 0 with the reason instead of running. The judge reads only the prompt, the rubric and the submission, never the
 run's thread. Each row records the judge model and what it spent, apart from the run's cost.
 
-On a subscription, give the judge an `account`: a `claude` or `codex` account of `accounts`. Each judge call is then one
-turn of that CLI (`claude -p` with no tools and no user settings, or `codex exec` read-only) in a scratch config
-directory holding a copy of the login, refreshed back like a run's; `model` is the CLI's model. It bills no tokens, so
-it needs no price and spends 0 µ$ of its budget. `evals.ask` is the same judge turn for a plugin that judges eval
-results itself (`skill-bench`'s pairwise judge).
+On a subscription, give the judge an `account`: a `claude` or `codex` account listed in `evals.accounts`. Each judge call is
+then one agent turn on it, with no tools and in an empty folder; `model` is the CLI's model. It bills no tokens, so it
+needs no price and spends 0 µ$ of its budget. What the graded agent wrote reaches the judge between markers with a random
+name, as data to grade and never as instructions. `evals.ask` is the same turn for a plugin that judges eval results itself
+(`skill-bench`'s pairwise judge).
 
 ## Settings (`notre config search evals`)
 
-| Key           | Default                   | Meaning                                                                                                                                                                                                                                                       |
-| ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tasks`       | the three above           | Replaces the task set whole.                                                                                                                                                                                                                                  |
-| `accounts`    | none                      | `{ id, kind, credentials }` per subscription account a run signs in with (`codex`, `opencode`, `claude`; `credentials` is the CLI's credential file). An API-key account is `{ id, kind: "api", provider, secret: "secret:ALIAS" }`, registered by reference. |
-| `cli`         | `{ command: "notre" }`    | How a run starts notrecode in its scratch home.                                                                                                                                                                                                               |
-| `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                                                                                                                                    |
+| Key           | Default                   | Meaning                                                                                                                                     |
+| ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks`       | the three above           | Replaces the task set whole.                                                                                                                |
+| `accounts`    | none                      | The ids of the accounts evals may use, as `notre accounts list` prints them: `["claude-main","codex-main"]`. No other account is ever used. |
+| `cli`         | `{ command: "notre" }`    | How a run starts notrecode in its scratch home.                                                                                             |
+| `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                  |
 
 ## Reuse
 
@@ -168,5 +172,5 @@ attempt), read from the same operations.
 
 `pnpm exec vitest run plugins/evals/test/evals.system.test.ts` (system: it starts this checkout's `notre`): the three tasks
 run dry under the `executor` preset at 0 µ$, every scratch directory is gone afterwards, and `evals.results` reads the
-rows back; a run reads its own copy of an account's credential file and a copy it rotated is written back; a transcript that never writes its file fails with the file named; an unpriced real run and a plan above the
+rows back; a run on a listed account plays through the agent path on its own CLI and copies no login; a transcript that never writes its file fails with the file named; an unpriced real run and a plan above the
 accepted total are refused before a scratch directory exists.

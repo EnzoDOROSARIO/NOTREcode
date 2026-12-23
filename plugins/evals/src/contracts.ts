@@ -4,6 +4,7 @@ import { EvalTask, EvalTaskEntry, ScoreLine, SkippedFile } from './options.ts'
 
 /** The task Schema, so a plugin that writes task files (skill-bench drafts) validates them the same way. */
 export { EvalTask }
+export { untrusted, untrustedRule } from './untrusted.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -65,7 +66,7 @@ export const EvalConfig = Schema.Struct({
   agent: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'The agent each turn runs with (`notre agents list`): `codex`, `opencode` or `claude-code` run the official CLI on the run’s account copy, with full access inside the scratch workspace. Omitted: the default agent.',
+        'The agent each turn runs with (`notre agents list`): `codex`, `opencode` or `claude-code` run the official CLI on `account`, else on the first account of that CLI in `evals.accounts`, inside the run’s own folder. Omitted: the default agent.',
     }),
   ),
   template: Schema.optionalKey(
@@ -77,12 +78,13 @@ export const EvalConfig = Schema.Struct({
   account: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'A `claude`, `codex` or `opencode` account of `evals.accounts` or AI accounts: every run of this configuration signs in only that account and runs its CLI (`claude-code`, `codex` or `opencode`, unless `agent` names it), `model` being the CLI’s model. It spends subscription quota, not tokens: no price needed.',
+        'A `claude`, `codex` or `opencode` account listed in `evals.accounts`: every run of this configuration is one agent turn on exactly that account, `model` being the CLI’s model. It spends subscription quota, not tokens: no price needed.',
     }),
   ),
   plugins: Schema.optionalKey(
     Schema.Array(Schema.NonEmptyString).annotate({
-      description: 'Plugins each run’s scratch home enables before the turn (`notre plugins enable <id>`), such as `codemode`.',
+      description:
+        'Plugins each run’s scratch home enables before the turn (`notre plugins enable <id>`), such as `codemode`. Refused with an account, whose turns run on this installation.',
     }),
   ),
   skill: Schema.optionalKey(
@@ -91,7 +93,7 @@ export const EvalConfig = Schema.Struct({
   settings: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Json).annotate({
       description:
-        'Settings each run’s scratch home sets before the turn, by key (`notre config set <key> <value>`), such as `{ "codemode.toolMode": "codemode" }`. A setting the home refuses fails the run with the reason.',
+        'Settings each run’s scratch home sets before the turn, by key (`notre config set <key> <value>`), such as `{ "codemode.toolMode": "codemode" }`. A setting the home refuses fails the run with the reason. With an account, only `agent-loop.reasoningEffort` applies.',
     }),
   ),
 })
@@ -107,7 +109,7 @@ const EvalJudge = Schema.Struct({
   account: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'A `claude` or `codex` account of `evals.accounts` or AI accounts: the judge runs as one turn of that CLI on the subscription, `model` being the CLI’s model. No price needed, and it bills no tokens.',
+        'A `claude` or `codex` account listed in `evals.accounts`: each judge call is one agent turn on it, with no tools, `model` being the CLI’s model. No price needed, and it bills no tokens.',
     }),
   ),
 })
@@ -129,7 +131,7 @@ const Plan = {
   ),
   budgetMicros: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
     description:
-      'The hard budget of one run, in micro-dollars: a run estimated above it is refused, and each run’s scratch home holds a budget that stops it there.',
+      'The hard budget of one run, in micro-dollars: a run estimated above it is refused, and each run’s scratch home holds a budget that stops it there. A run on a subscription account bills no tokens, so only `timeoutSeconds` stops it.',
   }),
   judge: Schema.optionalKey(EvalJudge.annotate({ description: 'The judge model and its budget; required when a task has a `judge` scorer.' })),
   timeoutSeconds: Schema.optionalKey(
@@ -190,6 +192,8 @@ export const EvalResult = Schema.Struct({
   skillsLoaded: Schema.Array(Schema.String),
   /** The final reply and changed files, when the plan kept them. */
   submission: Schema.NullOr(Submission),
+  /** What the CLI of the run's account, or of its judge's, still read from its own profile; `null` when nothing was left. */
+  profileKept: Schema.NullOr(Schema.String),
   attempt: Count,
   dry: Schema.Boolean,
   /** The turn completed and its weighted score reached the threshold. */
@@ -328,7 +332,7 @@ export const evalsRun = defineOperation({
   id: 'evals.run',
   kind: 'mutation',
   description:
-    'Runs each task under each configuration, every run in its own scratch home and workspace that are removed afterwards, grades what it left with the task’s weighted scorers (file, command and JSON Schema checks, a judge model on its own budget), and stores score, pass, cost, tokens and time per run. Refused when the estimated total exceeds `acceptTotalMicros` (show it first with evals.estimate) or one run’s estimate exceeds `budgetMicros`. Spends model tokens unless dry: runs only when the user asked.',
+    'Runs each task under each configuration, every run in its own scratch folder that is removed afterwards (a run on a subscription account is one agent turn in a thread that is deleted with it), grades what it left with the task’s weighted scorers (file, command and JSON Schema checks, a judge model on its own budget), and stores score, pass, cost, tokens and time per run. Refused when the estimated total exceeds `acceptTotalMicros` (show it first with evals.estimate) or one run’s estimate exceeds `budgetMicros`. Spends model tokens unless dry: runs only when the user asked.',
   input: Schema.Struct({
     ...Plan,
     acceptTotalMicros: Count.annotate({ description: 'The estimated total the user accepted (evals.estimate); a plan estimated above it is refused.' }),
@@ -353,17 +357,22 @@ export const evalsAsk = defineOperation({
   id: 'evals.ask',
   kind: 'mutation',
   description:
-    'One judge turn on an eval judge (an API model, or a claude or codex subscription account of `evals.accounts` or AI accounts): a system prompt and one message in, the answer out. What a plugin judging eval results (skill-bench’s pairwise judge) calls. Spends tokens or subscription quota.',
+    'One judge turn on an eval judge (an API model, or a claude or codex subscription account listed in `evals.accounts`): a system prompt and one message in, the answer out. What a plugin judging eval results (skill-bench’s pairwise judge) calls. Spends tokens or subscription quota: only a person may start it, never an agent, a trigger or a plan.',
   input: Schema.Struct({
     judge: EvalJudge.mapFields(fields => ({ model: fields.model, account: fields.account })),
     system: Schema.String,
     content: Schema.String,
+    maxOutputTokens: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32_000 })).annotate({
+        description: 'The most an API model may answer with, its thinking included. Default 2000. A subscription account has its own limit.',
+      }),
+    ),
   }),
   output: Schema.Struct({ text: Schema.String, costMicros: Count, cutShort: Schema.Boolean }),
   error: Schema.Union([EvalRefused, EvalFailure]),
 })
 
-/** Where an eval's turns can run: the subscription accounts of `evals.accounts` and AI accounts, and the priced API models. */
+/** Where an eval's turns can run: the subscription accounts listed in `evals.accounts`, and the priced API models. */
 export const EvalRoutes = Schema.Struct({
   accounts: Schema.Array(
     Schema.Struct({
@@ -386,7 +395,7 @@ export const evalsRoutes = defineOperation({
   id: 'evals.routes',
   kind: 'query',
   description:
-    'Where an eval’s turns and judge can run: each subscription account of `evals.accounts` or AI accounts (id, CLI and the models it takes; never its credentials) and each API model with its price. What a form picking “subscription or API, then a model” reads. Spends nothing. Read-only.',
+    'Where an eval’s turns and judge can run: each subscription account listed in `evals.accounts` (id, CLI and the models it takes; never its credentials) and each API model with its price. What a form picking “subscription or API, then a model” reads. Spends nothing. Read-only.',
   input: Schema.Struct({}),
   output: EvalRoutes,
   error: EvalFailure,

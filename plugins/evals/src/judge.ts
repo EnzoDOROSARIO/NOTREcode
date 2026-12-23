@@ -1,6 +1,7 @@
 import { Effect, Option, Ref, Schema } from 'effect'
 import type { JudgeCall } from './judge-call.ts'
 import type { Judge } from './scorers.ts'
+import { untrusted, untrustedRule } from './untrusted.ts'
 
 /**
  * A rubric grader: one model turn that reads only the task's prompt, the rubric and what the run left, never the run's
@@ -11,6 +12,7 @@ const system = [
   'You grade the work of an AI coding agent against a rubric.',
   'Read the task the agent was given, the rubric and the submission. Score how fully the submission meets the rubric,',
   'from 0 (not at all) to 1 (every point met). Be strict: a point the submission does not show is not met.',
+  untrustedRule,
   'Answer with one JSON object and nothing else: {"score": <number from 0 to 1>, "reason": "<one or two sentences>"}',
 ].join('\n')
 
@@ -51,9 +53,8 @@ export const makeJudge = (input: {
   Effect.map(Ref.make(0), spent => {
     const judge: Judge = request =>
       Effect.gen(function* () {
-        const content = [`## The task the agent was given\n${request.prompt}`, `## Rubric\n${request.rubric}`, `## Submission\n${request.submission}`].join(
-          '\n\n',
-        )
+        const submission = yield* untrusted(request.submission)
+        const content = [`## The task the agent was given\n${request.prompt}`, `## Rubric\n${request.rubric}`, `## Submission\n${submission}`].join('\n\n')
         const before = yield* Ref.get(spent)
         if (before + guessOf(content, input.price) > input.budgetMicros)
           return { score: 0, reason: `not judged: the judge budget of ${input.budgetMicros} µ$ is spent (${before} µ$ so far)` }

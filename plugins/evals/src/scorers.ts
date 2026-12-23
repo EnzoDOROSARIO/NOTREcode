@@ -1,6 +1,7 @@
 import { Duration, Effect, type FileSystem, JsonSchema, Option, type Path, Schema, SchemaRepresentation, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { EvalTask, ScoreLine, Scorer } from './options.ts'
+import { ownFile } from './own-file.ts'
 
 /** What a judge is asked and answers; the runner binds it to a model and a budget. */
 interface JudgeRequest {
@@ -61,7 +62,10 @@ export const makeScorers = (services: ScorerServices) => {
   const fs = services.fs
   const path = services.path
 
-  const read = (workspace: string, file: string) => fs.readFileString(path.join(workspace, file)).pipe(Effect.option)
+  const read = (workspace: string, file: string) =>
+    Effect.flatMap(ownFile({ fs, path }, workspace, file), real =>
+      Option.isNone(real) ? Effect.succeed(Option.none<string>()) : Effect.option(fs.readFileString(real.value)),
+    )
 
   const command = (workspace: string, scorer: Extract<Scorer, { readonly type: 'command' }>) =>
     Effect.scoped(
