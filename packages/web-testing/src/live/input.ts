@@ -210,6 +210,9 @@ const codes = new Map<string, string>([
   ['?', 'Slash'],
 ])
 
+/** The key each code types without Shift: `Period` names the same key as `.`. */
+const unshifted = new Map([...codes].filter(([key]) => key !== '?').map(([key, code]) => [code, key]))
+
 interface KeyName {
   readonly key: string
   readonly code: string
@@ -220,7 +223,8 @@ const keyOf = (name: string, shift: boolean): KeyName => {
   if (letter !== undefined) return { key: shift ? letter : letter.toLowerCase(), code: name }
   const digit = /^Digit(\d)$/u.exec(name)?.[1]
   if (digit !== undefined) return { key: digit, code: name }
-  if (name === 'Space') return { key: ' ', code: 'Space' }
+  const typed = unshifted.get(name)
+  if (typed !== undefined) return { key: typed, code: name }
   if (/^[a-z]$/iu.test(name)) return { key: shift ? name.toUpperCase() : name, code: `Key${name.toUpperCase()}` }
   if (/^\d$/u.test(name)) return { key: name, code: `Digit${name}` }
   return { key: name, code: codes.get(name) ?? name }
