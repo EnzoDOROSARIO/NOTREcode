@@ -106,7 +106,7 @@ describe('the verdict of a detached run', () => {
 })
 
 /** The stub's parts and their checks: about 40 client and host processes, too many for one row on a loaded host. */
-const parts = { verdict: 12, queue: 6, gate: 3, hosts: 8 }
+const parts = { verdict: 12, queue: 6, gate: 3, hosts: 9 }
 
 describe.concurrent('the detached client and its host script', () => {
   // `queue` has a real `stop` and a real time limit: each gives a run 2 s to end by itself.

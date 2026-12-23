@@ -2,9 +2,10 @@ import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Clock, Config, Console, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ChildProcess } from 'effect/process'
+import { HostRoster } from '../../plugins/fleet/src/index.ts'
 import { type HostStatus, joins, type PartReport, parseReport, parseStatus, planParts, verdictOf } from './detached.ts'
 import { isDenied } from './snapshot.ts'
-import { parseRemoteWorkers, type RemoteWorker } from './worker.ts'
+import { parseRemoteWorkers, type RemoteWorker, withoutPaused } from './worker.ts'
 
 /**
  * `submit` sends the workspace's difference to the hosts and returns an id at once; the run survives this process, its
@@ -167,6 +168,10 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
     joinTimeoutSeconds: undefined,
   })
   if (parsed._tag !== 'Workers') return yield* new DetachedFailure({ message: parsed.message, hint: parsed.hint })
+  // A host a person paused in the fleet roster takes no new run; `wait` still asks it for what it already holds.
+  const now = yield* Clock.currentTimeMillis
+  const roster = home === undefined ? '' : ((yield* readList(path.join(home, 'data', 'fleet', 'hosts.json'))) ?? '')
+  const pauses = withoutPaused({ workers: parsed.workers, paused: HostRoster.pausedIn({ text: roster, now }), now })
   const script = yield* fs.readFile(path.join(import.meta.dirname, 'host.sh'))
   const scriptName = `host-${(yield* digest.digestHex(Digest.sha256, script)).slice(0, 12)}.sh`
   const place = env.root === '' ? 'R=${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote/detached' : `R=${env.root}`
@@ -179,8 +184,8 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
       args: sshArgs(worker, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`),
       stdin: concat(script, input ?? new Uint8Array(0)),
     }).pipe(Effect.map(bytes => text.decode(bytes)))
-  const everyWorker = <A, E, R>(run: (worker: RemoteWorker) => Effect.Effect<A, E, R>) =>
-    Effect.forEach(parsed.workers, worker => run(worker).pipe(Effect.timeout('12 seconds'), Effect.result), { concurrency: 'unbounded' })
+  const everyWorker = <A, E, R>(workers: ReadonlyArray<RemoteWorker>, run: (worker: RemoteWorker) => Effect.Effect<A, E, R>) =>
+    Effect.forEach(workers, worker => run(worker).pipe(Effect.timeout('12 seconds'), Effect.result), { concurrency: 'unbounded' })
 
   const collect = Effect.fn('detached collect')(function* (id: string, seconds: number) {
     const answers = yield* Effect.forEach(
@@ -243,7 +248,7 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
 
   if (verb === 'wait') return yield* collect(rest[0] ?? '', Number(rest[1] ?? defaultWaitSeconds))
   if (verb === 'stop' || verb === 'ls') {
-    const answers = yield* everyWorker(worker =>
+    const answers = yield* everyWorker(parsed.workers, worker =>
       call(worker, verb === 'ls' ? ['ls'] : ['stop', rest[0] ?? '']).pipe(Effect.map(answer => `${worker.workerId}:\n${answer}`)),
     )
     for (const answer of answers) if (answer._tag === 'Success') yield* Console.log(answer.success.trimEnd())
@@ -278,8 +283,9 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
   const id = (yield* digest.digestHex(Digest.sha256, utf8.encode([snapshot.sha, project, ...files].join('\n')))).slice(0, 16)
   const fileList = utf8.encode(`${files.join('\n')}\n`)
   const synced = yield* Clock.currentTimeMillis
+  for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
   const hosts: Array<HostStatus> = []
-  for (const [at, outcome] of (yield* everyWorker(worker =>
+  for (const [at, outcome] of (yield* everyWorker(pauses.kept, worker =>
     call(worker, ['status', id, snapshot.base], fileList).pipe(Effect.map(answer => parseStatus(worker.workerId, answer))),
   )).entries()) {
     if (outcome._tag === 'Success' && outcome.success.lacks === undefined) hosts.push(outcome.success)
@@ -287,23 +293,24 @@ export const detached = Effect.fn('detached tests')(function* (args: ReadonlyArr
       yield* Console.error(
         `[remote] ${outcome.success.workerId} has no ${outcome.success.lacks ?? ''}, which its queue needs: install it there (util-linux; on macOS \`brew install ${outcome.success.lacks ?? ''}\`)`,
       )
-    else yield* Console.error(`[remote] ${parsed.workers[at]?.workerId ?? ''} did not answer; the others take its share`)
+    else yield* Console.error(`[remote] ${pauses.kept[at]?.workerId ?? ''} did not answer; the others take its share`)
   }
   if (hosts.length === 0)
     return yield* new DetachedFailure({
       message: 'no host can take a run',
-      hint: `Tried ${parsed.workers.map(worker => worker.workerId).join(', ')}. Check \`ssh <host> true\`, or install what the lines above name.`,
+      hint: `Tried ${parsed.workers.map(worker => worker.workerId).join(', ')}. Check \`ssh <host> true\`, or do what the lines above name.`,
     })
   const asked = yield* Clock.currentTimeMillis
   if (joins({ hosts, files: files.length, fresh }))
     yield* Console.error(`[remote] the same files on the same tree were already asked for: joining that run (--fresh runs them again)`)
   else {
     const held = hosts.flatMap(host => (host.known === undefined ? [] : [{ workerId: host.workerId, attempt: host.known.attempt }]))
-    const attempt = held.length === 0 ? 0 : Math.max(...held.map(part => part.attempt)) + 1
+    // Newer than any part a host nobody asked still holds (paused, or not answering): the verdict reads the newest only.
+    const attempt = Math.max(Math.floor(asked / 1000), ...held.map(part => part.attempt + 1))
     if (held.length > 0)
       yield* Console.error(`[remote] replacing the earlier run of these files: ${fresh ? 'asked with --fresh' : 'it can give no whole answer'}`)
     const drop = (of: (workerId: string) => number | undefined) =>
-      everyWorker(worker => {
+      everyWorker(pauses.kept, worker => {
         const old = of(worker.workerId)
         return old === undefined ? Effect.void : call(worker, ['drop', id, String(old)])
       })

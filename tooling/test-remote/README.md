@@ -50,6 +50,7 @@ whose session ends, loses nothing. `submit typecheck` does the same for the whol
 - **The host stays awake** while its queue has work (`systemd-inhibit` or `caffeinate`; without either it runs anyway).
 - **The sent commits are packed again** once there are more than 20 packs (`NOTRECODE_TEST_DETACHED_MAX_PACKS`) and nothing
   runs. `test:remote -- ls` says how big they are.
+- A host paused in the fleet roster (`notre fleet pause`) takes no new run; `wait` still reads what it holds.
 - A host needs `flock`; one without it is left out by name, with what to install.
 - **Green is counted, not believed**: every requested file has to report its tests, over all hosts. A host that does not
   answer makes the verdict `Incomplete`.
