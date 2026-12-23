@@ -254,6 +254,7 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
   const loaded = yield* Effect.option(Effect.tryPromise(() => import('./function-carry.ts')))
   if (Option.isNone(loaded)) return []
   const { FunctionCarry } = loaded.value
+  const parser = yield* Effect.promise(FunctionCarry.loadParser)
   const paths = [...new Set(candidates.flatMap(candidate => Object.keys(candidate.coverage.modules)))]
   const texts = new Map<string, string>()
   yield* Effect.forEach(paths, file => Effect.map(input.after(file), text => Option.map(text, value => texts.set(file, value))), {
@@ -263,7 +264,7 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
 
   const tables = new Map<string, EntityTable | undefined>()
   const table = (file: string, text: string) => {
-    if (!tables.has(file)) tables.set(file, FunctionCarry.entityTable(file, text))
+    if (!tables.has(file)) tables.set(file, FunctionCarry.entityTable(parser, file, text))
     return tables.get(file)
   }
   return candidates
