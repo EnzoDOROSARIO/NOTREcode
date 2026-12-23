@@ -979,6 +979,21 @@ conflict_peers() {
   done
 }
 
+# stacked_on <branch> → the ref its own commits start after: the nearest line staged before it whose tip it contains (itself
+# when a staged line already contains it, nothing is left to replay), else origin/main. 2026-12-23: 3201 contained 3200 and
+# was replayed from main, so 3200's commits ran again over their own result. A file one of them touched came out empty; a
+# file two of them touched conflicted, and the line was thrown out and gated a second time.
+stacked_on() {
+  local m n near=origin/main least=""
+  for m in "${MEMBERS[@]}"; do
+    git merge-base --is-ancestor "origin/$1" "origin/$m" && { echo "origin/$1"; return; }
+    git merge-base --is-ancestor "origin/$m" "origin/$1" || continue
+    n=$(git rev-list --count "origin/$m..origin/$1")
+    [ -n "$least" ] && [ "$n" -ge "$least" ] || { least=$n near=origin/$m; }
+  done
+  echo "$near"
+}
+
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
@@ -989,13 +1004,13 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
   MEMBERS=(); TESTS=""; REGEN=0; LOCKFILE=0; LOCKWHY=""; LTOUCH=0; BUDGETS=0; BTOUCH=0
-  local base
+  local base from
   for b in "$@"; do
     if ! git rev-parse -q --verify "origin/$b" >/dev/null; then echo "VERDICT agent-imp-$b NOT_PUSHED no origin/$b"; continue; fi
     n=$(git rev-list --count "origin/main..origin/$b")
     if [ "$n" = 0 ]; then echo "VERDICT agent-imp-$b NO_TIP agent-imp-$b (already on main)"; continue; fi
-    ok=1 base=$(git rev-parse _lander)
-    git rebase -q --onto _lander origin/main "origin/$b" >/tmp/land-git-pick.log 2>&1 || ok=0
+    ok=1 base=$(git rev-parse _lander) from=$(stacked_on "$b")
+    git rebase -q --onto _lander "$from" "origin/$b" >/tmp/land-git-pick.log 2>&1 || ok=0
     # Routine conflicts resolve exactly as land-line resolves them: tooling/land-line/classify.ts is the one list (take
     # main's side, regenerate, take the line's side, word-level Markdown merge), so a plans/docs conflict where both sides
     # only added rows lands instead of stopping the queue. Anything classify calls unhandled stays a real conflict.
@@ -1024,14 +1039,14 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     fi
     git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b" "$b")"
     MEMBERS+=("$b")
-    git diff --name-only "origin/main...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
+    git diff --name-only "$from...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
     [ "$BTOUCH" -ge 2 ] && BUDGETS=1
     # Two lines that both change the lockfile can merge without a conflict into one that names a package neither tree
     # installs (2026-12-21: #2861's batch kept `@effect/platform-node@4.1.7` entries after the effect 4.2 bump, and the
     # frozen install refused it), so a lockfile two members touch is rebuilt like a conflicted one.
-    git diff --name-only "origin/main...origin/$b" | grep -qx pnpm-lock.yaml && LTOUCH=$((LTOUCH + 1))
+    git diff --name-only "$from...origin/$b" | grep -qx pnpm-lock.yaml && LTOUCH=$((LTOUCH + 1))
     [ "$LTOUCH" -ge 2 ] && { LOCKFILE=1; [ "$LOCKWHY" = conflicted ] || LOCKWHY="changed by $LTOUCH lines"; }
-    for t in $(git diff --name-only "origin/main...origin/$b" | grep -E '\.test\.ts$'); do [ -f "$t" ] && TESTS="$TESTS $t"; done
+    for t in $(git diff --name-only "$from...origin/$b" | grep -E '\.test\.ts$'); do [ -f "$t" ] && TESTS="$TESTS $t"; done
   done
 }
 
