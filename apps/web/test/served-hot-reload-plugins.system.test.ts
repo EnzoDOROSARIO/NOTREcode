@@ -225,6 +225,61 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
       300_000,
     )
 
+    // Breaker round 5 follow-up: a save that changed no byte (an editor's plain save, a formatter with nothing to do) built a
+    // new generation. Planted fault: drop the hash comparison in `effectOf` and the "already runs this code" line never comes.
+    it.effect(
+      'a save with the bytes that run reloads nothing, and putting a kept-out edit back answers its entry',
+      () =>
+        Effect.gen(function* () {
+          const plugin = yield* checkoutFile(launcherPlugin)
+          const metadata = yield* checkoutFile(launcherMetadata)
+          const served = yield* servedHome({ args: ['--hot'] })
+          const reloads = Effect.map(served.serve.stderr, text => text.split('hot: reloaded @notrecode/launcher@hot.').length - 1)
+          const unchanged = Effect.map(served.serve.stderr, text => text.split('@notrecode/launcher already runs this code').length - 1)
+          const reported = Effect.map(
+            served.call('health.list', { source: 'hot:@notrecode/launcher' }),
+            body => Schema.decodeUnknownSync(HealthEntries)(body).entries,
+          )
+          const edited = metadata.original.replace(launcherDescription, 'Choose a view, saved twice.')
+          yield* metadata.write(edited)
+          yield* eventually(
+            Effect.map(reloads, count => count === 1),
+            '60 seconds',
+            served.failure('the edit to be served'),
+          )
+          const recognised = yield* unchanged
+          yield* metadata.write(edited)
+          yield* eventually(
+            Effect.map(unchanged, count => count > recognised),
+            '30 seconds',
+            served.failure('the same bytes to be recognised'),
+          )
+          assert.strictEqual(yield* reloads, 1, 'the second save reloaded nothing')
+
+          // Kept out, then put back: the code that runs is on disk again, so the entry is answered without a reload.
+          yield* plugin.write(
+            plugin.original.replace(
+              'setup: Effect.succeed([',
+              `setup: globalThis.process.env['NOTRECODE_TEST_HOT_NONCE'] === ${JSON.stringify(served.nonce)} ? Effect.die(new Error('hot probe failure')) : Effect.succeed([`,
+            ),
+          )
+          yield* eventually(
+            Effect.map(reported, entries => entries.length > 0),
+            '30 seconds',
+            served.failure('the kept-out edit to be reported'),
+          )
+          yield* plugin.write(plugin.original)
+          yield* eventually(
+            Effect.map(reported, entries => entries.length === 0),
+            '30 seconds',
+            served.failure('putting the edit back to answer its entry'),
+          )
+          assert.strictEqual(yield* reloads, 1, 'putting it back reloaded nothing')
+          assert.isTrue(yield* contributionsSay(served.call, 'Choose a view, saved twice.'), 'the served edit still answers')
+        }).pipe(Effect.scoped),
+      300_000,
+    )
+
     // Finding B4 (plans/work/true-hmr.md): a package that carries its own built-in entry (`./builtin`, loaded outside
     // `loadPlugin`) was neither watched nor reloaded by --hot.
     it.effect(

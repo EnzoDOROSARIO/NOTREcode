@@ -216,6 +216,8 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const graphs = yield* Ref.make(new Map<string, ModuleGraph>())
     /** The packages whose last save was kept out, with the problem their health entry is keyed on. */
     const failing = yield* Ref.make(new Map<string, string>())
+    /** The hash of the server code each package runs, where it is known: what a save is compared with (`effectOf`). */
+    const running = yield* Ref.make(new Map<string, string>())
     const scope = yield* Effect.scope
 
     const graphOf = (hot: HotPackage) =>
@@ -249,6 +251,37 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           own: own.resolve,
         }),
       )
+
+    /** The absolute paths of the files in one package's closure. */
+    const filesIn = (hot: HotPackage, closure: { readonly files: ReadonlyArray<string> }) => closure.files.map(file => path.join(path.dirname(hot.entry), file))
+
+    /** Those of `files` saved at or after `since` (epoch milliseconds). */
+    const savedSince = (files: ReadonlyArray<string>, since: number) =>
+      Effect.filter(
+        files,
+        file =>
+          fs.stat(file).pipe(
+            Effect.map(info => Option.exists(info.mtime, mtime => mtime.getTime() >= since)),
+            Effect.orElseSucceed(() => false),
+          ),
+        { concurrency: 16 },
+      )
+
+    /**
+     * Records the code each package booted with, so the first save after a boot is compared too. Only a package none of
+     * whose files was saved since the process started is known to run what its files hold (the two seconds allow for a
+     * file system that keeps whole ones); any other reloads on its first save.
+     */
+    const recordBooted = Effect.forEach(
+      packages,
+      hot =>
+        Effect.gen(function* () {
+          const closure = yield* closureOf(hot)
+          if ((yield* savedSince(filesIn(hot, closure), globalThis.performance.timeOrigin - 2_000)).length > 0) return
+          yield* Ref.update(running, all => (all.has(hot.name) ? all : new Map(all).set(hot.name, closure.hash)))
+        }).pipe(Effect.ignore),
+      { concurrency: 2, discard: true },
+    )
 
     /** The files of `hot` a save touched, for the hint: the ones a person fixes. */
     const filesOf = (hot: HotPackage, files: ReadonlyArray<string>) => {
@@ -284,13 +317,24 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         })
       })
 
-    /** A package that loaded: its health entry, if a save of it was kept out before, is answered. */
-    const loaded = (hot: HotPackage) =>
+    /** Answers a package's health entry, if a save of it was kept out before; says whether there was one. */
+    const answered = (hot: HotPackage, hint: string) =>
       Effect.gen(function* () {
         const problem = (yield* Ref.get(failing)).get(hot.name)
-        if (problem === undefined) return
+        if (problem === undefined) return false
         yield* Ref.update(failing, all => new Map([...all].filter(([each]) => each !== hot.name)))
-        yield* options.reportHealth({ source: `hot:${hot.name}`, problem, hint: 'A later save loaded.', status: 'recovered' })
+        yield* options.reportHealth({ source: `hot:${hot.name}`, problem, hint, status: 'recovered' })
+
+        return true
+      })
+
+    /** A save that left a package's code as it runs: nothing reloads, and an edit kept out before was put back. */
+    const unchanged = (hot: HotPackage, files: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        yield* options.report(`hot: ${files.join(', ')} saved; ${hot.name} already runs this code, so nothing was reloaded`)
+        if (!(yield* answered(hot, 'The edit was put back: the files hold the code that runs.'))) return
+        // The open pages show the last change: without this one they would keep saying the edit failed.
+        yield* reportChange({ kind: 'plugin', what: hot.name, file: files.join(', ') || null, result: 'reloaded', detail: null })
       })
 
     const restoreLoader = (name: PluginPackageName, previous: ReturnType<typeof reloadPlugin>) => () => void reloadPlugin(name, previous)
@@ -301,7 +345,9 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       Effect.gen(function* () {
         const graph = yield* graphOf(hot)
         yield* graph.invalidate
-        const stamp = (yield* closureOf(hot)).hash.slice(0, 12)
+        // Hashed before the import: a save landing in between is imported under the older hash, so its own event reloads.
+        const { hash } = yield* closureOf(hot)
+        const stamp = hash.slice(0, 12)
         const module = yield* graph.import(hot.entry)
         if (hot.kind === 'loader') {
           const fresh = stampModule(module, stamp)
@@ -309,6 +355,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           // versions differ, which no caller reads through the module's type.
           return {
             hot,
+            hash,
             stamp,
             install: () =>
               restoreLoader(
@@ -329,7 +376,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           })
           return () => restores.forEach(restore => restore())
         }
-        return { hot, stamp, install }
+        return { hot, hash, stamp, install }
       }).pipe(Effect.mapError(error => (error instanceof Error ? error.message : String(error))))
 
     type Prepared = Effect.Success<ReturnType<typeof prepare>>
@@ -428,6 +475,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
             else yield* kept(each.hot, files, alone.failure)
           }
         if (served.length === 0) return
+        yield* Ref.update(running, all => new Map([...all, ...served.map(each => [each.hot.name, each.hash] as const)]))
         const took = (yield* Clock.currentTimeMillis) - started
         yield* options.report(`hot: reloaded ${served.map(each => `${each.hot.name}@hot.${each.stamp}`).join(', ')} in ${took} ms, no restart`)
         yield* reportChange({
@@ -437,7 +485,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           result: 'reloaded',
           detail: `${took} ms`,
         })
-        yield* Effect.forEach(served, each => loaded(each.hot), { discard: true })
+        yield* Effect.forEach(served, each => answered(each.hot, 'A later save loaded.'), { discard: true })
         yield* options.onReload ?? Effect.void
         yield* checkMemory
       })
@@ -449,27 +497,38 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const isView = (event: Save) => event.file.startsWith(`${path.join(event.hot.source, 'ui')}${path.sep}`)
     /** One reload at a time: a save the watcher hears and one a successor replays never swap the kernel together. */
     const reloading = yield* Semaphore.make(1)
+    /** What the saves in `batch` did to `hot`: nothing it imports, the code it runs already, or an edit to load. */
+    const effectOf = (hot: HotPackage, batch: ReadonlyArray<Save>) =>
+      closureOf(hot).pipe(
+        Effect.flatMap(closure =>
+          Effect.map(Ref.get(running), known => {
+            const graph = new Set(filesIn(hot, closure))
+            if (!batch.some(event => event.hot === hot && graph.has(event.file))) return 'not-imported' as const
+            return known.get(hot.name) === closure.hash ? ('unchanged' as const) : ('edited' as const)
+          }),
+        ),
+        // An entry that cannot be read is an edit in progress: the import reports it.
+        Effect.orElseSucceed(() => 'edited' as const),
+      )
     /**
      * The saves of one batch: only a package whose server code changed reloads; a file it does not import (a view, a
-     * fixture) leaves it be.
+     * fixture), or one saved with the bytes that run already, leaves it be. Answers the saves that may have changed what
+     * runs, for `tellHeld`.
      */
     const serveSaves = (batch: ReadonlyArray<Save>) =>
       Effect.gen(function* () {
         const touched = [...new Set(batch.map(event => event.hot))]
-        const changed = yield* Effect.filter(touched, hot =>
-          closureOf(hot).pipe(
-            Effect.map(closure => {
-              const graph = new Set(closure.files.map(file => path.join(path.dirname(hot.entry), file)))
-              return batch.some(event => event.hot === hot && graph.has(event.file))
-            }),
-            // An entry that cannot be read is an edit in progress: the import reports it.
-            Effect.orElseSucceed(() => true),
-          ),
-        )
-        const idle = batch.filter(event => !changed.includes(event.hot) && !isView(event))
+        const effects = new Map(yield* Effect.forEach(touched, hot => Effect.map(effectOf(hot, batch), effect => [hot, effect] as const)))
+        const packagesWith = (effect: 'unchanged' | 'edited') => touched.filter(hot => effects.get(hot) === effect)
+        const idle = batch.filter(event => effects.get(event.hot) === 'not-imported' && !isView(event))
         if (idle.length > 0) yield* options.report(`hot: ${namesOf(idle)} saved; the running plugin does not import it, so nothing was reloaded`)
-        if (changed.length === 0) return
-        yield* reload(changed, [...new Set(batch.filter(event => changed.includes(event.hot)).map(nameOf))])
+        yield* Effect.forEach(packagesWith('unchanged'), hot => unchanged(hot, [...new Set(batch.filter(event => event.hot === hot).map(nameOf))]), {
+          discard: true,
+        })
+        const changed = packagesWith('edited')
+        if (changed.length > 0) yield* reload(changed, [...new Set(batch.filter(event => changed.includes(event.hot)).map(nameOf))])
+
+        return batch.filter(event => effects.get(event.hot) !== 'unchanged')
       }).pipe(reloading.withPermit)
     /**
      * Says which saved files another package loaded too: the reload replaced the plugin's own copy only, so that package
@@ -502,14 +561,9 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           fs.readDirectory(hot.source, { recursive: true }).pipe(
             Effect.orElseSucceed((): ReadonlyArray<string> => []),
             Effect.flatMap(names =>
-              Effect.filter(
+              savedSince(
                 names.filter(isHotSourceFile).map(name => path.join(hot.source, name)),
-                file =>
-                  fs.stat(file).pipe(
-                    Effect.map(info => Option.exists(info.mtime, mtime => mtime.getTime() >= since)),
-                    Effect.orElseSucceed(() => false),
-                  ),
-                { concurrency: 16 },
+                since,
               ),
             ),
             Effect.map(files => files.map(file => ({ hot, file }))),
@@ -527,7 +581,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       yield* options.gate.onRelease(input =>
         Effect.flatMap(Ref.getAndSet(heldSaves, []), held =>
           input.reload && held.length > 0
-            ? serveSaves(held).pipe(Effect.provideService(Path.Path, path), Effect.provideService(FileSystem.FileSystem, fs))
+            ? serveSaves(held).pipe(Effect.asVoid, Effect.provideService(Path.Path, path), Effect.provideService(FileSystem.FileSystem, fs))
             : Effect.void,
         ),
       )
@@ -591,17 +645,8 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       const present = new Set(listed)
       const gone = from.paths?.find(file => !present.has(file))
       if (gone !== undefined) return Option.some(gone)
-      const saved = yield* Effect.filter(
-        listed,
-        file =>
-          fs.stat(file).pipe(
-            Effect.map(info => Option.exists(info.mtime, mtime => mtime.getTime() >= from.since)),
-            Effect.orElseSucceed(() => false),
-          ),
-        { concurrency: 16 },
-      )
 
-      return Option.fromNullishOr(saved[0])
+      return Option.fromNullishOr((yield* savedSince(listed, from.since))[0])
     })
     const replay = (from: Baseline) =>
       changedSince(from).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: file => handOver([path.relative(cores.root, file)]) })))
@@ -661,7 +706,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         Effect.flatMap(gateHeld, held =>
           held
             ? Ref.update(heldSaves, saves => [...saves, ...batch])
-            : typecheck(batch.map(event => event.hot)).pipe(Effect.andThen(serveSaves(batch)), Effect.andThen(tellHeld(batch))),
+            : typecheck(batch.map(event => event.hot)).pipe(Effect.andThen(serveSaves(batch)), Effect.flatMap(tellHeld)),
         ).pipe(
           // One save that breaks in an unforeseen way must not end the watch of every built-in (B8): say it, keep watching.
           Effect.catchCause(cause => options.report(`hot: a save could not be served, and later saves still are: ${Cause.pretty(cause)}`)),
@@ -672,6 +717,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     yield* Deferred.await(ready).pipe(Effect.timeoutOption('30 seconds'))
     if (options.gate !== undefined) yield* options.gate.watch({ directories: packages.map(hot => hot.source), sourceFiles: true })
     yield* options.report(`hot: watching the sources of ${packages.length} built-in plugin packages and ${cores.watched.length} core places`)
+    yield* Effect.forkScoped(recordBooted)
     // A takeover's successor: a save made since it started may have reached neither server (R4, B5). A core save hands
     // over once more (that server imports every built-in afresh); a built-in saved after this one imported it reloads here.
     const since = options.hotSince
