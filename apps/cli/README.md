@@ -636,7 +636,7 @@ so a broken script never affects `notre ops`.
 `--profile <surface>` builds only one surface of `packages/runtime/distribution.json` (with `--no-binaries`; see
 [tooling/composition](../../tooling/composition/README.md)):
 
-1. `dist/notre.mjs` — a minified, tree-shaken rolldown ESM bundle for Node with code-split chunks (dynamic imports stay
+1. `dist/notre.mjs` — one import of `dist/notre-<build>.mjs`, a minified, tree-shaken rolldown ESM bundle for Node with code-split chunks (dynamic imports stay
    lazy). Its entry is a few hundred bytes that imports `start` lazily, so a build whose modules fail to load still
    reaches the [last-known-good fallback](#last-known-good-build); capability code lives in `dist/chunks/`. Next to it,
    `dist/.source-commit` records the Git commit the bundle was built from, so a launcher can run the bundle only while
@@ -888,7 +888,8 @@ their keepers, lets every other run finish the step it is in and exits; past `NO
 it interrupts the rest, and the successor resumes them from the journal. The web Update panel and a core edit under hot
 reload run the same handoff from inside the
 server through the `serve.restart` operation, with the server's own entry. A build swapped in place by `notre-update`
-(`dist-swap.ts`) keeps the old server's lazy chunks until it exits.
+(`dist-swap.ts`) keeps the old server's lazy chunks and its own entry (`dist/notre-<build>.mjs`) until it exits, so the
+keepers, the process supervisor and the backup children it starts are always its own build.
 
 A server `notre serve install` runs stays under its service across a takeover (`src/serve-unit.ts`): the unit names
 itself in `NOTRECODE_SERVE_UNIT`, which the server records. The server takes that label and the unit's notification

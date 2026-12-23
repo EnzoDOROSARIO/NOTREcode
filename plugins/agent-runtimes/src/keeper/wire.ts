@@ -50,6 +50,12 @@ export const KeeperSpec = Schema.Struct({
 })
 export type KeeperSpec = typeof KeeperSpec.Type
 
+/**
+ * How a keeper that never listened exits. The code is all the server gets: a keeper outlives the server that started it,
+ * so it holds no pipe to it, and an error text could quote the spec's credentials.
+ */
+export const keeperStartExits = { spec: 64, listen: 69, record: 73 } as const
+
 export const KeeperRecord = Schema.Struct({
   runId: Schema.String,
   pid: Schema.Int,

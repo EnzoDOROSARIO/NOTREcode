@@ -1,5 +1,5 @@
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
-import { Host } from '@notrecode/host'
+import { Host, OwnEntry } from '@notrecode/host'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
@@ -11,6 +11,7 @@ import {
   type KeeperFrame,
   type KeeperRecord,
   type KeeperSpec,
+  keeperStartExits,
   socketLines,
 } from './wire.ts'
 
@@ -88,8 +89,9 @@ export interface Spooled {
 
 /**
  * How this build starts a keeper: the source entry beside this module in a checkout, else the running bundle or compiled
- * binary re-entered as `__keeper` (as the processes supervisor is). Undefined when neither is possible: the turn then
- * runs its CLI itself, as before.
+ * binary re-entered as `__keeper` (as the processes supervisor is), from its own build however many updates landed since
+ * (`OwnEntry`): a keeper reads the spec its server writes, so both must be one build. Undefined when neither is possible:
+ * the turn then runs its CLI itself, as before.
  */
 const keeperCommand = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -98,9 +100,11 @@ const keeperCommand = Effect.gen(function* () {
   const source = yield* path.fromFileUrl(new URL('./keeper-main.ts', import.meta.url)).pipe(Effect.option)
   if (Option.isSome(source) && (yield* fs.exists(source.value).pipe(Effect.orElseSucceed(() => false)))) return [host.execPath, source.value]
 
-  if (host.script === undefined) return undefined
-  if (host.script.includes('/$bunfs/')) return [host.execPath, '__keeper']
-  if (host.script.endsWith('.mjs')) return [host.execPath, host.script, '__keeper']
+  const script = yield* OwnEntry.of(host.script)
+
+  if (script === undefined) return undefined
+  if (script.includes('/$bunfs/')) return [host.execPath, '__keeper']
+  if (script.endsWith('.mjs')) return [host.execPath, script, '__keeper']
   return undefined
 })
 
@@ -109,6 +113,26 @@ const keeperFailure = (message: string) =>
     message,
     hint: 'Retry agent.run. If it keeps failing, check that the installation home is writable (`notre doctor`), or look for `notre keeper` processes left running.',
   })
+
+/** Why a keeper that ended before it listened failed its turn, in plain words: its exit code names the step. */
+const neverListened = (options: { readonly exit: ChildProcessSpawner.ExitStatus; readonly directory: string }) => {
+  const { exit } = options
+  const failed = (why: string, hint: string) =>
+    new ExternalAgentFailure({ message: `the keeper for this turn stopped as it started: ${why}; its CLI never ran`, hint })
+  if (exit._tag === 'Signaled')
+    return failed(`something ended it with ${exit.signal}`, 'Retry the run. If it happens again, check the memory left on this machine.')
+  const code = Number(exit.code)
+  if (code === keeperStartExits.spec)
+    return failed(
+      'it could not read what this server sent it, which happens when the two run different builds',
+      'Restart the server with `notre serve --restart`, so both run the same build, then retry the run.',
+    )
+  if (code === keeperStartExits.listen)
+    return failed('it could not listen on 127.0.0.1', 'Check that this machine lets a program listen on 127.0.0.1, then retry the run.')
+  if (code === keeperStartExits.record)
+    return failed(`it could not write in ${options.directory}`, 'Check that the folder is writable and its disk has room (`notre doctor`), then retry the run.')
+  return failed(`it exited with code ${String(code)}`, 'Retry the run. If it happens again, check the installation with `notre doctor`.')
+}
 
 /** A keeper the record names, when its process still runs: the one a previous server left for this run. */
 const find = Effect.fn('keeper find')(function* (options: { readonly home: string; readonly runId: string }) {
@@ -125,8 +149,8 @@ const find = Effect.fn('keeper find')(function* (options: { readonly home: strin
 /**
  * Starts a keeper for one CLI turn and returns its record once it listens, waiting at most `listenTimeoutMs` (a loaded
  * host starts a node process slowly), and stops the keeper when it gave up: its CLI only starts once a server attached,
- * so nothing ran. It is detached and unreferenced, so this process's scope never stops it: its own rules do (see
- * `keeper-main.ts`). The spec, credentials included, goes on its stdin.
+ * so nothing ran. A keeper that ends before it listens fails the turn at once, with its reason. It is detached and
+ * unreferenced, so this process's scope never stops it: its own rules do (see `keeper-main.ts`). The spec, credentials included, goes on its stdin.
  */
 const start = Effect.fn('keeper start')(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
@@ -150,28 +174,32 @@ const start = Effect.fn('keeper start')(function* (
   yield* fs.remove(record).pipe(Effect.ignore)
   yield* fs.remove(spool).pipe(Effect.ignore)
   const { home: _home, listenTimeoutMs: _listenTimeoutMs, ...rest } = spec
-  const keeperPid = yield* Effect.scoped(
+  const keeper = yield* Effect.scoped(
     Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(program, args, { cwd: spec.cwd, detached: true, stdin: 'pipe', stdout: 'ignore', stderr: 'ignore', extendEnv: true }),
       )
-      yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, record, spool })}\n`)), child.stdin)
+      yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, record, spool })}\n`)), child.stdin).pipe(
+        // A keeper that ended before it read all of it: its exit below says why, the broken pipe does not.
+        Effect.ignore,
+      )
       yield* child.unref
 
-      return child.pid
+      return child
     }),
   ).pipe(Effect.mapError(error => keeperFailure(`the keeper for this turn could not be started: ${error.message}`)))
-  const ready = yield* fs
+  const recorded = fs
     .readFileString(record)
-    .pipe(
-      Effect.option,
-      Effect.map(Option.flatMap(decodeKeeperRecord)),
-      Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: Option.isSome }),
-      Effect.timeoutOption(Duration.millis(spec.listenTimeoutMs)),
-    )
+    .pipe(Effect.option, Effect.map(Option.flatMap(decodeKeeperRecord)), Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: Option.isSome }))
+  const stopped = keeper.exitStatus.pipe(
+    // An exit nobody can observe any more says nothing: the wait below still bounds it.
+    Effect.catch(() => Effect.never),
+    Effect.flatMap(exit => Effect.fail(neverListened({ exit, directory: path.dirname(record) }))),
+  )
+  const ready = yield* Effect.raceFirst(recorded, stopped).pipe(Effect.timeoutOption(Duration.millis(spec.listenTimeoutMs)))
   const listening = Option.flatten(ready)
   if (Option.isNone(listening)) {
-    yield* host.signal({ pid: keeperPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+    yield* host.signal({ pid: keeper.pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
     return yield* new ExternalAgentFailure({
       message: `the keeper for this turn did not start listening within ${Duration.format(Duration.millis(spec.listenTimeoutMs))}; its CLI never ran`,
       hint: 'Retry the run. On a loaded host, give keepers longer with `notre config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',

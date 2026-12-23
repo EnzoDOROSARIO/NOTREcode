@@ -1,3 +1,4 @@
+import { OwnEntry } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path } from 'effect'
 
 /**
@@ -69,7 +70,13 @@ const of = Effect.fn('backup child command')(function* (input: {
   const source = yield* path.fromFileUrl(new URL(`./${input.entry.file}`, input.moduleUrl ?? import.meta.url)).pipe(Effect.option)
   const sourceExists = Option.isSome(source) ? yield* fs.exists(source.value).pipe(Effect.orElseSucceed(() => false)) : false
 
-  return command({ source: Option.getOrUndefined(source), sourceExists, execPath: input.execPath, script: input.script, entry: input.entry })
+  return command({
+    source: Option.getOrUndefined(source),
+    sourceExists,
+    execPath: input.execPath,
+    script: yield* OwnEntry.of(input.script),
+    entry: input.entry,
+  })
 })
 
 /** The plugin's two children, and how this build starts one: one place, so both entries read the same rule. */

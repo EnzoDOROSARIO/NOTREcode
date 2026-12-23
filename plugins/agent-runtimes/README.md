@@ -166,6 +166,7 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    `external-launch` row, so a run without one provably ran no CLI), then numbers every stdout line from 1 and keeps
    them: a server that gave up waiting for its keeper (`keeperAttachTimeoutMs`, default 2 min, for a loaded host) never
    launches it, and that keeper exits without running the CLI instead of answering nobody.
+   A keeper that exits before it listens fails the turn at once, with the reason its exit code names.
 2. The server attaches with the token and reads the lines in order; it acknowledges each one once it applied it (posted
    the message, recorded usage), and a line is applied uninterruptibly, so a server that leaves stops between two lines.
    Each message a keeper line posts is keyed by run, line and position (its correlation id, as the native loop's

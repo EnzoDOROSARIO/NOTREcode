@@ -15,6 +15,7 @@ import {
   PlatformError,
   Queue,
   Ref,
+  Runtime,
   Schedule,
   Schema,
   Semaphore,
@@ -33,6 +34,7 @@ import {
   type KeeperEnd,
   type KeeperFrame,
   KeeperSpec,
+  keeperStartExits,
   type SpoolEntry,
   socketLines,
 } from './wire.ts'
@@ -58,8 +60,14 @@ import { makeToolGroups } from './tool-groups.ts'
  * and the directories the turn handed it on the way out.
  */
 
-/** The keeper could not start serving: the turn's server reports it as a failed start and runs nothing. */
-class KeeperStartFailed extends Schema.TaggedError<KeeperStartFailed>()('KeeperStartFailed', { message: Schema.String, hint: Schema.String }) {}
+/** The keeper could not start serving: the turn's server reads why from its exit code and runs nothing. */
+class KeeperStartFailed extends Schema.TaggedError<KeeperStartFailed>()('KeeperStartFailed', {
+  step: Schema.Literals(['spec', 'listen', 'record']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {
+  override readonly [Runtime.errorExitCode] = keeperStartExits[this.step]
+}
 
 /** The stdout lines that move a warm session's background-task count: Claude Code's `task_started` and `task_notification`. */
 const decodeTaskLine = Schema.decodeUnknownOption(
@@ -88,7 +96,17 @@ const program = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const stdio = yield* Stdio.Stdio
   const first = yield* stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead)
-  const spec = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(KeeperSpec))(Option.getOrElse(first, () => ''))
+  const spec = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(KeeperSpec))(Option.getOrElse(first, () => '')).pipe(
+    // Never the decode error itself: it quotes the spec, and the spec holds the CLI's credentials.
+    Effect.mapError(
+      () =>
+        new KeeperStartFailed({
+          step: 'spec',
+          message: 'the keeper could not read the spec the server sent it',
+          hint: 'Run `notre serve --restart`, so the server and its keepers run the same build.',
+        }),
+    ),
+  )
   titleProcess(`notre keeper ${spec.runId} for ${spec.owner.home}`)
 
   const lines: Array<string> = []
@@ -372,14 +390,24 @@ const program = Effect.gen(function* () {
       }),
     ).pipe(Effect.ignore)
 
-  const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
+  const listenFailed = (message: string) => new KeeperStartFailed({ step: 'listen', message, hint: 'Retry the turn; a keeper listens on 127.0.0.1 only.' })
+  const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 }).pipe(
+    Effect.mapError(error => listenFailed(`the keeper could not listen: ${error.message}`)),
+  )
   const address = server.address
-  if (address._tag !== 'InetAddressV4' && address._tag !== 'InetAddressV6')
-    return yield* new KeeperStartFailed({ message: 'the keeper bound no loopback TCP address', hint: 'Retry the turn; a keeper listens on 127.0.0.1 only.' })
+  if (address._tag !== 'InetAddressV4' && address._tag !== 'InetAddressV6') return yield* listenFailed('the keeper bound no loopback TCP address')
   // Sessions live in the keeper's own scope: when it leaves, their connections close with it and the process exits.
   const keeperScope = yield* Effect.scope
   yield* Effect.forkScoped(server.run(socket => Effect.forkIn(session(socket), keeperScope)))
-  yield* fs.makeDirectory(path.dirname(spec.record), { recursive: true, mode: 0o700 })
+  const recordFailed = Effect.mapError(
+    (error: { readonly message: string }) =>
+      new KeeperStartFailed({
+        step: 'record',
+        message: `the keeper could not write its record: ${error.message}`,
+        hint: 'Check that the installation home is writable and its disk has room (`notre doctor`).',
+      }),
+  )
+  yield* fs.makeDirectory(path.dirname(spec.record), { recursive: true, mode: 0o700 }).pipe(recordFailed)
   const host = yield* Host
   const staged = `${spec.record}.${String(host.pid)}`
   /** Record writes and the record's removal take turns: a pin change written after `leave` would leave a stale record. */
@@ -425,7 +453,7 @@ const program = Effect.gen(function* () {
     )
     yield* Effect.forEach(spec.cleanup, directory => Effect.ignore(fs.remove(directory, { recursive: true })), { discard: true })
   })
-  yield* writeRecord(null)
+  yield* writeRecord(null).pipe(recordFailed)
 
   // No server launched the CLI in time (the one that started this keeper gave up on it): nobody would read it, so it
   // never starts.

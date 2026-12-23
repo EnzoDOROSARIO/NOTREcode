@@ -108,6 +108,58 @@ describe('keeper', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  // 2026-12-23: the server waited its whole limit (2 min) for a keeper that had already exited, then blamed a loaded host.
+  for (const early of [
+    {
+      name: 'cannot read the spec',
+      fault: 'spec',
+      reason: 'it could not read what this server sent it',
+      hint: 'notre serve --restart',
+    },
+    { name: 'cannot write its record', fault: 'record', reason: 'it could not write in', hint: 'writable' },
+  ])
+    it.live(
+      `a keeper that ${early.name} fails the turn when it exits, with the reason and nothing of the spec`,
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const host = yield* Host
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'keeper-' })
+          // A file where the records' folder goes: the keeper listens, then cannot say so.
+          if (early.fault === 'record') {
+            yield* fs.makeDirectory(path.join(home, 'agent-runtimes'))
+            yield* fs.writeFileString(path.join(home, 'agent-runtimes', 'keepers'), '')
+          }
+          // A server of another build: the field this keeper needs reaches it under a name it does not know.
+          const otherBuild = path.join(home, 'node-of-another-build')
+          yield* fs.writeFileString(otherBuild, `#!/bin/sh\nsed 's/"attachTimeoutMs"/"renamedMs"/' | '${host.execPath}' "$@"\n`)
+          yield* fs.chmod(otherBuild, 0o755)
+          const refused = yield* KeeperClient.start(spawner, {
+            home,
+            runId: 'run-keeper-early',
+            binary: '/bin/sh',
+            args: ['-c', 'echo one'],
+            cwd: home,
+            env: { PATH: '/usr/bin:/bin', TOKEN: 'not-for-messages' },
+            owner: { home, pid: host.pid },
+            attachTimeoutMs: 300,
+            // Longer than this case may take: only the keeper's own exit can answer it.
+            listenTimeoutMs: 600_000,
+            cleanup: [],
+            account: null,
+            session: null,
+          }).pipe(Effect.provideService(Host, early.fault === 'spec' ? { ...host, execPath: otherBuild } : host), Effect.flip)
+          assert.include(refused.message, early.reason)
+          assert.include(refused.hint, early.hint)
+          assert.notInclude(`${refused.message} ${refused.hint}`, 'not-for-messages')
+          assert.notInclude(refused.hint, 'loaded host')
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      // A keeper starts as a node process from source: seconds on a loaded machine.
+      40_000,
+    )
+
   it.live(
     'a server that cannot record the launch never starts the CLI',
     () =>
