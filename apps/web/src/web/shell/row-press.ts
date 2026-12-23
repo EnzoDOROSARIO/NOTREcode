@@ -53,18 +53,20 @@ const longPressSlop = 10
 
 /** The press a long press turned into is not also a tap: the click (and Android's menu) that follow it are dropped. */
 const swallowRelease = () => {
+  // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: the timer below can end after its page closed.
+  const page = document
   // The browser's own events only: the menu a row draws itself is asked for with a `contextmenu` of the page's own.
   const swallow = (event: Event) => {
     if (!event.isTrusted) return
     event.preventDefault()
     event.stopPropagation()
-    document.removeEventListener(event.type, swallow, { capture: true })
+    page.removeEventListener(event.type, swallow, { capture: true })
   }
-  document.addEventListener('click', swallow, { capture: true })
-  document.addEventListener('contextmenu', swallow, { capture: true })
+  page.addEventListener('click', swallow, { capture: true })
+  page.addEventListener('contextmenu', swallow, { capture: true })
   globalThis.setTimeout(() => {
-    document.removeEventListener('click', swallow, { capture: true })
-    document.removeEventListener('contextmenu', swallow, { capture: true })
+    page.removeEventListener('click', swallow, { capture: true })
+    page.removeEventListener('contextmenu', swallow, { capture: true })
   }, 1_000)
 }
 

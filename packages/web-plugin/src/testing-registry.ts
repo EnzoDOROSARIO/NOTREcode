@@ -136,7 +136,7 @@ interface WebServedSession {
 }
 
 /** What a checkout's `apps/web/test/web-boot.ts` registers: the browser harness a plugin's `test/` drives. */
-interface WebBoot {
+export interface WebBoot {
   readonly platform: Layer.Layer<NodeServices>
   readonly desktop: Viewport
   readonly phone: Viewport
@@ -144,6 +144,10 @@ interface WebBoot {
   readonly modKey: string
   readonly webmcpBrowser: ReadonlyArray<string>
   readonly openSession: (script: string, options?: SessionOptions) => WebEffect<WebSession>
+  /** `openSession` without a browser: for a claim about content, state, commands, the address or keys, never about layout. */
+  readonly openLiveSession: (script: string, options?: Omit<SessionOptions, 'browserArgs'>) => WebEffect<WebSession>
+  /** The time one case of `openLiveSession` may take: a server's boot, and a browser's when the pictures are taken. */
+  readonly liveTimeout: number
   readonly checkout: WebEffect<CheckoutPaths>
   readonly openSettings: (page: Page, viewport: Viewport) => WebEffect<void>
   readonly openThreads: (page: Page, viewport: Viewport) => WebEffect<void>
@@ -158,6 +162,7 @@ interface WebBoot {
   readonly text: (page: Page, selector: string) => WebEffect<string>
   readonly count: (page: Page, selector: string, text: string) => WebEffect<number>
   readonly seeText: (page: Page, selector: string, text: string) => WebEffect<void>
+  readonly seeCount: (page: Page, selector: string, total: number) => WebEffect<void>
   readonly seeAttached: (page: Page, selector: string) => WebEffect<void>
   readonly seeGone: (page: Page, selector: string) => WebEffect<void>
   readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>

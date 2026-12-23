@@ -29,7 +29,7 @@ export { builtCli, Lock, runNotre, servedBundle } from '@notrecode/cli-testing/s
 export { startOwnedServe } from '@notrecode/serve-testing/owned-serve'
 export { shootInto, writeScreenshotReported } from './screenshot-write.ts'
 export { buildWeb, mintOwnerLink, servedSession, setupLeft, startServe, startServeThroughLauncher } from './served.ts'
-export { count, seeAttached, seeGone, seeText, seeVisible, text, waitStep } from './see.ts'
+export { count, seeAttached, seeCount, seeGone, seeText, seeVisible, text, waitStep } from './see.ts'
 export { DevSession, devServer, openSession, platform, SessionLayer, type Shoot, webmcpBrowser } from './session.ts'
 export { bothViewports, desktop, phone, type Viewport } from './viewports.ts'
 export { behindCheckout, git } from './checkout-fixture.ts'

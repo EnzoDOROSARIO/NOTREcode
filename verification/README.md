@@ -111,6 +111,15 @@ recognised by its path (`migratesItself` in that file), so name such a file afte
 `NOTRECODE_TEST_DATABASE_COPY=0` turns copies off for a whole run: use it when a boot fails only in a test.
 main-check's run after every push has them off, so a fault a copy would hide is red on main the same day.
 
+### A web test opens a browser only for what a browser decides
+
+A web case about text, state, commands, addresses or keys opens `openLiveSession` (`apps/web/test/fixtures/live-app.ts`, or
+`@notrecode/web-plugin/testing` in a plugin): the real server and the real page, both in the test's process. Use a real browser (`openSession`) for
+sizes and positions, scrolling, real focus, media queries, colours, dragging, several tabs, the service worker, and for **anything
+that shows at one width only**. The in-process page does not read the stylesheet, so a control that a style rule hides
+still counts as visible there and takes a click. Other calls it cannot answer fail with `NeedsBrowser`.
+`NOTRECODE_LIVE_IN_BROWSER=1` runs the same cases in a real browser.
+
 ### A system test starts the built CLI
 
 A system test that starts `notre` as a child, and makes no claim about the start from source, takes its entry from

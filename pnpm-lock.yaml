@@ -2113,6 +2113,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@24.19.2)
