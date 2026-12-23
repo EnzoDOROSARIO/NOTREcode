@@ -131,7 +131,8 @@ describe("web: DSH's AI accounts panel", () => {
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* openFromPalette(page)
           yield* Effect.promise(() => page.locator('[data-account-open="copilot-r13"]').click({ timeout: 60_000 }))
-          yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Not checked"]', 60_000)
+          // The page's first read checks the new account by itself, and nobody signed in to its profile yet.
+          yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Unconfirmed"]', 60_000)
           // What `copilot login` leaves in the profile: the server reads who signed in, never the token.
           const fs = yield* FileSystem.FileSystem
           yield* fs.writeFileString(
