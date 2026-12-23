@@ -93,8 +93,15 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         yield* jjRepository(project, { 'notes.txt': 'hello\n' })
         const where = yield* installation({ project })
         const script = path.join(where.root, 'turns.json')
-        // One turn: the attempt looks, says it is done. The review gate, not the model, is what ends the item.
-        yield* where.writeText(script, JSON.stringify([{ text: ['notes.txt already says hello; nothing to change.'] }]))
+        // The attempt changes a file and says so: a run that changed nothing opens no review. The gate, not the model, ends the item.
+        yield* where.writeText(
+          script,
+          JSON.stringify([
+            { toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }] },
+            { toolCalls: [{ name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'hello', new: 'goodbye' }] } }] },
+            { text: ['notes.txt says goodbye now.'] },
+          ]),
+        )
         const env = { ...jjEnvironment, NOTRECODE_SCRIPTED_MODEL: script, NOTRECODE_SECRET_ME: token }
         yield* where.writeConfig({
           // One human identity: the person who creates, decides and reads is the same one throughout. A trigger is created
@@ -104,6 +111,9 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
             builtin: {
               // The board is off by default; a user turns it on, and item runs then end in a review gate (`reviewMode` human).
               backlog: { enabled: true },
+              // `me` owns this installation, not a guest on it: a thread asks before anyone else's agent changes files, and
+              // the attempt runs for `me` in a thread the trigger opened.
+              members: { config: { owners: ['me'] } },
               // The supervisor re-reads triggers often enough that a trigger made now watches the very next item.
               triggers: { config: { reconcileIntervalMillis: 50 } },
             },
@@ -114,6 +124,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         // `agent-loop.defaultModel` any more (5414f7b0f0: a new thread starts on the connected account's own model), so
         // the setting stays the models plugin's computed default and the turn below is what proves it answers.
         yield* notreOk(cli, where, ['setup', '--yes'], env)
+        yield* notreOk(cli, where, ['config', 'set', 'approvals.mode', 'auto-edit'], env)
 
         // One process hosts the day: the trigger supervisor, the agent loop and the review gate all live in `notre serve`.
         const served = yield* serve(cli, where, env)
@@ -167,7 +178,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         const workspace = attempt('workspace')
         assert.notStrictEqual(workspace, '', 'the attempt records the workspace it works in')
         assert.notStrictEqual(workspace, project, 'the attempt does not work in the project root')
-        assert.isTrue(yield* fs.exists(path.join(workspace, 'notes.txt')), 'the workspace is a checkout of the project')
+        assert.strictEqual(yield* fs.readFileString(path.join(workspace, 'notes.txt')), 'goodbye\n', 'the attempt changed its own checkout of the project')
         assert.strictEqual(yield* fs.readFileString(path.join(project, 'notes.txt')), 'hello\n', 'the project copy is untouched')
         const runId = attempt('run')
         assert.notStrictEqual(runId, '', 'the attempt records its run')
@@ -180,7 +191,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         assert.strictEqual(review.agent, 'default', 'the review is of the agent that worked')
         assert.strictEqual(review.mode, 'human', 'an item run is gated for a person, not for the agent itself')
         assert.strictEqual(review.status, 'pending')
-        assert.include(review.summary, 'nothing to change', 'the scripted agent ran its turn in that workspace')
+        assert.include(review.summary, 'says goodbye now', 'the scripted agent ran its turn in that workspace')
         const held = yield* decodeRun(yield* Effect.promise(() => client.call('runs.get', { runId })))
         assert.strictEqual(held.state, 'waiting', 'the run waits on the gate instead of completing')
         assert.notInclude(
@@ -220,7 +231,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         const completed = yield* decodeRun(yield* Effect.promise(() => client.call('runs.get', { runId })))
         assert.strictEqual(completed.state, 'completed', 'the accept released the held run')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // `notre serve`, a trigger fire, a JJ workspace, one scripted turn and a review decision.
+    // `notre serve`, a trigger fire, a JJ workspace, one scripted turn with an edit and a review decision.
     120_000,
   )
 })
