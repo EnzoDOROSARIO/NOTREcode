@@ -115,7 +115,7 @@ then **no device exists**, so an unapproved code has nothing to admit.
 The door stops answering when its offer expires, when five requests have been refused (`maxRefusedRequests`), or when
 five joiners are parked at once (`maxPendingRequests`); the joiner gives up at the door's own `expiresAt`. Every method
 scoped operation is owner-side: `pairing.*` is in no exposure group, so a paired phone granted `@default` cannot mint an
-offer, read the requests, decide one or join as someone else (`../pairing/test/pairing-methods.test.ts` proves each refusal with
+offer, read the requests, decide one or join as someone else (`test/pairing-methods.test.ts` proves each refusal with
 `OperationDenied`). The decision reaches a serving process that may not be the one the owner typed in: the host polls
 its request row (`requestDecisionCheck`, default 1 s, as the revocation check already does), so `notre serve` and
 `notre pairing decide` can be two processes.
