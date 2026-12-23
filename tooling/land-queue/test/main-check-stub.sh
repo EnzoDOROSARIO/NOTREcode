@@ -238,7 +238,7 @@ exit 0
 EOF
 chmod +x "$L/bin/"*
 landerconf() { node "$SETUPDIR/setup-lander.ts" --queue --config "$T/$1" --fleet "$T/fleet3" --state "$T/state" --repo "$T/push.git" \
-  --checkout "$T/fleet3" --main-check "$MC" --main-check-wt "$2" --main-check-out "$L/out" --host "lander1,ssh=lander-alias,config=$L/lander.conf" >/dev/null; }
+  --checkout "$T/fleet3" --main-check "$MC" --main-check-wt "$2" --main-check-out "$L/out" --host "lander1,ssh=${3:-lander-alias},config=$L/lander.conf" >/dev/null; }
 landerconf landq3.conf "$L/mcwt"
 advance() { PREV=$NEW; git -C "$T/src" commit -q --allow-empty -m "next $1" && git -C "$T/src" push -q "$T/origin.git" main && NEW=$(git -C "$T/src" rev-parse HEAD); }
 NEW=$MAIN
@@ -260,6 +260,9 @@ reds() { # reds <file> <id>=<ms>...: a Vitest log with those failures, each in i
 if [ "$PART" = lander ]; then
 check "a green run installs the map and a record for main's tip" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${MAIN:0:12}: 0 red" "$T/out3" && grep -q "^main $MAIN " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MAIN" ]'
 check "main-check runs no static step and writes no base-status record: that is landq.sh base-status's" '! grep -q "static-steps.ts" "$T/calls3" && [ ! -e "$L/base-status/$MAIN.json" ] && [ ! -e "$T/fleet3/main-check/base-status-$MAIN.json" ]'
+# The queue host lands itself (`ssh=local`): its script runs in its own shell and its files are plain paths.
+landerconf landq5.conf "$L/mcwt" local; rm -f "$T/calls3"; advance local; run3 landq5.conf
+check "a lander with ssh=local is checked without ssh and its record is installed" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && grep -q "^main $NEW " "$L/known-reds.txt" && grep -q "^scp " "$T/calls3" && ! grep -qE "^ssh |local:" "$T/calls3"'
 # The clone prunes a worktree's registration but the working directory survives: every git command there now answers
 # `fatal: gitfile does not point to a valid repository`.
 rm -rf "$L/clone/.git/worktrees/mcwt"

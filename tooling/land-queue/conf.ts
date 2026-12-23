@@ -116,4 +116,15 @@ export class QueueConfRules {
 
     return { name, ssh: pairs.get('ssh') ?? name, config: pairs.get('config') ?? '', command }
   }
+
+  /** The command that runs one script on a host: over ssh, or in this host's own shell when its line says `ssh=local`. */
+  static shell = (input: {
+    readonly ssh: string
+    readonly script: string
+    readonly options: ReadonlyArray<string>
+  }): readonly [command: string, args: ReadonlyArray<string>] =>
+    input.ssh === 'local' ? ['bash', ['-c', input.script]] : ['ssh', [...input.options, input.ssh, input.script]]
+
+  /** A file on a host as scp names it; on this host (`ssh=local`) a plain path, which scp copies without a connection. */
+  static place = (ssh: string, file: string): string => (ssh === 'local' ? file : `${ssh}:${file}`)
 }

@@ -263,10 +263,14 @@ const program = Effect.gen(function* () {
     )
 
   const onLander = (script: string, stdin?: string) =>
-    exec('ssh', ['-o', 'ServerAliveInterval=30', lander, `. ${QueueConfRules.quote(landerConf)} && export PATH=$LANDER_PATH:$PATH && ${script}`], {
-      cwd: fleetPath,
-      stdin,
-    })
+    exec(
+      ...QueueConfRules.shell({
+        ssh: lander,
+        script: `. ${QueueConfRules.quote(landerConf)} && export PATH=$LANDER_PATH:$PATH && ${script}`,
+        options: ['-o', 'ServerAliveInterval=30'],
+      }),
+      { cwd: fleetPath, stdin },
+    )
 
   /**
    * The same for a run that takes the lander's lock: it ends over there when its connection does, so a TERM here ends both.
@@ -413,11 +417,15 @@ const program = Effect.gen(function* () {
       Effect.gen(function* () {
         const remoteRc = path.join(outDir, 'remote.rc')
         yield* fs.remove(remoteRc, { force: true }).pipe(Effect.ignore)
-        const scpRc = yield* exec('scp', ['-q', `${lander}:${path.join(mout, 'remote.rc')}`, remoteRc], { cwd: fleetPath })
+        const scpRc = yield* exec('scp', ['-q', QueueConfRules.place(lander, path.join(mout, 'remote.rc')), remoteRc], { cwd: fleetPath })
         if (scpRc.code !== 0) yield* fs.writeFileString(remoteRc, '')
-        const copied = yield* exec('scp', ['-q', `${lander}:${path.join(mout, 'tests.log')}`, `${lander}:${path.join(mout, 'shards.note')}`, `${outDir}/`], {
-          cwd: fleetPath,
-        })
+        const copied = yield* exec(
+          'scp',
+          ['-q', QueueConfRules.place(lander, path.join(mout, 'tests.log')), QueueConfRules.place(lander, path.join(mout, 'shards.note')), `${outDir}/`],
+          {
+            cwd: fleetPath,
+          },
+        )
         if (copied.code !== 0) {
           yield* fs.writeFileString(path.join(outDir, 'total'), '')
           yield* fs.remove(path.join(outDir, 'shards.note'), { force: true }).pipe(Effect.ignore)
@@ -433,7 +441,9 @@ const program = Effect.gen(function* () {
         yield* fs.writeFileString(path.join(outDir, 'total'), total)
         const rcText = yield* readText(remoteRc)
         if (/^rc=77$/mu.test(rcText)) {
-          const named = yield* exec('scp', ['-q', `${lander}:${path.join(mout, 'not-run.txt')}`, path.join(outDir, `not-run-${sha}.txt`)], { cwd: fleetPath })
+          const named = yield* exec('scp', ['-q', QueueConfRules.place(lander, path.join(mout, 'not-run.txt')), path.join(outDir, `not-run-${sha}.txt`)], {
+            cwd: fleetPath,
+          })
 
           return named.code === 0 ? ('cut' as const) : ('incomplete' as const)
         }
@@ -513,7 +523,7 @@ const program = Effect.gen(function* () {
             `echo "RERUN $rc"`,
           ].join('\n'),
         )
-        yield* exec('scp', ['-q', `${lander}:${log}`, path.join(outDir, kept)], { cwd: fleetPath })
+        yield* exec('scp', ['-q', QueueConfRules.place(lander, log), path.join(outDir, kept)], { cwd: fleetPath })
         const lines = ran.stdout.split('\n')
         const code = lines.find(line => line.startsWith('RERUN '))?.slice('RERUN '.length)
         const again = logAnswer(ran.stdout)
@@ -546,8 +556,8 @@ const program = Effect.gen(function* () {
       Effect.gen(function* () {
         const local = path.join(outDir, `static-${input.sha}.diagnostics`)
         yield* fs.remove(local, { force: true }).pipe(Effect.ignore)
-        yield* exec('scp', ['-q', `${lander}:${path.join(input.from, 'static.log')}`, `${outDir}/static-${input.sha}.log`], { cwd: fleetPath })
-        yield* exec('scp', ['-q', `${lander}:${path.join(input.from, 'static-diagnostics')}`, local], { cwd: fleetPath })
+        yield* exec('scp', ['-q', QueueConfRules.place(lander, path.join(input.from, 'static.log')), `${outDir}/static-${input.sha}.log`], { cwd: fleetPath })
+        yield* exec('scp', ['-q', QueueConfRules.place(lander, path.join(input.from, 'static-diagnostics')), local], { cwd: fleetPath })
       })
 
     /**
@@ -603,8 +613,11 @@ const program = Effect.gen(function* () {
             continue
           }
           const read = yield* exec(
-            'ssh',
-            ['-n', '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes', host.ssh, `. ${QueueConfRules.quote(host.config)} && printf %s "\${LANDER_KNOWN_REDS%/*}"`],
+            ...QueueConfRules.shell({
+              ssh: host.ssh,
+              script: `. ${QueueConfRules.quote(host.config)} && printf %s "\${LANDER_KNOWN_REDS%/*}"`,
+              options: ['-n', '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes'],
+            }),
             { cwd: fleetPath },
           )
           if (read.code !== 0) {
@@ -621,15 +634,11 @@ const program = Effect.gen(function* () {
             continue
           }
           const written = yield* exec(
-            'ssh',
-            [
-              '-o',
-              'ConnectTimeout=8',
-              '-o',
-              'BatchMode=yes',
-              host.ssh,
-              `mkdir -p ${QueueConfRules.quote(`${destination}/base-status`)} && cat > ${QueueConfRules.quote(`${destination}/base-status/${sha}.json`)}`,
-            ],
+            ...QueueConfRules.shell({
+              ssh: host.ssh,
+              script: `mkdir -p ${QueueConfRules.quote(`${destination}/base-status`)} && cat > ${QueueConfRules.quote(`${destination}/base-status/${sha}.json`)}`,
+              options: ['-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes'],
+            }),
             { cwd: fleetPath, stdin: recordText },
           )
           if (written.code !== 0) {
@@ -668,17 +677,11 @@ const program = Effect.gen(function* () {
               if (mine.length === 0) return []
               const lines = yield* PassVoids.linesOf(mine)
               const answer = yield* exec(
-                'ssh',
-                [
-                  '-o',
-                  'ConnectTimeout=8',
-                  '-o',
-                  'BatchMode=yes',
-                  '-o',
-                  'ServerAliveInterval=30',
-                  host.ssh,
-                  `. ${QueueConfRules.quote(host.config)} && export PATH=$LANDER_PATH:$PATH && {\n${PassVoids.script}\n}`,
-                ],
+                ...QueueConfRules.shell({
+                  ssh: host.ssh,
+                  script: `. ${QueueConfRules.quote(host.config)} && export PATH=$LANDER_PATH:$PATH && {\n${PassVoids.script}\n}`,
+                  options: ['-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=30'],
+                }),
                 { cwd: fleetPath, stdin: lines.stdin },
               )
 
@@ -822,18 +825,11 @@ const program = Effect.gen(function* () {
     const say = (message: string) => Console.log(`deferred-system: ${message}`)
     const onHost = (host: QueueHost, script: string) =>
       exec(
-        'ssh',
-        [
-          '-n',
-          '-o',
-          'ConnectTimeout=8',
-          '-o',
-          'BatchMode=yes',
-          '-o',
-          'ServerAliveInterval=30',
-          host.ssh,
-          `. ${QueueConfRules.quote(host.config)} && export PATH=$LANDER_PATH:$PATH && ${script}`,
-        ],
+        ...QueueConfRules.shell({
+          ssh: host.ssh,
+          script: `. ${QueueConfRules.quote(host.config)} && export PATH=$LANDER_PATH:$PATH && ${script}`,
+          options: ['-n', '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=30'],
+        }),
         { cwd: fleetPath },
       )
 

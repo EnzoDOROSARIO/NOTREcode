@@ -252,7 +252,10 @@ const program = Effect.gen(function* () {
         `  && { cat "$K" 2>/dev/null; while read -r how id; do echo "red $id"; [ "$how" = checked ] && [ "$(head -1 "$K" 2>/dev/null | cut -d' ' -f2)" = ${sha} ] && echo "checked \${id%% > *}"; done; }`,
         `  | awk '!seen[$0]++' >"$K.system" && mv "$K.system" "$K"`,
       ].join(' ')
-      const merged = yield* exec('ssh', ['-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes', host.ssh, script], { cwd: fleetPath, stdin: rows })
+      const merged = yield* exec(...QueueConfRules.shell({ ssh: host.ssh, script, options: ['-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes'] }), {
+        cwd: fleetPath,
+        stdin: rows,
+      })
       if (merged.code !== 0) {
         yield* log(`main-system ${sha.slice(0, 12)}: known reds NOT merged on ${host.name} (ssh or LANDER_KNOWN_REDS in ${host.config})`)
       }
