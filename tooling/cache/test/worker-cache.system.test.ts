@@ -86,6 +86,24 @@ interface Source {
 }
 
 /**
+ * What a machine's checkout holds: everything `worker.ts` and the cache CLI import, every workspace manifest, and the root
+ * files a key or `fmt:check` reads. The whole repository (16,000 files) made these four cases 242 s of a landing gate, in
+ * Git and in symlinks, and none of them claims anything about the rest.
+ */
+const parts = [
+  ':(glob)*',
+  ':(glob)*/*/package.json',
+  'plans/README.md',
+  'verification/README.md',
+  'poc/README.md',
+  'deploy/README.md',
+  'tooling',
+  'packages',
+  'apps/cli/src',
+  'plugins/project-checks',
+]
+
+/**
  * This checkout's files, committed into a scratch Git directory every worktree below comes from. The checkout itself is
  * not always a Git work tree — a fleet shard runs an export, a jj workspace holds no `.git` — and a worker refuses
  * anything else, so the fixture makes the one commit it needs instead of borrowing the checkout's history.
@@ -101,7 +119,7 @@ const committedSource = Effect.gen(function* () {
   yield* git(repository, [`--git-dir=${gitDir}`, 'config', 'gc.auto', '0'])
   yield* git(repository, [`--git-dir=${gitDir}`, 'config', 'maintenance.auto', 'false'])
   // `.gitignore` names `node_modules/`, a directory pattern a symlinked installation does not match.
-  yield* inSource(['add', '-A', '--', '.', ':(exclude,glob)**/node_modules'])
+  yield* inSource(['add', '-A', '--', ...parts, ':(exclude,glob)**/node_modules'])
   yield* inSource(['-c', 'user.email=worker@notrecode', '-c', 'user.name=worker', 'commit', '-qm', 'the checkout under test'])
 
   return { gitDir, head: (yield* inSource(['rev-parse', 'HEAD'])).stdout.trim() } satisfies Source
@@ -121,6 +139,8 @@ const mirrorInstalled = (input: { readonly root: string }) =>
     const visit = (relative: string): Effect.Effect<void> =>
       Effect.gen(function* () {
         const entries = yield* fs.readDirectory(relative === '' ? repository : path.join(repository, relative)).pipe(Effect.orElseSucceed(() => []))
+        // Only the packages this machine's checkout holds: another one's folder would be an untracked file.
+        if (relative !== '' && !(yield* fs.exists(path.join(input.root, relative)))) return
         for (const entry of entries) {
           const child = relative === '' ? entry : `${relative}/${entry}`
           const installed = path.join(repository, child)
@@ -359,7 +379,7 @@ const receiptOf = (stdout: string) => {
   assert.fail(`no receipt on stdout:\n${stdout}`)
 }
 
-describe('a worker holding a reviewed checkout', () => {
+describe.concurrent('a worker holding a reviewed checkout', () => {
   it.effect(
     'refuses an unknown task, a SHA the checkout is not at, and a dirty tree before a task process',
     () =>
@@ -374,9 +394,14 @@ describe('a worker holding a reviewed checkout', () => {
           assert.strictEqual(unknown.code, 8, `an unknown task is a usage error:\n${unknown.stdout}\n${unknown.stderr}`)
           assert.include(unknown.stderr, 'unknown task deploy')
           assert.include(unknown.stderr, 'typecheck', 'the refusal names the menu')
-          const stale = yield* command({ command: 'node', args: [worker, 'f'.repeat(40), 'typecheck'], cwd: checkout.root })
+          // Asked of the unit lane, the one that installs first: a `pnpm` that only leaves a mark says whether it did.
+          const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-bin-' })
+          yield* fs.writeFileString(path.join(bin, 'pnpm'), `#!/bin/sh\necho install >>'${bin}/installs'\nexit 1\n`, { mode: 0o755 })
+          const searched = `${bin}:${(yield* (yield* Host).env)['PATH'] ?? ''}`
+          const stale = yield* command({ command: 'node', args: [worker, 'f'.repeat(40), 'unit'], cwd: checkout.root, env: { PATH: searched } })
           assert.strictEqual(stale.code, 8, 'a SHA this checkout is not at is refused before anything runs')
           assert.include(stale.stderr, 'f'.repeat(40))
+          assert.isFalse(yield* fs.exists(path.join(bin, 'installs')), 'nor is anything installed for it')
           // A dirty tree is refused on a fixture, where the fixture gate's marker proves no process started.
           const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vibe-linux-d-' })
           const key = yield* machineKey({ name: 'vibe-linux-d', home })
@@ -603,7 +628,7 @@ describe('a worker holding a reviewed checkout', () => {
   )
 })
 
-describe('a unit run nothing proved', () => {
+describe.concurrent('a unit run nothing proved', () => {
   it.effect(
     'exits nonzero on an unhandled error and stores no pass, even though every assertion passed',
     () =>

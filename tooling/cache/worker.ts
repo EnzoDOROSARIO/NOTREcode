@@ -262,6 +262,8 @@ const program = Effect.gen(function* () {
     return yield* new WorkerRefused({ message: `unknown task ${name}`, hint: `Use one of: ${workerTasks.join(', ')}.\n\n${usage}` })
   }
   const root = path.resolve(import.meta.dirname, '../..')
+  // Asked before the install too: a checkout nobody reviewed gets a refusal, not a changed `node_modules`.
+  yield* checkout({ root, sha })
   if (task === 'unit') yield* installFrozen(root)
   const receipt = yield* workerRun({ root, sha, task })
   yield* Console.log(JSON.stringify(receipt))
